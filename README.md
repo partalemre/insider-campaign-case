@@ -1,0 +1,58 @@
+# Smart Campaign Composer
+
+Insider One'ın AI Software Engineer case'i için hazırlanan uygulama. Hedef: pazarlamacının doğal dille yazdığı kampanya isteğini kitleye ve mesajlara çevirmek, onaya sunmak, gönderip durumunu canlı göstermek. Case metni ve mail `case/` klasöründe, gereksinimlerin tamamı kaynak satırlarıyla `docs/requirements.md` dosyasında.
+
+Şu an yalnız iskelet var: database, sunucu ve iki health check. Ürün özellikleri henüz yok; ayrıntısı aşağıda "Sınırlamalar" bölümünde.
+
+## Kurulum
+
+Yalnız Docker gerekir. `.env` dosyası gerekmez.
+
+```bash
+docker compose up
+```
+
+Sunucu http://localhost:8080 adresinde açılır ve yalnız bu bilgisayardan erişilebilir.
+
+- `http://localhost:8080/healthz`: program çalışıyor mu.
+- `http://localhost:8080/readyz`: program database'e ulaşabiliyor mu. En çok 2 saniyede cevap verir; ulaşamıyorsa 503 döner.
+
+Port doluysa başka bir portla açın:
+
+```bash
+APP_PORT=8090 docker compose up
+```
+
+Kalıcı olsun isterseniz `.env.example` dosyasını `.env` adıyla kopyalayıp içindeki değeri değiştirin.
+
+## Testler
+
+```bash
+make test
+```
+
+Yalnız make ve Docker gerekir; bilgisayarda Go ya da başka bir araç kurulu olması gerekmez, API key de gerekmez. Testler kendi Compose projesinde ve rastgele bir portta çalışır; açık duran uygulamaya ve database'ine dokunmaz.
+
+`make test` sırasıyla şunları yapar:
+
+1. İmajları derler.
+2. `docker compose up` ile açılan aynı `compose.yaml`'ı açar ve servislerin sağlıklı olmasını bekler.
+3. Portun yalnız `127.0.0.1`'e bağlı olduğunu ve sunucunun root olmayan kullanıcıyla çalıştığını kontrol eder.
+4. Backend testlerini gerçek database'e karşı koşar (`gofmt`, `go vet`, `go test -race`).
+5. Açtığı her şeyi kapatır ve siler. Bir adım düşerse `make test` de düşer.
+
+## Mimari
+
+- `backend/`: Go ile yazılmış sunucu. `cmd/server` programı başlatır, `internal/web` HTTP adreslerini tutar.
+- `compose.yaml`: iki servis. `db` PostgreSQL 18, `server` uygulamanın kendisi.
+- `compose.test.yaml`: yalnız `make test` kullanır; `compose.yaml`'ın üstüne test servislerini ekler, hiçbir şeyi değiştirmez.
+- `Dockerfile`: tek dosya; uygulamanın ve test gruplarının imajlarını aşama aşama üretir.
+
+Kararlar ve nedenleri `DECISIONS.md` dosyasında.
+
+## Sınırlamalar
+
+- Ürün özelliklerinin hiçbiri henüz yok: kitle çıkarma, mesaj üretme, onay, gönderim, canlı takip, mock provider ve seed verisi.
+- Ekran yok; sunucu şimdilik yalnız iki health check'e cevap veriyor.
+- Çöken servis kendiliğinden geri gelir, ama donup kalan (çıkmayan) bir program yeniden başlatılmaz.
+- Aynı adlı iki klasörden (farklı üst klasörlerde) `docker compose up` çalıştırılırsa ikisi aynı Compose projesini paylaşır. Ayırmak için birinde `COMPOSE_PROJECT_NAME=baska-ad docker compose up` kullanın. Farklı adlı klasörlerde ve `make test`'te bu sorun yoktur.

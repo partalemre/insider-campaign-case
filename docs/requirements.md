@@ -73,8 +73,8 @@ CON-3, the name and the limit:
 |---|---|---|---|
 | TRK-1 | A dashboard shows the sending status live. | CASE:17,34 | |
 | TRK-2 | A metrics endpoint exists. | CASE:34 | |
-| TRK-3 | A health check endpoint exists: `/healthz` says the program is alive. | CASE:34 | |
-| TRK-4 | `/readyz` says whether the program can reach the database. It answers within 2 seconds, also when the database is stopped or frozen. | CASE:34; Owner | |
+| TRK-3 | A health check endpoint exists: `/healthz` says the program is alive. | CASE:34 | `backend/internal/web/web_test.go`: `TestHealthzAnswersWithoutTheDatabase` |
+| TRK-4 | `/readyz` says whether the program can reach the database. It answers within 2 seconds, also when the database is stopped or frozen. | CASE:34; Owner | `backend/internal/web/web_test.go`: `TestReadyzSaysReadyWithTheRealDatabase`, `TestReadyzSaysNotReadyWhenTheDatabaseIsStopped`, `TestReadyzAnswersInTimeWhenTheDatabaseFreezesAndRecovers` |
 | TRK-5 | The page asks `/readyz` regularly and never shows "ready" before an answer has arrived. | Owner | |
 
 ## AI
@@ -98,17 +98,17 @@ CON-3, the name and the limit:
 | SET-1 | `docker compose up` starts everything with one command, seed data and mock provider included, with no `.env` file. Conflict: CASE:42 reads the key from `.env`. Resolution: `.env` is optional. | CASE:42,52; MAIL:27-29,282-283 | |
 | SET-2 | The key is read from `ANTHROPIC_API_KEY`, and the repository has a `.env.example`. | CASE:42 | |
 | SET-3 | Following the README steps installs the app with no extra intervention. | MAIL:148-149 | |
-| SET-4 | The app can be opened only from the machine it runs on. The database port is not published at all. | Owner | |
+| SET-4 | The app can be opened only from the machine it runs on. The database port is not published at all. | Owner | `Makefile`: the `local-only-port` check of `make test` |
 | SET-5 | The page is served on port 8080 by default and the port can be changed by a setting. | Owner | |
 | SET-6 | Two copies of the repository side by side run without touching each other's database, and both can run `make test` at the same time. | Owner | |
 | SET-7 | A service that crashes comes back by itself. | Owner | |
-| SET-8 | The app container runs as a non-root user. | Owner | |
+| SET-8 | The app container runs as a non-root user. | Owner | `Makefile`: the `non-root-user` check of `make test` |
 | SET-9 | `.env`, `.git`, `.claude`, `ai-sessions` and `mockups` never enter a Docker image. | Owner | |
 | TST-1 | `make test` runs and passes on a clean machine that has only Docker: no Go, Node, PHP, Python or Playwright on the host, and no API key. | CASE:53; MAIL:30-32,146-147 | |
 | TST-2 | Tests cover the core flows and the critical scenarios, the reliability rows above included, with both positive and negative cases. | MAIL:143-145 | |
 | TST-3 | `make test` runs the backend, frontend and browser tests. A failing test is never swallowed: it makes `make test` fail. | MAIL:30-32; Owner | |
-| TST-4 | A test that needs the database fails when the database cannot be reached. It is never skipped. | Owner | |
-| TST-5 | `make test` also starts the `compose.yaml` the evaluator starts, so a broken `compose.yaml` fails the tests. | Owner | |
+| TST-4 | A test that needs the database fails when the database cannot be reached. It is never skipped. | Owner | `backend/internal/web/web_test.go`: `realDatabaseURL` fails the test when there is no database |
+| TST-5 | `make test` also starts the `compose.yaml` the evaluator starts, so a broken `compose.yaml` fails the tests. | Owner | `Makefile`: the `start` step of `make test` |
 
 ## Code
 

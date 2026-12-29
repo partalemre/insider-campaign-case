@@ -18,5 +18,19 @@ services:
       retries: 30
     restart: unless-stopped
 
+  # Not named "app": browsers force https for http://app, because .app is an
+  # https-only domain, and the browser tests could not open the page.
+  server:
+    build: .
+    environment:
+      DATABASE_URL: postgres://postgres@db:5432/campaign?sslmode=disable
+    ports:
+      # 127.0.0.1: the app opens only from this machine.
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   db-data:

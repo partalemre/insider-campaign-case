@@ -60,3 +60,31 @@ Bir kuralı type ya da test ile koruyabiliyorsak yalnız buraya yazıp bırakmı
 - **Neden:** Database portu dışarı açılmıyor. Ona yalnız aynı Compose projesinin container'ları ulaşabiliyor.
 - **Bedeli:** O ağdaki her container database'e şifresiz bağlanır. Gerçek bir ortamda kabul edilmez.
 - **Ne olursa değiştiririz:** Database portu dışarı açılırsa ya da uygulama bu bilgisayarın dışında çalışacaksa.
+
+## 7. Testler container içinde ve kendi Compose projesinde koşar
+
+- **Seçilen:** `make test` imajları `Dockerfile`'dan derler, `compose.yaml`'ı ayrı bir Compose projesinde ve rastgele bir portta açar, her test grubunu ayrı bir `docker compose run` ile koşar. Projenin adı klasörün tam yolundan türetilir.
+- **Elenen:**
+  - Testleri bilgisayardaki Go ile koşmak. Mail yalnız Docker'a izin veriyor (`case/MAIL.md:30-32`).
+  - Kaynak klasörünü hazır bir imaja bağlamak. Repo klasörüne dosya yazar ve iki koşu aynı klasörü paylaşır.
+  - Bütün grupları tek `docker compose up --exit-code-from` ile koşmak. Küçük bir denemede düşen testi başarılı gösterdi.
+  - Yalnız test için ayrı bir Compose dosyası. Değerlendirenin açtığı `compose.yaml` bozukken testler geçerdi.
+- **Bedeli:** İlk koşu imajları indirir ve derler; sonraki her koşu da derleme adımından geçer.
+- **Ne olursa değiştiririz:** Koşu süresi geliştirmeyi yavaşlatırsa imajları koşular arasında saklarız.
+- **Koruyan:** `Makefile`'daki `start`, `local-only-port` ve `non-root-user` kontrolleri; proje adı boş kalırsa `make test` başlamaz.
+
+## 8. `/readyz` database'i en çok 2 saniye bekler
+
+- **Seçilen:** Database ping'i 2 saniyede cevap vermezse `/readyz` 503 döner.
+- **Elenen:** Süre sınırı koymamak. Database donduğunda (`docker pause`) istek 45 saniyede bile cevap almadı; database'i yalnız durdurmak bu hatayı göstermiyor.
+- **Bedeli:** Ping'e 2 saniyeden geç cevap veren ama çalışan bir database "hazır değil" görünür.
+- **Ne olursa değiştiririz:** Database başka bir makineye taşınır ve ağ gecikmesi bu sınıra yaklaşırsa.
+- **Koruyan:** `TestReadyzAnswersInTimeWhenTheDatabaseFreezesAndRecovers` ve `TestReadyzSaysNotReadyWhenTheDatabaseIsStopped`.
+
+## 9. HTTP için Go'nun kendi kütüphanesi
+
+- **Seçilen:** `net/http`; ek bir web framework yok.
+- **Elenen:** chi, gin gibi router ve framework'ler.
+- **Neden:** Go'nun kendi router'ı metot ve yol eşleştiriyor; şu an bundan fazlasına ihtiyaç yok.
+- **Bedeli:** Ortak işleri (istek gövdesi okuma, hata cevabı) kendimiz yazacağız.
+- **Ne olursa değiştiririz:** Bu ortak işler birkaç adreste tekrar etmeye başlarsa.

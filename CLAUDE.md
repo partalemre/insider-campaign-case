@@ -4,8 +4,30 @@ Take-home case for Insider One. A marketer writes a campaign brief; Claude
 turns it into an audience rule and SMS/email copy; a human approves; messages
 go through a queue to a mock provider; a dashboard shows live status.
 
-No application code exists yet. Commands and architecture are added to this
-file in the same commit that makes them real.
+Only the skeleton exists so far: the database, the server and two health
+checks. A command or a part of the architecture is added to this file in the
+same commit that makes it real.
+
+## Commands
+- `docker compose up`: starts the database and the server on
+  http://localhost:8080. `APP_PORT=8090 docker compose up` uses another port.
+  No `.env` file is needed.
+- `make test`: builds the images, starts the stack of `compose.yaml` in a
+  separate Compose project on a free port, runs every test group and removes
+  what it started. It needs only make and Docker.
+- There is no Go on the host on purpose. Run Go through Docker, for example
+  `docker run --rm -v "$PWD/backend":/src -w /src golang:1.27.5 go mod tidy`.
+
+## Architecture
+- `backend/`: the Go server. `cmd/server` starts the program, `internal/web`
+  holds the HTTP routes (`/healthz`, `/readyz`) and their tests.
+- `compose.yaml`: `db` (PostgreSQL 18, no password, port not published) and
+  `server` (published on 127.0.0.1 only).
+- `compose.test.yaml`: used only by `make test`. It adds test services on top
+  of `compose.yaml` and changes nothing in it.
+- `Dockerfile`: one file with a stage per image; the last stage is the app.
+- `Makefile`: `make test`. To add a test group, add its service to
+  `compose.test.yaml` and its name to `GROUPS`.
 
 ## Sources of truth
 - `case/CASE.md` and `case/MAIL.md` are the original brief. Never edit them;

@@ -1,0 +1,13 @@
+# Used only by `make test`, on top of compose.yaml. It adds services and
+# changes none: the database and the server under test are the ones that
+# `docker compose up` starts.
+services:
+  backend-test:
+    build:
+      context: .
+      target: backend-test
+    environment:
+      DATABASE_URL: postgres://postgres@db:5432/campaign?sslmode=disable
+    depends_on:
+      db:
+        condition: service_healthy
