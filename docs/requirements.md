@@ -104,6 +104,7 @@ CON-3, the name and the limit:
 | SET-7 | A service that crashes comes back by itself. | Owner | |
 | SET-8 | The app container runs as a non-root user. | Owner | `Makefile`: the `non-root-user` check of `make test` |
 | SET-9 | `.env`, `.git`, `.claude`, `ai-sessions` and `mockups` never enter a Docker image. | Owner | |
+| SET-10 | Text files are checked out with LF line endings on every machine, so `make test` does not fail for someone who downloads the repository on Windows. Nothing under `ai-sessions/` is converted. | Owner | |
 | TST-1 | `make test` runs and passes on a clean machine that has only Docker: no Go, Node, PHP, Python or Playwright on the host, and no API key. | CASE:53; MAIL:30-32,146-147 | |
 | TST-2 | Tests cover the core flows and the critical scenarios, the reliability rows above included, with both positive and negative cases. | MAIL:143-145 | |
 | TST-3 | `make test` runs the backend, frontend and browser tests. A failing test is never swallowed: it makes `make test` fail. | MAIL:30-32; Owner | `Makefile`: each group has its own `docker compose run` and a failed one ends `make test` with exit code 1 |

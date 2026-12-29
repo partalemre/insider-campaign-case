@@ -1,0 +1,7 @@
+# Text files are checked out with LF on every machine, Windows included.
+# The files are copied into Linux containers; a shell script with CRLF line
+# endings does not run there, and `make test` would fail.
+* text=auto eol=lf
+
+# The session records are delivered byte for byte. No conversion at all.
+ai-sessions/** -text

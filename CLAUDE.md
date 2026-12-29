@@ -45,6 +45,8 @@ same commit that makes it real.
 - `compose.test.yaml`: used only by `make test`. It adds test services on top
   of `compose.yaml` and changes nothing in it.
 - `Dockerfile`: one file with a stage per image; the last stage is the app.
+- `.gitattributes`: text files are checked out with LF on every machine.
+  Nothing under `ai-sessions/` is converted.
 - `Makefile`: `make test`. To add a test group, add its service to
   `compose.test.yaml` and its name to `GROUPS`.
 
