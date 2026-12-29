@@ -12,7 +12,7 @@ import (
 // readyTimeout is the longest /readyz waits for the database. Without it a
 // frozen database would keep the request waiting instead of answering
 // "not ready".
-const readyTimeout = 2 * time.Second
+const readyTimeout = 10 * time.Second
 
 // Database is the one thing the health checks need from the database.
 type Database interface {
