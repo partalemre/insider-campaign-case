@@ -33,6 +33,10 @@ same commit that makes it real.
   browser test; delaying or aborting a real request is fine.
 - The Playwright image tag in `Dockerfile` and `@playwright/test` in
   `e2e/package.json` must be the same version.
+- Screens follow decisions 13 to 17 in `DECISIONS.md`: the layout, the visible
+  bond between a phrase of the brief and its rule, colours, typefaces and the
+  screen rules. The accent colour is used for that bond and nothing else.
+  Only the readiness page exists so far; those decisions are not built yet.
 - Versions in `package.json` are exact and `typescript` stays on 6.0: the
   official Vue template pins it and `vue-tsc` is not known to work with 7.
 - `compose.yaml`: `db` (PostgreSQL 18, no password, port not published) and

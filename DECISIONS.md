@@ -119,3 +119,68 @@ Bir kuralı type ya da test ile koruyabiliyorsak yalnız buraya yazıp bırakmı
 - **Bedeli:** Test projesinde bir container daha; Playwright imajı büyük bir indirme.
 - **Ne olursa değiştiririz:** İkinci sunucu sayısı artmaya başlarsa (her hata durumu için bir tane) durumu sunucunun içinden tetiklemenin bir yolunu ararız.
 - **Koruyan:** `e2e/tests/readiness.spec.ts`. Gerçek bir cevabı geciktirmek ya da isteği kesmek serbest, cevap uydurmak değil.
+
+## 13. Ekran düzeni: istek solda hep durur, o an gereken şey tek koyu kutuda
+
+Bu ve sonraki dört karar ekranın çizimi üzerinde verildi. Çizim repo'da değil; ekran henüz yazılmadı. Kararlar ekran yazılırken uygulanacak.
+
+- **Seçilen:** İki sütun. Solda pazarlamacının isteği hep görünür. Altında tek bir koyu kutu, o an yapılacak ya da bilinecek şeyi söyler: soru varsa soru, onay beklerken kaç kişiye ne gideceği ve onay düğmesi, gönderirken durum. En altta dört adımın durumu. Sağda bölümler hep aynı sırada durur: önce kime, sonra ne. Gönderim başlayınca durum tablosu bunların üstüne gelir.
+- **Elenen:**
+  - Her şeyin tek sütunda aktığı düzen. Onaylarken istek ekranın çok yukarısında kalıyordu.
+  - Bölümlerin duruma göre yer değiştirmesi. Bir ara denendi; ekran her adımda başka göründü.
+- **Neden:** Pazarlamacı onaylamadan önce sistemin onu doğru anladığını tek bakışta görmeli. Onaylarken ne istediğini ve hangi adımda olduğunu aynı anda görmeli.
+- **Bedeli:** Dar ekranda tek sütuna düşer ve istek sabit durmaz. Geniş ekranda onay beklerken e-posta, yazılırken de akan metin ilk ekranın altında kalabilir; kaydırmak gerekir.
+- **Ne olursa değiştiririz:** Mesajlar okunmadan onaylanıyorsa onay kutusunu geniş ekranda da mesajların altına alırız. Telefonda zaten öyle: onay kutusu mesajlardan sonra gelir. Uygulamada bu yalnız görünüşte değil sayfanın sırasında da böyle olmalı; yoksa klavyeyle gezen biri düğmeye mesajlardan önce ulaşır.
+
+## 14. Söz ile kural arasındaki bağ ekranda görünür
+
+- **Seçilen:** İstekte anlaşılan her sözün altı çizili ve numarası var. Sağda aynı numara ve aynı çizgiyle o sözden çıkan kural durur. Üç çizgi var: düz yeşil kitleyi belirleyen söz, düz gri mesajı biçimlendiren söz, dalgalı turuncu sorulan söz. Fareyle ya da Tab ile bir söze gelince söz ve kuralı birlikte renklenir.
+- **Elenen:**
+  - Kuralı yalnız sağda bir liste olarak göstermek. Hangi sözün nasıl okunduğu görünmez; biçimi doğru ama anlamı yanlış bir kural gözden kaçar.
+  - İki tarafta aynı dolgu rengi. Sol zemin renkli olduğu için dolgunun zemine oranı solda 1,10, sağda 1,21 çıktı ve soldaki söz neredeyse hiç değişmedi.
+- **Neden:** Pazarlamacı onaylamadan önce sistemin onu doğru anladığını tek bakışta görmeli.
+- **Bedeli:** Sistem her kural için hangi sözden çıktığını da söylemek zorunda. Bu, Claude'un çıktısına bir alan ve backend'e bir doğrulama daha ekler.
+- **Ne olursa değiştiririz:** Bir kural birden çok sözden çıkıyorsa ya da hiçbir söze bağlanamıyorsa gösterimi yeniden düşünürüz.
+- **Koruyan:** Henüz yok. Çizimde tarayıcıda ölçüldü: dolgunun zemine oranı fareyle ve Tab ile solda 1,25, sağda 1,24. Ekran yazılınca bu ölçüm bir browser testi olacak.
+
+## 15. Renkler
+
+- **Seçilen:** Sağ taraf beyaz (`#FFFFFF`), sol zemin açık gri-yeşil (`#E7EEEA`), metin koyu çam (`#10201C`), ikincil metin `#44534C`. Bağ rengi yeşil (`#08705F`), mesaj sözlerinin çizgisi gri (`#5C6B64`), soru turuncu (`#A5410B`). Yeşil yalnız söz ile kural arasındaki bağda, turuncu yalnız sorulan sözde kullanılır; düğmeler, linkler, klavye odağı ve gönderilemeyen mesaj uyarısı metin rengindedir.
+- **Elenen:**
+  - Mavi alt çizgi. Altı çizili mavi yazı link sanılır; ilk çizimde öyleydi.
+  - Hazır bir paletin grisi (`#F3F4F6`). Ürüne ait bir seçim değildi.
+  - Krem zemin ile kiremit vurgu, koyu zemin ile neon vurgu gibi çok görülen kalıplar.
+  - Gradient, gölge, süs ikonları.
+- **Neden:** Yeşil "eşleşti" diye okunur; kırmızı gibi hata ya da mavi gibi link anlamı taşımaz. Turuncu yeşilin karşıtıdır, "henüz eşleşmedi"yi hata demeden ayırır. Zemin aynı renk ailesinden, böylece ekranda tek bir canlı renk kalır.
+- **Bedeli:** Yeşil ile griyi ayıramayan biri için renk yetmez. Bu yüzden anlam yalnız renkte durmaz: numara, çizginin biçimi ve soru işareti de aynı şeyi söyler.
+- **Ne olursa değiştiririz:** Ürüne ait marka renkleri verilirse.
+- **Koruyan:** Henüz yok. Hesaplanan kontrastlar: metin beyazda 16,9, ikincil metin sol zeminde 6,9, bağ rengi sol zeminde 5,1.
+
+## 16. Yazı tipleri: Source Serif 4 ve Public Sans
+
+- **Seçilen:** Pazarlamacının sözleri ve müşteriye gidecek metinler Source Serif 4 ile, sistemin söylediği her şey Public Sans ile yazılır. Dosyalar uygulamayla birlikte gelir, internetten inmez.
+- **Elenen:**
+  - Newsreader ve Figtree (ilk taslağın çifti). Küçük yazısı daha ince.
+  - Literata ve Instrument Sans. Önce bu seçildi; küçük yazı iki kat büyütülüp yan yana konunca kelime aralarının dar olduğu görüldü.
+  - İşletim sisteminin kendi yazı tipleri. Her bilgisayarda başka görünür.
+  - Yazı tiplerini Google'dan yüklemek. İnternetsiz açan başka bir ekran görür.
+- **Neden:** İsteğin sözleri ile sistemin ondan anladığı, yazı tipinden de ayrılsın. Üç çift aynı Türkçe metinle karşılaştırıldı: ğ, ş, ı, İ üçünde de düzgün, rakamlar tabloda üçünde de hizalı; küçük yazıda en rahat okunan bu çift oldu.
+- **Bedeli:** İki dependency ve yalnız Latin ile Latin-ext dosyaları alınırsa 138.508 bayt. İtalik yok.
+- **Ne olursa değiştiririz:** Paketlerin hazır ayarı bütün alfabeleri yüklüyorsa yalnız bu dört dosyayı elle bağlarız; toplam 150 KB'ı geçmeyecek.
+
+## 17. Ekranın uyduğu kurallar
+
+- **Seçilen:**
+  - Soruda cevap baştan seçili gelmez; cevap verilmeden ilerlenmez (ilke 1).
+  - Ekran "ulaştı" demez. "Gönderildi" der ve ne demek olduğunu yazar: gönderim servisi mesajı kabul etti. "Sonucu bilinmiyor" ayrı bir durumdur (ilke 2).
+  - Gönderim tablosunda durumlar satır, SMS ve e-posta sütundur. Her kişi tek bir satırdadır; sütunun toplamı not gerektirmeden tutar.
+  - Metinleri kimin yazdığı her ekranda görünür. API key yokken "Claude bağlı değil" yazar (ilke 2).
+  - Kurala uyan kişi sayısı ile mesaj alacak kişi sayısı ayrı yazılır.
+  - Karakter sayacı, ada ayrılan 18 karakteri söyler.
+  - Ekrandaki hiçbir cümle, yanında duran sayıyla ya da başka bir cümleyle çelişmez.
+  - Ekran pazarlamacının diliyle konuşur: "gönderim servisi", "e-posta", "Ad yerini göster", "Kitleyi ve mesajları hazırla".
+- **Elenen:** Önceden seçili cevap; "ulaştı"; "provider", "email", "şablon" gibi sistemin kendi sözleri; toplamı ancak dipnotla tutan tablo.
+- **Neden:** İlk üç ilkenin ekrandaki karşılığı. Çizim iki ayrı incelemeden geçti ve bu kuralların her biri orada bulunan somut bir hatadan çıktı.
+- **Bedeli:** Her kural kendi browser testini ister.
+- **Ne olursa değiştiririz:** Bir kural gerçek kullanımda pazarlamacıyı yavaşlatıyorsa.
+- **Koruyan:** Henüz yok; ekran yazılırken her kural bir browser testine bağlanacak.
