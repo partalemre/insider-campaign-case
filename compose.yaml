@@ -3,8 +3,9 @@ services:
     image: postgres:18.7-alpine
     environment:
       POSTGRES_DB: campaign
-      # No password: the database port is never published, so only containers
-      # of this Compose project can reach it. See DECISIONS.md.
+      # No password. The port is not published, so nothing outside this
+      # machine reaches the database. Anything inside Docker's own network
+      # still gets in without a password. See DECISIONS.md, decision 6.
       POSTGRES_HOST_AUTH_METHOD: trust
     volumes:
       # PostgreSQL 18 images keep their data under /var/lib/postgresql.

@@ -57,9 +57,10 @@ Bir kuralı type ya da test ile koruyabiliyorsak yalnız buraya yazıp bırakmı
 - **Elenen:**
   - `compose.yaml`'a sabit bir şifre yazmak. "Dosyalarda şifre olmaz" kuralını bozar ve public history'de kalır.
   - Şifreyi `.env`'den almak. Uygulama `.env` olmadan açılmalı (`case/MAIL.md:27-29`).
-- **Neden:** Database portu dışarı açılmıyor. Ona yalnız aynı Compose projesinin container'ları ulaşabiliyor.
-- **Bedeli:** O ağdaki her container database'e şifresiz bağlanır. Gerçek bir ortamda kabul edilmez.
+- **Neden:** Dosyada duran bir şifre public repo'da sır olmaz. Database dışarı kapalıyken sahte bir güvenlik eklemek yerine açık olduğunu yazmayı seçtim.
+- **Bedeli:** Port yayımlanmadığı için database'e bu bilgisayarın dışından ulaşılamaz, ama Docker'ın iç ağına ulaşabilen her şey şifresiz girer: aynı Compose projesinin container'ları ve Docker'ın çalıştığı Linux makinenin kendisi. Denendi: `--network host` ile çalışan bir container, port yayımlanmadığı halde database container'ının IP adresine şifresiz bağlandı. Gerçek bir ortamda kabul edilmez.
 - **Ne olursa değiştiririz:** Database portu dışarı açılırsa ya da uygulama bu bilgisayarın dışında çalışacaksa.
+- **Koruyan:** `Makefile`'daki `db-port-closed` kontrolü: `compose.yaml`'da database'e port açılırsa `make test` düşer.
 
 ## 7. Testler container içinde ve kendi Compose projesinde koşar
 
