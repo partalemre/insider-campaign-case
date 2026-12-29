@@ -59,4 +59,5 @@ Kararlar ve nedenleri `DECISIONS.md` dosyasında.
 - Ürün özelliklerinin hiçbiri henüz yok: kitle çıkarma, mesaj üretme, onay, gönderim, canlı takip, mock provider ve seed verisi.
 - Ekranda yalnız sunucunun durumu var.
 - Çöken servis kendiliğinden geri gelir, ama donup kalan (çıkmayan) bir program yeniden başlatılmaz.
+- Aynı klasörde aynı anda iki `make test` çalıştırılırsa ikisi aynı test projesini kullanır ve birbirini bozar. Bir koşu bitmeden aynı klasörde ikincisini başlatmayın. Farklı klasörlerdeki koşular birbirini etkilemez.
 - Aynı adlı iki klasörden (farklı üst klasörlerde) `docker compose up` çalıştırılırsa ikisi aynı Compose projesini paylaşır. Ayırmak için birinde `COMPOSE_PROJECT_NAME=baska-ad docker compose up` kullanın. Farklı adlı klasörlerde ve `make test`'te bu sorun yoktur.
