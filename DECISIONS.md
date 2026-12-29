@@ -108,3 +108,11 @@ Bir kuralı type ya da test ile koruyabiliyorsak yalnız buraya yazıp bırakmı
 - **Bedeli:** Bir bileşenin içindeki mantık yalnız browser testiyle ölçülür; o yüzden mantığı bileşenin dışında, düz fonksiyonlarda tutmak zorundayız.
 - **Ne olursa değiştiririz:** Vue şablonu TypeScript 7'ye geçerse sürümü yükseltiriz. Bileşen içinde kalmak zorunda olan mantık çoğalırsa bileşen testi ekleriz.
 - **Koruyan:** `Record<Readiness, string>` türü: metni olmayan bir durum derlenmez.
+
+## 12. Browser testleri gerçek sunucuya karşı koşar, cevap taklit edilmez
+
+- **Seçilen:** Playwright, `compose.yaml`'ın açtığı sunucuya gerçek bir Chromium ile bağlanır. "Database'e ulaşılamıyor" durumu için aynı imajdan, database adresi boş bir yeri gösteren ikinci bir sunucu (`server-db-down`) açılır.
+- **Elenen:** Browser testinde `/readyz` cevabını 503 olarak taklit etmek. Test, sunucu gerçekte 503 dönmese de geçerdi.
+- **Bedeli:** Test projesinde bir container daha; Playwright imajı büyük bir indirme.
+- **Ne olursa değiştiririz:** İkinci sunucu sayısı artmaya başlarsa (her hata durumu için bir tane) durumu sunucunun içinden tetiklemenin bir yolunu ararız.
+- **Koruyan:** `e2e/tests/readiness.spec.ts`. Gerçek bir cevabı geciktirmek ya da isteği kesmek serbest, cevap uydurmak değil.

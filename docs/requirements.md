@@ -75,7 +75,7 @@ CON-3, the name and the limit:
 | TRK-2 | A metrics endpoint exists. | CASE:34 | |
 | TRK-3 | A health check endpoint exists: `/healthz` says the program is alive. | CASE:34 | `backend/internal/web/web_test.go`: `TestHealthzAnswersWithoutTheDatabase` |
 | TRK-4 | `/readyz` says whether the program can reach the database. It answers within 2 seconds, also when the database is stopped or frozen. | CASE:34; Owner | `backend/internal/web/web_test.go`: `TestReadyzSaysReadyWithTheRealDatabase`, `TestReadyzSaysNotReadyWhenTheDatabaseIsStopped`, `TestReadyzAnswersInTimeWhenTheDatabaseFreezesAndRecovers` |
-| TRK-5 | The page asks `/readyz` regularly and never shows "ready" before an answer has arrived. | Owner | |
+| TRK-5 | The page asks `/readyz` regularly and never shows "ready" before an answer has arrived. | Owner | `e2e/tests/readiness.spec.ts`: all three tests; `frontend/src/readiness.test.ts` |
 
 ## AI
 
@@ -106,7 +106,7 @@ CON-3, the name and the limit:
 | SET-9 | `.env`, `.git`, `.claude`, `ai-sessions` and `mockups` never enter a Docker image. | Owner | |
 | TST-1 | `make test` runs and passes on a clean machine that has only Docker: no Go, Node, PHP, Python or Playwright on the host, and no API key. | CASE:53; MAIL:30-32,146-147 | |
 | TST-2 | Tests cover the core flows and the critical scenarios, the reliability rows above included, with both positive and negative cases. | MAIL:143-145 | |
-| TST-3 | `make test` runs the backend, frontend and browser tests. A failing test is never swallowed: it makes `make test` fail. | MAIL:30-32; Owner | |
+| TST-3 | `make test` runs the backend, frontend and browser tests. A failing test is never swallowed: it makes `make test` fail. | MAIL:30-32; Owner | `Makefile`: each group has its own `docker compose run` and a failed one ends `make test` with exit code 1 |
 | TST-4 | A test that needs the database fails when the database cannot be reached. It is never skipped. | Owner | `backend/internal/web/web_test.go`: `realDatabaseURL` fails the test when there is no database |
 | TST-5 | `make test` also starts the `compose.yaml` the evaluator starts, so a broken `compose.yaml` fails the tests. | Owner | `Makefile`: the `start` step of `make test` |
 

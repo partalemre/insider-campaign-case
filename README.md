@@ -40,12 +40,14 @@ Yalnız make ve Docker gerekir; bilgisayarda Go, Node ya da başka bir araç kur
 3. Portun yalnız `127.0.0.1`'e bağlı olduğunu ve sunucunun root olmayan kullanıcıyla çalıştığını kontrol eder.
 4. Backend testlerini gerçek database'e karşı koşar (`gofmt`, `go vet`, `go test -race`).
 5. Frontend'in type kontrolünü ve testlerini koşar (`vue-tsc`, `vitest`).
-6. Açtığı her şeyi kapatır ve siler. Bir adım düşerse `make test` de düşer.
+6. Browser testlerini gerçek bir Chromium ile, açtığı sunucuya karşı koşar (Playwright). "Database'e ulaşılamıyor" durumu için database adresi boş bir yeri gösteren ikinci bir sunucu açar; cevap taklit edilmez.
+7. Açtığı her şeyi kapatır ve siler. Bir adım düşerse `make test` de düşer.
 
 ## Mimari
 
 - `backend/`: Go ile yazılmış sunucu. `cmd/server` programı başlatır, `internal/web` HTTP adreslerini tutar. Aynı program derlenmiş sayfayı da sunar; ayrı bir web sunucusu yoktur.
 - `frontend/`: Vue ve TypeScript ile yazılmış sayfa. `src/readiness.ts` sunucunun cevabını sayfanın gösterdiği duruma çevirir.
+- `e2e/`: browser testleri.
 - `compose.yaml`: iki servis. `db` PostgreSQL 18, `server` uygulamanın kendisi.
 - `compose.test.yaml`: yalnız `make test` kullanır; `compose.yaml`'ın üstüne test servislerini ekler, hiçbir şeyi değiştirmez.
 - `Dockerfile`: tek dosya; uygulamanın ve test gruplarının imajlarını aşama aşama üretir.

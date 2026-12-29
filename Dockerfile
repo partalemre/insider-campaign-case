@@ -27,6 +27,15 @@ CMD ["npm", "test"]
 FROM frontend AS frontend-build
 RUN npm run build
 
+# Browser tests. This image tag and @playwright/test in e2e/package.json must
+# be the same version, or Playwright does not find its browsers.
+FROM mcr.microsoft.com/playwright:v1.66.1-noble AS e2e
+WORKDIR /e2e
+COPY e2e/package.json e2e/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY e2e/ ./
+CMD ["npm", "test"]
+
 # The app: the server program and the built page it serves.
 FROM alpine:3.25.1
 RUN adduser -D -H -u 10001 app

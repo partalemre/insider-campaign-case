@@ -26,6 +26,12 @@ same commit that makes it real.
 - `frontend/`: the page, Vue and TypeScript, built with Vite.
   `src/readiness.ts` turns the answer of `/readyz` into the state the page
   shows; `src/App.vue` keeps asking and shows it. UI text is Turkish.
+- `e2e/`: browser tests (Playwright, Chromium). They run against the `server`
+  of `compose.yaml` and against `server-db-down`, the same image with a
+  database address where nothing listens. Do not fake a server answer in a
+  browser test; delaying or aborting a real request is fine.
+- The Playwright image tag in `Dockerfile` and `@playwright/test` in
+  `e2e/package.json` must be the same version.
 - Versions in `package.json` are exact and `typescript` stays on 6.0: the
   official Vue template pins it and `vue-tsc` is not known to work with 7.
 - `compose.yaml`: `db` (PostgreSQL 18, no password, port not published) and
