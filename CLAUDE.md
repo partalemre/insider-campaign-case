@@ -14,7 +14,8 @@ same commit that makes it real.
   No `.env` file is needed.
 - `make test`: builds the images, starts the stack of `compose.yaml` in a
   separate Compose project on a free port, runs every test group and removes
-  what it started. It needs only make and Docker.
+  what it started. It needs only make, Docker and the standard `sh`, `grep`,
+  `cut` and `cksum`.
 - There is no Go or Node on the host on purpose. Run them through Docker:
   `docker run --rm -v "$PWD/backend":/src -w /src golang:1.27.5 go mod tidy`
   `docker run --rm -v "$PWD/frontend":/src -w /src node:26.15.1-alpine npm install --package-lock-only`
