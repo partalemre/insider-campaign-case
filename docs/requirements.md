@@ -111,7 +111,7 @@ CON-3, the name and the limit:
 | TST-4 | A test that needs the database fails when the database cannot be reached. It is never skipped. | Owner | `backend/internal/web/web_test.go`: `realDatabaseURL` fails the test when there is no database |
 | TST-5 | `make test` also starts the `compose.yaml` the evaluator starts, so a broken `compose.yaml` fails the tests. | Owner | `Makefile`: the `start` step of `make test` |
 | TST-6 | When a step fails, `make test` prints the state and the last log lines of every service before it removes them, so the reason is not lost. | Owner | |
-| TST-7 | `make test` takes at most 5 minutes on its first run on a clean machine; the time is measured in CI. Heavy load tests, if they are added, go to a separate command that CI also runs. | Owner | |
+| TST-7 | `make test` takes at most 5 minutes on its first run on a clean machine; the time is measured in CI. Heavy load tests, if they are added, go to a separate command that CI also runs. | Owner | `.github/workflows/ci.yml`: the `make test` step fails when it took more than 300 seconds |
 
 ## Code
 

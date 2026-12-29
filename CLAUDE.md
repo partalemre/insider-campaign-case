@@ -77,7 +77,8 @@ same commit that makes it real.
   `--mirror`: this folder holds local checkpoint refs that must stay here.
   Any other branch is pushed only when the user asks for it.
 - `make test` takes at most 5 minutes on its first run on a clean machine.
-  The `make test` step of CI is that run: read its time there. Heavy load
+  The `make test` step of CI is that run: it prints its time and fails above
+  300 seconds. Heavy load
   tests, if they come, go to a separate command that CI also runs.
 - Never read or commit `.env`. No keys, passwords or personal data in any
   file: history cannot be cleaned later.

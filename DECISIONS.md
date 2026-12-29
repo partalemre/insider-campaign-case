@@ -211,4 +211,4 @@ Bu ve sonraki dört karar ekranın çizimi üzerinde verildi. Çizim repo'da de�
 - **Neden:** `make test`'in bir bilgisayarda geçmesi yalnız o bilgisayarda çalıştığını gösterir. Mail hem testlerin hem anahtarsız açılışın sorunsuz çalışmasını istiyor; ikisi de temiz bir makinede denenmeli.
 - **Bedeli:** Her koşu bütün imajları baştan indirir ve derler. Makine Linux/amd64'tür; macOS ve Windows denenmiş olmaz. O makinede Go ve Node kuruludur, yani CI "yalnız Docker olan bilgisayar"ı kanıtlamaz; testler yine de container içinde koşar. `actions/checkout` elle güncellenir.
 - **Ne olursa değiştiririz:** `make test` temiz makinede 5 dakikayı geçerse önce nedenine bakarız. Ağır yük denemeleri gelirse ayrı bir komuta alınır, CI ikisini de koşar.
-- **Koruyan:** `.github/workflows/ci.yml`.
+- **Koruyan:** `.github/workflows/ci.yml`. `make test` adımı süresini yazar ve 300 saniyeyi geçerse düşer. İlk koşuda 3 dakika 29 saniye sürdü (Docker 29.4.2, Compose 5.1.3). `/readyz` sınırı bilerek bozulan `ci-red-proof` branch'inde `make test` işi kırmızı oldu, açılış işi yeşil kaldı; o branch merge edilmez.

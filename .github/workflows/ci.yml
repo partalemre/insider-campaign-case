@@ -25,8 +25,15 @@ jobs:
           persist-credentials: false
       - name: Show the Docker and Compose versions
         run: docker version --format 'Docker {{.Server.Version}}' && docker compose version
-      - name: make test
-        run: make test
+      - name: make test, in at most 5 minutes
+        # Measured after the run and not with a step timeout: a timeout would
+        # stop make test before it prints what failed and cleans up.
+        run: |
+          start=$(date +%s)
+          make test
+          took=$(( $(date +%s) - start ))
+          echo "make test took ${took} seconds on this clean machine; the limit is 300"
+          test "$took" -le 300
 
   start:
     name: docker compose up without .env
