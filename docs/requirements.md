@@ -99,7 +99,7 @@ CON-3, the name and the limit:
 | SET-2 | The key is read from `ANTHROPIC_API_KEY`, and the repository has a `.env.example`. | CASE:42 | |
 | SET-3 | Following the README steps installs the app with no extra intervention. | MAIL:148-149 | |
 | SET-4 | The app can be opened only from the machine it runs on. The database port is not published at all. | Owner | `Makefile`: the `local-only-port` and `db-port-closed` checks of `make test` |
-| SET-5 | The page is served on port 8080 by default and the port can be changed by a setting. | Owner | |
+| SET-5 | The page is served on port 8080 by default and the port can be changed by a setting. | Owner | `.github/workflows/ci.yml`: the `start` job asks port 8080 with no setting; `Makefile`: `make test` runs with `APP_PORT=0` |
 | SET-6 | Two copies of the repository side by side run without touching each other's database, and both can run `make test` at the same time. | Owner | |
 | SET-7 | A service that crashes comes back by itself. | Owner | |
 | SET-8 | The app container runs as a non-root user. | Owner | `Makefile`: the `non-root-user` check of `make test` |
@@ -111,6 +111,7 @@ CON-3, the name and the limit:
 | TST-4 | A test that needs the database fails when the database cannot be reached. It is never skipped. | Owner | `backend/internal/web/web_test.go`: `realDatabaseURL` fails the test when there is no database |
 | TST-5 | `make test` also starts the `compose.yaml` the evaluator starts, so a broken `compose.yaml` fails the tests. | Owner | `Makefile`: the `start` step of `make test` |
 | TST-6 | When a step fails, `make test` prints the state and the last log lines of every service before it removes them, so the reason is not lost. | Owner | |
+| TST-7 | `make test` takes at most 5 minutes on its first run on a clean machine; the time is measured in CI. Heavy load tests, if they are added, go to a separate command that CI also runs. | Owner | |
 
 ## Code
 
@@ -149,7 +150,7 @@ The sources call these optional (CASE:59-60, MAIL:205-206) and say extras earn n
 
 | ID | Requirement | Source | Verified by |
 |---|---|---|---|
-| BON-1 | A CI pipeline runs the tests on a clean machine on every push. | CASE:60; Owner | |
+| BON-1 | A CI pipeline runs on every push to every branch, on a clean machine, as two separate jobs: `make test`, and `docker compose up` with no `.env` and no key. It uses no secret and can only read the repository. | CASE:60; Owner | `.github/workflows/ci.yml`: the `test` and `start` jobs |
 | BON-2 | Scheduled sending. | CASE:60; Owner | |
 | BON-3 | Content in the recipient's language. | CASE:60; Owner | |
 | BON-4 | A/B variants. | CASE:60; Owner | |

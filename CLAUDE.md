@@ -17,6 +17,9 @@ same commit that makes it real.
   what it started. It needs only make, Docker and the standard `sh`, `grep`,
   `cut` and `cksum`. When a step fails it prints each service's state and
   last log lines before removing them.
+- CI (`.github/workflows/ci.yml`) runs on every push to every branch, as two
+  separate jobs on a clean machine: `make test`, and `docker compose up` with
+  no `.env`. No secrets, a read-only token, no cache. `gh run list` shows the runs.
 - There is no Go or Node on the host on purpose. Run them through Docker:
   `docker run --rm -v "$PWD/backend":/src -w /src golang:1.27.5 go mod tidy`
   `docker run --rm -v "$PWD/frontend":/src -w /src node:26.15.1-alpine npm install --package-lock-only`
@@ -45,6 +48,7 @@ same commit that makes it real.
 - `compose.test.yaml`: used only by `make test`. It adds test services on top
   of `compose.yaml` and changes nothing in it.
 - `Dockerfile`: one file with a stage per image; the last stage is the app.
+- `.github/workflows/ci.yml`: the two CI jobs. Actions are pinned to a commit.
 - `.gitattributes`: text files are checked out with LF on every machine.
   Nothing under `ai-sessions/` is converted.
 - `Makefile`: `make test`. To add a test group, add its service to
@@ -72,6 +76,9 @@ same commit that makes it real.
   Push only the branch you name (`git push origin main`), never `--all` or
   `--mirror`: this folder holds local checkpoint refs that must stay here.
   Any other branch is pushed only when the user asks for it.
+- `make test` takes at most 5 minutes on its first run on a clean machine.
+  The `make test` step of CI is that run: read its time there. Heavy load
+  tests, if they come, go to a separate command that CI also runs.
 - Never read or commit `.env`. No keys, passwords or personal data in any
   file: history cannot be cleaned later.
 - Check versions and library APIs in current official docs, not from memory.

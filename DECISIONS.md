@@ -200,3 +200,15 @@ Bu ve sonraki dört karar ekranın çizimi üzerinde verildi. Çizim repo'da de�
 - **Bedeli:** Ölçülebilen yedi kuralın her biri bir browser testi ister. Son iki kuralı test koruyamaz; ekran her değiştiğinde okuyarak bakmak gerekir.
 - **Ne olursa değiştiririz:** Bir kural gerçek kullanımda pazarlamacıyı yavaşlatıyorsa.
 - **Koruyan:** Henüz yok. Ölçülebilen yedi kuralın testi ekranla birlikte yazılır ve burada adıyla anılır. Okuyarak bakılan iki kural testsiz kalır.
+
+## 18. CI: her push'ta iki ayrı iş, cache yok
+
+- **Seçilen:** GitHub Actions. Her branch'e yapılan her push'ta iki ayrı iş temiz bir makinede koşar: `make test` ve `.env` olmadan `docker compose up`. Secret kullanılmaz; işlerin repo'ya yalnız okuma izni vardır. Cache yoktur. `actions/checkout` sürüm adıyla değil commit'iyle sabitlenir.
+- **Elenen:**
+  - Tek iş. `make test` de `compose.yaml`'ı açıyor, ama kendi proje adıyla, rastgele bir portta ve test dosyasıyla birlikte. README'deki komutun kendisini, 8080 portunu ve `.env`'siz açılışı denemiyor. Tek işte biri düşünce öbürünün sonucu da görünmezdi.
+  - Docker cache'i. Koşuyu hızlandırır ama süreyi yanlış gösterir: repo'yu ilk kez indiren kişinin bilgisayarında cache yoktur.
+  - Yalnız `main`'de koşmak. Bozuk bir değişiklik merge edilmeden görülmezdi.
+- **Neden:** `make test`'in bir bilgisayarda geçmesi yalnız o bilgisayarda çalıştığını gösterir. Mail hem testlerin hem anahtarsız açılışın sorunsuz çalışmasını istiyor; ikisi de temiz bir makinede denenmeli.
+- **Bedeli:** Her koşu bütün imajları baştan indirir ve derler. Makine Linux/amd64'tür; macOS ve Windows denenmiş olmaz. O makinede Go ve Node kuruludur, yani CI "yalnız Docker olan bilgisayar"ı kanıtlamaz; testler yine de container içinde koşar. `actions/checkout` elle güncellenir.
+- **Ne olursa değiştiririz:** `make test` temiz makinede 5 dakikayı geçerse önce nedenine bakarız. Ağır yük denemeleri gelirse ayrı bir komuta alınır, CI ikisini de koşar.
+- **Koruyan:** `.github/workflows/ci.yml`.

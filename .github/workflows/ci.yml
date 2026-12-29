@@ -1,0 +1,52 @@
+# Runs on every push to every branch, each time on a fresh GitHub machine.
+#
+# Two separate jobs, because the brief asks for both: the tests pass, and the
+# app starts with one command and without a key. One can fail without hiding
+# the other.
+#
+# No secret is used and the token can only read the repository. Nothing is
+# cached on purpose: every run is a first run on a clean machine, and the time
+# of `make test` here is the time an evaluator waits.
+name: CI
+
+on: push
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: make test
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Show the Docker and Compose versions
+        run: docker version --format 'Docker {{.Server.Version}}' && docker compose version
+      - name: make test
+        run: make test
+
+  start:
+    name: docker compose up without .env
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: There is no .env file and no key
+        run: test ! -e .env && test -z "${ANTHROPIC_API_KEY:-}"
+      - name: Start with the one command of the README
+        # --detach --wait: the same `docker compose up`, but it returns when
+        # every service is healthy and fails if one is not.
+        run: docker compose up --detach --wait
+      - name: The server reaches the database and serves the page on port 8080
+        run: |
+          curl --fail --silent --show-error http://localhost:8080/healthz
+          curl --fail --silent --show-error http://localhost:8080/readyz
+          curl --fail --silent --show-error http://localhost:8080/ | grep --quiet '<div id="app">'
+      - name: Show the state and the last log lines if something failed
+        if: failure()
+        run: docker compose ps --all && docker compose logs --tail 50

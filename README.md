@@ -43,6 +43,15 @@ Yalnız make ve Docker gerekir; bilgisayarda Go, Node ya da başka bir araç kur
 6. Browser testlerini gerçek bir Chromium ile, açtığı sunucuya karşı koşar (Playwright). "Database'e ulaşılamıyor" durumu için database adresi boş bir yeri gösteren ikinci bir sunucu açar; cevap taklit edilmez.
 7. Açtığı her şeyi kapatır ve siler. Bir adım düşerse `make test` de düşer; silmeden önce her servisin durumunu ve son 20 log satırını yazar, böylece neden düştüğü kaybolmaz.
 
+## CI
+
+Her branch'e yapılan her push'ta GitHub Actions iki ayrı iş koşar (`.github/workflows/ci.yml`), her seferinde temiz bir makinede:
+
+- **`make test`**: yukarıdaki adımların tamamı.
+- **`.env` olmadan `docker compose up`**: `.env` dosyası ve API key yokken uygulamayı açar, servisler sağlıklı olana kadar bekler, sonra 8080 portundan `/healthz`, `/readyz` ve sayfayı ister.
+
+İki iş birbirine bağlı değildir; biri düşse de öbürü koşar. Hiçbir secret kullanılmaz ve işlerin repo'ya yalnız okuma izni vardır. Bilerek cache kullanılmaz: her koşu temiz makinedeki ilk koşudur ve `make test`'in oradaki süresi, repo'yu ilk kez indiren birinin bekleyeceği süredir. Bu süre 5 dakikayı geçmemeli.
+
 ## Mimari
 
 - `backend/`: Go ile yazılmış sunucu. `cmd/server` programı başlatır, `internal/web` HTTP adreslerini tutar. Aynı program derlenmiş sayfayı da sunar; ayrı bir web sunucusu yoktur.
@@ -50,6 +59,7 @@ Yalnız make ve Docker gerekir; bilgisayarda Go, Node ya da başka bir araç kur
 - `e2e/`: browser testleri.
 - `compose.yaml`: iki servis. `db` PostgreSQL 18, `server` uygulamanın kendisi.
 - `compose.test.yaml`: yalnız `make test` kullanır; `compose.yaml`'ın üstüne test servislerini ekler, hiçbir şeyi değiştirmez.
+- `.github/workflows/ci.yml`: CI'ın iki işi.
 - `Dockerfile`: tek dosya; uygulamanın ve test gruplarının imajlarını aşama aşama üretir.
 - `.gitattributes`: metin dosyaları her bilgisayara aynı satır sonuyla (LF) iner; Windows'ta indirilen kopyada da script'ler container içinde çalışır. `ai-sessions/` altındaki dosyalara dokunulmaz.
 
