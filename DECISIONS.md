@@ -42,3 +42,21 @@ Bir kuralı type ya da test ile koruyabiliyorsak yalnız buraya yazıp bırakmı
   - Kitledeki en uzun adı saymak (Claude'un önerisiydi). Tek bir bozuk kayıt, örneğin ad alanına yapışmış uzun bir metin, herkesin mesajını kısaltır ya da kampanyanın onayını kilitler.
 - **Bedeli:** Kısa adlarda birkaç karakter boşa gider.
 - **Ne olursa değiştiririz:** Gerçek veride adların çoğu 18 karakteri aşıyorsa sayıyı büyütürüz.
+
+## 5. PostgreSQL 18, 19 değil
+
+- **Seçilen:** PostgreSQL 18.7.
+- **Elenen:** 19.0. 19 Kasım 2026'da çıktı ve serinin ilk sürümü.
+- **Neden:** 19'a özgü hiçbir şeye ihtiyacımız yok. İlk sürüm yerine düzeltmeleri birikmiş olanı aldık.
+- **Bedeli:** 19'un yeniliklerini kullanmıyoruz.
+- **Ne olursa değiştiririz:** 19'a özgü bir özellik gerekirse.
+
+## 6. Database şifresiz çalışır
+
+- **Seçilen:** `POSTGRES_HOST_AUTH_METHOD: trust`. Hiçbir dosyada şifre yok.
+- **Elenen:**
+  - `compose.yaml`'a sabit bir şifre yazmak. "Dosyalarda şifre olmaz" kuralını bozar ve public history'de kalır.
+  - Şifreyi `.env`'den almak. Uygulama `.env` olmadan açılmalı (`case/MAIL.md:27-29`).
+- **Neden:** Database portu dışarı açılmıyor. Ona yalnız aynı Compose projesinin container'ları ulaşabiliyor.
+- **Bedeli:** O ağdaki her container database'e şifresiz bağlanır. Gerçek bir ortamda kabul edilmez.
+- **Ne olursa değiştiririz:** Database portu dışarı açılırsa ya da uygulama bu bilgisayarın dışında çalışacaksa.

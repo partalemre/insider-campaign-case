@@ -1,0 +1,22 @@
+services:
+  db:
+    image: postgres:18.7-alpine
+    environment:
+      POSTGRES_DB: campaign
+      # No password: the database port is never published, so only containers
+      # of this Compose project can reach it. See DECISIONS.md.
+      POSTGRES_HOST_AUTH_METHOD: trust
+    volumes:
+      # PostgreSQL 18 images keep their data under /var/lib/postgresql.
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      # Over TCP on purpose: during first start the image runs a temporary
+      # server that listens only on a local socket and is not ready for clients.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "campaign"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    restart: unless-stopped
+
+volumes:
+  db-data:
