@@ -1,0 +1,44 @@
+# Kararlar
+
+## Kararlar çelişince bakılan üç ilke
+
+1. Emin değilsek göndermeyelim, soralım.
+2. Ekran bilmediğini biliyormuş gibi göstermesin.
+3. İki yol aynı işi görüyorsa basit olanı seçelim.
+
+Her kararda dört şey yazar: seçilen, elenen, bedeli ve ne olursa değiştireceğimiz.
+
+Bir kuralı type ya da test ile koruyabiliyorsak yalnız buraya yazıp bırakmıyoruz. Kuralı koruyan test ya da type, kararın altında adıyla anılır.
+
+## 1. Backend dili: Go
+
+- **Seçilen:** Go.
+- **Elenen:** PHP.
+- **Neden:** Gönderici sürekli açık duracak ve metin canlı akacak. Go bunları ek parça istemeden yapıyor.
+- **Bedeli:** PHP framework'lerinin hazır getirdiği parçalar (istek doğrulama, database katmanı) yok; gerekeni küçük tutup kendimiz yazıyoruz.
+- **Ne olursa değiştiririz:** Case yalnız Go ya da PHP'ye izin veriyor. Gönderici ayrı bir servise taşınır ve geri kalan yalnız istek-cevap işine dönerse PHP yeniden düşünülür.
+
+## 2. Kuyruk: PostgreSQL'de bir tablo
+
+- **Seçilen:** Kuyruk, uygulamanın kendi PostgreSQL database'inde bir tablo.
+- **Elenen:** Redis ya da RabbitMQ gibi ayrı bir kuyruk programı.
+- **Neden:** Onay ile sıraya yazma birlikte olsun. Program arada çökerse biri yazılıp öbürü eksik kalmasın.
+- **Bedeli:** Worker'lar tabloyu yoklayarak iş alır. Çok yüksek hacimde ayrı bir kuyruk programı kadar hızlı olmaz.
+- **Ne olursa değiştiririz:** Ölçtüğümüzde kanal başına saniyede 100 mesajı taşıyamazsa.
+
+## 3. Frontend: Vue ve TypeScript
+
+- **Seçilen:** Vue ve TypeScript.
+- **Elenen:** Başka bir framework (mail seçimi serbest bırakıyor, `case/MAIL.md:22-23`) ve düz JavaScript.
+- **Neden:** Case Vue istiyor (`case/CASE.md:48`). TypeScript de yanlış türde veriyi çalıştırmadan yakalıyor.
+- **Bedeli:** Bir derleme adımı ve type kontrolü için ek araç.
+- **Ne olursa değiştiririz:** Değiştirmeyi öngörmüyoruz; Vue iki metni de karşılayan tek seçenek.
+
+## 4. 160 karakter sınırı müşterinin aldığı son metni sayar, ada sabit 18 karakter ayrılır
+
+- **Seçilen:** Sınır, adı yerine konmuş son metne uygulanır. Ad için sabit 18 karakter ayrılır. Ayrıntısı `docs/requirements.md`'de `CON-3` altında.
+- **Elenen:**
+  - Şablonu saymak. Uzun adlı alıcıda sınır gerçekte aşılır.
+  - Kitledeki en uzun adı saymak (Claude'un önerisiydi). Tek bir bozuk kayıt, örneğin ad alanına yapışmış uzun bir metin, herkesin mesajını kısaltır ya da kampanyanın onayını kilitler.
+- **Bedeli:** Kısa adlarda birkaç karakter boşa gider.
+- **Ne olursa değiştiririz:** Gerçek veride adların çoğu 18 karakteri aşıyorsa sayıyı büyütürüz.

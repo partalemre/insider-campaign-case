@@ -13,6 +13,9 @@ file in the same commit that makes them real.
 - `docs/requirements.md` lists every requirement with its source line. Where
   the two sources differ, the stricter one applies.
 - Before building something, find its row. No row means out of scope: ask.
+- `DECISIONS.md` (in Turkish) opens with the three principles that settle a
+  conflict between decisions. Every decision there names what was chosen,
+  what was rejected, its cost and what would change it.
 
 ## Rules
 - History is part of the delivery. No amend, rebase, squash, reset to an older
@@ -31,3 +34,5 @@ file in the same commit that makes them real.
 - If a change makes a line in this file, the README or DECISIONS.md wrong,
   fix that line in the same commit.
 - Prefer less code. Of two ways that do the same job, take the simpler.
+- A rule that a type or a test can enforce is enforced there, not only
+  written in a document.
