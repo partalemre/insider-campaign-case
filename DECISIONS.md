@@ -120,39 +120,53 @@ Bir kuralı type ya da test ile koruyabiliyorsak yalnız buraya yazıp bırakmı
 - **Ne olursa değiştiririz:** İkinci sunucu sayısı artmaya başlarsa (her hata durumu için bir tane) durumu sunucunun içinden tetiklemenin bir yolunu ararız.
 - **Koruyan:** `e2e/tests/readiness.spec.ts`. Gerçek bir cevabı geciktirmek ya da isteği kesmek serbest, cevap uydurmak değil.
 
-## 13. Ekran düzeni: istek solda hep durur, o an gereken şey tek koyu kutuda
+## 13. Ekran düzeni: istek solda hep durur, o an gereken şey tek koyu kutuda, kime ile ne yan yana
 
-Bu ve sonraki dört karar ekranın çizimi üzerinde verildi. Çizim repo'da değil; ekran henüz yazılmadı. Kararlar ekran yazılırken uygulanacak.
+Bu ve sonraki dört karar ekranın çizimi üzerinde verildi. Çizim repo'da değil; ekran henüz yazılmadı. Kararlar ekran yazılırken uygulanacak. Buradaki sayılar çizimde, Chromium'da ölçüldü.
 
-- **Seçilen:** İki sütun. Solda pazarlamacının isteği hep görünür. Altında tek bir koyu kutu, o an yapılacak ya da bilinecek şeyi söyler: soru varsa soru, onay beklerken kaç kişiye ne gideceği ve onay düğmesi, gönderirken durum. En altta dört adımın durumu. Sağda bölümler hep aynı sırada durur: önce kime, sonra ne. Gönderim başlayınca durum tablosu bunların üstüne gelir.
+- **Seçilen:**
+  - Solda pazarlamacının isteği hep görünür. Altında tek bir koyu kutu, o an yapılacak ya da bilinecek şeyi söyler: soru varsa soru, onay beklerken kaç kişiye ne gideceği ve onay düğmesi, gönderirken durum. En altta dört adımın durumu.
+  - Sağda bölümler hep aynı sırada durur: önce kime, sonra ne. 1240 piksel ve daha geniş ekranda bu ikisi yan yana iki sütundur. Boş ekranda aynı iki sütunda örnek ile önceki kampanyalar durur. Gönderim başlayınca durum tablosu birinci sütunda kuralların üstüne gelir, mesajlar ikinci sütunda kalır.
+  - Bir sütun en çok 520 piksel genişler, satırlar okunur uzunlukta kalır. Sol bölme ekranla birlikte 400 pikselden 600 piksele büyür. 1920 pikselden geniş ekranda sayfa büyümez, ortalanır.
+  - 1240 pikselden dar ekranda sağ taraf tek sütuna döner; sıra yine önce kime, sonra ne. 860 pikselden dar ekranda bütün sayfa tek sütundur.
 - **Elenen:**
   - Her şeyin tek sütunda aktığı düzen. Onaylarken istek ekranın çok yukarısında kalıyordu.
   - Bölümlerin duruma göre yer değiştirmesi. Bir ara denendi; ekran her adımda başka göründü.
-- **Neden:** Pazarlamacı onaylamadan önce sistemin onu doğru anladığını tek bakışta görmeli. Onaylarken ne istediğini ve hangi adımda olduğunu aynı anda görmeli.
-- **Bedeli:** Dar ekranda tek sütuna düşer ve istek sabit durmaz. Geniş ekranda onay beklerken e-posta, yazılırken de akan metin ilk ekranın altında kalabilir; kaydırmak gerekir.
+  - Geniş ekranda sağ tarafın tek sütun kalması. İçerik 1248. pikselde bitiyordu: 1512 genişlikte 264, 1920'de 672 piksel boş kalıyor, sayfa yarım görünüyordu. Onay beklerken e-posta da ilk ekranın altındaydı.
+  - Boşluğu yazıyı uzatarak ya da süsle doldurmak.
+- **Neden:** Pazarlamacı onaylamadan önce sistemin onu doğru anladığını tek bakışta görmeli. Kime ile ne yan yana durunca kuralı ve ondan çıkan mesajı birlikte görür; okumadan onaylama sorunu da küçülür.
+- **Bedeli:**
+  - Onay beklerken SMS'in tamamı ile e-postanın konusu ve ilk satırı, bakılan dört pencerede (1280×690, 1440×790, 1512×870, 1920×970) kaydırmadan görünür. E-postanın ilk paragrafı 1280×690'da ilk ekranın altında kalır. 1240 pikselden dar ekranda e-postanın tamamı ilk ekranın altındadır.
+  - Kısa pencerede sol bölme kendi içinde kayar. Dört adımın listesi yalnız 1920×970'te her ekranda sığar; öbür üç pencerede en az bir ekranda ilk ekranın altında kalır. Gönderim kutusunun son satırı 1280×690'da sığmaz. Onay düğmesi dört pencerede de görünür.
+  - 860 pikselden dar ekranda istek sabit durmaz.
 - **Ne olursa değiştiririz:** Mesajlar okunmadan onaylanıyorsa onay kutusunu geniş ekranda da mesajların altına alırız. Telefonda zaten öyle: onay kutusu mesajlardan sonra gelir. Uygulamada bu yalnız görünüşte değil sayfanın sırasında da böyle olmalı; yoksa klavyeyle gezen biri düğmeye mesajlardan önce ulaşır.
+- **Koruyan:** Henüz yok. Ölçülebilen iki şey ekranla birlikte browser testi olur: hiçbir genişlikte yana taşma olmaması ve onay beklerken 1280×690 pencerede SMS ile e-posta konusunun ilk ekranda durması.
 
 ## 14. Söz ile kural arasındaki bağ ekranda görünür
 
-- **Seçilen:** İstekte anlaşılan her sözün altı çizili ve numarası var. Sağda aynı numara ve aynı çizgiyle o sözden çıkan kural durur. Üç çizgi var: düz yeşil kitleyi belirleyen söz, düz gri mesajı biçimlendiren söz, dalgalı turuncu sorulan söz. Fareyle ya da Tab ile bir söze gelince söz ve kuralı birlikte renklenir.
+- **Seçilen:**
+  - İstekte anlaşılan her sözün altı çizili ve numarası var. Sağda aynı numara ve aynı çizgiyle o sözden çıkan satır durur.
+  - Üç çizgi var: düz yeşil kitleyi belirleyen söz, noktalı gri mesajı biçimlendiren söz, dalgalı turuncu sorulan söz.
+  - Fareyle ya da Tab ile bir söze gelince söz ve satırı birlikte dolar. Kitle sözü de mesaj sözü de aynı yeşille dolar; ikisinin farkı dolguda değil, alttaki çizgide kalır. Sorulan söz turuncuyla dolar, çünkü henüz bir kurala bağlı değil. Dolan sözün numarası metin rengine döner.
 - **Elenen:**
   - Kuralı yalnız sağda bir liste olarak göstermek. Hangi sözün nasıl okunduğu görünmez; biçimi doğru ama anlamı yanlış bir kural gözden kaçar.
-  - İki tarafta aynı dolgu rengi. Sol zemin renkli olduğu için dolgunun zemine oranı solda 1,10, sağda 1,21 çıktı ve soldaki söz neredeyse hiç değişmedi.
-- **Neden:** Pazarlamacı onaylamadan önce sistemin onu doğru anladığını tek bakışta görmeli.
-- **Bedeli:** Sistem her kural için hangi sözden çıktığını da söylemek zorunda. Bu, Claude'un çıktısına bir alan ve backend'e bir doğrulama daha ekler.
+  - İki tarafta aynı dolgu rengi. Sol zemin renkli olduğu için ilk çizimde dolgunun zemine oranı solda 1,10, sağda 1,21 ölçüldü ve soldaki söz neredeyse hiç değişmedi.
+  - Mesaj sözlerine gri dolgu. Zemine oranı yeşilinkiyle aynıydı (1,25), ama göze vurgulanmış değil, pasif ya da kapalı gibi geldi.
+- **Neden:** Pazarlamacı onaylamadan önce sistemin onu doğru anladığını tek bakışta görmeli. Dolgu iki bölümde de aynı şeyi söylüyor: bu söz bu satıra bağlı.
+- **Bedeli:** Sistem her kural için hangi sözden çıktığını da söylemek zorunda. Bu, Claude'un çıktısına bir alan ve backend'e bir doğrulama daha ekler. Dolgu sözün türünü söylemez; türü çizgi ve bölümün başlığı söyler.
 - **Ne olursa değiştiririz:** Bir kural birden çok sözden çıkıyorsa ya da hiçbir söze bağlanamıyorsa gösterimi yeniden düşünürüz.
-- **Koruyan:** Henüz yok. Çizimde tarayıcıda ölçüldü: dolgunun zemine oranı fareyle ve Tab ile solda 1,25, sağda 1,24. Ekran yazılınca bu ölçüm bir browser testi olacak.
+- **Koruyan:** Henüz yok. Çizimde tarayıcıda ölçüldü: dolgunun zemine oranı fareyle ve Tab ile, kitle sözünde de mesaj sözünde de solda 1,25, sağda 1,24. Dolgunun üstünde numaranın kontrastı en az 11,4, çizginin en az 3,8. Ekranla birlikte browser testi olacak kısmı: bir söze gelince sözün ve satırının birlikte dolması, kitle sözü ile mesaj sözünde dolgunun aynı olması.
 
 ## 15. Renkler
 
-- **Seçilen:** Sağ taraf beyaz (`#FFFFFF`), sol zemin açık gri-yeşil (`#E7EEEA`), metin koyu çam (`#10201C`), ikincil metin `#44534C`. Bağ rengi yeşil (`#08705F`), mesaj sözlerinin çizgisi gri (`#5C6B64`), soru turuncu (`#A5410B`). Yeşil yalnız söz ile kural arasındaki bağda, turuncu yalnız sorulan sözde kullanılır; düğmeler, linkler, klavye odağı ve gönderilemeyen mesaj uyarısı metin rengindedir.
+- **Seçilen:** Sağ taraf beyaz (`#FFFFFF`), sol zemin açık gri-yeşil (`#E7EEEA`), metin koyu çam (`#10201C`), ikincil metin `#44534C`. Bağ rengi yeşil (`#08705F`, düz çizgi), mesaj sözlerinin çizgisi gri (`#5C6B64`, noktalı), soru turuncu (`#A5410B`, dalgalı). Üzerine gelinen sözün dolgusu açık yeşil: solda `#9CE2D4`, sağda `#C6EFE6`. Yeşil yalnız söz ile kural arasındaki bağda, turuncu yalnız sorulan sözde kullanılır. Düğmeler, linkler, klavye odağı ve gönderilemeyen mesaj uyarısı renk taşımaz: açık zeminde metin rengindedir, koyu kutuda beyazdır.
 - **Elenen:**
   - Mavi alt çizgi. Altı çizili mavi yazı link sanılır; ilk çizimde öyleydi.
   - Hazır bir paletin grisi (`#F3F4F6`). Ürüne ait bir seçim değildi.
   - Krem zemin ile kiremit vurgu, koyu zemin ile neon vurgu gibi çok görülen kalıplar.
   - Gradient, gölge, süs ikonları.
-- **Neden:** Yeşil "eşleşti" diye okunur; kırmızı gibi hata ya da mavi gibi link anlamı taşımaz. Turuncu yeşilin karşıtıdır, "henüz eşleşmedi"yi hata demeden ayırır. Zemin aynı renk ailesinden, böylece ekranda tek bir canlı renk kalır.
-- **Bedeli:** Yeşil ile griyi ayıramayan biri için renk yetmez. Bu yüzden anlam yalnız renkte durmaz: numara, çizginin biçimi ve soru işareti de aynı şeyi söyler.
+- **Neden:** Yeşil "eşleşti" diye okunur; kırmızı gibi hata ya da mavi gibi link anlamı taşımaz. Turuncu yeşilin karşıtıdır, "henüz eşleşmedi"yi hata demeden ayırır. Zemin yeşille aynı renk ailesinden; böylece ekranda yalnız iki canlı renk kalır ve ikisinin de tek anlamı vardır: yeşil bağ, turuncu soru.
+- **Bedeli:** Yeşil ile griyi ayıramayan biri için renk yetmez. Bu yüzden anlam yalnız renkte durmaz: üç çizginin biçimi de ayrıdır (düz, noktalı, dalgalı) ve sorulan sözde numara yerine soru işareti vardır.
 - **Ne olursa değiştiririz:** Ürüne ait marka renkleri verilirse.
 - **Koruyan:** Henüz yok. Hesaplanan kontrastlar: metin beyazda 16,9, ikincil metin sol zeminde 6,9, bağ rengi sol zeminde 5,1.
 
@@ -170,17 +184,19 @@ Bu ve sonraki dört karar ekranın çizimi üzerinde verildi. Çizim repo'da de�
 
 ## 17. Ekranın uyduğu kurallar
 
-- **Seçilen:**
-  - Soruda cevap baştan seçili gelmez; cevap verilmeden ilerlenmez (ilke 1).
-  - Ekran "ulaştı" demez. "Gönderildi" der ve ne demek olduğunu yazar: gönderim servisi mesajı kabul etti. "Sonucu bilinmiyor" ayrı bir durumdur (ilke 2).
-  - Gönderim tablosunda durumlar satır, SMS ve e-posta sütundur. Her kişi tek bir satırdadır; sütunun toplamı not gerektirmeden tutar.
+- **Seçilen, ölçülebilenler:**
+  - Soruda cevap baştan seçili gelmez; cevap verilmeden düğme çalışmaz (ilke 1).
+  - Durum adları sabit bir listedir: "Gönderildi", "Sırada", "Yeniden denenecek", "Sonucu bilinmiyor", "Gönderilemedi", "İzni geri çekildi, gönderilmedi". "Ulaştı" diye bir durum yoktur; ekran "Gönderildi"nin ne demek olduğunu yazar: gönderim servisi mesajı kabul etti (ilke 2).
+  - Gönderim tablosunda durumlar satır, SMS ve e-posta sütundur. Her kişi tek bir satırdadır; her sütunun satırları toplamına eşittir.
   - Metinleri kimin yazdığı her ekranda görünür. API key yokken "Claude bağlı değil" yazar (ilke 2).
   - Kurala uyan kişi sayısı ile mesaj alacak kişi sayısı ayrı yazılır.
   - Karakter sayacı, ada ayrılan 18 karakteri söyler.
+  - "provider", "email" ve "şablon" sözleri ekranda geçmez.
+- **Seçilen, okuyarak bakılanlar:**
   - Ekrandaki hiçbir cümle, yanında duran sayıyla ya da başka bir cümleyle çelişmez.
   - Ekran pazarlamacının diliyle konuşur: "gönderim servisi", "e-posta", "Ad yerini göster", "Kitleyi ve mesajları hazırla".
-- **Elenen:** Önceden seçili cevap; "ulaştı"; "provider", "email", "şablon" gibi sistemin kendi sözleri; toplamı ancak dipnotla tutan tablo.
+- **Elenen:** Önceden seçili cevap; "ulaştı"; sistemin kendi sözleri; toplamı ancak dipnotla tutan tablo.
 - **Neden:** İlk üç ilkenin ekrandaki karşılığı. Çizim iki ayrı incelemeden geçti ve bu kuralların her biri orada bulunan somut bir hatadan çıktı.
-- **Bedeli:** Her kural kendi browser testini ister.
+- **Bedeli:** Ölçülebilen yedi kuralın her biri bir browser testi ister. Son iki kuralı test koruyamaz; ekran her değiştiğinde okuyarak bakmak gerekir.
 - **Ne olursa değiştiririz:** Bir kural gerçek kullanımda pazarlamacıyı yavaşlatıyorsa.
-- **Koruyan:** Henüz yok; ekran yazılırken her kural bir browser testine bağlanacak.
+- **Koruyan:** Henüz yok. Ölçülebilen yedi kuralın testi ekranla birlikte yazılır ve burada adıyla anılır. Okuyarak bakılan iki kural testsiz kalır.
