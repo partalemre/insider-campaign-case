@@ -93,8 +93,8 @@ CON-3, the name and the limit:
 
 | ID | Requirement | Source | Verified by |
 |---|---|---|---|
-| STK-1 | Backend is Go or PHP. | CASE:4,48; MAIL:22 | |
-| STK-2 | Frontend is Vue.js. Conflict: MAIL:22-23 leaves the frontend framework open. Resolution: Vue satisfies both. | CASE:4,48; MAIL:22-23 | |
+| STK-1 | Backend is Go or PHP. | CASE:4,48; MAIL:22 | `backend/go.mod` |
+| STK-2 | Frontend is Vue.js. Conflict: MAIL:22-23 leaves the frontend framework open. Resolution: Vue satisfies both. | CASE:4,48; MAIL:22-23 | `frontend/package.json` |
 | SET-1 | `docker compose up` starts everything with one command, seed data and mock provider included, with no `.env` file. Conflict: CASE:42 reads the key from `.env`. Resolution: `.env` is optional. | CASE:42,52; MAIL:27-29,282-283 | |
 | SET-2 | The key is read from `ANTHROPIC_API_KEY`, and the repository has a `.env.example`. | CASE:42 | |
 | SET-3 | Following the README steps installs the app with no extra intervention. | MAIL:148-149 | |

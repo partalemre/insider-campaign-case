@@ -11,3 +11,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+
+  frontend-test:
+    build:
+      context: .
+      target: frontend-test

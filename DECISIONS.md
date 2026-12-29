@@ -88,3 +88,23 @@ Bir kuralı type ya da test ile koruyabiliyorsak yalnız buraya yazıp bırakmı
 - **Neden:** Go'nun kendi router'ı metot ve yol eşleştiriyor; şu an bundan fazlasına ihtiyaç yok.
 - **Bedeli:** Ortak işleri (istek gövdesi okuma, hata cevabı) kendimiz yazacağız.
 - **Ne olursa değiştiririz:** Bu ortak işler birkaç adreste tekrar etmeye başlarsa.
+
+## 10. Sayfayı da Go programı sunar
+
+- **Seçilen:** Tek program hem API'ye cevap verir hem derlenmiş Vue dosyalarını sunar. Tek imaj, tek port.
+- **Elenen:**
+  - Frontend için ayrı bir web sunucusu container'ı. Üçüncü bir parça, ikinci bir port ve iki adres arasında izin ayarı (CORS) getirir.
+  - Vue dosyalarını Go programının içine gömmek. `go test`, frontend derlenmeden çalışmaz olurdu.
+- **Bedeli:** Sayfadaki her değişiklik sunucu imajını yeniden derletir.
+- **Ne olursa değiştiririz:** Sayfa ile API ayrı ayrı yayına alınmak istenirse.
+- **Koruyan:** `TestServesTheBuiltPage`.
+
+## 11. TypeScript 6.0, 7 değil; bileşen testi kütüphanesi yok
+
+- **Seçilen:** TypeScript 6.0.3. Sayfanın mantığı düz bir fonksiyonda (`frontend/src/readiness.ts`) durur ve Vitest ile test edilir; ekranın kendisini browser testleri ölçer.
+- **Elenen:**
+  - TypeScript 7.1.2 (npm'de "latest"). Vue'nun resmî şablonu `~6.0.0` sabitliyor; type kontrolünü yapan `vue-tsc`'nin 7 ile çalıştığını gösteren bir kaynak bulamadık.
+  - `@vue/test-utils` ve `jsdom` ile bileşen testleri. Aynı ekranı gerçek browser'da ölçeceğiz; iki dependency ve ikinci bir test türü eklerdi.
+- **Bedeli:** Bir bileşenin içindeki mantık yalnız browser testiyle ölçülür; o yüzden mantığı bileşenin dışında, düz fonksiyonlarda tutmak zorundayız.
+- **Ne olursa değiştiririz:** Vue şablonu TypeScript 7'ye geçerse sürümü yükseltiriz. Bileşen içinde kalmak zorunda olan mantık çoğalırsa bileşen testi ekleriz.
+- **Koruyan:** `Record<Readiness, string>` türü: metni olmayan bir durum derlenmez.

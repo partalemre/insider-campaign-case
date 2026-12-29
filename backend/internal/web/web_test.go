@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -27,15 +29,23 @@ func realDatabaseURL(t *testing.T) string {
 	return dbURL
 }
 
+// handlerFor builds the app's routes on the given database, with a page
+// folder that holds one small index.html.
 func handlerFor(t *testing.T, dbURL string) http.Handler {
 	t.Helper()
+	pageDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(pageDir, "index.html"), []byte(pageMarker), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	pool, err := pgxpool.New(context.Background(), dbURL)
 	if err != nil {
 		t.Fatalf("open database: %v", err)
 	}
 	t.Cleanup(pool.Close)
-	return web.Handler(pool)
+	return web.Handler(pool, pageDir)
 }
+
+const pageMarker = "<title>the built page</title>"
 
 // get calls the handler and reports the status code and how long it took.
 func get(handler http.Handler, path string) (int, time.Duration) {
@@ -65,6 +75,15 @@ func TestHealthzAnswersWithoutTheDatabase(t *testing.T) {
 	handler := handlerFor(t, stoppedDatabaseURL(t))
 	if code, _ := get(handler, "/healthz"); code != http.StatusOK {
 		t.Fatalf("/healthz = %d, want 200: it must not depend on the database", code)
+	}
+}
+
+func TestServesTheBuiltPage(t *testing.T) {
+	handler := handlerFor(t, stoppedDatabaseURL(t))
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/", nil))
+	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), pageMarker) {
+		t.Fatalf("GET / = %d %q, want the index.html of the page folder", recorder.Code, recorder.Body.String())
 	}
 }
 

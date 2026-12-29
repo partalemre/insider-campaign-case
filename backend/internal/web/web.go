@@ -19,8 +19,9 @@ type Database interface {
 	Ping(ctx context.Context) error
 }
 
-// Handler returns the routes of the app.
-func Handler(db Database) http.Handler {
+// Handler returns the routes of the app. The built frontend is served from
+// the folder pageDir.
+func Handler(db Database, pageDir string) http.Handler {
 	mux := http.NewServeMux()
 
 	// Alive: answers as long as the program runs. It never asks the database.
@@ -39,6 +40,9 @@ func Handler(db Database) http.Handler {
 		}
 		writeStatus(w, http.StatusOK, "ready")
 	})
+
+	// Everything else is a file of the built frontend.
+	mux.Handle("GET /", http.FileServer(http.Dir(pageDir)))
 
 	return mux
 }

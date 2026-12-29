@@ -12,7 +12,7 @@ endif
 COMPOSE_TEST := APP_PORT=0 docker compose -p cc-test-$(TEST_ID) -f compose.yaml -f compose.test.yaml
 
 # Each group runs with its own `docker compose run`, so each has its own exit code.
-GROUPS := backend-test
+GROUPS := backend-test frontend-test
 
 .PHONY: test
 test:

@@ -26,9 +26,15 @@ func main() {
 	}
 	defer pool.Close()
 
+	// An empty folder name would serve the program's own working folder.
+	pageDir := os.Getenv("PAGE_DIR")
+	if pageDir == "" {
+		log.Fatal("PAGE_DIR is empty")
+	}
+
 	server := &http.Server{
 		Addr:              ":8080",
-		Handler:           web.Handler(pool),
+		Handler:           web.Handler(pool, pageDir),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	log.Printf("listening on %s", server.Addr)
