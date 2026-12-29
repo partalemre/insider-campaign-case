@@ -134,12 +134,12 @@ CON-3, the name and the limit:
 | PRC-1 | Delivered within 7 days: by 31 December 2026, 10:00. | CASE:4; Owner | |
 | PRC-2 | The repository is on GitHub or GitLab, stays public until the evaluation ends, and its link is sent by Reply All. | CASE:51; MAIL:26,42-47 | |
 | PRC-3 | `ai-sessions/` holds the raw `.jsonl` of every Claude Code session, committed to the repository, not summarized or edited. Conflict: CASE:64 accepts `/export`. Resolution: MAIL:218-219 says `/export` alone is not enough, so the raw files go in. | CASE:56,64; MAIL:210-219,235-236,241-242 | |
-| PRC-4 | Chats on claude.ai are added as share links. Other AI tools, and prompts drafted with another AI tool, are disclosed. | MAIL:223-231 | |
+| PRC-4 | Chats on claude.ai are added as share links. For any other AI tool, which tool was used for what is stated and its session records are added as a share link or an export. Prompts drafted with another AI tool are disclosed. | MAIL:223-231 | |
 | PRC-5 | A session that cannot be shared is named in `ai-sessions/README.md` with the reason. | MAIL:239-240 | |
 | PRC-6 | API keys, passwords and personal data are masked before delivery. Nothing else in a record is removed. | CASE:64; MAIL:237-238,293 | |
 | PRC-7 | Work is committed in small, meaningful steps. History is never rewritten: no squash, no rebase, no force push. | MAIL:250-253 | |
 | PRC-8 | Changes made after the last session record also have a session record. | MAIL:254-255 | |
-| PRC-9 | The session records show the owner's own verification: rejecting an AI suggestion, finding a bug by reading a diff, changing direction by their own decision. Checks done only by the AI do not replace this. | MAIL:72-80 | |
+| PRC-9 | The session records show the owner's own verification: rejecting an AI suggestion, finding a bug by reading a diff, changing direction by their own decision. Checks done only by the AI do not replace this. The owner understands the solution, can explain it and owns it technically. | CASE:63; MAIL:72-80,261-263 | |
 
 ## Bonus
 
