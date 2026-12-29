@@ -32,6 +32,11 @@ test:
 			$(COMPOSE_TEST) run --rm $$group || failed="$$failed $$group"; \
 		done; \
 	fi; \
+	if [ -n "$$failed" ]; then \
+		echo "== failed:$$failed. State and last log lines of each service, before they are removed =="; \
+		$(COMPOSE_TEST) ps --all; \
+		$(COMPOSE_TEST) logs --tail 20; \
+	fi; \
 	$(COMPOSE_TEST) down --volumes --remove-orphans --rmi local; \
 	if [ -n "$$failed" ]; then echo "FAILED:$$failed"; exit 1; fi; \
 	echo "PASSED: start local-only-port db-port-closed non-root-user $(GROUPS)"

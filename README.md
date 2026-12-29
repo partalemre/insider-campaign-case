@@ -41,7 +41,7 @@ Yalnız make ve Docker gerekir; bilgisayarda Go, Node ya da başka bir araç kur
 4. Backend testlerini gerçek database'e karşı koşar (`gofmt`, `go vet`, `go test -race`).
 5. Frontend'in type kontrolünü ve testlerini koşar (`vue-tsc`, `vitest`).
 6. Browser testlerini gerçek bir Chromium ile, açtığı sunucuya karşı koşar (Playwright). "Database'e ulaşılamıyor" durumu için database adresi boş bir yeri gösteren ikinci bir sunucu açar; cevap taklit edilmez.
-7. Açtığı her şeyi kapatır ve siler. Bir adım düşerse `make test` de düşer.
+7. Açtığı her şeyi kapatır ve siler. Bir adım düşerse `make test` de düşer; silmeden önce her servisin durumunu ve son 20 log satırını yazar, böylece neden düştüğü kaybolmaz.
 
 ## Mimari
 
