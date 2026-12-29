@@ -9,10 +9,10 @@ import (
 	"time"
 )
 
-// ReadyTimeout is the longest /readyz waits for the database. Without it a
+// readyTimeout is the longest /readyz waits for the database. Without it a
 // frozen database would keep the request waiting instead of answering
 // "not ready".
-const ReadyTimeout = 2 * time.Second
+const readyTimeout = 2 * time.Second
 
 // Database is the one thing the health checks need from the database.
 type Database interface {
@@ -31,7 +31,7 @@ func Handler(db Database, pageDir string) http.Handler {
 
 	// Ready: 200 only when the database answered a ping in time.
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), ReadyTimeout)
+		ctx, cancel := context.WithTimeout(r.Context(), readyTimeout)
 		defer cancel()
 		if err := db.Ping(ctx); err != nil {
 			log.Printf("readyz: database unreachable: %v", err)

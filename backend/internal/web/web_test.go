@@ -68,8 +68,10 @@ func stoppedDatabaseURL(t *testing.T) string {
 	return "postgres://postgres@" + address + "/campaign?sslmode=disable"
 }
 
-// inTime is the limit for a /readyz answer: the timeout plus a little slack.
-const inTime = web.ReadyTimeout + 500*time.Millisecond
+// inTime is the limit for a /readyz answer: the 2 seconds of the requirement
+// (TRK-4) plus a little slack. The number is written here and not taken from
+// the code, so a longer timeout in the code cannot loosen the tests.
+const inTime = 2500 * time.Millisecond
 
 func TestHealthzAnswersWithoutTheDatabase(t *testing.T) {
 	handler := handlerFor(t, stoppedDatabaseURL(t))
