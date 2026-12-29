@@ -50,7 +50,7 @@ Her branch'e yapılan her push'ta GitHub Actions iki ayrı iş koşar (`.github/
 - **`make test`**: yukarıdaki adımların tamamı.
 - **`.env` olmadan `docker compose up`**: `.env` dosyası ve API key yokken uygulamayı açar, servisler sağlıklı olana kadar bekler, sonra 8080 portundan `/healthz`, `/readyz` ve sayfayı ister.
 
-İki iş birbirine bağlı değildir; biri düşse de öbürü koşar. Hiçbir secret kullanılmaz ve işlerin repo'ya yalnız okuma izni vardır. Bilerek cache kullanılmaz: her koşu temiz makinedeki ilk koşudur ve `make test`'in oradaki süresi, repo'yu ilk kez indiren birinin bekleyeceği süredir. Bu süre 5 dakikayı geçerse `make test` işi düşer.
+İki iş birbirine bağlı değildir; biri düşse de öbürü koşar. Hiçbir secret kullanılmaz ve işlerin repo'ya yalnız okuma izni vardır. Bilerek cache kullanılmaz: her koşu imajları baştan indirir ve derler, yani temiz bir makinedeki ilk koşudur. `make test`'in süresi orada ölçülür ve 5 dakikayı geçerse `make test` işi düşer. Bu, GitHub'ın makinesindeki ve ağındaki süredir; daha yavaş bir bağlantıda ilk koşu daha uzun sürer.
 
 ## Mimari
 

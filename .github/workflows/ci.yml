@@ -5,8 +5,9 @@
 # the other.
 #
 # No secret is used and the token can only read the repository. Nothing is
-# cached on purpose: every run is a first run on a clean machine, and the time
-# of `make test` here is the time an evaluator waits.
+# cached on purpose: every run downloads and builds everything, like a first
+# run on a clean machine. The time of `make test` is measured here; on a
+# slower connection the first run takes longer.
 name: CI
 
 on: push
