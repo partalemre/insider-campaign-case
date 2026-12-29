@@ -34,9 +34,18 @@ Scoring weights (`CASE:68`): LLM integration 25%, architecture and decisions 20%
 |---|---|---|---|
 | CON-1 | Claude writes the SMS and the email for the campaign. | CASE:14 | |
 | CON-2 | Content streams to the screen while it is generated: the text appears piece by piece, not as one block at the end. This holds together with AI-1 (structured, validated output). | CASE:14,38; Owner | |
-| CON-3 | Content fits the channel limits: SMS at most 160 characters, email subject at most 80. | CASE:26 | |
+| CON-3 | Content fits the channel limits: SMS at most 160 characters, email subject at most 80. The limit counts the final text the recipient gets, with the name filled in. The rules for the name are listed under the table. | CASE:26,27; Owner | |
 | CON-4 | Personalization variables such as `{{first_name}}` are supported. | CASE:27 | |
 | CON-5 | Content promises nothing the brief does not. A discount, offer or claim that is missing from the brief, or differs from it, does not reach a recipient. When this cannot be established, the user is asked. | MAIL:109-110; Owner | |
+
+CON-3, the name and the limit:
+
+- A fixed 18 characters are reserved for the name. The room left for the written text is known up front and does not change with the audience.
+- The name appears only at the very start of the message, as a greeting: "Merhaba Ece, sepetindeki ürünler seni bekliyor." or "Ece, sepetindeki ürünler seni bekliyor."
+- For a recipient with no name on record both forms become "Merhaba, sepetindeki ürünler seni bekliyor." No filler such as "değerli müşterimiz".
+- When the message has room, a long name is written in full. When the limit would be exceeded, the leading names that fit are kept and a name is never cut in the middle: "Muhammed Abdurrahman" becomes "Muhammed".
+- A name longer than 40 characters is a broken record and is treated as no name.
+- Accepted cost: with short names a few characters stay unused.
 
 ## Delivery
 
