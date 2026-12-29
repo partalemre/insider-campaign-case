@@ -69,7 +69,7 @@ Bir kuralı type ya da test ile koruyabiliyorsak yalnız buraya yazıp bırakmı
   - Testleri bilgisayardaki Go ile koşmak. Mail yalnız Docker'a izin veriyor (`case/MAIL.md:30-32`).
   - Kaynak klasörünü hazır bir imaja bağlamak. Repo klasörüne dosya yazar ve iki koşu aynı klasörü paylaşır.
   - Bütün grupları tek `docker compose up --exit-code-from` ile koşmak. Küçük bir denemede düşen testi başarılı gösterdi.
-  - Yalnız test için ayrı bir Compose dosyası. Değerlendirenin açtığı `compose.yaml` bozukken testler geçerdi.
+  - `compose.yaml`'ın yerine geçen, servisleri baştan tanımlayan ayrı bir test dosyası. Değerlendirenin açtığı `compose.yaml` bozukken testler geçerdi. `compose.test.yaml` bunun tersidir: `compose.yaml`'ın üstüne yalnız test servislerini ekler, ondaki hiçbir şeyi değiştirmez.
 - **Bedeli:** İlk koşu imajları indirir ve derler; sonraki her koşu da derleme adımından geçer.
 - **Ne olursa değiştiririz:** Koşu süresi geliştirmeyi yavaşlatırsa imajları koşular arasında saklarız.
 - **Koruyan:** `Makefile`'daki `start`, `local-only-port`, `db-port-closed` ve `non-root-user` kontrolleri; proje adı boş kalırsa `make test` başlamaz.
@@ -77,6 +77,7 @@ Bir kuralı type ya da test ile koruyabiliyorsak yalnız buraya yazıp bırakmı
 ## 8. `/readyz` database'i en çok 2 saniye bekler
 
 - **Seçilen:** Database ping'i 2 saniyede cevap vermezse `/readyz` 503 döner.
+- **Neden:** Donmuş bir database'i beklemektense iki saniyede "ulaşamıyorum" demek daha dürüst.
 - **Elenen:** Süre sınırı koymamak. Database donduğunda (`docker pause`) istek 45 saniyede bile cevap almadı; database'i yalnız durdurmak bu hatayı göstermiyor.
 - **Bedeli:** Ping'e 2 saniyeden geç cevap veren ama çalışan bir database "hazır değil" görünür.
 - **Ne olursa değiştiririz:** Database başka bir makineye taşınır ve ağ gecikmesi bu sınıra yaklaşırsa.
@@ -113,6 +114,7 @@ Bir kuralı type ya da test ile koruyabiliyorsak yalnız buraya yazıp bırakmı
 ## 12. Browser testleri gerçek sunucuya karşı koşar, cevap taklit edilmez
 
 - **Seçilen:** Playwright, `compose.yaml`'ın açtığı sunucuya gerçek bir Chromium ile bağlanır. "Database'e ulaşılamıyor" durumu için aynı imajdan, database adresi boş bir yeri gösteren ikinci bir sunucu (`server-db-down`) açılır.
+- **Neden:** Testin kendi uydurduğu cevabı doğrulamasını istemiyorum.
 - **Elenen:** Browser testinde `/readyz` cevabını 503 olarak taklit etmek. Test, sunucu gerçekte 503 dönmese de geçerdi.
 - **Bedeli:** Test projesinde bir container daha; Playwright imajı büyük bir indirme.
 - **Ne olursa değiştiririz:** İkinci sunucu sayısı artmaya başlarsa (her hata durumu için bir tane) durumu sunucunun içinden tetiklemenin bir yolunu ararız.
