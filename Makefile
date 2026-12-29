@@ -11,6 +11,9 @@ endif
 # APP_PORT=0: Docker picks a free port, so the tests run next to a running app.
 COMPOSE_TEST := APP_PORT=0 docker compose -p cc-test-$(TEST_ID) -f compose.yaml -f compose.test.yaml
 
+# db-port-closed asks Docker itself which host ports each container has: the
+# database must have none. The server must have one, or the question did not work.
+#
 # Each group runs with its own `docker compose run`, so each has its own exit code.
 GROUPS := backend-test frontend-test e2e
 
@@ -21,7 +24,8 @@ test:
 	if [ -z "$$failed" ]; then \
 		$(COMPOSE_TEST) up --detach --wait db server || failed="$$failed start"; \
 		$(COMPOSE_TEST) port server 8080 | grep -q "^127\.0\.0\.1:" || failed="$$failed local-only-port"; \
-		$(COMPOSE_TEST) port db 5432 | grep -qx ":0" || failed="$$failed db-port-closed"; \
+		db=$$($(COMPOSE_TEST) ps --quiet db); server=$$($(COMPOSE_TEST) ps --quiet server); \
+		[ -n "$$db" ] && [ -n "$$(docker port $$server)" ] && [ -z "$$(docker port $$db)" ] || failed="$$failed db-port-closed"; \
 		$(COMPOSE_TEST) exec -T server id -u | grep -qx 10001 || failed="$$failed non-root-user"; \
 		for group in $(GROUPS); do \
 			echo "== $$group =="; \
