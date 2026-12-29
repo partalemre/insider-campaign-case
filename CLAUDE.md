@@ -66,8 +66,12 @@ same commit that makes it real.
   `.claude/hooks/keep-history.sh` enforces this. If it stops a command, show
   the user; do not work around it.
 - Small commits, one purpose each. Code, comments and commit messages in English.
-- Ask the user before pushing, deleting files, calling a paid API, or adding
-  a dependency.
+- Ask the user before deleting files, calling a paid API, or adding a
+  dependency.
+- `main` may be pushed to `origin` without asking, after each finished step.
+  Push only the branch you name (`git push origin main`), never `--all` or
+  `--mirror`: this folder holds local checkpoint refs that must stay here.
+  Any other branch is pushed only when the user asks for it.
 - Never read or commit `.env`. No keys, passwords or personal data in any
   file: history cannot be cleaned later.
 - Check versions and library APIs in current official docs, not from memory.
