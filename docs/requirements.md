@@ -1,0 +1,132 @@
+# Requirements
+
+Everything the case asks for, one row per requirement, each tied to the line it comes from.
+
+- `CASE:22` means line 22 of `case/CASE.md`, `MAIL:104-107` means lines 104 to 107 of `case/MAIL.md`. Those two files are never edited, so the numbers stay valid.
+- `Owner` marks a requirement the repository owner added on top of the two sources.
+- Where the two sources differ, the stricter one applies. A real conflict is written in the row together with its resolution.
+- "Verified by" stays empty until a test or other evidence exists. It is filled in the same commit that adds the evidence.
+
+Scoring weights (`CASE:68`): LLM integration 25%, architecture and decisions 20%, backend reliability 20%, frontend 20%, tests and code quality 15%.
+
+## Flow
+
+| ID | Requirement | Source | Verified by |
+|---|---|---|---|
+| FLOW-1 | A marketer writes a brief in natural language and gets through one unbroken flow: audience, messages, approval, sending, live status. Frontend and backend work together end to end. | CASE:6,13-17; MAIL:132-133,151 | |
+| FLOW-2 | The marketer previews the result, can edit it, and approves it. Nothing is sent before approval. | CASE:15 | |
+| FLOW-3 | No real person is messaged. Recipients are seeded fake users and sending goes to the mock provider. | CASE:18 | |
+
+## Audience
+
+| ID | Requirement | Source | Verified by |
+|---|---|---|---|
+| AUD-1 | Claude turns the brief into a segment rule. | CASE:13 | |
+| AUD-2 | The segment rule is validated in the backend and is never executed as SQL. | CASE:22; MAIL:103-105 | |
+| AUD-3 | The UI shows how many people the campaign will go to. | CASE:13 | |
+| AUD-4 | The rule matches the meaning of the brief, not only the expected shape. A rule that selects buyers when the brief says non-buyers must not pass. When the match cannot be established, the user is asked; the system does not guess silently. | MAIL:109-110; Owner | |
+| AUD-5 | A user without consent for a channel gets no message on that channel. | CASE:23; MAIL:114-115 | |
+| AUD-6 | If a user withdraws consent after the campaign is approved, messages not yet sent to them on that channel are not sent. | MAIL:116-117 | |
+
+## Content
+
+| ID | Requirement | Source | Verified by |
+|---|---|---|---|
+| CON-1 | Claude writes the SMS and the email for the campaign. | CASE:14 | |
+| CON-2 | Content streams to the screen while it is generated: the text appears piece by piece, not as one block at the end. This holds together with AI-1 (structured, validated output). | CASE:14,38; Owner | |
+| CON-3 | Content fits the channel limits: SMS at most 160 characters, email subject at most 80. | CASE:26 | |
+| CON-4 | Personalization variables such as `{{first_name}}` are supported. | CASE:27 | |
+| CON-5 | Content promises nothing the brief does not. A discount, offer or claim that is missing from the brief, or differs from it, does not reach a recipient. When this cannot be established, the user is asked. | MAIL:109-110; Owner | |
+
+## Delivery
+
+| ID | Requirement | Source | Verified by |
+|---|---|---|---|
+| DEL-1 | Sending is asynchronous: messages go through a queue to the mock provider. | CASE:16,30 | |
+| DEL-2 | At most 100 messages per second per channel, also when several workers run. | CASE:30; MAIL:121-122 | |
+| DEL-3 | The same message never reaches the same person twice: not when the same approval arrives twice, not with several workers, not through a retry. | CASE:31; MAIL:119-121 | |
+| DEL-4 | There is a designed retry strategy for provider errors and delays. | CASE:31; MAIL:124-125 | |
+| DEL-5 | A 429 is retried according to its `Retry-After` header, which may be in seconds or an HTTP date. | MAIL:125-127 | |
+| DEL-6 | When the provider accepts a message but the connection drops before the response arrives, the design handles it and no second delivery follows. | MAIL:129-130 | |
+
+## Mock provider and seed data
+
+| ID | Requirement | Source | Verified by |
+|---|---|---|---|
+| MOCK-1 | A simple mock SMS/email provider imitates a real service. | CASE:45 | |
+| MOCK-2 | From time to time it returns errors, delays and 429. A 429 carries `Retry-After`, in seconds or as an HTTP date. | CASE:45; MAIL:124-127 | |
+| SEED-1 | Seed data of a few thousand fake users with the fields the flow needs (name, email, phone, city, purchase history, channel consents). | CASE:44 | |
+
+## Tracking
+
+| ID | Requirement | Source | Verified by |
+|---|---|---|---|
+| TRK-1 | A dashboard shows the sending status live. | CASE:17,34 | |
+| TRK-2 | A metrics endpoint exists. | CASE:34 | |
+| TRK-3 | A health check endpoint exists. | CASE:34 | |
+
+## AI
+
+| ID | Requirement | Source | Verified by |
+|---|---|---|---|
+| AI-1 | Claude's output is structured (JSON) and checked in the backend. | CASE:38 | |
+| AI-2 | The brief is treated as untrusted input. How prompt injection is handled is implemented and explained. | MAIL:105-107 | |
+| AI-3 | The accuracy of the rule and of the content is measured and shown, for example with a small eval set of briefs and expected results. | MAIL:109-112 | |
+| AI-4 | With `ANTHROPIC_API_KEY` set the app calls Claude. Without it a mock LLM runs the whole flow end to end. | CASE:42; MAIL:28-29 | |
+| AI-5 | The mock LLM understands common brief patterns, not only the sample brief, and it is not a second AI. Words it does not understand are shown to the user and asked about. | Owner; MAIL:28-29 | |
+| AI-6 | Tests run against a mock LLM, without a real API key. | CASE:39; MAIL:150 | |
+| AI-7 | Trying the real Claude API is optional. If it is tried, the README says so and the evidence (outputs, logs or the session record) is in the repository. | MAIL:156-159 | |
+
+## Stack, setup and tests
+
+| ID | Requirement | Source | Verified by |
+|---|---|---|---|
+| STK-1 | Backend is Go or PHP. | CASE:4,48; MAIL:22 | |
+| STK-2 | Frontend is Vue.js. Conflict: MAIL:22-23 leaves the frontend framework open. Resolution: Vue satisfies both. | CASE:4,48; MAIL:22-23 | |
+| SET-1 | `docker compose up` starts everything with one command, seed data and mock provider included, with no `.env` file. Conflict: CASE:42 reads the key from `.env`. Resolution: `.env` is optional. | CASE:42,52; MAIL:27-29,282-283 | |
+| SET-2 | The key is read from `ANTHROPIC_API_KEY`, and the repository has a `.env.example`. | CASE:42 | |
+| SET-3 | Following the README steps installs the app with no extra intervention. | MAIL:148-149 | |
+| TST-1 | `make test` runs and passes on a clean machine that has only Docker: no Go, Node, PHP, Python or Playwright on the host, and no API key. | CASE:53; MAIL:30-32,146-147 | |
+| TST-2 | Tests cover the core flows and the critical scenarios, the reliability rows above included, with both positive and negative cases. | MAIL:143-145 | |
+
+## Code
+
+| ID | Requirement | Source | Verified by |
+|---|---|---|---|
+| CODE-1 | The project structure is clear and modular; each component has one clear responsibility. | MAIL:87,166 | |
+| CODE-2 | The code stays small without dropping a feature: no unnecessary complexity, and of two ways that do the same job the simpler one. Small enough to explain in a 30-minute review. | MAIL:89,300-302; Owner | |
+
+## Documents
+
+| ID | Requirement | Source | Verified by |
+|---|---|---|---|
+| DOC-1 | `README.md`: setup steps, a short architecture summary, and a limitations section that lists what was not finished or was left out on purpose. The section is kept and kept current. | CASE:54,57; MAIL:33-34,194-203 | |
+| DOC-2 | `DECISIONS.md`: the important decisions, the alternatives considered and why this one was chosen, including security, scalability and maintainability. | CASE:55; MAIL:35-36,86-93 | |
+| DOC-3 | A project-specific `CLAUDE.md` with commands, architecture and project rules. It is committed and not ignored by git. | MAIL:37-38,168-172 | |
+| DOC-4 | Rules, skills and hooks in the repository really support the project and are current at delivery. | MAIL:173-174 | |
+| DOC-5 | Every command, file name and rule in the documents is correct at delivery. | MAIL:175-183 | |
+
+## Process
+
+| ID | Requirement | Source | Verified by |
+|---|---|---|---|
+| PRC-1 | Delivered within 7 days: by 31 December 2026, 10:00. | CASE:4; Owner | |
+| PRC-2 | The repository is on GitHub or GitLab, stays public until the evaluation ends, and its link is sent by Reply All. | CASE:51; MAIL:26,42-47 | |
+| PRC-3 | `ai-sessions/` holds the raw `.jsonl` of every Claude Code session, committed to the repository, not summarized or edited. Conflict: CASE:64 accepts `/export`. Resolution: MAIL:218-219 says `/export` alone is not enough, so the raw files go in. | CASE:56,64; MAIL:210-219,235-236,241-242 | |
+| PRC-4 | Chats on claude.ai are added as share links. Other AI tools, and prompts drafted with another AI tool, are disclosed. | MAIL:223-231 | |
+| PRC-5 | A session that cannot be shared is named in `ai-sessions/README.md` with the reason. | MAIL:239-240 | |
+| PRC-6 | API keys, passwords and personal data are masked before delivery. Nothing else in a record is removed. | CASE:64; MAIL:237-238,293 | |
+| PRC-7 | Work is committed in small, meaningful steps. History is never rewritten: no squash, no rebase, no force push. | MAIL:250-253 | |
+| PRC-8 | Changes made after the last session record also have a session record. | MAIL:254-255 | |
+| PRC-9 | The session records show the owner's own verification: rejecting an AI suggestion, finding a bug by reading a diff, changing direction by their own decision. Checks done only by the AI do not replace this. | MAIL:72-80 | |
+
+## Bonus
+
+The sources call these optional (CASE:59-60, MAIL:205-206) and say extras earn nothing while a core requirement is missing (MAIL:95-97). The owner decided all four are in scope. CI comes early because it shows each step working on a clean machine. The other three follow, in this order, once the core flow is finished.
+
+| ID | Requirement | Source | Verified by |
+|---|---|---|---|
+| BON-1 | A CI pipeline runs the tests on a clean machine on every push. | CASE:60; Owner | |
+| BON-2 | Scheduled sending. | CASE:60; Owner | |
+| BON-3 | Content in the recipient's language. | CASE:60; Owner | |
+| BON-4 | A/B variants. | CASE:60; Owner | |
