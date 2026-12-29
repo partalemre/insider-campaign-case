@@ -75,7 +75,7 @@ CON-3, the name and the limit:
 | TRK-2 | A metrics endpoint exists. | CASE:34 | |
 | TRK-3 | A health check endpoint exists: `/healthz` says the program is alive. | CASE:34 | `backend/internal/web/web_test.go`: `TestHealthzAnswersWithoutTheDatabase` |
 | TRK-4 | `/readyz` says whether the program can reach the database. It answers within 2 seconds, also when the database is stopped or frozen. | CASE:34; Owner | `backend/internal/web/web_test.go`: `TestReadyzSaysReadyWithTheRealDatabase`, `TestReadyzSaysNotReadyWhenTheDatabaseIsStopped`, `TestReadyzAnswersInTimeWhenTheDatabaseFreezesAndRecovers` |
-| TRK-5 | The page asks `/readyz` regularly and never shows "ready" before an answer has arrived. | Owner | `e2e/tests/readiness.spec.ts`: all three tests; `frontend/src/readiness.test.ts` |
+| TRK-5 | The page asks `/readyz` regularly and never shows "ready" before an answer has arrived. A question that gets no answer is given up within 4 seconds, so the page does not keep showing "ready" for a server that has stopped answering. | Owner | `e2e/tests/readiness.spec.ts`: all three tests; `frontend/src/readiness.test.ts` |
 
 ## AI
 
