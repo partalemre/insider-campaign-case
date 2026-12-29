@@ -1,4 +1,4 @@
-# `make test` needs only make and Docker.
+# `make test` needs make, Docker and the standard sh, grep, cut and cksum.
 #
 # The tests run in their own Compose project. Its name comes from the full
 # path of this folder, so a test run never touches the running app or another
@@ -21,6 +21,7 @@ test:
 	if [ -z "$$failed" ]; then \
 		$(COMPOSE_TEST) up --detach --wait db server || failed="$$failed start"; \
 		$(COMPOSE_TEST) port server 8080 | grep -q "^127\.0\.0\.1:" || failed="$$failed local-only-port"; \
+		$(COMPOSE_TEST) port db 5432 | grep -qx ":0" || failed="$$failed db-port-closed"; \
 		$(COMPOSE_TEST) exec -T server id -u | grep -qx 10001 || failed="$$failed non-root-user"; \
 		for group in $(GROUPS); do \
 			echo "== $$group =="; \
@@ -29,4 +30,4 @@ test:
 	fi; \
 	$(COMPOSE_TEST) down --volumes --remove-orphans --rmi local; \
 	if [ -n "$$failed" ]; then echo "FAILED:$$failed"; exit 1; fi; \
-	echo "PASSED: start local-only-port non-root-user $(GROUPS)"
+	echo "PASSED: start local-only-port db-port-closed non-root-user $(GROUPS)"

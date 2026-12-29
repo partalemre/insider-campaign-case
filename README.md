@@ -37,7 +37,7 @@ Yalnız make ve Docker gerekir; bilgisayarda Go, Node ya da başka bir araç kur
 
 1. İmajları derler.
 2. `docker compose up` ile açılan aynı `compose.yaml`'ı açar ve servislerin sağlıklı olmasını bekler.
-3. Portun yalnız `127.0.0.1`'e bağlı olduğunu ve sunucunun root olmayan kullanıcıyla çalıştığını kontrol eder.
+3. Sunucu portunun yalnız `127.0.0.1`'e bağlı olduğunu, database portunun hiç açılmadığını ve sunucunun root olmayan kullanıcıyla çalıştığını kontrol eder.
 4. Backend testlerini gerçek database'e karşı koşar (`gofmt`, `go vet`, `go test -race`).
 5. Frontend'in type kontrolünü ve testlerini koşar (`vue-tsc`, `vitest`).
 6. Browser testlerini gerçek bir Chromium ile, açtığı sunucuya karşı koşar (Playwright). "Database'e ulaşılamıyor" durumu için database adresi boş bir yeri gösteren ikinci bir sunucu açar; cevap taklit edilmez.

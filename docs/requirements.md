@@ -98,7 +98,7 @@ CON-3, the name and the limit:
 | SET-1 | `docker compose up` starts everything with one command, seed data and mock provider included, with no `.env` file. Conflict: CASE:42 reads the key from `.env`. Resolution: `.env` is optional. | CASE:42,52; MAIL:27-29,282-283 | |
 | SET-2 | The key is read from `ANTHROPIC_API_KEY`, and the repository has a `.env.example`. | CASE:42 | |
 | SET-3 | Following the README steps installs the app with no extra intervention. | MAIL:148-149 | |
-| SET-4 | The app can be opened only from the machine it runs on. The database port is not published at all. | Owner | `Makefile`: the `local-only-port` check of `make test` |
+| SET-4 | The app can be opened only from the machine it runs on. The database port is not published at all. | Owner | `Makefile`: the `local-only-port` and `db-port-closed` checks of `make test` |
 | SET-5 | The page is served on port 8080 by default and the port can be changed by a setting. | Owner | |
 | SET-6 | Two copies of the repository side by side run without touching each other's database, and both can run `make test` at the same time. | Owner | |
 | SET-7 | A service that crashes comes back by itself. | Owner | |

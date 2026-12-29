@@ -71,7 +71,7 @@ Bir kuralı type ya da test ile koruyabiliyorsak yalnız buraya yazıp bırakmı
   - Yalnız test için ayrı bir Compose dosyası. Değerlendirenin açtığı `compose.yaml` bozukken testler geçerdi.
 - **Bedeli:** İlk koşu imajları indirir ve derler; sonraki her koşu da derleme adımından geçer.
 - **Ne olursa değiştiririz:** Koşu süresi geliştirmeyi yavaşlatırsa imajları koşular arasında saklarız.
-- **Koruyan:** `Makefile`'daki `start`, `local-only-port` ve `non-root-user` kontrolleri; proje adı boş kalırsa `make test` başlamaz.
+- **Koruyan:** `Makefile`'daki `start`, `local-only-port`, `db-port-closed` ve `non-root-user` kontrolleri; proje adı boş kalırsa `make test` başlamaz.
 
 ## 8. `/readyz` database'i en çok 2 saniye bekler
 
