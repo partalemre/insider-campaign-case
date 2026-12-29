@@ -32,3 +32,18 @@ test('it asks /readyz', async () => {
   })
   expect(asked).toBe('/readyz')
 })
+
+test('a server that never answers becomes "no answer" within 4 seconds', async () => {
+  // Like the real fetch, this stand-in ends only when its signal aborts.
+  // Without a signal it waits forever, and so would the page.
+  const neverAnswering = (_input: RequestInfo | URL, init?: RequestInit) =>
+    new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(init.signal?.reason))
+    })
+
+  const started = Date.now()
+  expect(await askReadiness(neverAnswering)).toBe('no-answer')
+  // 4 seconds is written here and not taken from the code, so a longer wait
+  // in the code cannot loosen this test.
+  expect(Date.now() - started).toBeLessThan(4000)
+}, 6000)
