@@ -1,6 +1,6 @@
 # Nothing listed here may enter an image: secrets, history, session records,
 # drafts, and files a build produces.
-.env
+**/.env
 .git
 .claude
 ai-sessions
