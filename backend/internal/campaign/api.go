@@ -128,7 +128,10 @@ type Said struct {
 	// Text, accepts the rule as the model proposed it.
 	Rule int `json:"rule"`
 	// Changes this earlier answer to Text; with an empty Text, takes it back.
-	Answer int    `json:"answer"`
+	Answer int `json:"answer"`
+	// Goes on without these unused words, which code found by itself and
+	// which wait for the marketer's word (Unused.Unconfirmed).
+	Unused int    `json:"unused"`
 	Text   string `json:"text"`
 }
 

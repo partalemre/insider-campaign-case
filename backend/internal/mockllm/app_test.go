@@ -155,12 +155,12 @@ func TestAnEverydaySentenceEndsInAPlanTheAppAccepts(t *testing.T) {
 		{"herkese merhaba diyelim", "everyone", ""},
 		{"Yeni sezon geldi, herkese resmi bir dille haber verelim.", "everyone", "resmi bir dille haber verelim"},
 		{"Sepetini unutanlara nazikçe hatırlatalım, emoji kullanma", "cart_add 7-0 [Dönemi yazmadın, son 7 günü aldım.: Son 3 gün / Son 30 gün]; no purchase 7-0", "emoji kullanma"},
-		{"Yeni kadın koleksiyonunu herkese duyur, sıcak bir dille yaz", "everyone", "sıcak bir dille yaz"},
+		{"Yeni kadın koleksiyonunu herkese duyur, sıcak bir dille yaz", "everyone; 1 unused", "sıcak bir dille yaz"},
 		{"8 Mart Kadınlar Günü için herkese samimi bir mesaj yaz, indirimden bahsetme", "everyone", "samimi bir mesaj yaz"},
 		{"25 yaşından küçük müşterilere kısa bir mesaj at", "age 0-24", "müşterilere kısa bir mesaj at"},
 		{"Son bir ayda sipariş verenlere teşekkür edelim. Resmi olsun.", "purchase 30-0", "Resmi olsun."},
-		{"Sepetine ürün eklemeyenlere yeni ürünleri tanıtalım", "no cart_add ever", ""},
-		{"Uzun zamandır alışveriş yapmayanlara seni özledik diyelim", "no purchase 90-0 [“Uzun zamandır” ne kadar, yazmadın; son 90 günü aldım.: Son 30 gün / Son 1 yıl]", ""},
+		{"Sepetine ürün eklemeyenlere yeni ürünleri tanıtalım", "no cart_add ever; 1 unused", ""},
+		{"Uzun zamandır alışveriş yapmayanlara seni özledik diyelim", "no purchase 90-0 [“Uzun zamandır” ne kadar, yazmadın; son 90 günü aldım.: Son 30 gün / Son 1 yıl]; 1 unused", ""},
 		{"Daha önce alışveriş yapmış kadınlara eğlenceli bir selam gönder", "purchase 90-0" + quarter + "; female", "eğlenceli bir selam gönder"},
 		{"Kadıköy'deki mağazamız açıldı, İstanbul'daki herkese duyur", "everyone; İstanbul", ""},
 		// What is promised keeps its condition, and hours are not an age.
@@ -206,6 +206,7 @@ func TestWordsTheMockCannotCarryOutAreAskedAboutOnce(t *testing.T) {
 	const (
 		buyers = "Son 90 günde alışveriş yapanlara"
 		promos = "%10 indirim / %20 indirim / Ücretsiz kargo"
+		best   = "Son 1 yılda en az 3 kez alışveriş yapanlara / En çok harcayan ilk 100 müşteriye"
 	)
 	client := llm.New(serve(t), "no-key", model)
 	for _, test := range []struct{ brief, kind, phrase, answers string }{
@@ -216,7 +217,9 @@ func TestWordsTheMockCannotCarryOutAreAskedAboutOnce(t *testing.T) {
 		{"1000 TL üzeri harcayanlara %10 indirim", "missing", "1000 TL üzeri harcayanlara", "En çok harcayan ilk 100 müşteriye / " + buyers + " / Herkese"},
 		{"İade edenlere özür mesajı gönder", "missing", "İade edenlere", buyers + " / Herkese"},
 		{"Kadıköy'deki müşterilere %20 indirim", "missing", "Kadıköy'deki", buyers + " / Herkese"},
-		{"Doğum günü bugün olanlara %10 indirim", "missing", "Doğum günü bugün olanlara", buyers + " / Herkese"},
+		{"İyi müşterilerimize %10 indirim", "missing", "İyi müşterilerimize", best + " / Herkese"},
+		{"Ankara'daki iyi müşterilerimize %10 indirim", "missing", "iyi müşterilerimize", best + " / Bu sözü kullanma"},
+		{"Öğretmenlere %10 indirim", "missing", "Öğretmenlere", best + " / Herkese"},
 		{"Kadınlara 2. üründe yarı fiyat", "discount", "2. üründe yarı fiyat", promos},
 		{"Herkese 3 al 2 öde kampanyası", "discount", "3 al 2 öde", promos},
 		{"Herkese hediye çeki verelim", "discount", "hediye çeki", promos},
@@ -267,12 +270,20 @@ func TestWordsTheMockCannotCarryOutAreAskedAboutOnce(t *testing.T) {
 	}
 }
 
-// A brief that ends in a fault is read as the same brief without it.
+// A brief that ends in a fault is read as the same brief without it. One
+// rule more ties the tag itself to the topic, so that the app finds no words
+// that were left out.
 func TestAFaultAtTheEndOfTheBriefChangesNothingInThePlan(t *testing.T) {
 	client := llm.New(serve(t), "no-key", model)
 	want, _ := built(t, client, sample, nil)
 	for _, tag := range []string{" [mock: kopma]", " [mock: sms-uzun]", " [mock: acele]", "\n[mock:sms-uzun]\n"} {
-		if got, _ := built(t, client, sample+tag, nil); fmt.Sprintf("%+v", got) != fmt.Sprintf("%+v", want) {
+		got, _ := built(t, client, sample+tag, nil)
+		last := len(got.Rules) - 1
+		if got.Rules[last].Kind != "topic" || !strings.Contains(strings.Join(got.Rules[last].Phrases, ""), "mock:") {
+			t.Errorf("with %q the last rule is %+v, want the topic with the tag", tag, got.Rules[last])
+		}
+		got.Rules = got.Rules[:last]
+		if fmt.Sprintf("%+v", got) != fmt.Sprintf("%+v", want) {
 			t.Errorf("with %q:\n got  %+v\n want %+v", tag, got, want)
 		}
 	}

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"campaign/internal/campaign"
 	"campaign/internal/db"
 )
 
@@ -70,7 +71,7 @@ func (r Result) silent() bool {
 func Summary(mode string, results []Result) string {
 	var out strings.Builder
 	var models, days []string
-	var right, warned, silent, questions, extra, again, plans, texts, written, stopped int
+	var right, warned, silent, waits, needless, questions, extra, again, plans, texts, written, stopped int
 	line := func(format string, args ...any) { fmt.Fprintf(&out, format+"\n", args...) }
 	cell := strings.NewReplacer("|", "\\|", "\n", " ")
 	rows := []string{}
@@ -95,6 +96,9 @@ func Summary(mode string, results []Result) string {
 		if r.Questions > 0 {
 			questions++
 		}
+		if slices.ContainsFunc(r.Said, func(s Said) bool { return s.Kind == goOn }) || slices.ContainsFunc(r.Unused, func(u campaign.Unused) bool { return u.Unconfirmed }) {
+			waits++
+		}
 		if r.AskedAgain > 0 {
 			again++
 		}
@@ -107,6 +111,9 @@ func Summary(mode string, results []Result) string {
 		for _, f := range r.Failures {
 			if f.What == "question" {
 				extra++
+			}
+			if f.What == "needless_stop" {
+				needless++
 			}
 			note := "uyarı yok"
 			if f.Warned != "" {
@@ -132,6 +139,7 @@ func Summary(mode string, results []Result) string {
 	line("| **Yanlış ama ekranda uyarı yok** | **%d** |", silent)
 	line("| Onaya ulaşmayan | %d |", stopped)
 	line("| Soru sorulan koşu | %d (gereksiz soru: %d) |", questions, extra)
+	line("| Kullanılmayan söz için “Böyle devam et” bekleyen koşu | %d (gereksiz: %d) |", waits, needless)
 	line("| Cevaptan sonra yeniden soran koşu | %d |", again)
 	line("| Geri çevrilen plan | %d |", plans)
 	line("| Geri çevrilen metin | %d (yazılan: %d) |", texts, written)

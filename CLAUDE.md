@@ -153,6 +153,11 @@ Rules of this code:
   "everyone" or a promise only when the marketer's own words say it.
   Otherwise the rule is `Unconfirmed` and `StartWriting` refuses. Do not
   move one of these checks into the prompt or into the screen.
+- Words of the brief that nothing in the plan accounts for are found by
+  code (`leftover` in `campaign/leftover.go`, decision 44) and wait for the
+  marketer (`Unused.Unconfirmed`); `StartWriting` refuses until then. Its
+  lists name what may be passed over, never what must be caught. A word
+  goes onto a list with a row in `leftover_test.go`.
 - What the marketer says after the brief is a list of answers on the
   campaign. `Say` changes the list for the version they saw, and the plan is
   made again from the brief and the list. Never patch a stored plan.

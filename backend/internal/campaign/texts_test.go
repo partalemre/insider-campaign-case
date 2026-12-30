@@ -124,6 +124,7 @@ func TestWhatTheModelAddedStopsTheApprovalUntilItIsAccepted(t *testing.T) {
 		plan: llm.Plan{Rules: []llm.Rule{
 			{Kind: "city", Cities: []string{"İstanbul"}, Phrases: []string{"İstanbul'daki müşterilere"}},
 			{Kind: "offer", Percent: 10, Text: "%10 indirim", Phrases: []string{"%10 indirim"}},
+			{Kind: "topic", Phrases: []string{"Bugün kadınlar günü"}},
 		}},
 		texts: func(channel string, asked llm.Asked, _ func(llm.Text)) llm.Text {
 			if channel == db.Email {

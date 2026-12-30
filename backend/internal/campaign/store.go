@@ -45,6 +45,13 @@ type Rejected struct{ Findings []Finding }
 
 func (r Rejected) Error() string { return "the text did not pass the check: " + r.Findings[0].Code }
 
+// An answer that accepts unused words (Unused.Unconfirmed) is about
+// AboutUnused, names the words in Question and reads WithoutThem.
+const (
+	AboutUnused = "unused"
+	WithoutThem = "Bu söz olmadan devam et"
+)
+
 // MaxAnswers is the most answers one campaign keeps, and MaxAnswerLength the
 // longest one, in characters.
 const (
@@ -267,6 +274,13 @@ func startWriting(ctx context.Context, pool *pgxpool.Pool, id int64, seen *int, 
 				return ErrUnconfirmed
 			}
 		}
+		// Words that nothing in the plan covers may have been meant to narrow
+		// the audience: nothing is written until the marketer has said so.
+		for _, u := range plan.Unused {
+			if u.Unconfirmed {
+				return ErrUnconfirmed
+			}
+		}
 		audience, err := Count(ctx, tx, plan.Rules, now)
 		if err != nil {
 			return err
@@ -346,6 +360,8 @@ func Say(ctx context.Context, pool *pgxpool.Pool, id int64, said Said) error {
 		case within(said.Rule, len(plan.Rules)) && slices.Contains(plan.Rules[said.Rule-1].Alternatives, text):
 			r := plan.Rules[said.Rule-1]
 			answers = append(answers, Answer{Kind: "choice", Question: r.Assumed, Options: r.Alternatives, Answer: text})
+		case within(said.Unused, len(plan.Unused)) && text == "" && plan.Unused[said.Unused-1].Unconfirmed:
+			answers = append(answers, Answer{Kind: "accept", About: AboutUnused, Question: plan.Unused[said.Unused-1].Phrase, Options: []string{}, Answer: WithoutThem})
 		case within(said.Answer, len(answers)) && text == "":
 			answers = slices.Delete(answers, said.Answer-1, said.Answer)
 		case within(said.Answer, len(answers)) && answers[said.Answer-1].Kind != "accept" &&

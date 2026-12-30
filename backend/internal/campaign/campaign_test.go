@@ -28,7 +28,7 @@ func samplePlan() llm.Plan {
 		{Kind: "event", Event: "cart_add", Period: last(30), Phrases: []string{"Son 30 günde", "sepetine ürün ekleyip"}},
 		{Kind: "event", Event: "purchase", Negated: true, Period: last(30), Phrases: []string{"Son 30 günde", "alışveriş yapmayan"}},
 		{Kind: "city", Cities: []string{"İstanbul"}, Phrases: []string{"İstanbul'daki kullanıcılara"}},
-		{Kind: "topic", Phrases: []string{"%30 indirim hatırlatması"}},
+		{Kind: "offer", Percent: 30, Text: "%30 indirim", Phrases: []string{"%30 indirim hatırlatması"}},
 		{Kind: "tone", Phrases: []string{"Samimi ama kısa olsun."}},
 	}}
 }

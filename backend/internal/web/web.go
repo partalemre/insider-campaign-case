@@ -321,7 +321,7 @@ func (app App) write(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, campaign.ErrNoAudience):
 		fail(w, http.StatusConflict, "Kitle belli olmadan mesaj yazılmaz.")
 	case errors.Is(err, campaign.ErrUnconfirmed):
-		fail(w, http.StatusConflict, "İstekte yazmayan bir öneri var. Sen kabul etmeden mesaj yazılmaz.")
+		fail(w, http.StatusConflict, "İstekte yazmayan bir öneri ya da kullanmadığım bir söz var. Sen kabul etmeden mesaj yazılmaz.")
 	case errors.Is(err, campaign.ErrUnreachable):
 		fail(w, http.StatusUnprocessableEntity, "Kurallara uyanlar var, ama hiçbirine mesaj gidemiyor. Mesaj yazılmadı.")
 	case err != nil:

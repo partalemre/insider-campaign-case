@@ -54,10 +54,14 @@ type Result struct {
 
 // Said is one thing the scripted marketer said.
 type Said struct {
-	Kind     string `json:"kind"` // the kind of the question, or "accept"
+	Kind     string `json:"kind"` // the kind of the question, "accept", or goOn
 	Question string `json:"question"`
 	Answer   string `json:"answer"`
 }
+
+// goOn is the marketer going on without words that code found unused; the
+// words are the question.
+const goOn = "unused"
 
 type Text struct {
 	Channel  string             `json:"channel"`
@@ -250,6 +254,18 @@ func play(ctx context.Context, pool *pgxpool.Pool, id int64, c Case, r *Result, 
 			r.Said = append(r.Said, Said{Kind: q.Kind, Question: q.Text, Answer: said.Text})
 		case campaign.Chosen:
 			at := slices.IndexFunc(view.Rules, func(rule campaign.RuleView) bool { return rule.Unconfirmed })
+			lost := slices.IndexFunc(view.Unused, func(u campaign.Unused) bool { return u.Unconfirmed })
+			if at < 0 && lost >= 0 {
+				// The marketer goes on without words the case expects to be
+				// unused, and without words that say nothing about whom they mean.
+				phrase := view.Unused[lost].Phrase
+				if len(r.Said) == mostAnswers || (!expected(c, phrase) && about(phrase, c.Answers["who"])) {
+					return stop("kullanılmayan söz onay bekliyor: " + phrase)
+				}
+				said.Unused = lost + 1
+				r.Said = append(r.Said, Said{Kind: goOn, Question: phrase, Answer: campaign.WithoutThem})
+				break
+			}
 			if at < 0 {
 				if err := campaign.StartWriting(ctx, pool, id, now); err != nil {
 					return stop("mesajlara geçilemedi: " + err.Error())

@@ -1,7 +1,7 @@
 {
   "case": "04-yalniz-sms",
   "run": 1,
-  "on": "2026-12-30",
+  "on": "2026-12-31",
   "model": "mock-llm",
   "brief": "Son 7 günde sepete ürün ekleyenlere yalnız SMS gönder",
   "calls": [
@@ -10,7 +10,7 @@
       "asked": {
         "Brief": "Son 7 günde sepete ürün ekleyenlere yalnız SMS gönder",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -127,14 +127,14 @@
         "unused": []
       },
       "model": "mock-llm",
-      "seconds": 0.306153035
+      "seconds": 0.307043694
     },
     {
       "what": "sms",
       "asked": {
         "Brief": "Son 7 günde sepete ürün ekleyenlere yalnız SMS gönder",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -151,7 +151,7 @@
         "body": "Merhaba {{first_name}}, sepetindeki ürünler seni bekliyor. Alışverişini tamamlamak için sepetine göz at."
       },
       "model": "mock-llm",
-      "seconds": 0.728924464
+      "seconds": 0.733153283
     }
   ],
   "said": [],
@@ -225,7 +225,7 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 1.309322104,
+  "seconds": 1.525296931,
   "failures": [
     {
       "what": "audience:sms",
