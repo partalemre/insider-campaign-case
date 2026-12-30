@@ -604,31 +604,35 @@ func TestNoPlaceholderReachesTheProviderInASubject(t *testing.T) {
 	}
 }
 
-// The check runs once more right before a message is handed over. A text
-// that would not pass any more (here: changed behind the approval, to one
-// with a placeholder in the subject and a link in the SMS) is not sent to
-// anybody: its messages fail, with the reason, and the provider gets none.
+// The check runs once more right before a message is handed over. No
+// approval of today lets a text with a link or with a name in its subject
+// through, and the database lets nobody change a text after the approval. So
+// this queue is written by hand, as a program with an older check would have
+// left it: none of its messages is sent to anybody, they fail with the
+// reason, and the provider gets none.
 func TestTheWorkerChecksTheTextOnceMoreBeforeItSends(t *testing.T) {
-	pool, p := sending(t), startProvider(t)
-	for _, change := range []string{
-		"UPDATE texts SET subject = 'Seni özledik, {{first_name}}' WHERE channel = 'email'",
-		"UPDATE texts SET body = body || ' 24.co/k' WHERE channel = 'sms'",
-	} {
-		if _, err := pool.Exec(context.Background(), change); err != nil {
-			t.Fatal(err)
-		}
+	ctx := context.Background()
+	pool, p := dbtest.New(t), startProvider(t)
+	if err := db.SeedPeople(ctx, pool, time.Now(), db.People()[:10]); err != nil {
+		t.Fatal(err)
 	}
+	do(t, pool, `INSERT INTO campaigns (brief, status, plan) VALUES ('İstanbul', 'ready', '{"parts":[],"questions":[],"rules":[{"kind":"city","city":"İstanbul"}]}')`)
+	do(t, pool, `INSERT INTO texts (campaign_id, channel, subject, body, status) VALUES
+		(1, 'sms', '', 'Merhaba {{first_name}}, sepetin seni bekliyor. 24.co/k', 'ready'), (1, 'email', 'Seni özledik, {{first_name}}', 'Merhaba {{first_name}},', 'ready')`)
+	do(t, pool, `INSERT INTO messages (campaign_id, campaign_version, customer_id, channel, text_id, first_name, address)
+		SELECT 1, 1, c.id, t.channel, t.id, c.first_name, CASE t.channel WHEN 'sms' THEN c.phone ELSE c.email END
+		FROM customers c, texts t WHERE c.id IN (1, 4, 7)`)
+	do(t, pool, "UPDATE campaigns SET status = 'sending', approved_at = now(), approved_version = 1")
+
 	finish(t, pool, worker(pool, p))
 	if arrived := len(p.Requests()); arrived != 0 {
 		t.Errorf("%d messages reached the provider, want none", arrived)
 	}
 	status, got := progress(t, pool)
-	if status != campaign.Done || got.SMS != (campaign.Counts{Failed: 6, Total: 6}) || got.Email != (campaign.Counts{Failed: 8, Total: 8}) {
+	if status != campaign.Done || got.SMS != (campaign.Counts{Failed: 3, Total: 3}) || got.Email != (campaign.Counts{Failed: 3, Total: 3}) {
 		t.Errorf("status %q, %+v", status, got)
 	}
-	var problem string
-	pool.QueryRow(context.Background(), "SELECT error FROM messages WHERE channel = 'sms' LIMIT 1").Scan(&problem)
-	if !strings.Contains(problem, "link") {
+	if problem := one[string](t, pool, "SELECT error FROM messages WHERE channel = 'sms' LIMIT 1"); !strings.Contains(problem, "link") {
 		t.Errorf("the reason written on a message is %q", problem)
 	}
 }

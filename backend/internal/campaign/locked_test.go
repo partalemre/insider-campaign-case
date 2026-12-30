@@ -48,4 +48,3 @@ func TestTheDatabaseRefusesAChangeToWhatWasApproved(t *testing.T) {
 		t.Error("the text of a campaign that is done was changed")
 	}
 }
-
