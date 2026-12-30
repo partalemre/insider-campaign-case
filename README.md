@@ -135,6 +135,9 @@ Kararlar ve nedenleri `DECISIONS.md` dosyasında.
   - Sayıyla yazılmamış süre ve tarih ("iki gün", "önümüzdeki cuma"), dolaylı izleme cümleleri ("seni bir süredir göremedik").
   - Yanlış ama kurala uyan her şey: yanlış ürün adı, yazım hatası, kaba bir ton. Bunlar için son söz ekrandaki önizlemeyi okuyan pazarlamacıdadır.
   - "Sen"/"siz" ayrımı zamirlere ve "-ınız" eklerine bakar; ekleri başka biçimde yazılmış bir cümleyi kaçırabilir.
+  - Sözün koşulu dört kalıpla tanınır: "%40'a varan", "500 TL üzeri", "10-12 arası", "hafta içi". Başka bir koşul ("ikinci üründe", "seçili ürünlerde") planda kaybolursa kod fark etmez.
+  - "Hediye" sözü, müşterinin kendi alacağı hediye için serbesttir ("hediye seç", "hediye al"); bu kalıba uydurulmuş bir vaat geçebilir.
+  - Ay adı tek başına tarih sayılır; kitleyi seçen bir ay metinde geçerse bulgu çıkar, ama "geçen ay" gibi adı olmayan bir dönem yakalanmaz.
   - Tersine, masum bir cümleyi de durdurabilir ("bu hafta" gibi); o zaman tek dokunuşla kabul edilir ya da metin düzeltilir.
 - **SMS'te karakter sayılır, parça sayılmaz.** Türkçe harfli bir SMS operatörde 160'tan kısa parçalara bölünebilir; sınır yine de Case'in istediği 160 karakterdir.
 - **Ret satırındaki numara ve bağlantı uydurmadır.** "Ret için RET yaz 0000'a gönder." ve `https://magaza.example/ayril` kimseye ulaşmaz; gerçek bir sistemde operatörün kısa numarası ve mağazanın abonelikten çıkma sayfası yazılır. Cevap olarak gelen "RET" de işlenmez.

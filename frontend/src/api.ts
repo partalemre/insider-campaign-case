@@ -213,6 +213,10 @@ export interface MessageText {
   edited: boolean
   // What the server's check found in the text.
   findings: Finding[]
+  // The first text was refused and is being corrected; it stays as it is.
+  checking: boolean
+  // What the first text was refused for and this one no longer has.
+  corrected: string[]
 }
 
 // One thing the check found in a text. A hard one never passes; another one

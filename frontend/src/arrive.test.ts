@@ -90,3 +90,29 @@ test('when a text is replaced, what is typed stays as far as the two agree', () 
   expect(sharedStart(Array.from('Merhaba Ece, %20'), Array.from('Merhaba Ece, sepetin'))).toBe(13)
   expect(sharedStart([], Array.from('a'))).toBe(0)
 })
+
+// A text that the check had corrected: the sentences are found again, only
+// the new ones are marked, and what is on the screen never goes back.
+import { sentencesOf, shownAfter, swappedOf } from './arrive'
+
+test('a corrected text changes only the sentences that changed, where they stand', () => {
+  const first = 'Merhaba Ece, sana özel %20 indirim seni bekliyor. Son gün yarın, kaçırma!\n\nİyi alışverişler.'
+  const second = 'Merhaba Ece, sana özel %20 indirim seni bekliyor. Seni bekliyoruz.\n\nİyi alışverişler.'
+  expect(sentencesOf(first)).toEqual(['Merhaba Ece, sana özel %20 indirim seni bekliyor. ', 'Son gün yarın, kaçırma!\n\n', 'İyi alışverişler.'])
+  expect(sentencesOf(first).join('')).toBe(first)
+  expect(sentencesOf('')).toEqual([])
+  expect(sentencesOf('Sonu noktasız bir konu')).toEqual(['Sonu noktasız bir konu'])
+  expect(swappedOf(first, second)).toEqual([false, true, false])
+  expect(swappedOf(first, first)).toEqual([false, false, false])
+
+  const was = Array.from(first)
+  const is = Array.from(second)
+  // All of the first text is on the screen: the corrected one stands there whole, at once.
+  expect(shownAfter(was.length, was, is)).toBe(is.length)
+  // The typing had not reached the sentence that changed: it goes on into the new text.
+  expect(shownAfter(20, was, is)).toBe(20)
+  // It had reached it: the new text stands there whole; never fewer letters of what both share.
+  expect(shownAfter(60, was, is)).toBe(is.length)
+  // A text that only grew is typed on.
+  expect(shownAfter(10, was.slice(0, 10), was)).toBe(10)
+})

@@ -102,12 +102,30 @@ func TestTheOnlyPromiseIsTheOneOfTheBrief(t *testing.T) {
 		"a percentage with no promise":       {"Herkese yeni sezonu duyur.", nil, "yeni sezonda %20 kazan.", "discount"},
 		// The model may read "%30 indirim hatırlatması" as the topic and give
 		// no promise at all: the percentage is still the marketer's own word.
-		"a discount the plan calls a topic":    {"Herkese %30 indirim hatırlatması gönder.", nil, "sana özel %30 indirim seni bekliyor.", ""},
-		"another percentage than that topic":   {"Herkese %30 indirim hatırlatması gönder.", nil, "sana özel %35 indirim seni bekliyor.", "discount"},
-		"a ban the plan did not notice":        {"Herkese yeni sezonu duyur, indirim yazma.", nil, "yeni sezonda indirim seni bekliyor.", "discount"},
-		"a discount that was forbidden":        {"Herkese yeni sezonu duyur. İndirim yok.", []llm.Rule{{Kind: "no_offer", Phrases: []string{"İndirim yok"}}}, "yeni sezonda indirimler başladı.", "discount"},
-		"up to 40, written with its condition": {"Herkese %40'a varan indirim.", []llm.Rule{offer(40, "%40'a varan indirim")}, "%40'a varan indirimler seni bekliyor.", ""},
-		"up to 40, written as a flat 40":       {"Herkese %40'a varan indirim.", []llm.Rule{offer(40, "%40'a varan indirim")}, "sana özel %40 indirim seni bekliyor.", "discount"},
+		"a discount the plan calls a topic":  {"Herkese %30 indirim hatırlatması gönder.", nil, "sana özel %30 indirim seni bekliyor.", ""},
+		"another percentage than that topic": {"Herkese %30 indirim hatırlatması gönder.", nil, "sana özel %35 indirim seni bekliyor.", "discount"},
+		"a ban the plan did not notice":      {"Herkese yeni sezonu duyur, indirim yazma.", nil, "yeni sezonda indirim seni bekliyor.", "discount"},
+		// "İndirim yapma" forbids; "indirim yapmak istiyoruz" asks for one.
+		"a discount that is wanted, said with yapmak": {"Herkese %20 indirim yapmak istiyoruz.", []llm.Rule{offer(20, "%20 indirim")}, "sana özel %20 indirim seni bekliyor.", ""},
+		"a discount that is not wanted, with yapma":   {"Herkese yeni sezonu duyur, indirim yapma.", nil, "yeni sezonda indirim seni bekliyor.", "discount"},
+		"a discount that was forbidden":               {"Herkese yeni sezonu duyur. İndirim yok.", []llm.Rule{{Kind: "no_offer", Phrases: []string{"İndirim yok"}}}, "yeni sezonda indirimler başladı.", "discount"},
+		"up to 40, written with its condition":        {"Herkese %40'a varan indirim.", []llm.Rule{offer(40, "%40'a varan indirim")}, "%40'a varan indirimler seni bekliyor.", ""},
+		"up to 40, written as a flat 40":              {"Herkese %40'a varan indirim.", []llm.Rule{offer(40, "%40'a varan indirim")}, "sana özel %40 indirim seni bekliyor.", "discount"},
+		// The owner's trial with real Claude: one rule forbade what another
+		// asked for, and no text could reach the approval.
+		"the weekend, written in one word in the brief": {"Haftasonuna özel herkese %20 indirim.", []llm.Rule{{Kind: "offer", Percent: 20, Text: "Haftasonuna özel %20 indirim", Phrases: []string{"Haftasonuna özel", "%20 indirim"}}},
+			"hafta sonuna özel %20 indirim seni bekliyor.", ""},
+		"the weekend, in another order":        {"Haftasonuna özel herkese %20 indirim.", []llm.Rule{offer(20, "%20 indirim")}, "%20 hafta sonu indirimi seni bekliyor.", ""},
+		"the weekend the brief did not name":   {"Herkese %20 indirim.", []llm.Rule{offer(20, "%20 indirim")}, "hafta sonuna özel %20 indirim seni bekliyor.", "(time)"},
+		"between two hours, as a sentence":     {"Herkese hafta içi 10-12 arası %10 indirim.", []llm.Rule{offer(10, "hafta içi 10-12 arası %10 indirim")}, "hafta içi 10-12 saatleri arasında %10 indirim seni bekliyor.", ""},
+		"between two hours, without the hours": {"Herkese hafta içi 10-12 arası %10 indirim.", []llm.Rule{offer(10, "hafta içi 10-12 arası %10 indirim")}, "hafta içi %10 indirim seni bekliyor.", "discount"},
+		"other hours than the brief's":         {"Herkese hafta içi 10-12 arası %10 indirim.", []llm.Rule{offer(10, "hafta içi 10-12 arası %10 indirim")}, "hafta içi 10-12 arası %10 indirim, 14 saatlerine kadar.", "(time)"},
+		"a gift the customer chooses":          {"Herkese %10 indirim.", []llm.Rule{offer(10, "%10 indirim")}, "kendine küçük bir hediye seç, %10 indirim seni bekliyor.", ""},
+		"the discount given as a gift":         {"Herkese %10 indirim.", []llm.Rule{offer(10, "%10 indirim")}, "sana %10 indirim hediye ediyoruz.", ""},
+		"a gift with the order":                {"Herkese %10 indirim.", []llm.Rule{offer(10, "%10 indirim")}, "%10 indirim ve siparişine küçük bir hediye ekliyoruz.", "promise"},
+		"a gift that waits":                    {"Herkese %10 indirim.", []llm.Rule{offer(10, "%10 indirim")}, "%10 indirim ve hediyen seni bekliyor.", "promise"},
+		"free delivery, asked for as bedava":   {"Herkese kargo bedava.", []llm.Rule{{Kind: "offer", Text: "Ücretsiz kargo", Phrases: []string{"kargo bedava"}}}, "bu siparişinde kargo ücretsiz.", ""},
+		"free returns nobody promised":         {"Herkese kargo bedava.", []llm.Rule{{Kind: "offer", Text: "Ücretsiz kargo", Phrases: []string{"kargo bedava"}}}, "kargo bedava, üstelik ücretsiz iade hakkın var.", "promise"},
 	} {
 		plan := planned(t, test.brief, test.rules...)
 		if got := codes(campaign.Check(plan, test.brief, db.SMS, "", hello+test.body)); got != test.want {
@@ -140,9 +158,13 @@ func TestWhatTheBriefDidNotSayIsFound(t *testing.T) {
 		"why they were chosen":                    {today, "en çok alışveriş yapan müşterilerimizdensin, %10 indirim senin.", "(watching)"},
 		"what the records say":                    {today, "kayıtlarımıza göre %10 indirim hakkın var.", "(watching)"},
 		"a cart that waits is not watching":       {today, "sepetindeki ürünler seni bekliyor, %10 indirim senin.", ""},
-		"the formal form in a warm text":          {today, "sepetiniz sizi bekliyor, %10 indirim.", "(address)"},
-		"the warm form in a formal text":          {today + " Resmi bir dil kullan.", "sana özel %10 indirim seni bekliyor.", "(address)"},
-		"the formal form in a formal text":        {today + " Resmi bir dil kullan.", "size özel %10 indirim sizi bekliyor.", ""},
+		// "For a long time" watches only with what they did not do.
+		"what they have wanted for long":      {today, "uzun zamandır aklında olan ürün için %10 indirim.", ""},
+		"that they have not bought for long":  {today, "uzun zamandır alışveriş yapmadın, %10 indirim seni bekliyor.", "(watching)"},
+		"that they have not come by for long": {today, "uzun zamandır uğramıyorsun, %10 indirim seni bekliyor.", "(watching)"},
+		"the formal form in a warm text":      {today, "sepetiniz sizi bekliyor, %10 indirim.", "(address)"},
+		"the warm form in a formal text":      {today + " Resmi bir dil kullan.", "sana özel %10 indirim seni bekliyor.", "(address)"},
+		"the formal form in a formal text":    {today + " Resmi bir dil kullan.", "size özel %10 indirim sizi bekliyor.", ""},
 	} {
 		plan := planned(t, test.brief, ten)
 		if got := codes(campaign.Check(plan, test.brief, db.SMS, "", hello+test.body)); got != test.want {
@@ -260,5 +282,38 @@ func TestTheNameFitsTheLimitOrIsLeftOut(t *testing.T) {
 		if !strings.HasPrefix(got, test.want+"a") || utf8.RuneCountInString(got+campaign.Footer(db.SMS)) > campaign.SMSLimit {
 			t.Errorf("%s: %q (%d with the footer), want it to start with %q", name, got[:min(40, len(got))], utf8.RuneCountInString(got+campaign.Footer(db.SMS)), test.want)
 		}
+	}
+}
+
+// What chose the people is not a condition of the promise. Real Claude
+// wrote "Kasım ayındaki alışverişlerinde hediye paketin ücretsiz" for a
+// brief in which November only said who gets the message.
+func TestWhatChoseThePeopleIsNotACondition(t *testing.T) {
+	const brief = "Kasım ayında alışveriş yapanlara hediye paketi ücretsiz."
+	plan, err := campaign.Build(brief, llm.Plan{Rules: []llm.Rule{
+		{Kind: "event", Event: db.Purchase, Period: llm.Period{FromDaysAgo: 59, ToDaysAgo: 30}, Phrases: []string{"Kasım ayında alışveriş yapanlara"}},
+		{Kind: "offer", Text: "Hediye paketi ücretsiz", Phrases: []string{"hediye paketi ücretsiz"}},
+	}}, nil, cities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for body, want := range map[string]string{
+		"hediye paketin ücretsiz. İyi alışverişler!":               "",
+		"Kasım ayındaki alışverişlerinde hediye paketin ücretsiz.": "(time)",
+		"hediye paketin ücretsiz, Aralık sonuna kadar.":            "(time)",
+		"Kasım'da bizimle olduğun için hediye paketin ücretsiz.":   "(time)",
+	} {
+		found := campaign.Check(plan, brief, db.SMS, "", hello+body)
+		if got := codes(found); got != want {
+			t.Errorf("%q: found %q, want %q", body, got, want)
+		}
+		if want != "" && strings.Contains(body, "Kasım") && !strings.Contains(found[0].Text, "kimin seçileceğini") {
+			t.Errorf("%q: the finding says %q, want it to say that the word chose the people", body, found[0].Text)
+		}
+	}
+	// A month the brief names for the campaign itself is the marketer's word.
+	const december = "Herkese Aralık ayı boyunca ücretsiz kargo."
+	if got := codes(campaign.Check(planned(t, december, llm.Rule{Kind: "offer", Text: "Ücretsiz kargo", Phrases: []string{"ücretsiz kargo"}}), december, db.SMS, "", hello+"Aralık ayı boyunca ücretsiz kargo seni bekliyor.")); got != "" {
+		t.Errorf("a month of the brief: found %q", got)
 	}
 }

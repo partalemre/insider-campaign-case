@@ -40,7 +40,15 @@ test('one channel only, a finding that must be accepted before the approval, and
   await expect(found).toHaveCount(1)
   await expect(found).toContainText('Metin müşteriye “siz” demeliydi, “seni” diyor')
   await expect(page.locator('[data-test="stops"]')).toHaveText('1 bulgu bekliyor: kabul et ya da düzelt.')
-  await page.getByRole('button', { name: 'Son kontrole geç' }).click()
+  // The finding stands above the text it is about, in view, and while it
+  // stands in the way the button of the step leads to it, not on.
+  await expect(found).toBeInViewport()
+  expect((await found.boundingBox())!.y).toBeLessThan((await page.locator('.phone').boundingBox())!.y)
+  await expect(page.getByRole('button', { name: 'Son kontrole geç' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Bekleyen bulguyu göster' }).click()
+  await expect(found.getByRole('button', { name: 'Kabul et' })).toBeFocused()
+  // The last step can still be opened by its address; it does not send.
+  await page.evaluate((id) => (location.hash = `#/kampanya/${id}/onay`), id)
   const send = page.getByRole('button', { name: /mesajı gönder$/ })
   await expect(send).toBeDisabled()
   await expect(page.locator('[data-test="nobody"]')).toHaveText('1 bulgu bekliyor: kabul et ya da düzelt.')

@@ -159,10 +159,14 @@ i.email{background:var(--email)}
 .texts.one{grid-template-columns:minmax(0,1fr)}
 .texts.one > div{max-width:420px}
 /* What the check found in a text, and the form the marketer writes it anew in. */
-.checked{margin-top:22px;border-top:1px solid var(--line);padding-top:14px}
-.checked h2{font-size:15px;font-weight:700;display:flex;gap:10px;align-items:baseline}
-.checked h2 small{font-weight:500;color:var(--soft)}
-.findings{margin-top:8px;display:grid;gap:8px}
+.checked h2{font-size:inherit}
+.checked h2 small{font-weight:500;font-size:14px;color:var(--soft)}
+/* Above the text they are about. */
+.findings{margin-bottom:12px;display:grid;gap:8px}
+/* A sentence that the check had corrected, for a moment after it changed. */
+.swapped{animation:swapped 2.6s ease-out}
+@keyframes swapped{from{background:var(--ask-ground)}to{background:transparent}}
+.corrected{margin-top:10px;font-size:14px;line-height:1.45;color:var(--soft)}
 .findings li{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;justify-content:space-between;border-radius:10px;padding:10px 14px;font-size:15px;background:var(--ground)}
 .findings li.stops{background:var(--ask-ground)}
 .findings li span{flex:1 1 260px}

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { changeText, getPersonTexts, type Campaign, type Channel, type Edit, type Person, type PersonTexts } from '../api'
-import { rateOf, sharedStart, typedOf, typedOn } from '../arrive'
-import { blockedLine, stopsNote } from '../campaign'
+import { rateOf, sentencesOf, sharedStart, shownAfter, swappedOf, typedOf, typedOn } from '../arrive'
+import { blockedLine, correctedLine, stopsIn, stopsNote } from '../campaign'
 import { still } from '../motion'
 import { titleOf, type StepName } from '../steps'
 
@@ -114,17 +114,38 @@ if (typed.value !== null) {
   frame = requestAnimationFrame(type)
 }
 onUnmounted(() => cancelAnimationFrame(frame))
-// When the server replaces a text (it asked the model again), what is typed
-// stays only as far as the old and the new agree.
-watch(pieces, (now, before) => {
-  if (typed.value === null) return
+// A text that the check refused stays on the screen while the model corrects
+// it, and says so. When the correction comes, the text is not typed again:
+// the sentences that changed change where they stand (shownAfter), and are
+// marked for a moment. The typing never goes back to an earlier letter.
+const checking = (channel: Channel) => (text(channel)?.checking ?? false) && (typed.value === null || typed.value >= arrived.value)
+// For each of the three pieces, which of its sentences a correction changed.
+const swapped = ref<boolean[][]>([[], [], []])
+watch([pieces, whose], ([now, who], [before, whoBefore]) => {
+  // Another reader is another text, not a correction.
+  if (who !== whoBefore || who === 'person') return void (swapped.value = [[], [], []])
   let start = 0
   for (let i = 0; i < now.length; i++) {
-    const same = sharedStart(before[i]!.letters, now[i]!.letters)
-    if (same < before[i]!.letters.length) return void (typed.value = Math.min(typed.value, start + same))
-    start += now[i]!.letters.length
+    const was = before[i]!.letters
+    const is = now[i]!.letters
+    if (sharedStart(was, is) < was.length) {
+      const shown = typed.value === null ? was.length : Math.max(0, Math.min(was.length, Math.floor(typed.value) - start))
+      const after = shownAfter(shown, was, is)
+      // Marked only when the server says the check corrected this text.
+      const fixed = (text(i === 0 ? 'sms' : 'email')?.corrected.length ?? 0) > 0 && after === is.length
+      swapped.value[i] = fixed ? swappedOf(was.slice(0, shown).join(''), is.join('')) : []
+      if (typed.value !== null) typed.value = start + after
+      return
+    }
+    start += is.length
   }
 })
+// The first finding that stands in the way, brought into view.
+function toFinding() {
+  const where = document.querySelector<HTMLElement>(`[data-test="checked-${stopsIn(props.campaign.texts)}"] .findings li.stops`)
+  where?.scrollIntoView({ block: 'center', behavior: still.value ? 'auto' : 'smooth' })
+  where?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true })
+}
 const onScreen = computed(() =>
   typed.value === null
     ? { texts: pieces.value.map((piece) => piece.letters.join('')), caret: -1 }
@@ -190,36 +211,15 @@ const footer = (channel: Channel) =>
     </p>
 
     <div class="texts" :class="{ one: !sms || !email }">
-      <div v-if="sms">
-        <p class="channel"><i class="sms"></i>SMS<span v-if="caret === 'sms'">yazılıyor</span></p>
-        <div class="phone" :class="{ closed: blocked('sms') }">
-          <p class="from">Mağazan</p>
-          <div class="bubble">
-            <p data-test="sms">{{ onScreen.texts[0] }}<span v-if="caret === 'sms'" class="caret"></span></p>
-            <!-- The way out: code adds it to every message, nobody writes it. -->
-            <p v-if="footer('sms')" class="way-out" data-test="sms-footer">{{ footer('sms') }}</p>
-          </div>
-        </div>
-        <p v-if="blocked('sms')" class="blocked" data-test="blocked-sms">{{ blocked('sms') }}</p>
-      </div>
-      <div v-if="email">
-        <p class="channel">
-          <i class="email"></i>E-posta<span v-if="caret === 'subject' || caret === 'email'">yazılıyor</span
-          ><span v-else-if="waits('email')">SMS'ten sonra</span>
-        </p>
-        <div class="mail" :class="{ closed: blocked('email') }">
-          <p class="subject" data-test="subject">{{ onScreen.texts[1] }}<span v-if="caret === 'subject'" class="caret"></span></p>
-          <p class="letter" data-test="email">{{ onScreen.texts[2] }}<span v-if="caret === 'email'" class="caret"></span></p>
-          <p v-if="footer('email')" class="way-out" data-test="email-footer">{{ footer('email') }}</p>
-        </div>
-        <p v-if="blocked('email')" class="blocked" data-test="blocked-email">{{ blocked('email') }}</p>
-      </div>
-    </div>
-
-    <!-- What the check found, text by text, and the marketer's own hand. -->
-    <template v-for="one in campaign.texts" :key="one.channel">
-      <section v-if="findings(one.channel).length > 0 || (canChange && !sent)" class="checked" :data-test="`checked-${one.channel}`">
-        <h2>{{ one.channel === 'sms' ? 'SMS' : 'E-posta' }}<small v-if="one.edited">sen yazdın</small></h2>
+      <div v-for="one in campaign.texts" :key="one.channel" class="checked" :data-test="`checked-${one.channel}`">
+        <h2 class="channel">
+          <i :class="one.channel"></i>{{ one.channel === 'sms' ? 'SMS' : 'E-posta' }}<small v-if="one.edited">sen yazdın</small>
+          <span v-if="checking(one.channel)" :data-test="`checking-${one.channel}`">Kontrol ediliyor</span>
+          <span v-else-if="one.channel === 'sms' ? caret === 'sms' : caret === 'subject' || caret === 'email'">yazılıyor</span>
+          <span v-else-if="waits(one.channel)">SMS'ten sonra</span>
+        </h2>
+        <!-- What the check found stands above the text it is about, so that
+             what stops the approval is seen before anything else. -->
         <ul v-if="findings(one.channel).length > 0" class="findings">
           <li v-for="found in findings(one.channel)" :key="found.code + found.phrase" :class="{ stops: found.stops, hard: found.hard }">
             <span>{{ found.text }}</span>
@@ -236,6 +236,33 @@ const footer = (channel: Channel) =>
             <b v-else>Sen yazdın; yalnız hatırlatma</b>
           </li>
         </ul>
+
+        <div v-if="one.channel === 'sms'" class="phone" :class="{ closed: blocked('sms') }">
+          <p class="from">Mağazan</p>
+          <div class="bubble">
+            <p data-test="sms">
+              <span v-for="(sentence, n) in sentencesOf(onScreen.texts[0]!)" :key="n" :class="{ swapped: swapped[0]![n] }">{{ sentence }}</span
+              ><span v-if="caret === 'sms' && !checking('sms')" class="caret"></span>
+            </p>
+            <!-- The way out: code adds it to every message, nobody writes it. -->
+            <p v-if="footer('sms')" class="way-out" data-test="sms-footer">{{ footer('sms') }}</p>
+          </div>
+        </div>
+        <div v-else class="mail" :class="{ closed: blocked('email') }">
+          <p class="subject" data-test="subject">
+            <span v-for="(sentence, n) in sentencesOf(onScreen.texts[1]!)" :key="n" :class="{ swapped: swapped[1]![n] }">{{ sentence }}</span
+            ><span v-if="caret === 'subject'" class="caret"></span>
+          </p>
+          <p class="letter" data-test="email">
+            <span v-for="(sentence, n) in sentencesOf(onScreen.texts[2]!)" :key="n" :class="{ swapped: swapped[2]![n] }">{{ sentence }}</span
+            ><span v-if="caret === 'email' && !checking('email')" class="caret"></span>
+          </p>
+          <p v-if="footer('email')" class="way-out" data-test="email-footer">{{ footer('email') }}</p>
+        </div>
+        <!-- What the check changed before the marketer saw the text, and why. -->
+        <p v-if="typed === null && correctedLine(one)" class="corrected" :data-test="`corrected-${one.channel}`">{{ correctedLine(one) }}</p>
+        <p v-if="blocked(one.channel)" class="blocked" :data-test="`blocked-${one.channel}`">{{ blocked(one.channel) }}</p>
+
         <form v-if="editing === one.channel" class="rewrite" @submit.prevent="change(one.channel, draft)">
           <input v-if="one.channel === 'email'" v-model="draft.subject" aria-label="E-postanın konusu" maxlength="200" :disabled="saving" />
           <textarea
@@ -256,9 +283,9 @@ const footer = (channel: Channel) =>
           </div>
         </form>
         <button v-else-if="canChange && !sent" type="button" class="pen" @click="edit(one.channel)">Metni düzenle</button>
-        <p v-if="refusal && editing !== one.channel && editing === null" class="problem" role="alert">{{ refusal }}</p>
-      </section>
-    </template>
+        <p v-if="refusal && editing === null" class="problem" role="alert">{{ refusal }}</p>
+      </div>
+    </div>
 
     <fieldset class="whose">
       <legend>Kime böyle görünür?</legend>
@@ -277,7 +304,11 @@ const footer = (channel: Channel) =>
   <div class="actions">
     <button type="button" class="second" @click="emit('go', 'kitle')">Kitleye dön</button>
     <p data-test="stops">{{ ready ? (sent ? '' : stopsNote(campaign.texts)) : 'Mesajlar bitince devam edebilirsin.' }}</p>
-    <button type="button" class="main" :disabled="!ready" @click="emit('go', 'onay')">
+    <!-- While a finding stands in the way the button leads to it, not on. -->
+    <button v-if="ready && !sent && stopsIn(campaign.texts)" type="button" class="main" data-test="to-finding" @click="toFinding">
+      Bekleyen bulguyu göster
+    </button>
+    <button v-else type="button" class="main" :disabled="!ready" @click="emit('go', 'onay')">
       {{ sent ? 'Onaya geç' : 'Son kontrole geç' }}
     </button>
   </div>

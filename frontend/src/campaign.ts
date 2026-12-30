@@ -235,6 +235,16 @@ export function stopsNote(texts: Pick<MessageText, 'findings'>[]): string {
   return `${count(open.length)} bulgu bekliyor: kabul et ya da düzelt.`
 }
 
+// The text whose finding stands in the way first; null when none does. The
+// button of the messages step leads there instead of on.
+export const stopsIn = (texts: Pick<MessageText, 'channel' | 'findings'>[]): Channel | null =>
+  texts.find((text) => text.findings.some((finding) => finding.stops))?.channel ?? null
+
+// What the check changed in a text before the marketer saw it, and why, in
+// one line; empty when the first text passed.
+export const correctedLine = (text: Pick<MessageText, 'corrected'>): string =>
+  text.corrected.length > 0 ? `İlk yazılan metin kontrolde düzeltildi. ${text.corrected.join(' ')}` : ''
+
 // --- Sending ---
 
 // How much of a channel has been sent, in whole per cent, for the thin bar.

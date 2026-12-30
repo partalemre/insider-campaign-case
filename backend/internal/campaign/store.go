@@ -124,7 +124,7 @@ func Load(ctx context.Context, pool *pgxpool.Pool, id int64, now time.Time) (Vie
 		}
 	}
 
-	rows, err := pool.Query(ctx, `SELECT id, channel, language, variant, subject, body, status, written_by, edited, accepted
+	rows, err := pool.Query(ctx, `SELECT id, channel, language, variant, subject, body, status, written_by, edited, accepted, checking, corrected
 		FROM texts WHERE campaign_id = $1 ORDER BY id`, id)
 	if err != nil {
 		return View{}, err
@@ -132,12 +132,21 @@ func Load(ctx context.Context, pool *pgxpool.Pool, id int64, now time.Time) (Vie
 	theirs := Theirs(view.Brief, view.Answers)
 	texts, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (t TextView, err error) {
 		var accepted []string
-		err = row.Scan(&t.ID, &t.Channel, &t.Language, &t.Variant, &t.Subject, &t.Body, &t.Status, &t.WrittenBy, &t.Edited, &accepted)
+		err = row.Scan(&t.ID, &t.Channel, &t.Language, &t.Variant, &t.Subject, &t.Body, &t.Status, &t.WrittenBy, &t.Edited, &accepted, &t.Checking, &t.Corrected)
 		// A placeholder that has only half arrived is not shown.
 		t.Subject, t.Body = halfPlaceholder.ReplaceAllString(t.Subject, ""), halfPlaceholder.ReplaceAllString(t.Body, "")
 		t.BodyNamed, t.BodyNameless = Fit(t.Channel, t.Body, SampleName), Fit(t.Channel, t.Body, "")
+		// A text that is still written or checked is shown as it stands: a
+		// name that would not fit is left out only of a text that is final,
+		// or the greeting would change under the reader's eyes.
+		if t.Status != "ready" {
+			t.BodyNamed = Render(t.Body, SampleName)
+		}
 		t.SubjectNamed, t.SubjectNameless = Render(t.Subject, SampleName), Render(t.Subject, "")
 		t.Footer, t.Findings = Footer(t.Channel), []Finding{}
+		if t.Corrected == nil {
+			t.Corrected = []string{}
+		}
 		// A text is checked when it is whole.
 		if t.Status == "ready" && plan != nil {
 			t.Findings = judged(*plan, theirs, t.Channel, t.Subject, t.Body, t.Edited, accepted)
@@ -475,7 +484,7 @@ func ChangeText(ctx context.Context, pool *pgxpool.Pool, id int64, channel strin
 			}
 			edited, accepted = true, []string{}
 		}
-		if _, err := tx.Exec(ctx, "UPDATE texts SET subject = $3, body = $4, edited = $5, accepted = $6 WHERE campaign_id = $1 AND channel = $2",
+		if _, err := tx.Exec(ctx, "UPDATE texts SET subject = $3, body = $4, edited = $5, accepted = $6, corrected = CASE WHEN $5 THEN '[]'::jsonb ELSE corrected END WHERE campaign_id = $1 AND channel = $2",
 			id, channel, subject, body, edited, accepted); err != nil {
 			return err
 		}

@@ -14,7 +14,9 @@ import {
   lights,
   nobodyReason,
   sharedNote,
+  stopsIn,
   stopsNote,
+  correctedLine,
   unreachableReason,
   rowsOf,
   SENDING_STATES,
@@ -304,4 +306,12 @@ test('what the check found stands in the way only while the server says it stops
     '2 bulgu bekliyor: kabul et ya da düzelt.',
   )
   expect(stopsNote([{ findings: [finding(true), finding(true, true)] }])).toBe('1 bulgu düzeltilmeli; böyle gönderilemez.')
+  // The button of the step leads to the first text that has one.
+  expect(stopsIn([{ channel: 'sms', findings: [finding(false)] }, { channel: 'email', findings: [finding(true)] }])).toBe('email')
+  expect(stopsIn([{ channel: 'sms', findings: [] }])).toBeNull()
+  // What the check changed before the marketer saw the text.
+  expect(correctedLine({ corrected: [] })).toBe('')
+  expect(correctedLine({ corrected: ['SMS, ad ve ret satırıyla 221 karakter; sınır 160.'] })).toBe(
+    'İlk yazılan metin kontrolde düzeltildi. SMS, ad ve ret satırıyla 221 karakter; sınır 160.',
+  )
 })

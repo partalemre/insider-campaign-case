@@ -447,7 +447,7 @@ Bu karar 30 Aralık'ta yeniden yazıldı: ilk halindeki "yeşil yalnız söz ile
   - Bir dokunuştan sonra modelin yeni cevabı `Build`'den geçmezse kampanya "hazırlanamadı" olur; cevaplar saklı kalır ama ekrandan yeniden denenemez, istek yeniden hazırlanır.
   - **Gerçek Claude ile ölçüldü, son hali ölçülmedi.** Sahibi `5f607f0` sürümünü hazırlık oturumunda gerçek Claude ile (Opus 5.6, orta efor) ölçtü: 75 istekte 17 soru, 0 hata. Sahibinin yazdığı 11 cümlenin 3'ü tek soru sordu, 8'i doğrudan öneri verdi; 40 mağaza cümlesinin 8'i, talimat yazılırken kullanılmayan 24 cümlenin 6'sı sordu. Cevaplar gözle okundu; bu bir eval değil. Bu oturumda ücretli API çağrılmadı. O ölçümden sonra gelenler ölçülmedi: plandaki `no_offer` türü, metin talimatındaki "ad konuda geçmez", `<forbidden>` ve `<refused>` kuralları.
   - Yüzdesiz bir vaat (ücretsiz kargo), pazarlamacının sözleri vaadin içinde ya da vaat onların içinde geçiyorsa onundur ve kabul istemez; modelin yanına eklediği ("tüm siparişlerde") varsayım olarak gösterilir, model varsayım yazmadıysa kod yazar. Model aynı vaadi başka sözlerle yazarsa ("Kargo bedava" yerine "Ücretsiz kargo") bir dokunuş ister: kod eşanlamlı bilmez, yanlış tarafa düşmektense sorar.
-  - "İndirim yok" bir vaat değil yasaktır (`no_offer`); model onu vaat diye verse de kod yasağa çevirir, yazara söyler, metinde "indirim" ya da yüzde geçerse metni bir kez geri gönderir.
+  - "İndirim yok" bir vaat değil yasaktır (`no_offer`); model onu vaat diye verse de kod yasağa çevirir, yazara söyler, metinde "indirim" ya da yüzde geçerse metni geri gönderir.
 - **Ne olursa değiştiririz:** Gerçek Claude'da soru oranı ölçümdekinden (40'ta 8) belirgin kötü çıkarsa talimat düzeltilir; kod denetimleri aynı kalır.
 - **Koruyan:**
   - `backend/internal/campaign/propose_test.go`: `TestWhatTheModelAddedByItselfIsMarked` (hangi söz "herkes" ve hangi sayı sayılır; varsayım, seçenek ve soru sınırları), `TestAProposalOfTheModelDoesNotPassUntilItIsAccepted` (kabul edilmeden metin yazılmaz), `TestAnAnswerMakesThePlanAgainAndIsNotAskedTwice` (cevap, değiştirme, geri alma; aynı anda gelen sekiz dokunuştan biri sayılır; metinlerden sonra değişmez).
@@ -508,7 +508,7 @@ Tutmadıklarımız: **sağlık, hamilelik, din, siyasi görüş, etnik köken, g
   - Sabit yazım hızı. Uzun bir e-postada ekran gerçeğin çok gerisinde kalırdı ve onay düğmesi boşuna beklerdi.
 - **Bedeli:**
   - Satır sayısı arttıkça satır başına süre kısalır (7 satırda 280 ms).
-  - Model bir metni geri gönderilip yeniden yazarsa ekrandaki yazı, eskiyle yeninin ortak başına kadar geri çekilir ve oradan sürer.
+  - Kontrolden dönen metin baştan yazılmaz: ilk metin ekranda durur, düzeltme yerinde gelir (karar 37). İlk hali "ekrandaki yazı ortak başa kadar geri çekilir" idi; sahibinin gerçek Claude ile sayımı bunu eledi.
   - Telefonda SMS ve e-posta kutularının en az yüksekliği var; kısa metinde kutunun altı boş kalır. Uzun bir e-posta kutusunu satır satır uzatır; altındaki seçim o kadar aşağı iner.
   - Beklerkenki ışık mock duraklatılarak gözle bakıldı; testi yok, çünkü mock ile bekleme bir karenin altında kalabiliyor.
 - **Ne olursa değiştiririz:** Kullanıcılar bekleyişi uzun bulursa süreler `arrive.ts`'teki üç sayıdan kısalır.
@@ -520,14 +520,14 @@ Tutmadıklarımız: **sağlık, hamilelik, din, siyasi görüş, etnik köken, g
   - Bir metni tek bir fonksiyon denetler (`campaign.Check`) ve dört yerde çalışır: model metni yazınca, görünüm hazırlanırken, onayda ve worker'da her mesaj çıkmadan hemen önce. Kurallar az ve açıktır; hepsi düzenli ifade ve söz karşılaştırmasıdır, ikinci bir model yoktur.
   - **Hiç geçmeyenler:** bağlantı (`24.co/k` gibisi de), telefon, HTML, görünmez karakter, bilinmeyen değişken, adın mesajın başı dışında bir yerde ya da iki kez geçmesi, kart bilgisi, şifre ya da kod isteyen söz, sınırı aşan metin, istekte olmayan indirim ya da vaat. İndirim yalnız plandaki ya da pazarlamacının yazdığı yüzde olabilir, nasıl yazılırsa yazılsın ("%50", "50%", "yüzde elli"); pazarlamacının yazmadığı bir para tutarı ("100 TL") ve "2 al 1 öde" de verilmemiş bir sözdür; koşullu söz ("%40'a varan") koşuluyla yazılır; "yarı fiyatına", "bedava", "hediye", "ücretsiz" pazarlamacının sözlerinde yoksa verilmemiş bir sözdür. İstek "indirim yok" diyorsa plan ne derse desin metinde indirim geçemez.
   - **Pazarlamacının bilebilecekleri:** istekte ve cevaplarda olmayan tarih, süre, adet ya da aciliyet ("bugüne özel", "son gün", "stoklar tükenmeden", "3 gün", "31 Aralık"); müşteriye izlendiğini ya da neden seçildiğini söyleyen söz ("45 gündür alışveriş yapmadın", "en çok alışveriş yapan"); yanlış hitap. Bunların hiçbirine girmeyen ama pazarlamacının yazmadığı her sayı da ("7 mağazamızda") sorulur. Söz olarak karşılaştırılır: istek "Bugün kadınlar günü" diyorsa "bugüne özel" yine bulgudur, çünkü indirimin bir gün süreceğini kimse yazmadı.
-  - Model yazdıysa: bulgusu olan metin nedeniyle birlikte bir kez geri gider. Yine çıkarsa metin ekranda bulgusuyla durur; hiç geçmeyen bir bulgu düzeltilene, öbürü pazarlamacı o metin için kabul edene kadar kampanya onaylanamaz. Pazarlamacı yazdıysa: hiç geçmeyen bulgu metni kaydettirmez, öbürü yalnız hatırlatılır, çünkü bildiği bir şeyi ekliyor olabilir.
+  - Model yazdıysa: bulgusu olan metin, kendisi ve nedeniyle birlikte geri gider; en çok üç deneme (karar 37). Yine çıkarsa metin ekranda bulgusuyla durur; hiç geçmeyen bir bulgu düzeltilene, öbürü pazarlamacı o metin için kabul edene kadar kampanya onaylanamaz. Pazarlamacı yazdıysa: hiç geçmeyen bulgu metni kaydettirmez, öbürü yalnız hatırlatılır, çünkü bildiği bir şeyi ekliyor olabilir.
   - Pazarlamacı metni Mesajlar adımında kendisi yazabilir (`FLOW-2`). Kabul ve düzenleme database'dedir; metin değişince eski kabuller gider.
   - **Çıkış yolunu kod ekler, model yazmaz:** SMS'in sonuna "Ret için RET yaz 0000'a gönder.", e-postanın sonuna "Bu mesajları almak istemiyorum" satırı. Önizlemede görünür, sınıra sayılır, saklanan metnin parçası değildir; bağlantı ve telefon yasağı ona uygulanmaz. Numara ve adres uydurmadır.
   - **Sınır son metni sayar:** SMS 160, konu 80, e-posta gövdesi 1.500 karakter; ad için 18 karakter ayrılır ve ret satırı dahildir. Ad sığmazsa sondaki adlar atılır, ad ortasından kesilmez; tek sözcük sığmıyorsa ya da ad 40 karakterden uzunsa ad yazılmaz (`Fit`).
   - **Hitabı kod seçer:** pazarlamacının sözlerinde "resmi" geçiyorsa "siz", yoksa "sen". Yazara söylenir ve iki metin aynı kurala bakar; "samimi" "sen"dir.
   - Telefon, on ve daha çok rakamdır; tarih ("31.12.2026") ve fiyat aralığı telefon sayılmaz.
   - Plandaki vaadin kendisi de aynı listeye bakar: pazarlamacının sözünün yanına ikinci bir vaat ("ücretsiz kargo ve hediye çeki") eklenmişse kabul ister. Kanal kuralının gösterdiği söz kanalın adını ("SMS", "e-posta") içermelidir.
-  - Plan için de aynı düşünce (`AUD-18`): isteğin tersini seçen ya da yarısını unutan plan bir kez geri gider, sonra kampanya nedenini söyler.
+  - Plan için de aynı düşünce (`AUD-18`): isteğin tersini seçen ya da yarısını unutan plan nedeniyle geri gider (en çok üç deneme), sonra kampanya nedenini söyler.
 - **Elenen:**
   - Metni ikinci bir modele denetletmek. Denetçinin de denetlenmesi gerekirdi; neyi geçirdiği test edilemezdi.
   - Her bulguda kampanyayı "hazırlanamadı" yapmak. Pazarlamacının tek dokunuşla çözeceği bir şey için bütün isteği yeniden yazdırırdı.
@@ -561,3 +561,31 @@ Tutmadıklarımız: **sağlık, hamilelik, din, siyasi görüş, etnik köken, g
   - Her sayım bütün müşteriler için izin ve ortak adres sorgusunu da çalıştırıyor. 5.000 kişide ölçülen: görünüm 21–25 ms, bir kampanyanın kişileri 31–35 ms (önce 14–21 ms; neden alanlarıyla 300 KB'den 480 KB'ye çıktı), bir kişinin metinleri 21–32 ms.
 - **Ne olursa değiştiririz:** Gönderim saatlere yayılırsa (hız sınırı, zamanlama) izin ve ortak adres worker'da da sorulur.
 - **Koruyan:** `campaign/reach_test.go` (sekiz komşu: ortak telefon, ortak e-posta, kitle dışındaki ret; tek kanal; ulaşılamayan kitle; ileri tarihli sipariş), `campaign/campaign_test.go` (5.000 kişide, kuralın düz bir ikinci yazımıyla kişi kişi), `e2e/tests/campaign.spec.ts` (provider'ın defterinde hiçbir adres iki kez yok).
+
+## 37. Kontrolden dönen metin baştan yazılmaz; denetçi aynı sözü iki türlü okumaz
+
+Sahibi 35. kararın sürümünü gerçek Claude ile denedi ve `check.go`'yu okudu. Hazırlık oturumu 28 kampanyada saydı: 26 SMS'in 8'i, 26 e-postanın 12'si ekrana yazıldı, silindi ve baştan yazıldı. "Haftasonuna özel herkese %20 indirim." isteğinde bir kural "hafta sonuna özel"i yasaklıyor, öbürü aynı sözü istiyordu: Claude ne yazsa onaya gelemiyordu.
+
+- **Seçilen:**
+  - **Düzeltme yerinde.** Geri çevrilen metin modele kendi cevabı olarak geri gider, nedenler arkasından: "yalnız nedenin değdiği cümleyi değiştir, gerisini harfi harfine bırak". Hazırlıkta aynı 20 metinde aynı kalan cümle yüzde 30'dan 73'e çıkmıştı. Düzeltme ekrana akmaz: ilk metin database'de bütün olarak durur ve "kontrol ediliyor" diye işaretlenir (`texts.checking`); düzeltme tamamlanınca tek seferde yazılır. Ekran yazıyı geri almaz: değişen cümle durduğu yerde değişir ve bir an işaretlenir, altında neyin neden düzeltildiği yazar (`texts.corrected`, sayfa yeniden açılınca da durur).
+  - **En çok üç deneme** (`campaign.Attempts`), plan için de metin için de. Sonra son söz pazarlamacıda: metni bulgusuyla görür, kabul eder ya da düzeltir.
+  - **Tek karşılaştırma.** `saidBy` boşluğun yerine bakmaz ("haftasonuna" = "hafta sonuna"), "bedava" ile "ücretsiz"i bir sayar; sayılar harfi harfine aynı kalır. Vaat, tarih ve süre için kanıt aynı yerdir: pazarlamacının kendi sözleri. Planın söz metni artık ayrı bir kanıt değil, çünkü `Build` o metne yalnız pazarlamacının kelimelerini alır.
+  - **Sözün koşulu.** İstekte sözün yanında duran koşul (`%40'a varan`, `500 TL üzeri`, `10-12 arası`, `hafta içi`) planın söz metninde yoksa plan geri döner. Metinde sözün her kelimesi aranır, sırası ve eki serbesttir ("10-12 saatleri arasında" geçer, "%40 indirim" geçmez).
+  - **Kitleyi seçen söz, sözün şartı değildir.** "Kasım ayında alışveriş yapanlara" kimi seçtiğimizi anlatır; metin "Kasım ayındaki alışverişlerinde" yazarsa bulgu çıkar. Bunun için plandaki parçalara bakılır: yalnız kitle kuralına bağlı sözler tarih ve süre için kanıt sayılmaz.
+  - **Dönem.** İstekteki "30 gündür", onu kullanan kuralın dönemi olmak zorunda; "hiç sipariş vermedi" diye okunan plan geri döner. Hiçbir kuralın saymadığı bir dönem "kullanılmadı" diye gösterilir.
+  - **"Kullanılmadı" nedeni metin hakkında söz veremez.** Metin henüz yazılmadı; "mesaja bugün yazmadım" diyen bir nedenin yerine kod kendi cümlesini yazar.
+  - **Boşuna geri çevrilenler:** "%20 hafta sonu indirimi" (yüzde, süre sanılıyordu), "uzun zamandır aklında olan ürün" (izleme sayılması için ardından yapılmamış bir şey gelmeli), "kendine küçük bir hediye seç", "%10 indirim hediye ediyoruz", "kargo bedava" istenmişken "ücretsiz". "Uzun zamandır alışveriş yapmadın", siparişe eklenen hediye ve istenmemiş "ücretsiz iade" yine geçmez.
+  - **Bulgu metnin üstünde.** 1440×900'de onayı durduran neden alt çubuğun arkasında kalıyordu. Artık ilgili metnin üstünde; durduran bir bulgu varken adımın düğmesi "Bekleyen bulguyu göster" olur ve oraya götürür.
+- **Elenen:**
+  - Düzeltmeyi de harf harf akıtmak. Baştan yazmanın kendisi buydu.
+  - Düzeltilmiş metni kodla birleştirmek (yalnız değişen cümleyi almak). Model başka cümleyi de değiştirdiyse yarım bir metin çıkardı; ekran farkı gösterir, metni model yazar.
+  - Bitişik yazımı tek tek kelimeyle tanımak ("haftasonu" listesi). Sahibinin sözü: "aynı sözü bitişik yazdım diye silinmemeli"; kural kelimeye değil boşluğa bakar.
+  - Koşulları anlayan bir çözümleyici. Dört kalıp; kaçırdıkları README'de.
+- **Bedeli:**
+  - Üç deneme, bir metnin en çok üç kez ücretlendirilmesi demek. Düzeltme sırasında ekranda yeni harf akmaz; "Kontrol ediliyor" yazar.
+  - Değişen cümlenin işareti bellekte: sayfa yenilenince işaret gider, neden satırı kalır.
+  - Boşluğa bakmayan karşılaştırma, iki ayrı sözü birleşince bir üçüncüye benzetebilir; birleşen söz ötekinin içine en az iki harf girmedikçe sayılmaz ("bugüne özel", "bugün" değildir).
+  - Ay adı tek başına tarih sayılıyor; "ocak", "ekim" gibi başka anlamı olan bir söz boşuna bulgu çıkarabilir, tek dokunuşla kabul edilir.
+- **Ne olursa değiştiririz:** Ölçüm (`make eval`) geri çevrilen metin sayısının düşmediğini gösterirse kurallar tek tek değil, ölçümle birlikte gözden geçirilir.
+- **Koruyan:** `campaign/check_test.go` (sahibinin cümleleri satır satır; `TestWhatChoseThePeopleIsNotACondition`), `campaign/forgot_test.go` (`TestAPeriodOfTheBriefIsCountedOrSaidToBeUnused`, üç deneme), `campaign/propose_test.go` (kaybolan koşul), `campaign/texts_test.go` (`TestARefusedTextIsCorrectedInPlace`), `frontend/src/arrive.test.ts`, `e2e/screen/corrected.spec.ts` (yazı her değişiklikte ölçülür, hiç başa dönmez), `e2e/screen/checked.spec.ts` (bulgu metnin üstünde, düğme oraya götürür).
+

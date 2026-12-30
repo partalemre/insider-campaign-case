@@ -52,12 +52,31 @@ export function rateOf(rate: number, waiting: number): number {
 // a fraction: the letters shown are its whole part.
 export const typedOn = (shown: number, arrived: number, rate: number, ms: number) => Math.min(arrived, shown + (rate * ms) / 1000)
 
-// How many letters two texts share from the start. When the server replaces
-// a text (it asked the model again), what is typed stays only that far.
+// How many letters two texts share from the start.
 export function sharedStart(a: string[], b: string[]): number {
   let n = 0
   while (n < a.length && n < b.length && a[n] === b[n]) n++
   return n
+}
+
+// The sentences of a text, each with the space or the line break after it:
+// put together again they are the text.
+export const sentencesOf = (text: string): string[] => text.match(/[^.!?\n]*[.!?\n]+\s*|[^.!?\n]+$/g) ?? []
+
+// Which sentences of a corrected text are new: those the text before it did
+// not have. Only they change on the screen; the others stay where they are.
+export function swappedOf(before: string, after: string): boolean[] {
+  const had = new Set(sentencesOf(before).map((sentence) => sentence.trim()))
+  return sentencesOf(after).map((sentence) => !had.has(sentence.trim()))
+}
+
+// What a text that the server replaced does to the typing. `shown` letters
+// of the old text are on the screen. When the new text agrees with all of
+// them, the typing goes on into it and nothing on the screen changes. When
+// it does not, the new text stands there whole at once: the typing never
+// goes back to an earlier letter.
+export function shownAfter(shown: number, before: string[], now: string[]): number {
+  return sharedStart(before, now) >= Math.min(shown, before.length) ? Math.min(shown, now.length) : now.length
 }
 
 // What is on the screen when `shown` letters of the pieces, one after the

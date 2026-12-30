@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"campaign/internal/campaign"
+	"campaign/internal/db"
 	"campaign/internal/llm"
 )
 
@@ -102,7 +103,9 @@ func TestAPlanThatTurnsTheBriefAroundOrForgetsHalfOfItIsRefused(t *testing.T) {
 // A plan that is refused goes back to the model once, with the reason. A
 // model that corrects itself gives a campaign; one that does not, a
 // campaign that says what was wrong, in the marketer's language.
-func TestARefusedPlanGoesBackToTheModelOnce(t *testing.T) {
+// A model that corrects itself is asked twice; one that repeats itself is
+// asked campaign.Attempts times, and then the marketer is told.
+func TestARefusedPlanGoesBackToTheModelAtMostTwice(t *testing.T) {
 	pool := witnessed(t)
 	wrong := samplePlan()
 	wrong.Rules = append([]llm.Rule{}, wrong.Rules...)
@@ -117,7 +120,7 @@ func TestARefusedPlanGoesBackToTheModelOnce(t *testing.T) {
 			}
 			return wrong
 		}}, id)
-		if len(told) != 2 || told[0] != "" || !strings.Contains(told[1], "negated") {
+		if want := map[bool]int{true: 2, false: campaign.Attempts}[corrects]; len(told) != want || told[0] != "" || !strings.Contains(told[len(told)-1], "negated") {
 			t.Errorf("%s: the model was told %q", name, told)
 		}
 		switch {
@@ -126,5 +129,52 @@ func TestARefusedPlanGoesBackToTheModelOnce(t *testing.T) {
 		case !corrects && (view.Status != campaign.Failed || !strings.Contains(view.Error, "tersi") || view.Audience != nil):
 			t.Errorf("%s: status %q, error %q", name, view.Status, view.Error)
 		}
+	}
+}
+
+// The period the brief names is the period of the rule that cites it, a
+// period no rule counts is said to be unused, and a reason never says what
+// the message will contain: it is not written yet.
+func TestAPeriodOfTheBriefIsCountedOrSaidToBeUnused(t *testing.T) {
+	const brief = "30 gündür sipariş vermeyen kadınlara %40'a varan indirimi sadece SMS ile duyur."
+	rest := []llm.Rule{
+		{Kind: "gender", Gender: "female", Phrases: []string{"kadınlara"}},
+		{Kind: "offer", Percent: 40, Text: "%40'a varan indirim", Phrases: []string{"%40'a varan indirimi"}},
+		{Kind: "channel", Channel: db.SMS, Phrases: []string{"sadece SMS ile"}},
+	}
+	never := llm.Rule{Kind: "event", Event: db.Purchase, Negated: true, Period: llm.Period{AllTime: true}}
+	month := llm.Rule{Kind: "event", Event: db.Purchase, Negated: true, Period: llm.Period{FromDaysAgo: 30}}
+
+	// Read as "never ordered", with the period's words cited: refused.
+	never.Phrases = []string{"30 gündür sipariş vermeyen"}
+	var mismatch campaign.Mismatch
+	if _, err := campaign.Build(brief, llm.Plan{Rules: append([]llm.Rule{never}, rest...)}, nil, cities); !errors.As(err, &mismatch) || !strings.Contains(mismatch.Why, "30 gündür") {
+		t.Errorf("\"30 gündür\" read as never: %v", err)
+	}
+	// The same with the period's words left out: the screen says so.
+	never.Phrases = []string{"sipariş vermeyen"}
+	plan, err := campaign.Build(brief, llm.Plan{Rules: append([]llm.Rule{never}, rest...)}, nil, cities)
+	if err != nil || len(plan.Unused) != 1 || plan.Unused[0].Phrase != "30 gündür" {
+		t.Errorf("\"30 gündür\" that no rule counts: %v, unused %+v", err, plan.Unused)
+	}
+	// Read right, cited or not: nothing to say.
+	for _, phrases := range [][]string{{"30 gündür sipariş vermeyen"}, {"sipariş vermeyen"}} {
+		month.Phrases = phrases
+		plan, err := campaign.Build(brief, llm.Plan{Rules: append([]llm.Rule{month}, rest...)}, nil, cities)
+		if err != nil || len(plan.Unused) != 0 || plan.Rules[2].Text != "%40'a varan indirim" {
+			t.Errorf("the period read right, citing %q: %v, unused %+v, rules %+v", phrases, err, plan.Unused, plan.Rules)
+		}
+	}
+
+	// The owner's trial: "mesaja bugün yazmadım", and the SMS said "Bugün".
+	plan, err = campaign.Build("Bugün kadınlar günü. Kadınlara %10 indirim.", llm.Plan{
+		Rules: []llm.Rule{{Kind: "gender", Gender: "female", Phrases: []string{"Kadınlara"}}, {Kind: "offer", Percent: 10, Text: "%10 indirim", Phrases: []string{"%10 indirim"}}},
+		Unused: []llm.Unused{
+			{Phrase: "Bugün", Why: "Mesaja “bugün” yazmadım; indirim bir güne bağlı değil."},
+			{Phrase: "kadınlar günü", Why: "Gönderim zamanı seçilemez; onaylayınca hemen gider."},
+		},
+	}, nil, cities)
+	if err != nil || len(plan.Unused) != 2 || strings.Contains(plan.Unused[0].Why, "yazmadım") || !strings.Contains(plan.Unused[1].Why, "Gönderim zamanı") {
+		t.Errorf("a reason that speaks of the text: %v, %+v", err, plan.Unused)
 	}
 }

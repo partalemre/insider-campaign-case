@@ -30,6 +30,11 @@ const (
 	holdRenew = 5 * time.Second
 )
 
+// Attempts is how often the model is asked for one plan or one text: once,
+// and twice more when code refused the answer. After that the marketer has
+// the last word: they correct the text, or write the brief another way.
+const Attempts = 3
+
 // PrepareLoop prepares campaigns until ctx ends: it makes the plan of a new
 // campaign and, once the marketer has asked for them, writes its texts. The screen does not take part; it only
 // watches what this loop writes to the database.
@@ -121,19 +126,19 @@ func understand(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64
 	}
 	// The model is told which cities there are, and nothing else about the customers.
 	asked.Cities = slices.Sorted(maps.Keys(cities))
-	raw, model, err := writer.Plan(ctx, asked)
-	if err != nil {
-		return "İstek okunamadı: metni yazan modelden cevap alınamadı.", err
-	}
-	plan, err := Build(asked.Brief, raw, answers, cities)
-	if err != nil {
-		// A plan that does not fit the brief goes back to the model once,
-		// with the reason. The second answer is checked the same way.
-		asked.Feedback = err.Error()
+	var plan Plan
+	var model string
+	for attempt := 1; ; attempt++ {
+		var raw llm.Plan
 		if raw, model, err = writer.Plan(ctx, asked); err != nil {
 			return "İstek okunamadı: metni yazan modelden cevap alınamadı.", err
 		}
-		plan, err = Build(asked.Brief, raw, answers, cities)
+		// A plan that does not fit the brief goes back to the model with
+		// the reason. Every answer is checked the same way.
+		if plan, err = Build(asked.Brief, raw, answers, cities); err == nil || attempt == Attempts {
+			break
+		}
+		asked.Feedback = err.Error()
 	}
 	var mismatch Mismatch
 	if errors.As(err, &mismatch) {
@@ -185,23 +190,40 @@ func write(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64, ask
 		if err != nil {
 			return failed, err
 		}
-		// A text that breaks a rule goes back to the model once, with the
-		// reason. A name that is still in the subject then is taken out by
-		// code: the name stands only at the start of the message.
+		// A text that breaks a rule goes back to the model with the text
+		// itself and the reasons, so that it changes only what is wrong. The
+		// first text stays on the screen, whole, while that is done: a
+		// correction does not flow, and the screen never starts again. A name
+		// that is still in the subject then is taken out by code: the name
+		// stands only at the start of the message.
 		theirs := asked.Brief
 		for _, answer := range asked.Answers {
 			theirs += "\n" + answer.Answer
 		}
-		if why := Refused(plan, theirs, t.channel, final.Subject, final.Body); why != "" {
+		first := Check(plan, theirs, t.channel, final.Subject, final.Body)
+		found := first
+		for attempt := 1; len(found) > 0 && attempt < Attempts; attempt++ {
+			if _, err := pool.Exec(ctx, "UPDATE texts SET subject = $2, body = $3, checking = true WHERE id = $1 AND status = 'writing'",
+				t.id, final.Subject, final.Body); err != nil {
+				return failed, err
+			}
 			again := asked
-			again.Feedback = why
-			if final, model, err = writer.Write(ctx, t.channel, again, show); err != nil {
+			again.Draft, again.Feedback = final, forModel(found)
+			if final, model, err = writer.Write(ctx, t.channel, again, nil); err != nil {
 				return failed, err
 			}
 			final.Subject = withoutName(final.Subject)
+			found = Check(plan, theirs, t.channel, final.Subject, final.Body)
 		}
-		if _, err := pool.Exec(ctx, `UPDATE texts SET subject = $2, body = $3, written_by = $4, status = 'ready'
-			WHERE id = $1 AND status = 'writing'`, t.id, final.Subject, final.Body, model); err != nil {
+		// What the first text was refused for and the last one no longer has.
+		corrected := []string{}
+		for _, f := range first {
+			if !slices.ContainsFunc(found, func(still Finding) bool { return still.key() == f.key() }) {
+				corrected = append(corrected, f.Text)
+			}
+		}
+		if _, err := pool.Exec(ctx, `UPDATE texts SET subject = $2, body = $3, written_by = $4, status = 'ready', checking = false, corrected = $5
+			WHERE id = $1 AND status = 'writing'`, t.id, final.Subject, final.Body, model, corrected); err != nil {
 			return failed, err
 		}
 	}

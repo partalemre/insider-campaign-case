@@ -3,6 +3,8 @@ package campaign_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -132,7 +134,10 @@ func TestWhatTheModelAddedStopsTheApprovalUntilItIsAccepted(t *testing.T) {
 		},
 	}
 	view := written(t, pool, writer, id)
-	if len(told) != 2 || told[0].Feedback != "" || !strings.Contains(told[1].Feedback, "bugüne özel") || told[0].Address != "sen" || told[0].SMSRoom < 100 {
+	// The model is asked three times at most, and from the second time on it
+	// gets its own text back with the reason.
+	if len(told) != campaign.Attempts || told[0].Feedback != "" || told[0].Draft.Body != "" || !strings.Contains(told[1].Feedback, "bugüne özel") ||
+		!strings.Contains(told[2].Draft.Body, "Bugüne özel") || told[0].Address != "sen" || told[0].SMSRoom < 100 {
 		t.Fatalf("the writer of the SMS was told %+v", told)
 	}
 	sms, email := view.Texts[0], view.Texts[1]
@@ -225,5 +230,65 @@ func TestTheMarketersOwnTextIsCheckedAndTheirDatesOnlyWarn(t *testing.T) {
 	}
 	if err := campaign.Approve(ctx, pool, id, campaign.Approval{Version: view.Version, SMS: seen.SMS, Email: seen.Email}, noon); err != nil {
 		t.Errorf("the approval of the marketer's own texts: %v", err)
+	}
+}
+
+// A text that the check refuses is not written from the start again. The
+// model gets its own text back with the reason; while it corrects it, the
+// first text stays in the database whole and marked as being checked, and
+// nothing of the correction is shown before it is complete. What it was
+// refused for stays with the corrected text. The owner counted, with real
+// Claude: 8 of 26 SMS and 12 of 26 e-mails started again on the screen.
+func TestARefusedTextIsCorrectedInPlace(t *testing.T) {
+	ctx := context.Background()
+	pool := witnessed(t)
+	id, err := campaign.Create(ctx, pool, "İstanbul'daki müşterilere %10 indirim.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const first, second = "Merhaba {{first_name}}, sana özel %10 indirim seni bekliyor. Son gün yarın!", "Merhaba {{first_name}}, sana özel %10 indirim seni bekliyor. İyi alışverişler!"
+	var during []string
+	writer := fakeWriter{
+		plan: llm.Plan{Rules: []llm.Rule{
+			{Kind: "city", Cities: []string{"İstanbul"}, Phrases: []string{"İstanbul'daki müşterilere"}},
+			{Kind: "offer", Percent: 10, Text: "%10 indirim", Phrases: []string{"%10 indirim"}},
+		}},
+		texts: func(channel string, asked llm.Asked, onText func(llm.Text)) llm.Text {
+			if channel == db.Email {
+				return llm.Text{Subject: "Sana özel %10 indirim", Body: "Merhaba {{first_name}},\n\nSana özel %10 indirim seni bekliyor."}
+			}
+			if asked.Draft.Body == "" {
+				onText(llm.Text{Body: "Merhaba"})
+				return llm.Text{Body: first}
+			}
+			// Asked again: with the text itself and the reasons, and with
+			// nowhere to show a half-written correction.
+			var body string
+			var checking bool
+			if err := pool.QueryRow(ctx, "SELECT body, checking FROM texts WHERE campaign_id = $1 AND channel = 'sms'", id).Scan(&body, &checking); err != nil {
+				t.Error(err)
+			}
+			during = append(during, fmt.Sprintf("%v %v %v %s", asked.Draft.Body == first, onText == nil, checking, body))
+			if !strings.Contains(asked.Feedback, "son gün") || !strings.Contains(asked.Feedback, "yarın") {
+				t.Errorf("the model was told %q", asked.Feedback)
+			}
+			return llm.Text{Body: second}
+		},
+	}
+	view := written(t, pool, writer, id)
+	if want := []string{"true true true " + first}; !reflect.DeepEqual(during, want) {
+		t.Errorf("while the text was corrected: %q, want %q", during, want)
+	}
+	sms := view.Texts[0]
+	if view.Status != campaign.Ready || sms.Body != second || sms.Checking || len(sms.Findings) != 0 || len(sms.Corrected) != 2 ||
+		!strings.Contains(sms.Corrected[0]+sms.Corrected[1], "son gün") || len(view.Texts[1].Corrected) != 0 {
+		t.Fatalf("status %q, text %+v", view.Status, sms)
+	}
+	// The marketer's own text is theirs: nothing was corrected in it.
+	if err := campaign.ChangeText(ctx, pool, id, db.SMS, campaign.Edit{Version: view.Version, Body: "Merhaba {{first_name}}, %10 indirim seni bekliyor."}); err != nil {
+		t.Fatal(err)
+	}
+	if view, err = campaign.Load(ctx, pool, id, noon); err != nil || len(view.Texts[0].Corrected) != 0 || !view.Texts[0].Edited {
+		t.Errorf("after the marketer's own text: %v, %+v", err, view.Texts[0])
 	}
 }

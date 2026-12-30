@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"campaign/internal/db"
 	"campaign/internal/llm"
@@ -516,18 +517,18 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 			if rule.Text == "" || r.Percent < 0 || r.Percent > 100 {
 				return Plan{}, fmt.Errorf("an offer out of range: %q, %d", r.Text, r.Percent)
 			}
-			// The gate below looks at the percentage, and the screen and the
-			// writer of the texts get the text, so the two must say the same
-			// thing. The model's text is kept when it names that percentage
-			// and no number the marketer did not write ("%40'a varan
-			// indirim" is less than "%40 indirim"); otherwise code writes it.
+			// The gate below looks at the percentage, and the screen, the
+			// writer of the texts and the check get the text, so the two must
+			// say the same thing, and the text must be the marketer's own.
+			// The model's text is kept when it names that percentage and
+			// every word of it is in the words the rule cites or in an answer
+			// ("%40'a varan indirim" is less than "%40 indirim"); otherwise
+			// code writes it. A condition that is lost so is found below.
 			if rule.Percent > 0 {
 				theirs := words(strings.Join(r.Phrases, " ") + " " + answered)
 				kept := saysPercent(rule.Text, rule.Percent, false)
 				for _, word := range words(rule.Text) {
-					if _, err := strconv.Atoi(word); err == nil && !slices.Contains(theirs, word) {
-						kept = false
-					}
+					kept = kept && (strings.HasPrefix(word, "indirim") || saidBy(theirs, []string{word}))
 				}
 				if !kept {
 					rule.Text = fmt.Sprintf("%%%d indirim", rule.Percent)
@@ -699,6 +700,11 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 
 	for _, u := range raw.Unused {
 		if why := strings.TrimSpace(u.Why); why != "" && len(plan.Unused) < 6 {
+			// A reason speaks of the plan. What the message will say is not
+			// known before it is written, so nothing is promised about it.
+			if aboutText.MatchString(lower(why)) {
+				why = "Bu söz kimin seçileceğini değiştirmedi."
+			}
 			plan.Unused = append(plan.Unused, Unused{Phrase: u.Phrase, Why: why})
 		}
 	}
@@ -779,6 +785,92 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 				}
 			}
 			break
+		}
+	}
+
+	// claimed is the rules whose phrases cover a part of the brief.
+	claimed := func(from, to int) (rules []Rule, any bool) {
+		for _, s := range spans {
+			if s.end <= from || to <= s.start {
+				continue
+			}
+			any = true
+			for _, n := range s.rules {
+				rules = append(rules, plan.Rules[n-1])
+			}
+		}
+		return rules, any
+	}
+	// A condition that stands beside the promise in the brief ("%40'a
+	// varan", "500 TL üzeri", "10-12 arası") is a part of the promise. A plan
+	// whose promise lost it would let "%40 indirim" pass as what was asked.
+	for _, at := range besideOffer.FindAllStringIndex(brief, -1) {
+		rules, _ := claimed(at[0], at[1])
+		if slices.ContainsFunc(rules, Rule.Audience) {
+			continue // the words choose people: "500 TL üzeri harcayanlara"
+		}
+		said := brief[at[0]:at[1]]
+		for _, r := range plan.Rules {
+			if r.Kind != KindOffer {
+				continue
+			}
+			for _, word := range words(said) {
+				if utf8.RuneCountInString(word) > 1 && !saidBy(words(r.Text), []string{word}) {
+					return Plan{}, Mismatch{
+						Why:      "İstekte sözün yanında “" + said + "” yazıyor, ama plandaki söz (“" + r.Text + "”) bu koşulu taşımıyordu.",
+						ForModel: fmt.Sprintf("The brief puts the condition %q beside the promise, and the offer's text (%q) lost it. Write the offer's text in the brief's own words with that condition, and copy those words into the offer's phrases.", said, r.Text),
+					}
+				}
+			}
+		}
+	}
+	// A period the brief names ("30 gündür") is the period of the rule that
+	// cites it: "who has not ordered for 30 days" is not "who never ordered".
+	for _, at := range lasting.FindAllStringSubmatchIndex(brief, -1) {
+		if next, _ := utf8.DecodeRuneInString(brief[at[1]:]); unicode.IsLetter(next) {
+			continue // "2 ayakkabı" is no two months
+		}
+		n, _ := strconv.Atoi(brief[at[2]:at[3]])
+		unit, said := strings.ToLower(brief[at[4]:at[5]]), brief[at[0]:at[1]]
+		rules, cited := claimed(at[0], at[1])
+		// Words that no rule cites are still the period of a rule that
+		// counts those days.
+		if !cited {
+			rules = plan.Rules
+		}
+		counted, fits := false, false
+		for _, r := range rules {
+			if r.Period == nil || !r.Audience() {
+				continue
+			}
+			counted = true
+			for _, days := range []int{r.Period.FromDaysAgo, r.Period.ToDaysAgo} {
+				low, high := n, n
+				switch unit {
+				case "hafta":
+					low, high = 7*n, 7*n
+				case "ay":
+					low, high = 28*n, 31*n
+				case "yıl":
+					low, high = 365*n, 366*n
+				}
+				fits = fits || (!r.Period.AllTime && days >= low-1 && days <= high+1)
+			}
+		}
+		// "3 gün sürecek" is how long the campaign lasts; "son 30 günde" and
+		// "30 gündür" say who.
+		choosing := at[6] >= 0 && strings.HasSuffix(brief[at[6]:at[7]], "r") || strings.HasSuffix(lower(brief[:at[0]]), "son ")
+		switch {
+		case cited && counted && !fits:
+			return Plan{}, Mismatch{
+				Why:      "İstekte “" + said + "” yazıyor, ama o sözü kullanan kural başka bir dönemi sayıyordu.",
+				ForModel: fmt.Sprintf("The brief says %q, and the rule that cites those words counts another period. Give that rule the period the words name, in days ago, and all_time false.", said),
+			}
+		case !cited && !fits && choosing && hasAudience && len(plan.Unused) < 6:
+			if s, err := find(said); err == nil && s != nil {
+				plan.Unused = append(plan.Unused, Unused{Phrase: said, Why: "Bu dönem için bir kural kurulmadı; kitleyi değiştirmedi."})
+				s.unused = len(plan.Unused)
+			}
 		}
 	}
 
@@ -913,6 +1005,13 @@ type Mismatch struct{ Why, ForModel string }
 func (m Mismatch) Error() string { return m.ForModel }
 
 var (
+	// A condition beside a promise: up to a percentage, above or below an
+	// amount, between two hours, on weekdays.
+	besideOffer = regexp.MustCompile(`(?i)%\s?\d{1,3}\s?['’]?\p{L}{0,2} (varan|kadar)|\d+(\.\d{3})* ?(tl|lira\p{L}*|₺) (ve )?(üzeri|üstü|üzerinde|üstünde|altı|altında)\p{L}*|\d{1,2}\s?[-–]\s?\d{1,2}( saat\p{L}*)? aras\p{L}*|hafta içi\p{L}*`)
+	// A number of days, weeks, months or years: "30 gündür", "son 3 ayda".
+	lasting = regexp.MustCompile(`(?i)(\d{1,4}) ?(gün|hafta|ay|yıl)(d[ıiuü]r|d[ae]n?|l[ıiuü]k|[ıiuü])?`)
+	// A reason that says what the message will or will not say.
+	aboutText = regexp.MustCompile(`(mesaj|metin|metn)\p{L}*.*(yaz|geç|kullan|ekle|belirt)|(yaz|geç|kullan|ekle|belirt)\p{L}*.*(mesaj|metin|metn)`)
 	// Words of a brief that speak of buying, and of the cart.
 	bought = regexp.MustCompile(`(?i)al[ıi]şveriş\p{L}*|sat[ıi]n\s+al\p{L}*|sipari[şs]\p{L}*`)
 	carted = regexp.MustCompile(`(?i)sepet\p{L}*`)
@@ -973,10 +1072,11 @@ func bansDiscount(text string) bool {
 			return true
 		}
 		if strings.HasPrefix(word, "indirim") && i+1 < len(all) {
-			for _, no := range []string{"yok", "yazma", "olmasın", "geçmesin", "verme", "yapma", "olmayacak"} {
-				if strings.HasPrefix(all[i+1], no) {
-					return true
-				}
+			// The whole word: "indirim yapma" forbids, "indirim yapmak
+			// istiyoruz" asks for one.
+			if slices.Contains([]string{"yok", "yazma", "yazmayın", "yazmayalım", "olmasın", "geçmesin", "verme", "vermeyin", "vermeyelim",
+				"yapma", "yapmayın", "yapmayalım", "olmayacak", "istemiyorum", "istemiyoruz"}, all[i+1]) {
+				return true
 			}
 		}
 	}

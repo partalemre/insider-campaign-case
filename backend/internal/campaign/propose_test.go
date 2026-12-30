@@ -558,18 +558,51 @@ func TestAnAnswerMakesThePlanAgainAndIsNotAskedTwice(t *testing.T) {
 	// is the model's text only when it names the percentage and no number
 	// the marketer did not write: "up to 40 per cent" stays, and is less
 	// than "40 per cent"; a text with another number is written by code.
+	// The words must be the marketer's own too: what the model puts beside
+	// them ("tüm ürünlerde") is not kept.
 	for text, want := range map[string]string{
-		"%40'a varan indirim":             "%40'a varan indirim",
-		"Tüm ürünlerde %40 indirim":       "Tüm ürünlerde %40 indirim",
+		"%40 indirim":                     "%40 indirim",
+		"Tüm ürünlerde %40 indirim":       "%40 indirim",
 		"%50 indirim":                     "%40 indirim",
 		"3 al 2 öde ve %40 indirim":       "%40 indirim",
 		"Büyük indirim":                   "%40 indirim",
 		"%40 indirim, 500 TL üzeri kargo": "%40 indirim",
 	} {
-		plan, err := campaign.Build("Herkese %40'a varan indirim.", llm.Plan{Rules: []llm.Rule{{Kind: "offer", Percent: 40, Text: text, Phrases: []string{"%40'a varan indirim"}}}}, nil, cities)
+		plan, err := campaign.Build("Herkese %40 indirim.", llm.Plan{Rules: []llm.Rule{{Kind: "offer", Percent: 40, Text: text, Phrases: []string{"%40 indirim"}}}}, nil, cities)
 		if err != nil || plan.Rules[0].Text != want || plan.Rules[0].Unconfirmed {
 			t.Errorf("a promise of 40 per cent called %q is shown as %+v (%v), want %q", text, plan.Rules, err, want)
 		}
+	}
+	// A condition that stands beside the promise in the brief is a part of
+	// it. A plan whose promise lost it goes back to the model: the owner's
+	// own trial ended in a flat "%40 indirim" that nothing stopped.
+	for _, test := range []struct {
+		brief, text string
+		phrases     []string
+		want        string
+	}{
+		{"Herkese %40'a varan indirim.", "%40'a varan indirim", []string{"%40'a varan indirim"}, "%40'a varan indirim"},
+		{"Herkese %40'a varan indirim.", "%40 indirim", []string{"%40'a varan indirim"}, ""},
+		{"Herkese %40'a varan indirim.", "Tüm ürünlerde %40 indirim", []string{"%40'a varan indirim"}, ""},
+		{"Herkese 500 TL üzeri alışverişlerde %10 indirim.", "500 TL üzeri alışverişlerde %10 indirim", []string{"500 TL üzeri alışverişlerde %10 indirim"}, "500 TL üzeri alışverişlerde %10 indirim"},
+		{"Herkese 500 TL üzeri alışverişlerde %10 indirim.", "%10 indirim", []string{"%10 indirim"}, ""},
+		{"Herkese hafta içi 10-12 arası %10 indirim.", "hafta içi 10-12 arası %10 indirim", []string{"hafta içi 10-12 arası %10 indirim"}, "hafta içi 10-12 arası %10 indirim"},
+		{"Herkese hafta içi 10-12 arası %10 indirim.", "%10 indirim", []string{"%10 indirim"}, ""},
+	} {
+		plan, err := campaign.Build(test.brief, llm.Plan{Rules: []llm.Rule{{Kind: "everyone", Phrases: []string{"Herkese"}}, {Kind: "offer", Percent: 10 + 30*strings.Count(test.brief, "%40"), Text: test.text, Phrases: test.phrases}}}, nil, cities)
+		var mismatch campaign.Mismatch
+		switch {
+		case test.want == "" && !errors.As(err, &mismatch):
+			t.Errorf("%q with the promise %q: %v, %+v; want it refused for the lost condition", test.brief, test.text, err, plan.Rules)
+		case test.want != "" && (err != nil || plan.Rules[1].Text != test.want):
+			t.Errorf("%q with the promise %q: %v, %+v", test.brief, test.text, err, plan.Rules)
+		}
+	}
+	// The words that choose people are not a condition of the promise.
+	if _, err := campaign.Build("Son 1 yılda 500 TL üzeri harcayanlara %10 indirim.", llm.Plan{Rules: []llm.Rule{
+		{Kind: "spend", MinTotal: 500, Period: llm.Period{FromDaysAgo: 365}, Phrases: []string{"Son 1 yılda", "500 TL üzeri harcayanlara"}},
+		{Kind: "offer", Percent: 10, Text: "%10 indirim", Phrases: []string{"%10 indirim"}}}}, nil, cities); err != nil {
+		t.Errorf("an amount that chooses people was taken for a condition of the promise: %v", err)
 	}
 	// A model that says 15 and writes "%50" cannot get the 50 on the screen or into a text.
 	if plan, err := campaign.Build("yüzde on beş", llm.Plan{Rules: []llm.Rule{{Kind: "everyone"}, {Kind: "offer", Percent: 15, Text: "%50 indirim", Phrases: []string{"yüzde on beş"}}}}, nil, cities); err != nil || plan.Rules[1].Text != "%15 indirim" {

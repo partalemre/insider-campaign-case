@@ -212,6 +212,12 @@ type TextView struct {
 	Edited bool `json:"edited"`
 	// What the check found in the text; empty while it is being written.
 	Findings []Finding `json:"findings"`
+	// The text as the model first wrote it was refused and is being
+	// corrected. It stays on the screen as it is until the correction is whole.
+	Checking bool `json:"checking"`
+	// What the first text was refused for and this one no longer has, each
+	// in a sentence for the marketer; empty when nothing was corrected.
+	Corrected []string `json:"corrected"`
 }
 
 // PersonTexts is the texts of a campaign as one person would get them.

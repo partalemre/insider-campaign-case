@@ -110,8 +110,13 @@ Rules of this code:
 - A name is put into a text by `campaign.Render` only (through `Fit` for a
   body). The worker sends with it and the view shows with it; the screen
   never fills in a name itself.
-- A text or a plan of the model that code refuses goes back to it once, with
-  the reason (`Refused`, `Mismatch`). What `Build` asks of a plan about the
+- A text or a plan of the model that code refuses goes back to it with the
+  reason, at most `Attempts` times in all (`Mismatch`, `forModel`). A text
+  goes back as the model's own answer, so that it changes only what is
+  wrong; the correction is not streamed. The first text stays stored and
+  marked (`texts.checking`), and what was corrected stays with the final one
+  (`texts.corrected`). The screen never types a text again from its start.
+  What `Build` asks of a plan about the
   brief itself (the city, "did not buy", the cart) is in `plan.go`.
 - A message is in exactly one of six states; counts are grouped rows, never
   stored counters. "Being sent" is the lease columns, not a state.

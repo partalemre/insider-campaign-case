@@ -129,6 +129,8 @@ const campaign: Campaign = {
           stops: true,
         },
       ],
+      checking: false,
+      corrected: ['SMS, ad ve ret satırıyla 221 karakter; sınır 160.'],
     },
     {
       id: 32,
@@ -146,6 +148,8 @@ const campaign: Campaign = {
       footer: '\n\nBu mesajları almak istemiyorum: https://magaza.example/ayril',
       edited: true,
       findings: [],
+      checking: false,
+      corrected: [],
     },
   ],
   sending: {

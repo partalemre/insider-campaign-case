@@ -250,7 +250,7 @@ func TestTheLaterMigrationsRunOnADatabaseThatHasCampaigns(t *testing.T) {
 		ALTER TABLE customers DROP COLUMN joined_on;
 		ALTER TABLE customer_events DROP COLUMN category, DROP COLUMN amount, DROP COLUMN discounted;
 		ALTER TABLE installation DROP COLUMN seed_version;
-		ALTER TABLE texts DROP COLUMN edited, DROP COLUMN accepted;
+		ALTER TABLE texts DROP COLUMN edited, DROP COLUMN accepted, DROP COLUMN checking, DROP COLUMN corrected;
 		DELETE FROM schema_migrations WHERE version > 1;
 		INSERT INTO campaigns (brief, status) VALUES ('eski bir istek', 'ready'), ('bir başkası', 'done')`); err != nil {
 		t.Fatal(err)
