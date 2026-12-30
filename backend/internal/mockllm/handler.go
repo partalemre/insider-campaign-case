@@ -105,6 +105,11 @@ const (
 	shortEnd = " Seni bekliyoruz."
 )
 
+// thinking is how many delays the mock waits before the corrected SMS, as a
+// model takes its time: about 2.5 seconds with the 60 ms of cmd/llm. The
+// first text stands whole on the screen meanwhile.
+const thinking = 42
+
 // messages answers one request. It returns what is wrong with the request,
 // or "" when it has answered.
 func (h Handler) messages(w http.ResponseWriter, r *http.Request) (problem string) {
@@ -178,7 +183,7 @@ func (h Handler) messages(w http.ResponseWriter, r *http.Request) (problem strin
 	// Which of the app's three calls this is decides the answer and into how
 	// many pieces it is cut: a plan comes in a handful, a text word by word.
 	var answer any = understood.plan
-	most, broken := 5, false
+	most, broken, wait := 5, false, h.Delay
 	if req.OutputConfig.Format == nil {
 		channel := channelLine.FindStringSubmatch(string(req.System))
 		if channel == nil {
@@ -197,7 +202,7 @@ func (h Handler) messages(w http.ResponseWriter, r *http.Request) (problem strin
 		if sms, ok := answer.(smsText); ok && fault == "sms-uzun" {
 			end := longEnd
 			if again {
-				end = shortEnd
+				end, wait = shortEnd, thinking*h.Delay
 			}
 			answer = smsText{Body: sms.Body + address(end, siz)}
 		}
@@ -250,8 +255,9 @@ func (h Handler) messages(w http.ResponseWriter, r *http.Request) (problem strin
 		select {
 		case <-r.Context().Done():
 			return ""
-		case <-time.After(h.Delay):
+		case <-time.After(wait):
 		}
+		wait = h.Delay
 		send("content_block_delta", map[string]any{"index": 0, "delta": map[string]string{"type": "text_delta", "text": part}})
 	}
 	send("content_block_stop", map[string]any{"index": 0})

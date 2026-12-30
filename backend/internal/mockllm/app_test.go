@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"campaign/internal/campaign"
@@ -390,5 +392,47 @@ func TestAskedAgainInAConversationIsAskedAgain(t *testing.T) {
 	second := body(user, map[string]string{"role": "assistant", "content": "{}"}, map[string]string{"role": "user", "content": "The SMS is too long."})
 	if !strings.Contains(first, "mağazamıza bekliyoruz.") || strings.Contains(second, "mağazamıza bekliyoruz.") || !strings.Contains(second, "Seni bekliyoruz.") {
 		t.Errorf("the first answer is %s\nthe second %s", first, second)
+	}
+}
+
+// The corrected SMS begins late, and nobody waits for a caller who left.
+func TestTheCorrectedSMSTakesItsTime(t *testing.T) {
+	const delay = 2 * time.Millisecond
+	server := httptest.NewServer(Handler{Delay: delay})
+	defer server.Close()
+	took := func(brief, feedback string) time.Duration {
+		ask := asked(brief)
+		ask.Feedback = feedback
+		start, first := time.Now(), time.Duration(0)
+		if _, _, err := llm.New(server.URL, "no-key", model).Write(context.Background(), "sms", ask, func(llm.Text) {
+			if first == 0 {
+				first = time.Since(start)
+			}
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return first
+	}
+	if got := took(sample+" [mock: sms-uzun]", "Too long."); got < thinking*delay {
+		t.Errorf("the corrected SMS began after %v, want at least %v", got, thinking*delay)
+	}
+
+	// With an hour before every piece, only the end of the request ends this.
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	content := "<brief>\n" + sample + " [mock: sms-uzun]\n</brief>\n<refused>\nToo long.\n</refused>"
+	request := smsRequest(true)
+	request["messages"] = []any{map[string]string{"role": "user", "content": content}}
+	data, _ := json.Marshal(request)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		Handler{Delay: time.Hour}.ServeHTTP(httptest.NewRecorder(),
+			httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(string(data))).WithContext(ctx))
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Error("the mock still waits after the request has ended")
 	}
 }
