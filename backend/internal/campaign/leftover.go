@@ -98,6 +98,11 @@ func leftover(parts []Part, rules []Rule) [][2]int {
 		if !lost[i] {
 			continue
 		}
+		// "Son" belongs to the number after it: "Son 3 ayda".
+		first := i
+		if i > 0 && all[i-1].word == "son" && all[i-1].cover == bare && together(i-1) && anyNumber.MatchString(all[i].word) {
+			first--
+		}
 		// On to the next lost word over at most two everyday ones, and to the
 		// word that finishes the phrase: "almış" + "olanlara".
 		last := i
@@ -106,7 +111,7 @@ func leftover(parts []Part, rules []Rule) [][2]int {
 				last = next
 			}
 		}
-		found = append(found, [2]int{all[i].from, all[last].to})
+		found = append(found, [2]int{all[first].from, all[last].to})
 		i = last
 	}
 	return found
@@ -179,17 +184,17 @@ var (
 	}, `|`) + `)$`)
 
 	// Those who do, or do not do, something: "harcayanlara", "almayanlar için".
-	doers   = folded(`^\p{L}+[ae]nl[ae]r[aeı]?$`)
+	doers  = folded(`^\p{L}+[ae]nl[ae]r[aeı]?$`)
 	undone = folded(`^\p{L}+m[ae](?:y[ae]n|mış)`)
-	toMany  = folded(`^\p{L}+l[ae]r(?:ımız)?[ae]$`)
+	toMany = folded(`^\p{L}+l[ae]r(?:ımız)?[ae]$`)
 	// What tells one customer from another when it stands before "müşteri".
 	which = folded(`^(?:yeni|eski|özel|vip|aktif|pasif|düzenli|sadık|iyi|genç|kadın|erkek|\p{L}+(?:l[ıu]|s[ıu]z|[dt][ae]ki|m[ıu]ş))$`)
 	// The plurals a topic may name: they are no people.
 	goods = folded(`^(?:elbise|giyim|ayakkabı|çanta|aksesuar|koleksiyon|sezon|alışveriş|sipariş)`)
 
 	anyNumber = folded(`^%?\d|^yüzde|^(?:tek|iki|üç|dört|beş|altı|yedi|sekiz|dokuz|on|yirmi|otuz|kırk|elli|altmış|yetmiş|seksen|doksan|yüz|bin)$`)
-	times  = folded(`^(?:kere|kez|defa)`)
-	units  = folded(`^(?:gün|hafta|ay|yıl)(?:d[ıu]r|l[ıu]k|[dt][ae]n?|[ae])?$|^(?:ürün|sipariş|alışveriş|müşteri|kişi)`)
+	times     = folded(`^(?:kere|kez|defa)`)
+	units     = folded(`^(?:gün|hafta|ay|yıl)(?:d[ıu]r|l[ıu]k|[dt][ae]n?|[ae])?$|^(?:ürün|sipariş|alışveriş|müşteri|kişi)`)
 
 	bySMS    = folded(`^sms(?:i|le)?$`)
 	byEmail  = folded(`^e?-?(?:posta|mail)` + ending + `$`)
@@ -197,5 +202,5 @@ var (
 	day      = folded(`^(?:yarın|dün|pazartesi|salı|çarşamba|perşembe|cuma|cumartesi|pazar|saat)(?:[yn]?[aeı]|[dt][ae]n?|l[ae]rı?)?$`)
 	// "Güneşliyse", "varsa", "alırsa", "eğer".
 	ifWord = folded(`^eğer$|^\p{L}+(?:[ıu]ys[ae]|[rk]s[ae])$`)
-	only      = folded(`^(?:sadece|yalnız|yalnızca|hariç|dışında|haricinde)$`)
+	only   = folded(`^(?:sadece|yalnız|yalnızca|hariç|dışında|haricinde)$`)
 )

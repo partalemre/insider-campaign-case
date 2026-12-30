@@ -61,10 +61,10 @@ func TestAPlanThatTurnsTheBriefAroundOrForgetsHalfOfItIsRefused(t *testing.T) {
 		t.Errorf("the city under unused: %v, %+v", err, plan.Unused)
 	}
 	// Words about buying that no phrase covers at all are not lost either:
-	// the screen strikes them through and says that no rule was made.
+	// the screen strikes them through, and the marketer has to go on without them.
 	bare := with(func(rules []llm.Rule) []llm.Rule { return append(rules[:1:1], rules[2:]...) })
 	plan, err := campaign.Build(sampleBrief, bare, nil, cities)
-	if err != nil || len(plan.Unused) != 1 || plan.Unused[0].Phrase != "alışveriş" {
+	if err != nil || len(plan.Unused) != 1 || plan.Unused[0].Phrase != "alışveriş yapmayan" || !plan.Unused[0].Unconfirmed {
 		t.Errorf("\"did not buy\" covered by nothing: %v, unused %+v", err, plan.Unused)
 	}
 	// A city is a word of its own, with the endings a place takes: a brief
