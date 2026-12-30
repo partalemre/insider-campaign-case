@@ -25,6 +25,8 @@ import { BORDER, type Place } from './map-border'
 //   https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-populated-places/
 // Rounded to two decimals. Its point for Kocaeli is called İzmit, and the
 // one for Mersin has the older name of the province, Icel.
+// The points of İstanbul and Çanakkale fall in the water of the coarser
+// border, before any simplification; their dots begin at the nearest land.
 export const PROVINCES: ReadonlyMap<string, Place> = new Map<string, Place>([
   ['İstanbul', [28.97, 41.02]],
   ['Ankara', [32.86, 39.93]],
