@@ -7,6 +7,8 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/mail"
+	"regexp"
 	"strconv"
 )
 
@@ -120,6 +122,8 @@ func readMessage(w http.ResponseWriter, r *http.Request) (Message, error) {
 		return m, errors.New(`channel must be "sms" or "email"`)
 	case m.To == "":
 		return m, errors.New("to is empty")
+	case !valid(m.Channel, m.To):
+		return m, errInvalidAddress
 	case m.Body == "":
 		return m, errors.New("body is empty")
 	case m.Channel == "email" && m.Subject == "":
@@ -128,6 +132,21 @@ func readMessage(w http.ResponseWriter, r *http.Request) (Message, error) {
 		return m, errors.New("an SMS has no subject")
 	}
 	return m, nil
+}
+
+// errInvalidAddress is final: the same address is refused every time.
+var errInvalidAddress = errors.New("invalid address: no message can be sent to it")
+
+// phone is a number in the international form, E.164.
+var phone = regexp.MustCompile(`^\+[1-9][0-9]{7,14}$`)
+
+// valid tells whether an address has the form its channel needs.
+func valid(channel, to string) bool {
+	if channel == "sms" {
+		return phone.MatchString(to)
+	}
+	a, err := mail.ParseAddress(to)
+	return err == nil && a.Address == to // a name around the address is not one
 }
 
 // asked returns the entries a request asks for: all of them, or with ?tag=

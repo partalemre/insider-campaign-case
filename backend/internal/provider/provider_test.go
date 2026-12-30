@@ -312,15 +312,15 @@ func TestRejectedMessageWritesNothing(t *testing.T) {
 		{"no key header", "", sms},
 		{"body is not JSON", "k", `hello`},
 		{"empty body", "k", ``},
-		{"unknown field", "k", `{"channel":"sms","to":"1","body":"b","priority":1}`},
+		{"unknown field", "k", `{"channel":"sms","to":"+905550000009","body":"b","priority":1}`},
 		{"something after the object", "k", sms + sms},
-		{"unknown channel", "k", `{"channel":"push","to":"1","body":"b"}`},
-		{"no channel", "k", `{"to":"1","body":"b"}`},
+		{"unknown channel", "k", `{"channel":"push","to":"+905550000009","body":"b"}`},
+		{"no channel", "k", `{"to":"+905550000009","body":"b"}`},
 		{"empty to", "k", `{"channel":"sms","to":"","body":"b"}`},
-		{"empty body text", "k", `{"channel":"sms","to":"1","body":""}`},
+		{"empty body text", "k", `{"channel":"sms","to":"+905550000009","body":""}`},
 		{"e-mail without subject", "k", `{"channel":"email","to":"a@example.test","body":"b"}`},
-		{"SMS with subject", "k", `{"channel":"sms","to":"1","subject":"s","body":"b"}`},
-		{"body over 64 KB", "k", `{"channel":"sms","to":"1","body":"` + strings.Repeat("a", 64<<10) + `"}`},
+		{"SMS with subject", "k", `{"channel":"sms","to":"+905550000009","subject":"s","body":"b"}`},
+		{"body over 64 KB", "k", `{"channel":"sms","to":"+905550000009","body":"` + strings.Repeat("a", 64<<10) + `"}`},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -346,13 +346,43 @@ func TestRejectedMessageWritesNothing(t *testing.T) {
 	}
 }
 
+func TestAnInvalidAddressIsRefused(t *testing.T) {
+	for _, c := range []struct {
+		channel, to string
+		valid       bool
+	}{
+		{"sms", "+905550000001", true}, // the two forms of the seed
+		{"email", "musteri1@example.com", true},
+		{"sms", "05550000001", false},
+		{"sms", "+90 555 000 00 01", false},
+		{"sms", "+90555", false},
+		{"sms", "+9055500000011234567", false},
+		{"sms", "a@example.test", false},
+		{"email", "+905550000001", false},
+		{"email", "example.test", false},
+		{"email", "a@", false},
+		{"email", "Ece <a@example.test>", false},
+		{"email", "a@example.test, b@example.test", false},
+	} {
+		h := open(t, newLedgerPath(t))
+		w := request(h, "POST", "/messages", "k", message(c.channel, c.to, "12"))
+		accepted := counts(t, h, "/ledger.json").Accepted
+		if c.valid && (w.Code != http.StatusAccepted || accepted != 1) {
+			t.Errorf("%s to %q: got %d %s, want 202", c.channel, c.to, w.Code, w.Body)
+		}
+		if !c.valid && (w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "invalid address") || accepted != 0) {
+			t.Errorf("%s to %q: got %d %s, want 400 invalid address and nothing accepted", c.channel, c.to, w.Code, w.Body)
+		}
+	}
+}
+
 func TestTagRestrictsCountsAndEntries(t *testing.T) {
 	h := open(t, newLedgerPath(t))
 	accept(t, h, "a", sms)
 	accept(t, h, "a", sms)
 	accept(t, h, "b", email)
-	accept(t, h, "c", `{"channel":"sms","to":"1","body":"b","tag":"13"}`)
-	accept(t, h, "d", `{"channel":"sms","to":"1","body":"b"}`)
+	accept(t, h, "c", `{"channel":"sms","to":"+905550000009","body":"b","tag":"13"}`)
+	accept(t, h, "d", `{"channel":"sms","to":"+905550000009","body":"b"}`)
 
 	for target, want := range map[string]provider.Counts{
 		"/ledger.json":        {Accepted: 4, SMS: 3, Email: 1, Keys: 4, RepeatedKeys: 1},
@@ -449,7 +479,7 @@ func TestUnreadableWholeLineStopsTheStart(t *testing.T) {
 func TestLargestMessageSurvivesARestart(t *testing.T) {
 	path := newLedgerPath(t)
 	body := strings.Repeat("<", 60<<10)
-	accept(t, open(t, path), "big", `{"channel":"sms","to":"1","body":"`+body+`"}`)
+	accept(t, open(t, path), "big", `{"channel":"sms","to":"+905550000009","body":"`+body+`"}`)
 
 	es := entries(t, open(t, path), "/ledger/entries.json")
 	if len(es) != 1 || es[0].Body != body {
@@ -549,8 +579,8 @@ func ledgerPage(t *testing.T) {
 	accept(t, h, "a", sms)
 	accept(t, h, "a", sms)
 	accept(t, h, "b", email)
-	accept(t, h, "c", `{"channel":"sms","to":"1","body":"b","tag":"<b>9</b>"}`)
-	accept(t, h, "d", `{"channel":"sms","to":"1","body":"b","tag":"10"}`)
+	accept(t, h, "c", `{"channel":"sms","to":"+905550000009","body":"b","tag":"<b>9</b>"}`)
+	accept(t, h, "d", `{"channel":"sms","to":"+905550000009","body":"b","tag":"10"}`)
 
 	w := request(h, "GET", "/ledger", "", "")
 	if w.Code != http.StatusOK {
