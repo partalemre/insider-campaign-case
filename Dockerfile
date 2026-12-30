@@ -1,8 +1,8 @@
 # One file builds every image: the app that `docker compose up` runs (the
 # last stage) and the images the test groups run in.
 
-# Debian-based on purpose: the race detector needs a C compiler, which the
-# Alpine Go image does not have.
+# Debian-based on purpose: the race detector of `make race` needs a C
+# compiler, which the Alpine Go image does not have.
 FROM golang:1.27.5 AS backend
 WORKDIR /src
 COPY backend/go.mod backend/go.sum ./
@@ -11,17 +11,23 @@ COPY backend/ ./
 # The one example of the API that the Go and the TypeScript tests both read.
 COPY contract/ /contract/
 
-FROM backend AS backend-test
-# Compile for the checks here, while the other images are being built. With
-# the race detector on, compiling takes many times longer than the tests, and
-# at run time the groups wait for each other. Nothing is judged here: a
-# failure is ignored, and check.sh meets it again when the group runs.
-RUN go vet ./... ; go test -race -run '^$' ./... ; true
+# The four programs: server, worker, provider and llm. Without cgo, so that
+# they run on Alpine.
+FROM backend AS backend-build
+ENV CGO_ENABLED=0
+RUN go build -o /out/ ./cmd/...
+
+# The backend group of `make test`. It starts from the stage above and keeps
+# its setting, so `go vet` and the tests reuse what was compiled for the
+# programs: the large SDK is compiled once, not once more for every check.
+FROM backend-build AS backend-test
 CMD ["sh", "check.sh"]
 
-# The four programs: server, worker, provider and llm.
-FROM backend AS backend-build
-RUN CGO_ENABLED=0 go build -o /out/ ./cmd/...
+# `make race`: the same tests with the race detector on. Nothing is built
+# here, so `make test` pays nothing for this stage; compiling with the
+# detector happens when the command runs.
+FROM backend AS backend-race
+CMD ["go", "test", "-race", "-count=1", "./..."]
 
 FROM node:26.15.1-alpine AS frontend
 WORKDIR /src

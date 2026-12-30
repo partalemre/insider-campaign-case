@@ -1,5 +1,5 @@
 #!/bin/sh
-# Backend checks. Any one of them failing fails the run.
+# The backend checks of `make test`. Any one of them failing fails the run.
 set -eu
 
 # gofmt -l exits 0 even when it lists files, so judge it by its output.
@@ -12,6 +12,8 @@ fi
 
 go vet ./...
 
-# -race: several workers will run at the same time, data races must show up.
 # -count=1: always run the tests, never reuse a cached result.
-go test -race -count=1 ./...
+# The race detector is not on here. Compiling with it takes several times
+# longer than the tests themselves; `make race` runs the same tests with it,
+# and CI runs both.
+go test -count=1 ./...

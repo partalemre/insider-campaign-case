@@ -49,19 +49,36 @@ Yalnız make ve Docker gerekir; bilgisayarda Go, Node ya da başka bir araç kur
 1. İmajı derler.
 2. `docker compose up` ile açılan aynı `compose.yaml`'ı açar ve beş servisin sağlıklı olmasını bekler.
 3. Her serviste kontrol eder: yalnız sunucunun portu açık ve yalnız `127.0.0.1`'e bağlı, öbür servislerin hiçbir portu açık değil, programlar root olmayan kullanıcıyla çalışıyor.
-4. Backend testlerini gerçek database'e karşı koşar (`gofmt`, `go vet`, `go test -race`). Her test kendi boş database'inde çalışır.
+4. Backend testlerini gerçek database'e karşı koşar (`gofmt`, `go vet`, `go test`). Her test kendi boş database'inde çalışır.
 5. Frontend'in type kontrolünü ve testlerini koşar (`vue-tsc`, `vitest`).
 6. Browser testlerini gerçek bir Chromium ile, açtığı uygulamaya karşı koşar (Playwright). Test isteği yazar, onaylar, "tamamlandı"yı bekler ve gönderim servisinin kayıt defterindeki sayıyı ekrandakiyle karşılaştırır. Hiçbir cevap taklit edilmez.
 7. Açtığı her şeyi kapatır ve siler. Bir adım düşerse `make test` de düşer; silmeden önce her servisin durumunu ve son 20 log satırını yazar, böylece neden düştüğü kaybolmaz.
 
+İkinci bir komut daha var:
+
+```bash
+make race
+```
+
+`make race`, 4. adımdaki backend testlerinin aynısını Go'nun race dedektörü açıkken koşar. Dedektör, iki işin aynı veriye aynı anda dokunduğu hataları (data race) yakalar; birden çok worker aynı anda çalıştığı için bu kontrol gerekli. İki komutun farkı şu:
+
+| | `make test` | `make race` |
+|---|---|---|
+| Ne koşar | Açılış, port ve kullanıcı kontrolleri; backend, frontend ve browser testleri | Yalnız backend testleri |
+| Race dedektörü | Kapalı | Açık |
+| Neden ayrı | Çalıştıran kişi beklemesin diye kısa tutulur | Dedektörle derleme, testlerin kendisinden birkaç kat uzun sürer |
+
+Yalnız `make test` çalıştırırsanız race dedektörü koşmamış olur. CI her push'ta ikisini de koşar. `make race` de yalnız make ve Docker ister, kendi Compose projesinde çalışır ve açtığını siler.
+
 ## CI
 
-Her branch'e yapılan her push'ta GitHub Actions iki ayrı iş koşar (`.github/workflows/ci.yml`), her seferinde temiz bir makinede:
+Her branch'e yapılan her push'ta GitHub Actions üç ayrı iş koşar (`.github/workflows/ci.yml`), her seferinde temiz bir makinede:
 
-- **`make test`**: yukarıdaki adımların tamamı.
+- **`make test`**: yukarıdaki yedi adımın tamamı.
+- **`make race`**: backend testleri, race dedektörü açıkken.
 - **`.env` olmadan `docker compose up`**: `.env` dosyası ve API key yokken uygulamayı açar, servisler sağlıklı olana kadar bekler, sonra 8080 portundan `/healthz`, `/readyz` ve sayfayı ister.
 
-İki iş birbirine bağlı değildir; biri düşse de öbürü koşar. Hiçbir secret kullanılmaz ve işlerin repo'ya yalnız okuma izni vardır. Bilerek cache kullanılmaz: her koşu imajları baştan indirir ve derler, yani temiz bir makinedeki ilk koşudur. `make test`'in süresi orada ölçülür ve 5 dakikayı geçerse `make test` işi düşer. Bu, GitHub'ın makinesindeki ve ağındaki süredir; daha yavaş bir bağlantıda ilk koşu daha uzun sürer.
+İşler birbirine bağlı değildir; biri düşse de öbürleri koşar. Hiçbir secret kullanılmaz ve işlerin repo'ya yalnız okuma izni vardır. Bilerek cache kullanılmaz: her koşu imajları baştan indirir ve derler, yani temiz bir makinedeki ilk koşudur. `make test`'in süresi orada ölçülür ve 5 dakikayı geçerse `make test` işi düşer. Bu, GitHub'ın makinesindeki ve ağındaki süredir; daha yavaş bir bağlantıda ilk koşu daha uzun sürer.
 
 ## Mimari
 
@@ -90,8 +107,8 @@ Klasörler:
 - `frontend/`: Vue ve TypeScript ile yazılmış sayfa.
 - `contract/api.json`: API'nin her cevabından bir örnek. Go ve TypeScript tipleri elle yazılır; iki tarafın testi de kendi tipini bu dosyayla karşılaştırır.
 - `e2e/`: browser testleri.
-- `compose.test.yaml`: yalnız `make test` kullanır; `compose.yaml`'ın üstüne test servislerini ekler, hiçbir şeyi değiştirmez.
-- `.github/workflows/ci.yml`: CI'ın iki işi.
+- `compose.test.yaml`: yalnız `make test` ve `make race` kullanır; `compose.yaml`'ın üstüne test servislerini ekler, hiçbir şeyi değiştirmez.
+- `.github/workflows/ci.yml`: CI'ın üç işi.
 - `Dockerfile`: tek dosya; uygulamanın ve test gruplarının imajlarını aşama aşama üretir.
 - `.gitattributes`: metin dosyaları her bilgisayara aynı satır sonuyla (LF) iner; Windows'ta indirilen kopyada da script'ler container içinde çalışır. `ai-sessions/` altındaki dosyalara dokunulmaz.
 

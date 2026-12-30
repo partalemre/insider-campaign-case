@@ -1,8 +1,9 @@
 # Runs on every push to every branch, each time on a fresh GitHub machine.
 #
-# Two separate jobs, because the brief asks for both: the tests pass, and the
-# app starts with one command and without a key. One can fail without hiding
-# the other.
+# Three separate jobs. The brief asks for two things: the tests pass, and the
+# app starts with one command and without a key. The third runs the backend
+# tests again with the race detector, which is too slow for `make test`. One
+# can fail without hiding the others.
 #
 # No secret is used and the token can only read the repository. Nothing is
 # cached on purpose: every run downloads and builds everything, like a first
@@ -35,6 +36,21 @@ jobs:
           took=$(( $(date +%s) - start ))
           echo "make test took ${took} seconds on this clean machine; the limit is 300"
           test "$took" -le 300
+
+  race:
+    name: make race
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: make race, the backend tests with the race detector
+        # No limit of its own: the 5 minutes are for `make test`.
+        run: |
+          start=$(date +%s)
+          make race
+          echo "make race took $(( $(date +%s) - start )) seconds on this clean machine"
 
   start:
     name: docker compose up without .env

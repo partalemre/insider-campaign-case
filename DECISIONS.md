@@ -201,9 +201,9 @@ Bu ve sonraki dört karar ekranın çizimi üzerinde verildi. Çizim repo'da de�
 - **Ne olursa değiştiririz:** Bir kural gerçek kullanımda pazarlamacıyı yavaşlatıyorsa.
 - **Koruyan:** Henüz yok. Ölçülebilen yedi kuralın testi ekranla birlikte yazılır ve burada adıyla anılır. Okuyarak bakılan iki kural testsiz kalır.
 
-## 18. CI: her push'ta iki ayrı iş, cache yok
+## 18. CI: her push'ta ayrı işler, cache yok
 
-- **Seçilen:** GitHub Actions. Her branch'e yapılan her push'ta iki ayrı iş temiz bir makinede koşar: `make test` ve `.env` olmadan `docker compose up`. Secret kullanılmaz; işlerin repo'ya yalnız okuma izni vardır. Cache yoktur. `actions/checkout` sürüm adıyla değil commit'iyle sabitlenir.
+- **Seçilen:** GitHub Actions. Her branch'e yapılan her push'ta ayrı işler temiz bir makinede koşar: `make test` ve `.env` olmadan `docker compose up`. Üçüncü iş, `make race`, karar 29 ile eklendi. Secret kullanılmaz; işlerin repo'ya yalnız okuma izni vardır. Cache yoktur. `actions/checkout` sürüm adıyla değil commit'iyle sabitlenir.
 - **Elenen:**
   - Tek iş. `make test` de `compose.yaml`'ı açıyor, ama kendi proje adıyla, rastgele bir portta ve test dosyasıyla birlikte. README'deki komutun kendisini, 8080 portunu ve `.env`'siz açılışı denemiyor. Tek işte biri düşünce öbürünün sonucu da görünmezdi.
   - Docker cache'i. Koşuyu hızlandırır ama süreyi yanlış gösterir: repo'yu ilk kez indiren kişinin bilgisayarında cache yoktur.
@@ -326,3 +326,16 @@ Bu ve sonraki dört karar ekranın çizimi üzerinde verildi. Çizim repo'da de�
 - **Bedeli:** Geri alma (down) dosyası yok. İçinde veri olan eski bir kopyanın yeni sürümle açılması henüz denenmedi; ikinci migration gelince denenecek.
 - **Ne olursa değiştiririz:** Geri alma gerekirse ya da migration'lar uzun sürmeye başlarsa.
 - **Koruyan:** `db/seed_test.go`: `TestReadyOnlyAfterMigrationsAndSeed`; `web/api_test.go`: `TestTheAPIAnswers503UntilTheDatabaseIsPrepared`.
+
+## 29. Race dedektörü ayrı bir komutta: `make race`
+
+- **Seçilen:** `make test` backend testlerini race dedektörü olmadan koşar. Aynı testler `make race` ile dedektör açıkken koşar; CI bunu her push'ta ayrı bir iş olarak çalıştırır. Test imajı programların derlendiği aşamadan başlar; böylece büyük SDK `make test`'te bir kez derlenir, her kontrol için yeniden derlenmez.
+- **Elenen:**
+  - Race'i `make test`'te tutup derlemeleri sıraya koymak. CI'daki süre için tahmin 250 saniye civarıydı (ölçülmedi); sınırın dibinde kalırdı ve her yeni test riski büyütürdü.
+  - Derlemeyi imajların derlendiği aşamaya almak (`d83a930`). Yerelde `make test` 134 saniyeden 120'ye indi, ama CI'ın makinesinde üç derleme aynı anda koşunca 444 saniye sürdü. O commit'in iddiası CI'da tutmadı.
+  - Race dedektörünü bırakmak. Birden çok worker aynı anda çalışıyor; data race görünmez kalırdı.
+  - Docker cache'i açmak ya da 300 saniye sınırını gevşetmek (karar 18).
+- **Neden:** `make test`'i çalıştıran kişi beklemesin, ama race kontrolünü de kaybetmeyelim.
+- **Bedeli:** Yalnız `make test` çalıştıran kişi race dedektörünü koşmamış olur; README iki komutun farkını yazar. CI'da bir iş daha var. `go vet` artık programlarla aynı ayarla, cgo kapalıyken koşar.
+- **Ne olursa değiştiririz:** Race'li derleme `make test`'in süresine rahat sığacak kadar kısalırsa iki komut yeniden birleşir.
+- **Koruyan:** `.github/workflows/ci.yml`: `race` işi. `make test` işi süresini yazar ve 300 saniyeyi geçerse düşer; bu karardan önceki iki koşu 248 ve 444 saniyeydi.

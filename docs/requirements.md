@@ -132,6 +132,7 @@ CON-3, the name and the limit:
 | TST-8 | Every backend test runs in its own empty database, so a running worker never touches test data. | Owner | `backend/internal/db/dbtest/dbtest.go`: every test that needs the database gets it from `dbtest.New` |
 | TST-9 | The API type is written by hand in Go and in TypeScript; a test fails when the two drift apart. | Owner | `backend/internal/campaign/contract_test.go`: `TestTheGoTypesMatchTheContract`; `frontend/src/api.test.ts`: the TypeScript types say what `contract/api.json` says, key for key |
 | TST-10 | Every test group of `make test` prints how long it took. | Owner | `Makefile`: the `took N seconds` line of every group |
+| TST-11 | The backend tests also run with the race detector on. That is a command of its own, `make race`, so that `make test` stays short; CI runs both on every push. | Owner | `Makefile`: the `race` target; `.github/workflows/ci.yml`: the `race` job |
 
 ## Code
 
@@ -170,7 +171,7 @@ The sources call these optional (CASE:59-60, MAIL:205-206) and say extras earn n
 
 | ID | Requirement | Source | Verified by |
 |---|---|---|---|
-| BON-1 | A CI pipeline runs on every push to every branch, on a clean machine, as two separate jobs: `make test`, and `docker compose up` with no `.env` and no key. It uses no secret and can only read the repository. | CASE:60; Owner | `.github/workflows/ci.yml`: the `test` and `start` jobs |
+| BON-1 | A CI pipeline runs on every push to every branch, on a clean machine, as three separate jobs: `make test`, `make race`, and `docker compose up` with no `.env` and no key. It uses no secret and can only read the repository. | CASE:60; Owner | `.github/workflows/ci.yml`: the `test`, `race` and `start` jobs |
 | BON-2 | Scheduled sending. | CASE:60; Owner | |
 | BON-3 | Content in the recipient's language. | CASE:60; Owner | |
 | BON-4 | A/B variants. | CASE:60; Owner | |

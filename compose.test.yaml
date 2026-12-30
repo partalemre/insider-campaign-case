@@ -1,4 +1,4 @@
-# Used only by `make test`, on top of compose.yaml. It adds services and
+# Used only by `make test` and `make race`, on top of compose.yaml. It adds services and
 # changes none: the database and the server under test are the ones that
 # `docker compose up` starts.
 services:
@@ -6,6 +6,17 @@ services:
     build:
       context: .
       target: backend-test
+    environment:
+      DATABASE_URL: postgres://postgres@db:5432/campaign?sslmode=disable
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Run only by `make race`: the backend tests with the race detector on.
+  backend-race:
+    build:
+      context: .
+      target: backend-race
     environment:
       DATABASE_URL: postgres://postgres@db:5432/campaign?sslmode=disable
     depends_on:

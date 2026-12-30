@@ -1,4 +1,5 @@
-# `make test` needs make, Docker and the standard sh, grep, cut, cksum and date.
+# `make test` and `make race` need make, Docker and the standard sh, grep, cut,
+# cksum and date.
 #
 # The tests run in their own Compose project. Its name comes from the full
 # path of this folder, so a test run never touches the running app or another
@@ -57,3 +58,26 @@ test:
 	$(COMPOSE_TEST) down --volumes --remove-orphans --rmi local; \
 	if [ -n "$$failed" ]; then echo "FAILED:$$failed"; exit 1; fi; \
 	echo "PASSED: start, ports and users of db $(SERVICES), $(GROUPS)"
+
+# The backend tests once more, with the race detector on. It is a command of
+# its own because compiling with the detector takes several times longer than
+# the tests, and `make test` must stay short. CI runs both. It has a Compose
+# project of its own, so it can run next to `make test` and the running app.
+COMPOSE_RACE := APP_PORT=0 docker compose -p cc-race-$(TEST_ID) -f compose.yaml -f compose.test.yaml
+
+.PHONY: race
+race:
+	@failed=""; began=$$(date +%s); \
+	$(COMPOSE_RACE) build backend-race || failed=" build"; \
+	if [ -z "$$failed" ]; then \
+		$(COMPOSE_RACE) run --rm backend-race || failed=" backend-race"; \
+	fi; \
+	echo "== backend-race took $$(( $$(date +%s) - began )) seconds =="; \
+	if [ -n "$$failed" ]; then \
+		echo "== failed:$$failed. State and last log lines, before they are removed =="; \
+		$(COMPOSE_RACE) ps --all; \
+		$(COMPOSE_RACE) logs --tail 20; \
+	fi; \
+	$(COMPOSE_RACE) down --volumes --remove-orphans --rmi local; \
+	if [ -n "$$failed" ]; then echo "FAILED:$$failed"; exit 1; fi; \
+	echo "PASSED: backend-race"
