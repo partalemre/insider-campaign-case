@@ -224,7 +224,7 @@ func TestRender(t *testing.T) {
 		{"Merhaba {{first_name}}, sepetin bekliyor.", "", "Merhaba, sepetin bekliyor."},
 		{"{{first_name}}, sepetin bekliyor.", "Nur Banu", "Nur Banu, sepetin bekliyor."},
 	} {
-		if got := send.Render(c.text, c.name); got != c.want {
+		if got := campaign.Render(c.text, c.name); got != c.want {
 			t.Errorf("Render(%q, %q) = %q, want %q", c.text, c.name, got, c.want)
 		}
 	}

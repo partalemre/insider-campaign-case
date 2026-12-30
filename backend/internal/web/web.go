@@ -75,10 +75,19 @@ func Handler(app App) http.Handler {
 	api.HandleFunc("GET /api/app", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, campaign.AppInfo{Writer: app.Writer})
 	})
+	api.HandleFunc("GET /api/people", func(w http.ResponseWriter, r *http.Request) {
+		people, err := campaign.ListPeople(r.Context(), app.DB, app.Now(), campaign.MaxDots)
+		if err != nil {
+			unexpected(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, people)
+	})
 	api.HandleFunc("GET /api/campaigns", app.list)
 	api.HandleFunc("POST /api/campaigns", app.create)
 	api.HandleFunc("GET /api/campaigns/{id}", app.show)
 	api.HandleFunc("GET /api/campaigns/{id}/events", app.events)
+	api.HandleFunc("GET /api/campaigns/{id}/people", app.verdicts)
 	api.HandleFunc("POST /api/campaigns/{id}/approve", app.approve)
 	mux.Handle("/api/", app.whenPrepared(ownSiteOnly(api)))
 
@@ -176,6 +185,25 @@ func (app App) show(w http.ResponseWriter, r *http.Request) {
 	if view, ok := app.load(w, r); ok {
 		writeJSON(w, http.StatusOK, view)
 	}
+}
+
+// verdicts is what a campaign makes of each person behind the dots. It is
+// not part of the view: the view is sent again at every change, and a line
+// for every customer does not belong there.
+func (app App) verdicts(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err == nil {
+		var verdicts []campaign.Verdict
+		if verdicts, err = campaign.Verdicts(r.Context(), app.DB, id, app.Now(), campaign.MaxDots); err == nil {
+			writeJSON(w, http.StatusOK, verdicts)
+			return
+		}
+	}
+	if _, isNumber := err.(*strconv.NumError); isNumber || errors.Is(err, campaign.ErrNotFound) {
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+		return
+	}
+	unexpected(w, err)
 }
 
 func (app App) approve(w http.ResponseWriter, r *http.Request) {

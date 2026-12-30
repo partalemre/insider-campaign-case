@@ -2,6 +2,7 @@ package campaign
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -26,26 +27,58 @@ func (q *query) arg(value any) string {
 	return fmt.Sprintf("$%d", len(q.args))
 }
 
-// matches is the condition the audience rules put on a customer c. It is
-// built from the closed list of rule kinds; nothing the model wrote becomes
-// SQL. "The last N days" starts at midnight in Istanbul, N days ago.
-func (q *query) matches(rules []Rule, now time.Time) string {
-	conditions := []string{"true"}
-	for _, r := range rules {
+// conditions has one condition on a customer c for each audience rule, in the
+// order of the rules, under the rule's number (counted from 1, as the screen
+// counts them). They are built from the closed list of rule kinds; nothing
+// the model wrote becomes SQL. "The last N days" starts at midnight in
+// Istanbul, N days ago.
+//
+// Who gets a message, how many people are left after each rule and why one
+// person is out are all asked with these same conditions.
+type condition struct {
+	rule int
+	sql  string
+}
+
+func (q *query) conditions(rules []Rule, now time.Time) []condition {
+	var conditions []condition
+	for i, r := range rules {
 		switch r.Kind {
 		case KindEvent:
 			not := ""
 			if r.Negated {
 				not = "NOT "
 			}
-			conditions = append(conditions, fmt.Sprintf(
+			conditions = append(conditions, condition{i + 1, fmt.Sprintf(
 				"%sEXISTS (SELECT 1 FROM customer_events e WHERE e.customer_id = c.id AND e.kind = %s AND e.occurred_at >= %s)",
-				not, q.arg(r.Event), q.arg(db.DayStart(now, r.Days))))
+				not, q.arg(r.Event), q.arg(db.DayStart(now, r.Days)))})
 		case KindCity:
-			conditions = append(conditions, "c.city = "+q.arg(r.City))
+			conditions = append(conditions, condition{i + 1, "c.city = " + q.arg(r.City)})
 		}
 	}
-	return strings.Join(conditions, " AND ")
+	return conditions
+}
+
+// matches is the condition that a customer c fits every audience rule.
+func (q *query) matches(rules []Rule, now time.Time) string {
+	all := []string{"true"}
+	for _, c := range q.conditions(rules, now) {
+		all = append(all, c.sql)
+	}
+	return strings.Join(all, " AND ")
+}
+
+// failed is, for a customer c, the number of the first audience rule they do
+// not fit, and 0 when they fit them all.
+func (q *query) failed(rules []Rule, now time.Time) string {
+	cases := ""
+	for _, c := range q.conditions(rules, now) {
+		cases += fmt.Sprintf("WHEN NOT (%s) THEN %d ", c.sql, c.rule)
+	}
+	if cases == "" {
+		return "0"
+	}
+	return "CASE " + cases + "ELSE 0 END"
 }
 
 // reachable is the condition that a customer c may be sent a message on a
@@ -61,15 +94,132 @@ func reachable(channel string) string {
 		WHERE k.customer_id = c.id AND k.channel = '%s' AND k.status = 'granted'))`, address, channel)
 }
 
-// Count says how many people the rules match, and how many of them will get
-// a message on each channel.
+// Count says how many people the rules match, how many are left after each
+// rule, and what the matching people may be sent. Every number comes from the
+// same rows, one per customer, so they cannot disagree: the four groups add
+// up to the matching people, and a channel's recipients are two of them.
 func Count(ctx context.Context, conn querier, rules []Rule, now time.Time) (Audience, error) {
 	var q query
-	where := q.matches(rules, now)
-	var a Audience
-	err := conn.QueryRow(ctx, fmt.Sprintf(`SELECT count(*), count(*) FILTER (WHERE %s), count(*) FILTER (WHERE %s)
-		FROM customers c WHERE %s`, reachable(db.SMS), reachable(db.Email), where), q.args...).Scan(&a.Matching, &a.SMS, &a.Email)
+	rows, err := conn.Query(ctx, fmt.Sprintf(`SELECT failed, sms, email, count(*) FROM
+		(SELECT %s AS failed, %s AS sms, %s AS email FROM customers c) v
+		GROUP BY failed, sms, email`, q.failed(rules, now), reachable(db.SMS), reachable(db.Email)), q.args...)
+	if err != nil {
+		return Audience{}, err
+	}
+	a := Audience{Steps: []Step{}}
+	out := map[int]int{} // by the rule that put them out
+	var failed, count int
+	var sms, email bool
+	_, err = pgx.ForEachRow(rows, []any{&failed, &sms, &email, &count}, func() error {
+		a.Total += count
+		if failed != 0 {
+			out[failed] += count
+			return nil
+		}
+		switch {
+		case sms && email:
+			a.Groups.Both = count
+		case sms:
+			a.Groups.SMSOnly = count
+		case email:
+			a.Groups.EmailOnly = count
+		default:
+			a.Groups.Neither = count
+		}
+		return nil
+	})
+	left := a.Total
+	for _, c := range q.conditions(rules, now) {
+		left -= out[c.rule]
+		a.Steps = append(a.Steps, Step{Rule: c.rule, Left: left})
+	}
+	a.Matching = left
+	a.SMS = a.Groups.Both + a.Groups.SMSOnly
+	a.Email = a.Groups.Both + a.Groups.EmailOnly
 	return a, err
+}
+
+// MaxDots is the most people the screen draws as dots. With more customers
+// than this one dot stands for several, and the screen says so.
+const MaxDots = 5000
+
+// dots is the customers the screen draws, as c: every customer while there
+// are at most maxDots, otherwise every k-th by number, where k is the
+// smallest step that fits. It says how many customers there are and k.
+func dots(ctx context.Context, conn querier, maxDots int) (from string, total, perDot int, err error) {
+	if err := conn.QueryRow(ctx, "SELECT count(*) FROM customers").Scan(&total); err != nil {
+		return "", 0, 0, err
+	}
+	perDot = max(1, (total+maxDots-1)/maxDots)
+	return fmt.Sprintf(`(SELECT *, row_number() OVER (ORDER BY id) AS nth FROM customers) c
+		WHERE (c.nth - 1) %% %d = 0`, perDot), total, perDot, nil
+}
+
+// ListPeople returns the customers behind the dots. The columns are named
+// one by one: a phone number or an e-mail address is never selected, so it
+// cannot reach a browser. Days are counted in Istanbul's calendar.
+func ListPeople(ctx context.Context, conn querier, now time.Time, maxDots int) (People, error) {
+	from, total, perDot, err := dots(ctx, conn, maxDots)
+	if err != nil {
+		return People{}, err
+	}
+	// Days since the last event of a kind; -1 when there is none.
+	since := func(kind string) string {
+		return fmt.Sprintf(`coalesce((SELECT $1::date - (max(e.occurred_at) AT TIME ZONE 'Europe/Istanbul')::date
+			FROM customer_events e WHERE e.customer_id = c.id AND e.kind = '%s'), -1)`, kind)
+	}
+	rows, err := conn.Query(ctx, fmt.Sprintf(`SELECT c.id, coalesce(c.first_name, ''), c.city,
+			extract(year FROM age($1::date, c.birth_date))::int, c.gender, %s,
+			(SELECT count(*) FROM customer_events e WHERE e.customer_id = c.id AND e.kind = '%s'), %s, %s, %s
+		FROM %s ORDER BY c.id`, since(db.CartAdd), db.Purchase, since(db.Purchase), reachable(db.SMS), reachable(db.Email), from),
+		db.DayStart(now, 0).Format(time.DateOnly))
+	if err != nil {
+		return People{}, err
+	}
+	people, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (p Person, err error) {
+		return p, row.Scan(&p.ID, &p.FirstName, &p.City, &p.Age, &p.Gender, &p.CartDays, &p.Orders, &p.OrderDays, &p.SMS, &p.Email)
+	})
+	if people == nil {
+		people = []Person{}
+	}
+	return People{Total: total, PerDot: perDot, People: people}, err
+}
+
+// Verdicts says, for the customers behind the dots, what a campaign makes of
+// each: the first rule they do not fit, and the state of their messages. It
+// is empty while the audience is not known (no plan yet, or an open question).
+func Verdicts(ctx context.Context, conn querier, campaignID int64, now time.Time, maxDots int) ([]Verdict, error) {
+	var plan *Plan
+	err := conn.QueryRow(ctx, "SELECT plan FROM campaigns WHERE id = $1", campaignID).Scan(&plan)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	} else if err != nil {
+		return nil, err
+	}
+	if plan == nil || len(plan.Questions) > 0 {
+		return []Verdict{}, nil
+	}
+	from, _, _, err := dots(ctx, conn, maxDots)
+	if err != nil {
+		return nil, err
+	}
+	q := query{args: []any{campaignID}}
+	state := func(channel string) string {
+		return fmt.Sprintf(`coalesce((SELECT m.status FROM messages m
+			WHERE m.campaign_id = $1 AND m.customer_id = c.id AND m.channel = '%s'), '')`, channel)
+	}
+	rows, err := conn.Query(ctx, fmt.Sprintf("SELECT c.id, %s, %s, %s FROM %s ORDER BY c.id",
+		q.failed(plan.Rules, now), state(db.SMS), state(db.Email), from), q.args...)
+	if err != nil {
+		return nil, err
+	}
+	verdicts, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (v Verdict, err error) {
+		return v, row.Scan(&v.ID, &v.Failed, &v.SMS, &v.Email)
+	})
+	if verdicts == nil {
+		verdicts = []Verdict{}
+	}
+	return verdicts, err
 }
 
 // Enqueue writes the messages of a campaign to the queue: one for every

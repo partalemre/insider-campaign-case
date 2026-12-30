@@ -10,7 +10,9 @@ import {
   type Created,
   type Failure,
   type NewCampaign,
+  type People,
   type Summary,
+  type Verdict,
 } from './api'
 import { statusLabel } from './campaign'
 
@@ -26,7 +28,19 @@ const new_campaign: NewCampaign = { brief: BRIEF }
 const created: Created = { id: 12 }
 const approval: Approval = { version: 1, sms: 262, email: 259 }
 const failure: Failure = { error: 'Kampanya bulunamadı.' }
-const list: Summary[] = [{ id: 12, brief: BRIEF, status: 'sending', created_at: '2026-12-30T06:15:00Z' }]
+const list: Summary[] = [{ id: 12, brief: BRIEF, status: 'sending', created_at: '2026-12-30T06:15:00Z', sent: 419 }]
+const people: People = {
+  total: 5000,
+  per_dot: 1,
+  people: [
+    { id: 1, first_name: 'Ece', city: 'İstanbul', age: 36, gender: 'female', cart_days: 3, orders: 0, order_days: -1, sms: true, email: true },
+    { id: 4, first_name: '', city: 'İstanbul', age: 36, gender: 'unspecified', cart_days: 3, orders: 0, order_days: -1, sms: true, email: false },
+  ],
+}
+const verdicts: Verdict[] = [
+  { id: 1, failed: 0, sms: 'sent', email: 'queued' },
+  { id: 8, failed: 1, sms: '', email: '' },
+]
 const campaign: Campaign = {
   id: 12,
   brief: BRIEF,
@@ -56,7 +70,18 @@ const campaign: Campaign = {
     { scope: 'message', reading: 'Mesajın tonu ve uzunluğu' },
   ],
   questions: [],
-  audience: { matching: 371, sms: 262, email: 259 },
+  audience: {
+    total: 5000,
+    steps: [
+      { rule: 1, left: 1927 },
+      { rule: 2, left: 1333 },
+      { rule: 3, left: 371 },
+    ],
+    matching: 371,
+    groups: { both: 190, sms_only: 72, email_only: 69, neither: 40 },
+    sms: 262,
+    email: 259,
+  },
   texts: [
     {
       id: 31,
@@ -67,6 +92,8 @@ const campaign: Campaign = {
       body: 'Merhaba {{first_name}}, sepetindeki ürünler seni bekliyor. Alışverişini tamamlarsan %30 indirim senin.',
       status: 'ready',
       written_by: 'mock-llm',
+      body_named: 'Merhaba Ece, sepetindeki ürünler seni bekliyor. Alışverişini tamamlarsan %30 indirim senin.',
+      body_nameless: 'Merhaba, sepetindeki ürünler seni bekliyor. Alışverişini tamamlarsan %30 indirim senin.',
     },
     {
       id: 32,
@@ -77,6 +104,8 @@ const campaign: Campaign = {
       body: 'Merhaba {{first_name}},\n\nSepetine eklediğin ürünler seni bekliyor. Alışverişini tamamlarsan %30 indirim uygulanacak.',
       status: 'ready',
       written_by: 'mock-llm',
+      body_named: 'Merhaba Ece,\n\nSepetine eklediğin ürünler seni bekliyor. Alışverişini tamamlarsan %30 indirim uygulanacak.',
+      body_nameless: 'Merhaba,\n\nSepetine eklediğin ürünler seni bekliyor. Alışverişini tamamlarsan %30 indirim uygulanacak.',
     },
   ],
   sending: {
@@ -87,7 +116,7 @@ const campaign: Campaign = {
 
 test('the TypeScript types say what contract/api.json says, key for key', () => {
   // The whole file at once: a key added to the contract fails here too.
-  expect({ campaign_statuses, app, new_campaign, created, approval, failure, list, campaign }).toEqual(contract)
+  expect({ campaign_statuses, app, new_campaign, created, approval, failure, list, people, verdicts, campaign }).toEqual(contract)
 })
 
 test('every campaign status of the contract has a Turkish label, and no other', () => {

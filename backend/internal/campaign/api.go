@@ -1,6 +1,9 @@
 package campaign
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // The types in this file are what the API sends and receives. The frontend
 // has the same types written by hand in TypeScript; contract/api.json is one
@@ -49,12 +52,70 @@ type RuleView struct {
 }
 
 type Audience struct {
-	// People the rules match, whatever their consent.
+	// Every customer on record, before any rule.
+	Total int `json:"total"`
+	// The people left after each audience rule, in the order of the rules.
+	Steps []Step `json:"steps"`
+	// People the rules match, whatever their consent: the last step.
 	Matching int `json:"matching"`
-	// Of those, the people who will get a message on each channel: they
-	// have consented to it and have an address for it.
+	// The matching people by what they may be sent. The four add up to Matching.
+	Groups Groups `json:"groups"`
+	// Of the matching people, those who will get a message on each channel:
+	// they have consented to it and have an address for it.
 	SMS   int `json:"sms"`
 	Email int `json:"email"`
+}
+
+// Step is how many people are left after one rule and the rules before it.
+type Step struct {
+	Rule int `json:"rule"` // the rule's number, counted from 1
+	Left int `json:"left"`
+}
+
+// Groups splits people by the channels they may be sent a message on.
+type Groups struct {
+	Both      int `json:"both"`
+	SMSOnly   int `json:"sms_only"`
+	EmailOnly int `json:"email_only"`
+	Neither   int `json:"neither"`
+}
+
+// People is the customers the screen draws as dots.
+type People struct {
+	// Every customer on record.
+	Total int `json:"total"`
+	// How many customers one dot stands for: 1 unless there are more than MaxDots.
+	PerDot int      `json:"per_dot"`
+	People []Person `json:"people"`
+}
+
+// Person is one customer as the screen may see them. There is no phone
+// number and no e-mail address here, on purpose: they never reach a browser.
+type Person struct {
+	ID        int64  `json:"id"`
+	FirstName string `json:"first_name"` // "" means no name on record
+	City      string `json:"city"`
+	Age       int    `json:"age"`
+	Gender    string `json:"gender"`
+	// Days since they last added to the cart; -1 when they never did.
+	CartDays int `json:"cart_days"`
+	Orders   int `json:"orders"`
+	// Days since their last order; -1 when there is none.
+	OrderDays int `json:"order_days"`
+	// Whether a message may go to them on the channel: they consented to it
+	// and have an address for it.
+	SMS   bool `json:"sms"`
+	Email bool `json:"email"`
+}
+
+// Verdict is what one campaign makes of one person.
+type Verdict struct {
+	ID int64 `json:"id"`
+	// The number of the first audience rule they do not fit; 0 when they fit all.
+	Failed int `json:"failed"`
+	// The state of their message on each channel; "" when they have none.
+	SMS   string `json:"sms"`
+	Email string `json:"email"`
 }
 
 type TextView struct {
@@ -66,6 +127,23 @@ type TextView struct {
 	Body      string `json:"body"`
 	Status    string `json:"status"` // "writing" or "ready"
 	WrittenBy string `json:"written_by"`
+	// The body as two recipients get it: one called SampleName, and one with
+	// no name on record. Both are filled in by Render, which the worker sends
+	// with, so the screen never fills in a name itself.
+	BodyNamed    string `json:"body_named"`
+	BodyNameless string `json:"body_nameless"`
+}
+
+// SampleName is the recipient the screen shows the texts for.
+const SampleName = "Ece"
+
+// Render puts the name into a text. Without a name the greeting stands
+// alone: "Merhaba {{first_name}}," becomes "Merhaba,".
+func Render(text, firstName string) string {
+	if firstName == "" {
+		text = strings.ReplaceAll(text, " {{first_name}}", "")
+	}
+	return strings.ReplaceAll(text, "{{first_name}}", firstName)
 }
 
 type Progress struct {
@@ -91,6 +169,8 @@ type Summary struct {
 	Brief     string    `json:"brief"`
 	Status    string    `json:"status"`
 	CreatedAt time.Time `json:"created_at"`
+	// Messages the sending service has accepted so far.
+	Sent int `json:"sent"`
 }
 
 // Approval is what the marketer approves: the version they saw and the

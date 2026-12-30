@@ -147,7 +147,7 @@ export const matchingTail = (audienceRules: number) =>
 
 // Why the campaign cannot be approved; empty when it can. A campaign that
 // would reach nobody has nothing to send, and the server refuses it too.
-export function nobodyReason(audience: Audience): string {
+export function nobodyReason(audience: Pick<Audience, 'matching' | 'sms' | 'email'>): string {
   if (audience.sms + audience.email > 0) return ''
   return audience.matching === 0
     ? 'Kurallara uyan kimse yok. Gönderilecek mesaj olmadığı için bu kampanya onaylanamaz.'

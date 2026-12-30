@@ -32,11 +32,69 @@ export interface Rule {
 }
 
 export interface Audience {
-  // People the rules match, whatever their consent.
+  // Every customer on record, before any rule.
+  total: number
+  // The people left after each audience rule, in the order of the rules.
+  steps: Step[]
+  // People the rules match, whatever their consent: the last step.
   matching: number
-  // Of those, the people who will get a message on each channel.
+  // The matching people by what they may be sent. The four add up to `matching`.
+  groups: Groups
+  // Of the matching people, those who will get a message on each channel.
   sms: number
   email: number
+}
+
+// How many people are left after one rule and the rules before it. `rule` is
+// the rule's number, counted from 1.
+export interface Step {
+  rule: number
+  left: number
+}
+
+// People by the channels a message may go to them on.
+export interface Groups {
+  both: number
+  sms_only: number
+  email_only: number
+  neither: number
+}
+
+// The customers the screen draws as dots. With more customers than dots,
+// `per_dot` says how many one dot stands for.
+export interface People {
+  total: number
+  per_dot: number
+  people: Person[]
+}
+
+// One customer as the screen may see them. The server sends no phone number
+// and no e-mail address.
+export interface Person {
+  id: number
+  first_name: string // "" means no name on record
+  city: string
+  age: number
+  gender: 'female' | 'male' | 'unspecified'
+  // Days since the last time; -1 when there is no record.
+  cart_days: number
+  orders: number
+  order_days: number
+  // Whether a message may go to them on the channel.
+  sms: boolean
+  email: boolean
+}
+
+// The state of one message; "" when the person has none on that channel.
+export type MessageState = Exclude<keyof Counts, 'total'> | ''
+
+// What one campaign makes of one person: the number of the first audience
+// rule they do not fit (0 when they fit all), and their messages.
+export interface Verdict {
+  id: number
+  failed: number
+  sms: MessageState
+  email: MessageState
 }
 
 export interface MessageText {
@@ -48,6 +106,10 @@ export interface MessageText {
   body: string
   status: 'writing' | 'ready'
   written_by: string
+  // The body as two recipients get it: one with a name and one with no name
+  // on record. The server fills them in, with the function the worker uses.
+  body_named: string
+  body_nameless: string
 }
 
 // One number for each state a message can be in. `total` is their sum.
@@ -89,6 +151,8 @@ export interface Summary {
   brief: string
   status: CampaignStatus
   created_at: string
+  // Messages the sending service has accepted so far.
+  sent: number
 }
 
 export interface NewCampaign {
@@ -135,4 +199,6 @@ export const getCampaign = (id: number) => ask<Campaign>(`/api/campaigns/${id}`)
 export const createCampaign = (campaign: NewCampaign) => ask<Created>('/api/campaigns', campaign)
 export const approveCampaign = (id: number, approval: Approval) =>
   ask<Campaign>(`/api/campaigns/${id}/approve`, approval)
+export const getPeople = () => ask<People>('/api/people')
+export const getVerdicts = (id: number) => ask<Verdict[]>(`/api/campaigns/${id}/people`)
 export const eventsPath = (id: number) => `/api/campaigns/${id}/events`

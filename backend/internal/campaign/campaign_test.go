@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -171,12 +172,21 @@ func audienceRules(t *testing.T) []campaign.Rule {
 	return plan.Rules
 }
 
+// witnessAudience is what the sample brief gives over the ten witnesses.
+var witnessAudience = campaign.Audience{
+	Total: 10, Steps: []campaign.Step{{Rule: 1, Left: 9}, {Rule: 2, Left: 8}, {Rule: 3, Left: 7}},
+	Matching: 7, Groups: campaign.Groups{Both: 5, EmailOnly: 1, Neither: 1}, SMS: 5, Email: 6,
+}
+
 func TestWhoTheSampleBriefReaches(t *testing.T) {
 	pool := witnessed(t)
 	// 1 to 7 match (7 added to the cart exactly 30 days ago). 8 did it 31
 	// days ago, 9 bought afterwards, 10 lives in Ankara.
 	// SMS: 2 refused and 3 has no consent record. E-mail: only 3 is out.
-	want := campaign.Audience{Matching: 7, SMS: 5, Email: 6}
+	// The funnel: 9 of the 10 are left after the cart rule, 8 after the
+	// purchase rule, 7 after the city. Of the 7, five may get both, 2 only
+	// the e-mail and 3 nothing.
+	want := witnessAudience
 	for name, now := range map[string]time.Time{
 		"at noon":            noon,
 		"five past midnight": time.Date(2026, 12, 30, 0, 5, 0, 0, db.Istanbul),
@@ -186,7 +196,7 @@ func TestWhoTheSampleBriefReaches(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got != want {
+		if !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: %+v, want %+v", name, got, want)
 		}
 	}
@@ -199,21 +209,40 @@ func TestTheQueryAgreesWithAPlainCountOverTheWholeSeed(t *testing.T) {
 	if err := db.Seed(context.Background(), pool, noon); err != nil {
 		t.Fatal(err)
 	}
-	var want campaign.Audience
+	want := campaign.Audience{Steps: []campaign.Step{{Rule: 1}, {Rule: 2}, {Rule: 3}}}
 	for _, p := range db.People() {
 		cart, bought := false, false
 		for _, e := range p.Events {
 			cart = cart || (e.Kind == db.CartAdd && e.DaysAgo <= 30)
 			bought = bought || (e.Kind == db.Purchase && e.DaysAgo <= 30)
 		}
+		want.Total++
+		// A person is left after a rule when they fit it and every rule before it.
+		for i, fits := range []bool{cart, cart && !bought, cart && !bought && p.City == "İstanbul"} {
+			if fits {
+				want.Steps[i].Left++
+			}
+		}
 		if !cart || bought || p.City != "İstanbul" {
 			continue
 		}
 		want.Matching++
-		if p.Phone != "" && p.Consents[db.SMS] == "granted" {
+		sms := p.Phone != "" && p.Consents[db.SMS] == "granted"
+		email := p.Email != "" && p.Consents[db.Email] == "granted"
+		switch {
+		case sms && email:
+			want.Groups.Both++
+		case sms:
+			want.Groups.SMSOnly++
+		case email:
+			want.Groups.EmailOnly++
+		default:
+			want.Groups.Neither++
+		}
+		if sms {
 			want.SMS++
 		}
-		if p.Email != "" && p.Consents[db.Email] == "granted" {
+		if email {
 			want.Email++
 		}
 	}
@@ -221,10 +250,169 @@ func TestTheQueryAgreesWithAPlainCountOverTheWholeSeed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != want || want.SMS == 0 {
+	if !reflect.DeepEqual(got, want) || want.SMS == 0 {
 		t.Errorf("the query says %+v, the plain count says %+v", got, want)
 	}
+	// The four groups are everyone who matches, and nobody twice.
+	if g := got.Groups; g.Both+g.SMSOnly+g.EmailOnly+g.Neither != got.Matching ||
+		g.Both+g.SMSOnly != got.SMS || g.Both+g.EmailOnly != got.Email || got.Steps[2].Left != got.Matching {
+		t.Errorf("the groups %+v do not add up to %+v", g, got)
+	}
 	t.Logf("the sample brief on the whole seed: %+v", got)
+}
+
+// The dots the screen draws are people, and the numbers beside them come
+// from another query. Counted one by one, the people give the same numbers.
+func TestThePeopleBehindTheDotsAddUpToTheNumbers(t *testing.T) {
+	ctx := context.Background()
+	pool := dbtest.New(t)
+	if err := db.Seed(ctx, pool, noon); err != nil {
+		t.Fatal(err)
+	}
+	id := newCampaign(t, pool)
+	if view := prepared(t, pool, fakeWriter{plan: samplePlan()}, id); view.Status != campaign.Ready {
+		t.Fatalf("status %q: %s", view.Status, view.Error)
+	}
+	want, err := campaign.Count(ctx, pool, audienceRules(t), noon)
+	if err != nil {
+		t.Fatal(err)
+	}
+	people, err := campaign.ListPeople(ctx, pool, noon, campaign.MaxDots)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verdicts, err := campaign.Verdicts(ctx, pool, id, noon, campaign.MaxDots)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if people.Total != db.PeopleCount || people.PerDot != 1 || len(people.People) != db.PeopleCount || len(verdicts) != db.PeopleCount {
+		t.Fatalf("%d people in %d dots of %d each, %d verdicts", people.Total, len(people.People), people.PerDot, len(verdicts))
+	}
+	got := campaign.Audience{Total: len(verdicts), Steps: []campaign.Step{{Rule: 1}, {Rule: 2}, {Rule: 3}}}
+	for i, v := range verdicts {
+		p := people.People[i]
+		if p.ID != v.ID {
+			t.Fatalf("dot %d is person %d, its verdict is about person %d", i, p.ID, v.ID)
+		}
+		for n := range got.Steps {
+			if v.Failed == 0 || v.Failed > got.Steps[n].Rule {
+				got.Steps[n].Left++
+			}
+		}
+		if v.Failed != 0 {
+			continue
+		}
+		got.Matching++
+		switch {
+		case p.SMS && p.Email:
+			got.Groups.Both++
+		case p.SMS:
+			got.Groups.SMSOnly++
+		case p.Email:
+			got.Groups.EmailOnly++
+		default:
+			got.Groups.Neither++
+		}
+	}
+	got.SMS, got.Email = got.Groups.Both+got.Groups.SMSOnly, got.Groups.Both+got.Groups.EmailOnly
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("the people one by one give %+v, the numbers on the screen are %+v", got, want)
+	}
+
+	// After the approval each dot knows the state of its own messages, and
+	// they are the messages of the queue.
+	if err := campaign.Approve(ctx, pool, id, campaign.Approval{Version: 1, SMS: want.SMS, Email: want.Email}, noon); err != nil {
+		t.Fatal(err)
+	}
+	pool.Exec(ctx, "UPDATE messages SET status = 'sent' WHERE campaign_id = $1 AND customer_id = 1 AND channel = 'sms'", id)
+	verdicts, _ = campaign.Verdicts(ctx, pool, id, noon, campaign.MaxDots)
+	queued := map[string]int{}
+	for _, v := range verdicts {
+		for channel, state := range map[string]string{db.SMS: v.SMS, db.Email: v.Email} {
+			if state != "" {
+				queued[channel]++
+			}
+		}
+	}
+	// Witness 1 got the SMS, 2 refused SMS, 3 has no consent record, 8 is not in the audience.
+	if queued[db.SMS] != want.SMS || queued[db.Email] != want.Email ||
+		verdicts[0] != (campaign.Verdict{ID: 1, SMS: "sent", Email: "queued"}) ||
+		verdicts[1] != (campaign.Verdict{ID: 2, Email: "queued"}) || verdicts[2] != (campaign.Verdict{ID: 3}) ||
+		verdicts[7] != (campaign.Verdict{ID: 8, Failed: 1}) {
+		t.Errorf("messages by dot %v, want %d and %d; the first verdicts %+v", queued, want.SMS, want.Email, verdicts[:8])
+	}
+	// The list of campaigns says how many messages went out.
+	if list, _ := campaign.List(ctx, pool); len(list) != 1 || list[0].Sent != 1 {
+		t.Errorf("the list %+v, want one campaign with 1 message sent", list)
+	}
+}
+
+// What the screen may know about a person, and what it may not: no phone
+// number and no e-mail address leaves the server.
+func TestAPersonIsShownWithoutPhoneOrAddress(t *testing.T) {
+	ctx := context.Background()
+	pool := witnessed(t)
+	people, err := campaign.ListPeople(ctx, pool, noon, campaign.MaxDots)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Born on 17 May 1990, so 36 on 30 December 2026.
+	ece := campaign.Person{ID: 1, FirstName: "Ece", City: "İstanbul", Age: 36, Gender: "female", CartDays: 3, Orders: 0, OrderDays: -1, SMS: true, Email: true}
+	deniz := campaign.Person{ID: 9, FirstName: "Deniz", City: "İstanbul", Age: 36, Gender: "unspecified", CartDays: 3, Orders: 1, OrderDays: 2, SMS: true, Email: true}
+	if people.People[0] != ece || people.People[8] != deniz || people.People[3].FirstName != "" ||
+		people.People[1].SMS || !people.People[1].Email || people.People[2].SMS || people.People[2].Email {
+		t.Errorf("the witnesses: %+v", people.People)
+	}
+	sent, _ := json.Marshal(people)
+	for _, private := range []string{"+90", "@", "example.com", "phone", "address"} {
+		if strings.Contains(string(sent), private) {
+			t.Errorf("what goes to the browser contains %q: %s", private, sent)
+		}
+	}
+	id := newCampaign(t, pool)
+	prepared(t, pool, fakeWriter{plan: samplePlan()}, id)
+	verdicts, err := campaign.Verdicts(ctx, pool, id, noon, campaign.MaxDots)
+	sent, _ = json.Marshal(verdicts)
+	if err != nil || strings.Contains(string(sent), "+90") || strings.Contains(string(sent), "@") {
+		t.Errorf("the verdicts: %v %s", err, sent)
+	}
+	// 8 put the last product in the cart 31 days ago, 9 bought, 10 lives in Ankara.
+	if len(verdicts) != 10 || verdicts[7].Failed != 1 || verdicts[8].Failed != 2 || verdicts[9].Failed != 3 || verdicts[6].Failed != 0 {
+		t.Errorf("the verdicts: %+v", verdicts)
+	}
+}
+
+// With more customers than dots one dot stands for several people, and both
+// lists are about the same dots.
+func TestMoreCustomersThanDotsShareADot(t *testing.T) {
+	ctx := context.Background()
+	pool, id := ready(t)
+	people, err := campaign.ListPeople(ctx, pool, noon, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verdicts, err := campaign.Verdicts(ctx, pool, id, noon, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Ten people in at most four dots: three to a dot.
+	if people.Total != 10 || people.PerDot != 3 || len(people.People) != 4 || len(verdicts) != 4 {
+		t.Fatalf("%d people, %d to a dot, %d dots, %d verdicts", people.Total, people.PerDot, len(people.People), len(verdicts))
+	}
+	for i, want := range []int64{1, 4, 7, 10} {
+		if people.People[i].ID != want || verdicts[i].ID != want {
+			t.Errorf("dot %d is person %d, with the verdict of %d; want %d", i, people.People[i].ID, verdicts[i].ID, want)
+		}
+	}
+	// While a question is open nobody knows the audience: there is no verdict.
+	asking := newCampaign(t, pool)
+	pool.Exec(ctx, `UPDATE campaigns SET status = 'asking', plan = '{"parts":[],"rules":[],"questions":["Kime?"]}' WHERE id = $1`, asking)
+	if none, err := campaign.Verdicts(ctx, pool, asking, noon, 4); err != nil || len(none) != 0 {
+		t.Errorf("verdicts with an open question: %v %v", none, err)
+	}
+	if _, err := campaign.Verdicts(ctx, pool, 999, noon, 4); !errors.Is(err, campaign.ErrNotFound) {
+		t.Errorf("verdicts of a campaign that does not exist: %v", err)
+	}
 }
 
 // fakeWriter answers like a model, without one.
@@ -290,8 +478,13 @@ func TestACampaignIsPreparedUpToTheApproval(t *testing.T) {
 	if view.Status != campaign.Ready || view.WrittenBy != "fake-model" {
 		t.Fatalf("status %q written by %q (%s), want ready by fake-model", view.Status, view.WrittenBy, view.Error)
 	}
-	if view.Audience == nil || *view.Audience != (campaign.Audience{Matching: 7, SMS: 5, Email: 6}) {
+	if view.Audience == nil || !reflect.DeepEqual(*view.Audience, witnessAudience) {
 		t.Errorf("audience %+v", view.Audience)
+	}
+	// The text as the worker will fill it in, for someone with a name and someone without.
+	if sms := view.Texts[0]; sms.BodyNamed != "Merhaba Ece, sepetindeki ürünler seni bekliyor." ||
+		sms.BodyNameless != "Merhaba, sepetindeki ürünler seni bekliyor." {
+		t.Errorf("the SMS filled in: %q and %q", sms.BodyNamed, sms.BodyNameless)
 	}
 	if len(view.Texts) != 2 || view.Texts[0].Channel != db.SMS || view.Texts[0].Status != "ready" ||
 		view.Texts[1].Subject != "Sepetin seni bekliyor" || view.Texts[1].WrittenBy != "fake-model" {

@@ -30,12 +30,16 @@ func Create(ctx context.Context, pool *pgxpool.Pool, brief string) (int64, error
 
 // List returns every campaign, the newest first.
 func List(ctx context.Context, pool *pgxpool.Pool) ([]Summary, error) {
-	rows, err := pool.Query(ctx, "SELECT id, brief, status, created_at FROM campaigns ORDER BY id DESC")
+	rows, err := pool.Query(ctx, `SELECT c.id, c.brief, c.status, c.created_at,
+			(SELECT count(*) FROM messages m WHERE m.campaign_id = c.id AND m.status = 'sent')
+		FROM campaigns c ORDER BY c.id DESC`)
 	if err != nil {
 		return nil, err
 	}
 	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (s Summary, err error) {
-		return s, row.Scan(&s.ID, &s.Brief, &s.Status, &s.CreatedAt)
+		err = row.Scan(&s.ID, &s.Brief, &s.Status, &s.CreatedAt, &s.Sent)
+		s.CreatedAt = s.CreatedAt.UTC()
+		return s, err
 	})
 	if list == nil {
 		list = []Summary{}
@@ -83,7 +87,9 @@ func Load(ctx context.Context, pool *pgxpool.Pool, id int64, now time.Time) (Vie
 		return View{}, err
 	}
 	texts, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (t TextView, err error) {
-		return t, row.Scan(&t.ID, &t.Channel, &t.Language, &t.Variant, &t.Subject, &t.Body, &t.Status, &t.WrittenBy)
+		err = row.Scan(&t.ID, &t.Channel, &t.Language, &t.Variant, &t.Subject, &t.Body, &t.Status, &t.WrittenBy)
+		t.BodyNamed, t.BodyNameless = Render(t.Body, SampleName), Render(t.Body, "")
+		return t, err
 	})
 	if err != nil {
 		return View{}, err

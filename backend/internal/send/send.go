@@ -11,12 +11,13 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"campaign/internal/campaign"
 )
 
 // Worker sends the queued messages. Several workers may run against the same
@@ -138,7 +139,7 @@ func (w *Worker) Once(ctx context.Context) (int, error) {
 //     the provider may have accepted it all the same
 func (w *Worker) deliver(ctx context.Context, client *http.Client, m message) (status, problem string) {
 	body, _ := json.Marshal(map[string]string{
-		"channel": m.channel, "to": m.address, "subject": m.subject, "body": Render(m.body, m.firstName),
+		"channel": m.channel, "to": m.address, "subject": m.subject, "body": campaign.Render(m.body, m.firstName),
 		"tag": fmt.Sprint(m.campaign),
 	})
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, w.Provider+"/messages", bytes.NewReader(body))
@@ -160,13 +161,4 @@ func (w *Worker) deliver(ctx context.Context, client *http.Client, m message) (s
 		return "failed", fmt.Sprintf("the provider answered %d: %s", response.StatusCode, answer)
 	}
 	return "sent", ""
-}
-
-// Render puts the name into the text. Without a name the greeting stands
-// alone: "Merhaba {{first_name}}," becomes "Merhaba,".
-func Render(text, firstName string) string {
-	if firstName == "" {
-		text = strings.ReplaceAll(text, " {{first_name}}", "")
-	}
-	return strings.ReplaceAll(text, "{{first_name}}", firstName)
 }

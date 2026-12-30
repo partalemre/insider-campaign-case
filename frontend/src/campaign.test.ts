@@ -245,7 +245,7 @@ test('the bar is full only when everything was sent', () => {
 })
 
 test('the four steps say where the campaign is', () => {
-  const audience = { matching: 4212, sms: 3890, email: 3540 }
+  const audience = { ...contract.campaign.audience, matching: 4212 }
   expect(stepsOf({ status: 'ready', audience })).toEqual([
     { name: 'Kime gidecek', state: '4.212 kişi kurala uyuyor', current: false },
     { name: 'Ne gidecek', state: 'SMS ve e-posta hazır', current: false },

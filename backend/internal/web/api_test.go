@@ -55,6 +55,40 @@ func TestABriefBecomesACampaignInTheList(t *testing.T) {
 	}
 }
 
+func TestThePeopleBehindTheDotsThroughTheAPI(t *testing.T) {
+	handler, pool := api(t, true)
+	get := func(path string) *httptest.ResponseRecorder {
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
+		return recorder
+	}
+	var people campaign.People
+	answer := get("/api/people")
+	json.Unmarshal(answer.Body.Bytes(), &people)
+	if answer.Code != http.StatusOK || people.Total != 10 || people.PerDot != 1 || len(people.People) != 10 {
+		t.Fatalf("GET /api/people = %d %s", answer.Code, answer.Body)
+	}
+	// No phone number and no e-mail address in what the browser gets.
+	if body := answer.Body.String(); strings.Contains(body, "+90") || strings.Contains(body, "@") {
+		t.Errorf("the people carry an address: %s", body)
+	}
+
+	pool.Exec(context.Background(), `INSERT INTO campaigns (brief, status, plan) VALUES ('Ankara', 'ready',
+		'{"parts":[],"questions":[],"rules":[{"kind":"city","city":"Ankara"}]}')`)
+	var verdicts []campaign.Verdict
+	answer = get("/api/campaigns/1/people")
+	json.Unmarshal(answer.Body.Bytes(), &verdicts)
+	// Only the tenth witness lives in Ankara.
+	if answer.Code != http.StatusOK || len(verdicts) != 10 || verdicts[0].Failed != 1 || verdicts[9].Failed != 0 {
+		t.Errorf("GET /api/campaigns/1/people = %d %s", answer.Code, answer.Body)
+	}
+	for _, path := range []string{"/api/campaigns/99/people", "/api/campaigns/x/people"} {
+		if missing := get(path); missing.Code != http.StatusNotFound {
+			t.Errorf("GET %s = %d, want 404", path, missing.Code)
+		}
+	}
+}
+
 func TestAPostFromAnotherSiteOrAnOverlongBriefIsRejected(t *testing.T) {
 	handler, pool := api(t, true)
 	long := `{"brief":"` + strings.Repeat("ş", web.MaxBriefLength+1) + `"}`

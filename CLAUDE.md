@@ -57,8 +57,9 @@ Packages under `backend/internal/`:
   schema; the SMS and the e-mail are JSON asked for in the instruction, so
   they stream, and are checked strictly when complete.
 - `campaign`: the plan (`Build` checks the model's answer against the brief),
-  the audience query, `PrepareLoop`, `Approve` and `Enqueue`, and `Load`,
-  which builds the view the screen gets. `api.go` holds the API types.
+  the audience query, `PrepareLoop`, `Approve` and `Enqueue`, `Load`, which
+  builds the view the screen gets, and `ListPeople` and `Verdicts`, the
+  people behind the dots. `api.go` holds the API types.
 - `web`: the routes. `send`: the worker. `provider`, `mockllm`: the two mocks.
 
 Rules of this code:
@@ -68,6 +69,17 @@ Rules of this code:
   travel as parameters.
 - Everything the screen shows is read from the database by `campaign.Load`;
   each SSE event is the whole view. Do not add state that lives only in memory.
+  The one exception to "the whole view" is the people behind the dots: a row
+  per customer does not belong in something sent at every change, so they
+  come from `ListPeople` and `Verdicts`, which also read only the database.
+- Who matches, how many are left after each rule and which rule put a person
+  out are all asked with the same conditions (`conditions` in
+  `campaign/audience.go`). Do not write a second query for one of them.
+- No phone number or e-mail address goes to the browser through the API:
+  `ListPeople` names its columns one by one. (`/ledger` is the provider's own
+  page and shows where each message went, on purpose.)
+- A name is put into a text by `campaign.Render` only. The worker sends with
+  it and the view shows with it; the screen never fills in a name itself.
 - A message is in exactly one of six states; counts are grouped rows, never
   stored counters. "Being sent" is the lease columns, not a state.
 - An approval that would write no message is refused (`ErrNobody`): a
