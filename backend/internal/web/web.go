@@ -110,6 +110,10 @@ func Handler(app App) http.Handler {
 		for _, path := range []string{"/ledger", "/ledger.json", "/ledger/entries.json"} {
 			mux.Handle("GET "+path, proxy)
 		}
+		// The panel on the ledger's page: its buttons switch a fault of the
+		// provider on. Like every request that changes something it passes
+		// the guard first: asked for by this server's name, from its own page.
+		mux.Handle("POST /ledger/faults", proxy)
 	}
 
 	// Everything else is a file of the built frontend. The file server would
