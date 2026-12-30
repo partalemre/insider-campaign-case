@@ -229,6 +229,80 @@ func TestAnOlderLedgerStillOpens(t *testing.T) {
 	}
 }
 
+// ask asks one of the two questions about a key.
+func ask(t *testing.T, h http.Handler, method, target string) provider.State {
+	t.Helper()
+	w := request(h, method, target, "", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("%s %s: got %d %s, want 200", method, target, w.Code, w.Body)
+	}
+	var s provider.State
+	decode(t, w, &s)
+	return s
+}
+
+func TestTheTwoQuestionsAboutAKey(t *testing.T) {
+	path := newLedgerPath(t)
+	h := open(t, path)
+	accept(t, h, "before", sms)
+	taken := accept(t, h, "taken", sms)
+
+	accepted, gone, never := provider.State{State: "accepted", ID: taken}, provider.State{State: "cancelled"}, provider.State{State: "not_received"}
+	for _, step := range []struct {
+		method, target string
+		want           provider.State
+	}{
+		{"GET", "/messages/taken", accepted},
+		{"POST", "/messages/taken/cancel", accepted}, // too late: "I got it"
+		{"GET", "/messages/taken", accepted},
+		{"GET", "/messages/lost", never},
+		{"GET", "/messages/lost", never}, // asking changes nothing
+		{"POST", "/messages/lost/cancel", gone},
+		{"POST", "/messages/lost/cancel", gone},
+		{"GET", "/messages/lost", gone},
+	} {
+		if got := ask(t, h, step.method, step.target); got != step.want {
+			t.Errorf("%s %s: got %+v, want %+v", step.method, step.target, got, step.want)
+		}
+	}
+
+	// The message arrives after its key was cancelled, also after a restart.
+	for name, h := range map[string]http.Handler{"before": h, "after": open(t, path)} {
+		if w := request(h, "POST", "/messages", "lost", sms); w.Code != http.StatusConflict {
+			t.Errorf("a cancelled key %s a restart: got %d %s, want 409", name, w.Code, w.Body)
+		}
+		if got := ask(t, h, "GET", "/messages/lost"); got != gone {
+			t.Errorf("the cancelled key %s a restart: got %+v", name, got)
+		}
+		// The key that was accepted is still answered as the first time.
+		if id := accept(t, h, "taken", sms); id != taken {
+			t.Errorf("the accepted key %s a restart: got id %q, want %q", name, id, taken)
+		}
+		if got := counts(t, h, "/ledger.json"); got.Accepted != 2 {
+			t.Errorf("accepted %s a restart: got %d, want 2", name, got.Accepted)
+		}
+	}
+}
+
+// Whoever is first wins, and both sides hear the same.
+func TestAMessageAndItsCancellationAtTheSameTimeAgree(t *testing.T) {
+	h := open(t, newLedgerPath(t))
+	for i := range 100 {
+		key := fmt.Sprint("key-", i)
+		var code int
+		var state provider.State
+		var wg sync.WaitGroup
+		wg.Go(func() { code = request(h, "POST", "/messages", key, sms).Code })
+		wg.Go(func() {
+			json.Unmarshal(request(h, "POST", "/messages/"+key+"/cancel", "", "").Body.Bytes(), &state)
+		})
+		wg.Wait()
+		if (code == http.StatusAccepted) != (state.State == "accepted") || (code == http.StatusConflict) != (state.State == "cancelled") {
+			t.Errorf("%s: the message got %d and the cancellation %q", key, code, state.State)
+		}
+	}
+}
+
 func TestRejectedMessageWritesNothing(t *testing.T) {
 	cases := []struct {
 		name, key, body string
@@ -449,6 +523,10 @@ func TestFailedWriteAnswers500AndIsNotCounted(t *testing.T) {
 	decode(t, w, &answer)
 	if answer.Error == "" {
 		t.Errorf("the answer does not say what is wrong: %s", w.Body)
+	}
+	// A cancellation that is not in the file is not promised.
+	if w := request(h, "POST", "/messages/b/cancel", "", ""); w.Code != http.StatusInternalServerError {
+		t.Errorf("cancel: got %d %s, want 500", w.Code, w.Body)
 	}
 	want := provider.Counts{Accepted: 1, SMS: 1, Keys: 1}
 	if got := counts(t, h, "/ledger.json"); got != want {

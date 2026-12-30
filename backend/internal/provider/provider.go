@@ -37,12 +37,32 @@ func Handler(l *Ledger) http.Handler {
 		// The answer goes out only after the line is in the file, so every
 		// acceptance the app hears about is one the ledger can show.
 		e, err := l.Accept(key, m)
+		if errors.Is(err, ErrCancelled) {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
 		if err != nil {
 			log.Printf("messages: ledger write failed: %v", err)
 			writeError(w, http.StatusInternalServerError, "the message could not be recorded")
 			return
 		}
 		writeJSON(w, http.StatusAccepted, map[string]string{"id": strconv.Itoa(e.N)})
+	})
+
+	// Two questions for an app that does not know what became of a message.
+	// A key that never came is an answer, not a 404: a wrong address must not
+	// read as "not received".
+	mux.HandleFunc("GET /messages/{key}", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, l.State(r.PathValue("key")))
+	})
+	mux.HandleFunc("POST /messages/{key}/cancel", func(w http.ResponseWriter, r *http.Request) {
+		state, err := l.Cancel(r.PathValue("key"))
+		if err != nil {
+			log.Printf("cancel: ledger write failed: %v", err)
+			writeError(w, http.StatusInternalServerError, "the cancellation could not be recorded")
+			return
+		}
+		writeJSON(w, http.StatusOK, state)
 	})
 
 	mux.HandleFunc("GET /ledger.json", func(w http.ResponseWriter, r *http.Request) {

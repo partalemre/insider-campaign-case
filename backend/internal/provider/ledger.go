@@ -12,6 +12,7 @@ import (
 	"log"
 	"os"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -44,8 +45,23 @@ type note struct {
 	At    time.Time `json:"at"`
 }
 
-// repeated is the event of a key that came again after it was accepted.
-const repeated = "repeated"
+const (
+	// repeated is the event of a key that came again after it was accepted.
+	repeated = "repeated"
+	// cancelled is the event of a key that must not be accepted any more.
+	cancelled = "cancelled"
+)
+
+// ErrCancelled is the answer to a message whose key was cancelled.
+var ErrCancelled = errors.New("this key was cancelled: it is not accepted any more")
+
+// State is what the provider knows about a key.
+type State struct {
+	// State is "accepted", "cancelled" or "not_received".
+	State string `json:"state"`
+	// ID is the id the acceptance was answered with.
+	ID string `json:"id,omitempty"`
+}
 
 // Counts sums up a set of entries. RepeatedKeys is how many keys came more
 // than once.
@@ -71,6 +87,7 @@ type Ledger struct {
 	entries []Entry
 	first   map[string]Entry // the acceptance of each key
 	came    map[string]int   // how often each accepted key has come
+	barred  map[string]bool  // the cancelled keys
 }
 
 // Open reads the ledger file at path, creating it when it is missing, so the
@@ -92,7 +109,7 @@ func Open(path string) (*Ledger, error) {
 		}
 	}
 	// Not nil, so an empty ledger is sent as [] and not as null.
-	l := &Ledger{size: int64(good), entries: []Entry{}, first: map[string]Entry{}, came: map[string]int{}}
+	l := &Ledger{size: int64(good), entries: []Entry{}, first: map[string]Entry{}, came: map[string]int{}, barred: map[string]bool{}}
 	read := 0
 	for line := range bytes.Lines(data[:good]) {
 		read++
@@ -112,6 +129,8 @@ func Open(path string) (*Ledger, error) {
 			l.add(e.Entry)
 		case repeated:
 			l.came[e.Key]++
+		case cancelled:
+			l.barred[e.Key] = true
 		default:
 			return nil, fmt.Errorf("ledger %s, line %d: unknown event %q", path, read, e.Event)
 		}
@@ -144,12 +163,51 @@ func (l *Ledger) Accept(key string, m Message) (Entry, error) {
 		l.came[key]++
 		return first, nil
 	}
+	if l.barred[key] {
+		return Entry{}, ErrCancelled
+	}
 	e := Entry{N: len(l.entries) + 1, Key: key, Message: m, AcceptedAt: now}
 	if err := l.write(e); err != nil {
 		return Entry{}, err
 	}
 	l.add(e)
 	return e, nil
+}
+
+// State answers "did you get this key?".
+func (l *Ledger) State(key string) State {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.state(key)
+}
+
+// Cancel asks that the key is not accepted any more, and returns what holds
+// from now on: "cancelled", or "accepted" when the message was already taken
+// and nothing can be called back. It is decided under the same lock as an
+// acceptance and is in the file before it is answered, so the answer stays
+// true for a message that is still on its way, and after a restart.
+func (l *Ledger) Cancel(key string) (State, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if s := l.state(key); s.State != "not_received" {
+		return s, nil
+	}
+	if err := l.write(note{cancelled, key, time.Now().UTC()}); err != nil {
+		return State{}, err
+	}
+	l.barred[key] = true
+	return l.state(key), nil
+}
+
+// state is State for a caller that holds the lock.
+func (l *Ledger) state(key string) State {
+	if e, ok := l.first[key]; ok {
+		return State{"accepted", strconv.Itoa(e.N)}
+	}
+	if l.barred[key] {
+		return State{State: "cancelled"}
+	}
+	return State{State: "not_received"}
 }
 
 // add takes an acceptance that is in the file into memory.
