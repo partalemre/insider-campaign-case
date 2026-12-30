@@ -23,9 +23,9 @@ RUN go build -o /out/ ./cmd/...
 FROM backend-build AS backend-test
 CMD ["sh", "check.sh"]
 
-# `make race`: the same tests with the race detector on. Nothing is built
-# here, so `make test` pays nothing for this stage; compiling with the
-# detector happens when the command runs.
+# `make race`: the same tests with the race detector on. Only that command
+# builds this stage: its service has a profile, so `make test` leaves it out.
+# Compiling with the detector happens when the command runs.
 FROM backend AS backend-race
 CMD ["go", "test", "-race", "-count=1", "./..."]
 

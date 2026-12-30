@@ -63,7 +63,9 @@ test:
 # its own because compiling with the detector takes several times longer than
 # the tests, and `make test` must stay short. CI runs both. It has a Compose
 # project of its own, so it can run next to `make test` and the running app.
-COMPOSE_RACE := APP_PORT=0 docker compose -p cc-race-$(TEST_ID) -f compose.yaml -f compose.test.yaml
+# Its service is in the profile `race` of compose.test.yaml, so only this
+# command builds its image, and removes it afterwards.
+COMPOSE_RACE := APP_PORT=0 COMPOSE_PROFILES=race docker compose -p cc-race-$(TEST_ID) -f compose.yaml -f compose.test.yaml
 
 .PHONY: race
 race:

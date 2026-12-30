@@ -13,7 +13,10 @@ services:
         condition: service_healthy
 
   # Run only by `make race`: the backend tests with the race detector on.
+  # The profile keeps it out of `make test`, which builds every service that
+  # has none; `make race` turns the profile on.
   backend-race:
+    profiles: [race]
     build:
       context: .
       target: backend-race

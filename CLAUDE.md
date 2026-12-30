@@ -96,7 +96,8 @@ Frontend and tests:
 - The Playwright image tag in `Dockerfile` and `@playwright/test` in
   `e2e/package.json` must be the same version.
 - `compose.test.yaml`: used only by `make test` and `make race`. It adds test
-  services on top of `compose.yaml` and changes nothing in it.
+  services on top of `compose.yaml` and changes nothing in it. `backend-race`
+  is in the profile `race`, so only `make race` builds and removes its image.
 - `Dockerfile`: one file with a stage per image; the last stage is the app.
   The test image starts from the stage that builds the programs, so the SDK
   is compiled once. Keep it so: compiling it again is what made CI slow.
