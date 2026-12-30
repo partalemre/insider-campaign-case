@@ -222,8 +222,8 @@ Bu karar 30 Aralık'ta yeniden yazıldı: ilk halindeki "yeşil yalnız söz ile
   - Yalnız `main`'de koşmak. Bozuk bir değişiklik merge edilmeden görülmezdi.
 - **Neden:** `make test`'in bir bilgisayarda geçmesi yalnız o bilgisayarda çalıştığını gösterir. Mail hem testlerin hem anahtarsız açılışın sorunsuz çalışmasını istiyor; ikisi de temiz bir makinede denenmeli.
 - **Bedeli:** Her koşu bütün imajları baştan indirir ve derler. Süre GitHub'ın makinesinde ve ağında ölçülür; daha yavaş bir bağlantıda ilk koşu daha uzun sürer. Makine Linux/amd64'tür; macOS ve Windows denenmiş olmaz. O makinede Go ve Node kuruludur, yani CI "yalnız Docker olan bilgisayar"ı kanıtlamaz; testler yine de container içinde koşar. `actions/checkout` elle güncellenir.
-- **Ne olursa değiştiririz:** `make test` temiz makinede 5 dakikayı geçerse önce nedenine bakarız. Ağır yük denemeleri gelirse ayrı bir komuta alınır, CI ikisini de koşar.
-- **Koruyan:** `.github/workflows/ci.yml`. `make test` adımı süresini yazar ve 300 saniyeyi geçerse düşer. İlk koşuda 3 dakika 29 saniye sürdü (Docker 29.4.2, Compose 5.1.3). `/readyz` sınırı bilerek bozulan `ci-red-proof` branch'inde `make test` işi kırmızı oldu, açılış işi yeşil kaldı; o branch merge edilmez.
+- **Ne olursa değiştiririz:** `make test` temiz makinede sınırı geçerse önce nedenine bakarız. Ağır yük denemeleri gelirse ayrı bir komuta alınır, CI ikisini de koşar.
+- **Koruyan:** `.github/workflows/ci.yml`. `make test` adımı süresini yazar; imajların indirilmesi ve derlenmesi dışında kalan süre 180 saniyeyi geçerse düşer. (30 Aralık'a kadar sınır bütün koşu için 300 saniyeydi. Son koşu 286 saniye sürdü, 171'i indirme ve derlemeydi; bu süre ağa bağlı olduğu için sahibi sınırın dışına aldı, toplam yine yazılıyor.) İlk koşuda 3 dakika 29 saniye sürdü (Docker 29.4.2, Compose 5.1.3). `/readyz` sınırı bilerek bozulan `ci-red-proof` branch'inde `make test` işi kırmızı oldu, açılış işi yeşil kaldı; o branch merge edilmez.
 
 ## 19. İlk iş bütün yolu en basit haliyle baştan sona kurmak
 
@@ -350,7 +350,7 @@ Bu karar 30 Aralık'ta yeniden yazıldı: ilk halindeki "yeşil yalnız söz ile
 - **Neden:** `make test`'i çalıştıran kişi beklemesin, ama race kontrolünü de kaybetmeyelim.
 - **Bedeli:** Yalnız `make test` çalıştıran kişi race dedektörünü koşmamış olur; README iki komutun farkını yazar. CI'da bir iş daha var. `go vet` artık programlarla aynı ayarla, cgo kapalıyken koşar.
 - **Ne olursa değiştiririz:** Race'li derleme `make test`'in süresine rahat sığacak kadar kısalırsa iki komut yeniden birleşir.
-- **Koruyan:** `.github/workflows/ci.yml`: `race` işi. `make test` işi süresini yazar ve 300 saniyeyi geçerse düşer; bu karardan önceki iki koşu 248 ve 444 saniyeydi.
+- **Koruyan:** `.github/workflows/ci.yml`: `race` işi. `make test` işi süresini yazar ve sınırı geçerse düşer (o gün bütün koşu için 300 saniye, bugün derleme hariç 180; karar 18); bu karardan önceki iki koşu 248 ve 444 saniyeydi.
 - **Sonradan:** `backend-race` imajı `make test`'in derlemesinden de çıkarıldı (`compose.test.yaml`'da `race` profili). Kazancı küçük çıktı: CI'da `make test` 243 saniyeden 238'e, derleme adımı 153 saniyeden 149'a indi; bu fark iki koşu arasındaki oynamadan ayırt edilemez. O aşama zaten yalnız bir `CMD` satırıydı. Sürenin asıl yeri derleme adımıdır (238 saniyenin 149'u).
 
 ## 30. Noktalar: kişiler görünümün dışında, kendi adreslerinden; telefon ve e-posta tarayıcıya gitmez

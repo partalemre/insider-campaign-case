@@ -16,8 +16,9 @@ of the architecture is added to this file in the same commit that makes it real.
 - `make test`: builds the image, starts the stack of `compose.yaml` in a
   separate Compose project on a free port, checks the ports and the user of
   every service, runs every test group (each prints its time) and removes
-  what it started. It needs only make, Docker and the standard `sh`, `grep`,
-  `cut`, `cksum` and `date`. When a step fails it prints each service's state
+  what it started. Its first step downloads and builds the images and
+  prints how long that took. It needs only make, Docker and the standard
+  `sh`, `grep`, `cut`, `cksum` and `date`. When a step fails it prints each service's state
   and last log lines before removing them.
 - `make race`: the backend tests once more, with the race detector on, in a
   Compose project of its own. `make test` runs them without it, so run this
@@ -161,10 +162,12 @@ Frontend and tests:
   Push only the branch you name (`git push origin main`), never `--all` or
   `--mirror`: this folder holds local checkpoint refs that must stay here.
   Any other branch is pushed only when the user asks for it.
-- `make test` takes at most 5 minutes on its first run on a clean machine.
-  The `make test` step of CI is that run: it prints its time and fails above
-  300 seconds. What is too slow for it goes to a separate command that CI
-  also runs, as the race detector did (`make race`).
+- After its images are built and downloaded, `make test` takes at most 3
+  minutes on its first run on a clean machine. The `make test` step of CI is
+  that run: it prints the whole time, the time of the build and the download,
+  and fails when the rest is above 180 seconds. What is too slow for it goes
+  to a separate command that CI also runs, as the race detector did
+  (`make race`).
 - Never read or commit `.env`. No keys, passwords or personal data in any
   file: history cannot be cleaned later.
 - Check versions and library APIs in current official docs, not from memory.

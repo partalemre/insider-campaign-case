@@ -27,15 +27,24 @@ jobs:
           persist-credentials: false
       - name: Show the Docker and Compose versions
         run: docker version --format 'Docker {{.Server.Version}}' && docker compose version
-      - name: make test, in at most 5 minutes
+      - name: make test, in at most 3 minutes after the build
+        # The limit is for everything after the images are built and
+        # downloaded: starting the stack and running every test group. The
+        # build and the download depend on the network and are only printed.
         # Measured after the run and not with a step timeout: a timeout would
         # stop make test before it prints what failed and cleans up.
+        # pipefail: a failing make test fails the step, though its output
+        # goes through tee.
+        shell: bash
         run: |
+          set -o pipefail
           start=$(date +%s)
-          make test
+          make test 2>&1 | tee make-test.log
           took=$(( $(date +%s) - start ))
-          echo "make test took ${took} seconds on this clean machine; the limit is 300"
-          test "$took" -le 300
+          build=$(grep '^== build and download took' make-test.log | cut -d ' ' -f 6)
+          test -n "$build"
+          echo "make test took ${took} seconds on this clean machine: ${build} to build and download, $(( took - build )) for the rest; the limit for the rest is 180"
+          test "$(( took - build ))" -le 180
 
   race:
     name: make race
@@ -46,7 +55,7 @@ jobs:
         with:
           persist-credentials: false
       - name: make race, the backend tests with the race detector
-        # No limit of its own: the 5 minutes are for `make test`.
+        # No limit of its own: the limit is for `make test`.
         run: |
           start=$(date +%s)
           make race

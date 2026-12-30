@@ -22,6 +22,10 @@ COMPOSE_TEST := APP_PORT=0 docker compose -p cc-test-$(TEST_ID) -f compose.yaml 
 # work and "no ports" on the others would mean nothing.
 SERVICES := server worker provider llm
 
+# The first step downloads the images that are used as they are and builds the
+# others, and says how long both took: CI takes that time out of its limit,
+# because it is the network's and the machine's, not the tests'.
+#
 # Each group runs with its own `docker compose run`, so each has its own exit
 # code, and each says how long it took.
 GROUPS := backend-test frontend-test e2e
@@ -29,8 +33,8 @@ GROUPS := backend-test frontend-test e2e
 .PHONY: test
 test:
 	@failed=""; began=$$(date +%s); \
-	$(COMPOSE_TEST) build || failed="build"; \
-	echo "== build took $$(( $$(date +%s) - began )) seconds =="; \
+	{ $(COMPOSE_TEST) pull --quiet --ignore-buildable && $(COMPOSE_TEST) build; } || failed="build"; \
+	echo "== build and download took $$(( $$(date +%s) - began )) seconds =="; \
 	if [ -z "$$failed" ]; then \
 		began=$$(date +%s); \
 		$(COMPOSE_TEST) up --detach --wait db $(SERVICES) || failed="$$failed start"; \
