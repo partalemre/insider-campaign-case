@@ -125,7 +125,7 @@
         "unused": []
       },
       "model": "mock-llm",
-      "seconds": 0.307743117
+      "seconds": 0.307460582
     },
     {
       "what": "plan",
@@ -247,7 +247,7 @@
         "unused": []
       },
       "model": "mock-llm",
-      "seconds": 0.304358797
+      "seconds": 0.305352977
     },
     {
       "what": "plan",
@@ -369,7 +369,7 @@
         "unused": []
       },
       "model": "mock-llm",
-      "seconds": 0.30667215
+      "seconds": 0.305091136
     }
   ],
   "said": [],
@@ -383,7 +383,7 @@
   "asked_again": 0,
   "plans_refused": 2,
   "texts_refused": 0,
-  "seconds": 1.073059086,
+  "seconds": 1.11893596,
   "failures": [
     {
       "what": "stopped",

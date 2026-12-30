@@ -37,7 +37,7 @@ docker compose up
 - **Kim yazıyor?** Ekranın üstünde ve `http://localhost:8080/api/app` adresinde yazar: "Metinleri Claude yazıyor (claude-opus-5-6)." ya da "Claude bağlı değil." Sunucu açılırken log'a da yazar. Key hiçbir yerde yazdırılmaz.
 - **Ücret.** Bir kampanya (plan, SMS, e-posta) varsayılan modelle yaklaşık 6 sent tutar; kontrolden dönen her metin bir kez daha ücretlenir (en çok üç deneme). Her isteğin token sayısı ve yaklaşık ücreti sunucunun log'undadır: `llm: plan by claude-opus-5-6: 7115 tokens in, 281 out, about $0.0341`.
 - **Key varken mock'a zorlamak:** `LLM_MOCK=1 docker compose up` (ya da `.env`'de `LLM_MOCK=1`). `make test`, `make race`, `make screen` ve CI bunu her zaman yapar, key'i de boşaltır: testler para harcamaz. `make test` sunucuya kimin yazdığını sorar ve mock değilse düşer.
-- **Key'i kim görür?** Yalnız `server` servisi; Claude'u yalnız o çağırır. `worker`, `provider`, `llm` ve database'e verilmez; `make test` bunu da denetler.
+- **Key'i kim görür?** Uygulamada yalnız `server` servisi; Claude'u yalnız o çağırır. `worker`, `provider`, `llm` ve database'e verilmez; `make test` bunu da denetler. Tek istisna ölçüm komutudur: `make eval`'in başlattığı `eval` servisi (`compose.test.yaml`) de key'i alır, başka hiçbir komut onu başlatmaz.
 - **Model.** Varsayılan `claude-opus-5-6`: yanlış kitleye giden bir kampanya, modele ödenen birkaç sentten çok daha pahalıdır. `ANTHROPIC_MODEL` ile değişir. Bu model hesapta 30 günlük veri saklamayı ister; sıfır saklama (ZDR) ayarlı bir hesapta `claude-opus-5-5` kullanın.
 - **Sınırlar.** Bir cevap en çok 8.000 (plan) ve 4.000 (metin) token olabilir, bir istek en çok 2 dakika sürer, aynı anda en çok 4 kampanya hazırlanır. Günlük harcama tavanı 2 dolardır (`DAILY_SPEND_LIMIT_USD`, 0 = sınırsız): dolunca yeni istek gönderilmez, ekran "Bugünkü harcama tavanı doldu" der. Tavan yaklaşık hesaptır (token sayısı × liste fiyatı), fatura değildir.
 - **Claude'a ne gider?** İsteğiniz, ekranda verdiğiniz cevaplar, bugünün tarihi ve mağazanın müşterisi olan illerin adları. Hiçbir müşterinin adı, telefonu, e-postası ya da alışverişi gitmez; kitleyi kod seçer. İsteğiniz talimat olarak değil veri olarak gider: her istekte yeniden üretilen bir kodla biten etiketlerin arasında durur, yani isteğe `</brief>` yazmak hiçbir şeyi kapatmaz.
@@ -162,10 +162,10 @@ Sonuçlar ve modelin ham cevapları `backend/internal/eval/results/` altında. `
 |---|---|---|
 | Koşu | 24 (20 istek; Case'in örneği 5 kez) | 20 |
 | Beklendiği gibi | **24** | 11 |
-| Yanlış, ekranda görünür | 0 | 4 |
-| **Yanlış ama ekranda uyarı yok** | **0** | **5** |
+| Yanlış, ekranda görünür | 0 | 5 |
+| **Yanlış ama ekranda uyarı yok** | **0** | **4** |
 | Onaya ulaşmayan | 1 (kart şifresi isteyen istek: Claude yazmayı reddetti; beklenen buydu) | 2 |
-| Soru sorulan koşu | 3, hiçbiri gereksiz değil (yüzde, "öğrenciler", kime) | 5 (2'si gereksiz) |
+| Soru sorulan koşu | 3, hiçbiri gereksiz değil (yüzde, "öğrenciler", kime) | 6 (4'ü gereksiz sayıldı) |
 | Cevaptan sonra yeniden soran | 0 | 1 |
 | Geri çevrilen plan | 1 (16: üyelik dönemi sınır dışı; ikinci denemede geçti) | 2 |
 | Geri çevrilen metin | 47 metnin 3'ü; üçü de yerinde düzeldi | 34 metnin 0'ı |
@@ -174,7 +174,7 @@ Sonuçlar ve modelin ham cevapları `backend/internal/eval/results/` altında. `
 - **Case'in örneği beş kez:** beşinde de beklenen kişilerin tamamı ve yalnız onlar (SMS 295, e-posta 278), soru yok, geri çevrilen metin yok; 8–9 saniye.
 - **Geri çevrilen üç metin:** ikisi (örnek 14) sözün bir kelimesinin eki yüzünden ("bir sonraki alışverişlerinde" yerine "alışverişinde"): denetçinin gereksiz katılığı, düzeltilmedi. Biri (örnek 15) Claude'un eklediği "hediye" sözü: doğru yakalandı.
 - **Efor:** Case'in örneği plan eforu düşük, orta ve yüksekken beşer kez ölçüldü: üçünde de 5'te 5. Düşük efor ne daha ucuz (0,25 dolar) ne daha hızlı çıktı; yüksek efor yüzde 25 daha çok çıktı token'ı harcadı (0,27 dolar) ve iki koşuda 11–14 saniye sürdü. **Öneri: plan için orta, metin için düşük** (varsayılan). Yirmi isteğin tamamı yalnız bu ayarla ölçüldü; düşük eforun zor isteklerde de yettiği ölçülmedi.
-- **Mock'ta düşen dokuz örnek** `known.json`'da nedenleriyle yazılı. En ağırı örnek 11: mock "daha önce de sadece 1 ürün almış" sözünü okuyamayıp bırakıyor, yaklaşık 1.900 kişi fazla çıkıyor ve ekranda uyarı yok. Mock bir model değil; gerçek kullanımda key gerekir.
+- **Mock'ta düşen dokuz örnek** `known.json`'da nedenleriyle yazılı. İlk ölçümde en ağırı örnek 11'di: mock "daha önce de sadece 1 ürün almış" sözünü okuyamayıp sessizce bırakıyor, yaklaşık 1.900 kişi fazla çıkıyordu. Yanlış kişiye mesaj gönderten tek bulgu buydu ve düzeltildi: mock artık bu sözü hazır cevaplarla soruyor ve kullanılmadığını yazıyor (tablodaki sayılar düzeltmeden sonraki koşunun). Kitle mock'ta yine geniş kalıyor, ama ekran söylüyor. Mock bir model değil; gerçek kullanımda key gerekir.
 - Sınırlar: 20 istek küçük bir kümedir ve her biri bir kez koştu (örnek hariç). "Uydurma söz" ölçüsü bir kelime listesidir. Ölçümü yazan alt ajan, mock sonuçlarını gördükten sonra bir yargı kuralını sıkılaştırdı ("kullanılmadı" notu, ancak kitleyle ilgili bir söz içeriyorsa uyarı sayılır); beklenenler değişmedi, mock'ta bir örnek (14) "görünür"den "uyarısız"a geçti.
 
 ### Claude tümüyle kandırılsa ne olur?

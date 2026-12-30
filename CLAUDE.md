@@ -66,7 +66,8 @@ Five services in `compose.yaml`, one image for the four programs of `backend/cmd
   `cmd/server/main.go`: Claude when `ANTHROPIC_API_KEY` is set, the mock when
   it is empty or `LLM_MOCK` is set. Nothing else in the app knows the
   difference: there is no "if mock" anywhere else; do not add one. Only
-  `server` is given the key.
+  `server` is given the key (and the `eval` service of `compose.test.yaml`,
+  which only `make eval` starts).
 
 Packages under `backend/internal/`:
 - `db`: numbered migrations (`migrations/NNNN_*.sql`, applied in order at

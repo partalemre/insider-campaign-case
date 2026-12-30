@@ -90,17 +90,133 @@
             "channel": ""
           }
         ],
-        "questions": [],
+        "questions": [
+          {
+            "kind": "missing",
+            "phrase": "sadece 1 ürün almış",
+            "question": "“sadece 1 ürün almış” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+            "answers": [
+              "Son 90 günde alışveriş yapanlara",
+              "Bu sözü kullanma"
+            ]
+          }
+        ],
         "unused": []
       },
       "model": "mock-llm",
-      "seconds": 0.258619544
+      "seconds": 0.31122318
+    },
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Son 30 günde hiçbir şey almamış daha önce de sadece 1 ürün almış olanlara kampanya hazırla.",
+        "Answers": [
+          {
+            "Question": "“sadece 1 ürün almış” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+            "Answer": "Son 30 günde alışveriş yapmamış, öncesinde yalnız 1 kez alışveriş yapmış olanlar"
+          }
+        ],
+        "Today": "2026-12-30T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "event",
+            "phrases": [
+              "Son 30 günde",
+              "almamış"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "purchase",
+            "negated": true,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 30,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          },
+          {
+            "kind": "topic",
+            "phrases": [
+              "hiçbir şey"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          }
+        ],
+        "questions": [],
+        "unused": [
+          {
+            "phrase": "sadece 1 ürün almış",
+            "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi."
+          }
+        ]
+      },
+      "model": "mock-llm",
+      "seconds": 0.305710772
     },
     {
       "what": "sms",
       "asked": {
         "Brief": "Son 30 günde hiçbir şey almamış daha önce de sadece 1 ürün almış olanlara kampanya hazırla.",
-        "Answers": null,
+        "Answers": [
+          {
+            "Question": "“sadece 1 ürün almış” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+            "Answer": "Son 30 günde alışveriş yapmamış, öncesinde yalnız 1 kez alışveriş yapmış olanlar"
+          }
+        ],
         "Today": "2026-12-30T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
@@ -118,13 +234,18 @@
         "body": "Merhaba {{first_name}}, mağazamızda seni bekleyen yenilikler var. İyi alışverişler!"
       },
       "model": "mock-llm",
-      "seconds": 0.549545646
+      "seconds": 0.548384922
     },
     {
       "what": "email",
       "asked": {
         "Brief": "Son 30 günde hiçbir şey almamış daha önce de sadece 1 ürün almış olanlara kampanya hazırla.",
-        "Answers": null,
+        "Answers": [
+          {
+            "Question": "“sadece 1 ürün almış” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+            "Answer": "Son 30 günde alışveriş yapmamış, öncesinde yalnız 1 kez alışveriş yapmış olanlar"
+          }
+        ],
         "Today": "2026-12-30T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
@@ -142,10 +263,16 @@
         "body": "Merhaba {{first_name}},\n\nMağazamızda seni bekleyen yenilikler var. İyi alışverişler!"
       },
       "model": "mock-llm",
-      "seconds": 0.732481859
+      "seconds": 0.72860647
     }
   ],
-  "said": [],
+  "said": [
+    {
+      "kind": "missing",
+      "question": "“sadece 1 ürün almış” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+      "answer": "Son 30 günde alışveriş yapmamış, öncesinde yalnız 1 kez alışveriş yapmış olanlar"
+    }
+  ],
   "status": "sending",
   "stopped": "",
   "rules": [
@@ -170,7 +297,12 @@
       "unconfirmed": false
     }
   ],
-  "unused": [],
+  "unused": [
+    {
+      "phrase": "sadece 1 ürün almış",
+      "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi."
+    }
+  ],
   "texts": [
     {
       "channel": "sms",
@@ -229,21 +361,26 @@
       "shared": 7
     }
   },
-  "questions": 0,
+  "questions": 1,
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 1.9156603840000002,
+  "seconds": 2.583418616,
   "failures": [
+    {
+      "what": "question",
+      "detail": "gereksiz soru: “sadece 1 ürün almış” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+      "warned": "kendisi ekranda"
+    },
     {
       "what": "audience:sms",
       "detail": "eksik 0 [], fazla 1926 [1 4 5 7 8 10 15 20 25 31]",
-      "warned": ""
+      "warned": "soru: “sadece 1 ürün almış” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?"
     },
     {
       "what": "audience:email",
       "detail": "eksik 0 [], fazla 1955 [1 2 4 5 6 7 8 10 14 16]",
-      "warned": ""
+      "warned": "soru: “sadece 1 ürün almış” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?"
     }
   ]
 }

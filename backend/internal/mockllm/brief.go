@@ -119,6 +119,11 @@ var unknown = []struct {
 	{regexp.MustCompile(`(?:VIP|[Vv]ip)(?: (?:müşteri|üye|kullanıcı)\p{L}*)?|\d[\d.]* ?(?:TL|lira)\p{L}*(?:['’]\p{L}+)? (?:\p{L}+ ){1,2}(?:harcayan|alışveriş yapan|sipariş veren)\p{L}*`), []string{"En çok harcayan ilk 100 müşteriye"}},
 	{regexp.MustCompile(`[İi]ade (?:ed|yap)\p{L}*|(?:[Ee]lbise|[Gg]iyim|[Aa]yakkabı|[Çç]anta|[Aa]ksesuar) alan\p{L}*`), nil},
 	{regexp.MustCompile(`[Yy]eni (?:üye|müşteri)\p{L}*|[Dd]oğum günü (?:\p{L}+ )?olan\p{L}*`), nil},
+	// "Sadece 1 ürün almış", "toplamda sadece 1 kere alışveriş yapmış": how
+	// often somebody bought, ever. The mock has no rule for it, and dropping
+	// the words chose about 1,900 people too many without a word (the
+	// measurement's brief 11): it asks instead.
+	{regexp.MustCompile(`(?:[Tt]oplamda )?(?:[Ss]adece|[Yy]alnızca|[Yy]alnız) (?:\d+|bir|tek) (?:kere|kez|defa|ürün|sipariş|alışveriş)(?: \p{L}+)? (?:yap|al|ver)\p{L}*`), nil},
 	{place, nil},
 }
 

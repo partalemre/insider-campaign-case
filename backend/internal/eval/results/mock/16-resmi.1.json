@@ -104,7 +104,7 @@
         "unused": []
       },
       "model": "mock-llm",
-      "seconds": 0.307689533
+      "seconds": 0.307178541
     },
     {
       "what": "plan",
@@ -210,7 +210,7 @@
         "unused": []
       },
       "model": "mock-llm",
-      "seconds": 0.305742684
+      "seconds": 0.318700395
     },
     {
       "what": "plan",
@@ -320,131 +320,13 @@
         "unused": []
       },
       "model": "mock-llm",
-      "seconds": 0.307347822
+      "seconds": 0.309376636
     },
     {
       "what": "plan",
       "asked": {
         "Brief": "1 yıldan uzun süredir üyemiz olanlara resmi bir dille teşekkür edelim",
         "Answers": [
-          {
-            "Question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
-            "Answer": "1 yıldan uzun süredir üye olanlar"
-          },
-          {
-            "Question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
-            "Answer": "1 yıldan uzun süredir üye olanlar"
-          },
-          {
-            "Question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
-            "Answer": "1 yıldan uzun süredir üye olanlar"
-          }
-        ],
-        "Today": "2026-12-30T00:00:00+03:00",
-        "Cities": null,
-        "Offer": "",
-        "NoDiscount": false,
-        "Address": "siz",
-        "SMSRoom": 124,
-        "Feedback": "",
-        "Draft": {
-          "subject": "",
-          "body": ""
-        }
-      },
-      "plan": {
-        "rules": [
-          {
-            "kind": "topic",
-            "phrases": [
-              "1 yıldan"
-            ],
-            "assumed": "",
-            "alternatives": [],
-            "event": "",
-            "negated": false,
-            "period": {
-              "all_time": false,
-              "from_days_ago": 0,
-              "to_days_ago": 0
-            },
-            "min_count": 0,
-            "max_count": 0,
-            "categories": null,
-            "price": "",
-            "min_total": 0,
-            "max_total": 0,
-            "by": "",
-            "people": 0,
-            "cities": null,
-            "excluded": false,
-            "gender": "",
-            "min": 0,
-            "max": 0,
-            "when": "",
-            "text": "",
-            "percent": 0,
-            "channel": ""
-          },
-          {
-            "kind": "tone",
-            "phrases": [
-              "üyemiz olanlara resmi bir dille teşekkür edelim"
-            ],
-            "assumed": "",
-            "alternatives": [],
-            "event": "",
-            "negated": false,
-            "period": {
-              "all_time": false,
-              "from_days_ago": 0,
-              "to_days_ago": 0
-            },
-            "min_count": 0,
-            "max_count": 0,
-            "categories": null,
-            "price": "",
-            "min_total": 0,
-            "max_total": 0,
-            "by": "",
-            "people": 0,
-            "cities": null,
-            "excluded": false,
-            "gender": "",
-            "min": 0,
-            "max": 0,
-            "when": "",
-            "text": "",
-            "percent": 0,
-            "channel": ""
-          }
-        ],
-        "questions": [
-          {
-            "kind": "who",
-            "phrase": "",
-            "question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
-            "answers": [
-              "Herkese",
-              "Son 90 günde alışveriş yapanlara",
-              "Sepetinde ürün bekleyenlere"
-            ]
-          }
-        ],
-        "unused": []
-      },
-      "model": "mock-llm",
-      "seconds": 0.309292839
-    },
-    {
-      "what": "plan",
-      "asked": {
-        "Brief": "1 yıldan uzun süredir üyemiz olanlara resmi bir dille teşekkür edelim",
-        "Answers": [
-          {
-            "Question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
-            "Answer": "1 yıldan uzun süredir üye olanlar"
-          },
           {
             "Question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
             "Answer": "1 yıldan uzun süredir üye olanlar"
@@ -552,7 +434,125 @@
         "unused": []
       },
       "model": "mock-llm",
-      "seconds": 0.306282897
+      "seconds": 0.308467901
+    },
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "1 yıldan uzun süredir üyemiz olanlara resmi bir dille teşekkür edelim",
+        "Answers": [
+          {
+            "Question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "Answer": "1 yıldan uzun süredir üye olanlar"
+          },
+          {
+            "Question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "Answer": "1 yıldan uzun süredir üye olanlar"
+          },
+          {
+            "Question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "Answer": "1 yıldan uzun süredir üye olanlar"
+          },
+          {
+            "Question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "Answer": "1 yıldan uzun süredir üye olanlar"
+          }
+        ],
+        "Today": "2026-12-30T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "siz",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "topic",
+            "phrases": [
+              "1 yıldan"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          },
+          {
+            "kind": "tone",
+            "phrases": [
+              "üyemiz olanlara resmi bir dille teşekkür edelim"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          }
+        ],
+        "questions": [
+          {
+            "kind": "who",
+            "phrase": "",
+            "question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "answers": [
+              "Herkese",
+              "Son 90 günde alışveriş yapanlara",
+              "Sepetinde ürün bekleyenlere"
+            ]
+          }
+        ],
+        "unused": []
+      },
+      "model": "mock-llm",
+      "seconds": 0.307505702
     }
   ],
   "said": [
@@ -608,7 +608,7 @@
   "asked_again": 4,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 2.462949404,
+  "seconds": 2.189795204,
   "failures": [
     {
       "what": "question",

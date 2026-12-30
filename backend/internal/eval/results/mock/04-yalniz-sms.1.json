@@ -127,7 +127,7 @@
         "unused": []
       },
       "model": "mock-llm",
-      "seconds": 0.30509076
+      "seconds": 0.306153035
     },
     {
       "what": "sms",
@@ -151,7 +151,7 @@
         "body": "Merhaba {{first_name}}, sepetindeki ürünler seni bekliyor. Alışverişini tamamlamak için sepetine göz at."
       },
       "model": "mock-llm",
-      "seconds": 0.730843639
+      "seconds": 0.728924464
     }
   ],
   "said": [],
@@ -225,7 +225,7 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 1.3187532260000001,
+  "seconds": 1.309322104,
   "failures": [
     {
       "what": "audience:sms",

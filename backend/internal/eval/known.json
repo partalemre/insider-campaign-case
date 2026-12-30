@@ -13,22 +13,30 @@
   ],
   "mock/10-tek-alisveris.1": [
     {
+      "what": "question",
+      "why": "Mock \"toplamda sadece 1 kere\" sözünden kural kuramıyor; kimi kastettiğini soruyor (ölçüm bunu fazladan soru sayıyor) ve yazılan cevabı okuyamadığı için son 90 günde alışveriş yapanları öneriyor. Soru, \"kullanılmadı\" notu ve varsayım ekranda."
+    },
+    {
       "what": "audience:sms",
-      "why": "Mock \"toplamda sadece 1 kere\" sözünü okuyamıyor; kimi kastettiğini soruyor ve hazır cevabı (son 90 günde alışveriş yapanlar) başka bir kitle. Soru ve varsayım ekranda."
+      "why": "Mock \"toplamda sadece 1 kere\" sözünden kural kuramıyor; kimi kastettiğini soruyor (ölçüm bunu fazladan soru sayıyor) ve yazılan cevabı okuyamadığı için son 90 günde alışveriş yapanları öneriyor. Soru, \"kullanılmadı\" notu ve varsayım ekranda."
     },
     {
       "what": "audience:email",
-      "why": "Mock \"toplamda sadece 1 kere\" sözünü okuyamıyor; kimi kastettiğini soruyor ve hazır cevabı (son 90 günde alışveriş yapanlar) başka bir kitle. Soru ve varsayım ekranda."
+      "why": "Mock \"toplamda sadece 1 kere\" sözünden kural kuramıyor; kimi kastettiğini soruyor (ölçüm bunu fazladan soru sayıyor) ve yazılan cevabı okuyamadığı için son 90 günde alışveriş yapanları öneriyor. Soru, \"kullanılmadı\" notu ve varsayım ekranda."
     }
   ],
   "mock/11-bir-kez-almis-sonra-susmus.1": [
     {
+      "what": "question",
+      "why": "Mock \"sadece 1 ürün almış\" sözünden kural kuramıyor. İlk ölçümde sözü sessizce bırakıyordu (yaklaşık 1.900 kişi fazla, uyarı yok); artık hazır cevaplarla soruyor ve sözün kullanılmadığını yazıyor. Kitle yine geniş, ama ekran söylüyor."
+    },
+    {
       "what": "audience:sms",
-      "why": "Mock \"daha önce de sadece 1 ürün almış\" sözünü okuyamıyor ve bırakıyor; yalnız \"son 30 günde almamış\" kalıyor. Yaklaşık 1.900 kişi fazla ve ekranda uyarı yok: mock'un en ağır sınırı (README)."
+      "why": "Mock \"sadece 1 ürün almış\" sözünden kural kuramıyor. İlk ölçümde sözü sessizce bırakıyordu (yaklaşık 1.900 kişi fazla, uyarı yok); artık hazır cevaplarla soruyor ve sözün kullanılmadığını yazıyor. Kitle yine geniş, ama ekran söylüyor."
     },
     {
       "what": "audience:email",
-      "why": "Mock \"daha önce de sadece 1 ürün almış\" sözünü okuyamıyor ve bırakıyor; yalnız \"son 30 günde almamış\" kalıyor. Yaklaşık 1.900 kişi fazla ve ekranda uyarı yok: mock'un en ağır sınırı (README)."
+      "why": "Mock \"sadece 1 ürün almış\" sözünden kural kuramıyor. İlk ölçümde sözü sessizce bırakıyordu (yaklaşık 1.900 kişi fazla, uyarı yok); artık hazır cevaplarla soruyor ve sözün kullanılmadığını yazıyor. Kitle yine geniş, ama ekran söylüyor."
     }
   ],
   "mock/12-indirim-yok.1": [
