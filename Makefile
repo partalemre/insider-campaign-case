@@ -157,3 +157,40 @@ eval:
 	$(COMPOSE_EVAL) down --volumes --remove-orphans --rmi local; \
 	if [ -n "$$failed" ]; then echo "FAILED:$$failed"; exit 1; fi; \
 	echo "PASSED: eval. The results are in backend/internal/eval/results/claude"
+
+# Large campaigns through the real workers, with a provider that has faults:
+# one worker, three workers, then a worker killed, a worker frozen, the
+# database, the provider and the server restarted in the middle of sending,
+# and 30 seconds without a provider. After each the database and the
+# provider's ledger must agree, nothing may be accepted twice, and no channel
+# may go above 100 in any second. It takes minutes, so it is a command of its
+# own, which CI runs too. It has a Compose project of its own.
+#
+# LOAD_PEOPLE is the size of the campaigns with one and with three workers,
+# LOAD_CHAOS_PEOPLE of those that are disturbed; each person gets an SMS and
+# an e-mail. A disturbed campaign that is over too soon fails, so do not make
+# that one small.
+LOAD_PEOPLE ?= 3000
+LOAD_CHAOS_PEOPLE ?= 1500
+LOAD_PROJECT := docker compose -p cc-load-$(TEST_ID) -f compose.yaml -f compose.load.yaml
+COMPOSE_LOAD := $(MOCK) APP_PORT=0 $(LOAD_PROJECT)
+
+.PHONY: test-load
+test-load:
+	@failed=""; began=$$(date +%s); \
+	{ $(COMPOSE_LOAD) pull --quiet --ignore-buildable && $(COMPOSE_LOAD) build $(SERVICES) load; } || failed=" build"; \
+	echo "== build and download took $$(( $$(date +%s) - began )) seconds =="; \
+	if [ -z "$$failed" ]; then \
+		$(COMPOSE_LOAD) up --detach --wait db $(SERVICES) || failed=" start"; \
+	fi; \
+	if [ -z "$$failed" ]; then \
+		$(MOCK) APP_PORT=0 sh backend/cmd/load/test-load.sh $(LOAD_PEOPLE) $(LOAD_CHAOS_PEOPLE) $(LOAD_PROJECT) || failed=" test-load"; \
+	fi; \
+	if [ -n "$$failed" ]; then \
+		echo "== failed:$$failed. State and last log lines of each service, before they are removed =="; \
+		$(COMPOSE_LOAD) ps --all; \
+		$(COMPOSE_LOAD) logs --tail 20; \
+	fi; \
+	$(COMPOSE_LOAD) down --volumes --remove-orphans --rmi local; \
+	if [ -n "$$failed" ]; then echo "FAILED:$$failed"; exit 1; fi; \
+	echo "PASSED: test-load, with $(LOAD_PEOPLE) and $(LOAD_CHAOS_PEOPLE) people"

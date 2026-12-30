@@ -1,10 +1,10 @@
 # Runs on every push to every branch, each time on a fresh GitHub machine.
 #
-# Four separate jobs. The brief asks for two things: the tests pass, and the
-# app starts with one command and without a key. The third runs the backend
-# tests again with the race detector, and the fourth the browser tests of how
-# things come onto the screen; both are too slow for `make test`. One can
-# fail without hiding the others.
+# Five separate jobs. The brief asks for two things: the tests pass, and the
+# app starts with one command and without a key. The others run the backend
+# tests again with the race detector, the browser tests of how things come
+# onto the screen, and large sendings that are disturbed on the way; all
+# three are too slow for `make test`. One can fail without hiding the others.
 #
 # No secret is used and the token can only read the repository. Nothing is
 # cached on purpose: every run downloads and builds everything, like a first
@@ -76,6 +76,21 @@ jobs:
           start=$(date +%s)
           make screen
           echo "make screen took $(( $(date +%s) - start )) seconds on this clean machine"
+
+  load:
+    name: make test-load
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: make test-load, large sendings with workers killed and services restarted
+        # No limit of its own: the limit is for `make test`.
+        run: |
+          start=$(date +%s)
+          make test-load
+          echo "make test-load took $(( $(date +%s) - start )) seconds on this clean machine"
 
   start:
     name: docker compose up without .env
