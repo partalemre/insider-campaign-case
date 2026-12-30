@@ -463,3 +463,40 @@ func TestEveryChangeTheScreenShowsRaisesTheNumberOfTheView(t *testing.T) {
 	exec(t, pool, "UPDATE campaigns SET status = 'done' WHERE id = $1", id)
 	newer("the end of the sending")
 }
+
+// The brief itself can be written anew until the approval, on the same
+// campaign: everything that was made for the old words goes with them.
+func TestTheBriefIsWrittenAnewOnTheSameCampaign(t *testing.T) {
+	ctx := context.Background()
+	pool, id := ready(t)
+	before, _ := campaign.Load(ctx, pool, id, noon)
+	anew := "İstanbul'daki kullanıcılara haber ver."
+	if err := campaign.ChangeBrief(ctx, pool, id, before.Version+1, anew); !errors.Is(err, campaign.ErrChanged) {
+		t.Fatalf("a brief from a tab with another version: %v, want ErrChanged", err)
+	}
+	if err := campaign.ChangeBrief(ctx, pool, id, before.Version, anew); err != nil {
+		t.Fatal(err)
+	}
+	view, _ := campaign.Load(ctx, pool, id, noon)
+	if view.Brief != anew || view.Status != campaign.Understanding || view.Version != before.Version+1 || len(view.Texts) != 0 ||
+		view.List != nil || len(view.Rules) != 0 || len(view.Answers) != 0 || len(view.Parts) != 1 || view.Parts[0].Text != anew {
+		t.Fatalf("after the new brief: %+v", view)
+	}
+	if n := number(t, pool, "SELECT count(*) FROM recipients") + number(t, pool, "SELECT count(*) FROM campaigns"); n != 1 {
+		t.Errorf("%d recipients and campaigns, want no list and the one campaign", n)
+	}
+	// It is read from the start, and goes its way again.
+	plan := llm.Plan{Rules: []llm.Rule{{Kind: "city", Cities: []string{"İstanbul"}, Phrases: []string{"İstanbul'daki kullanıcılara"}}}}
+	if view = written(t, pool, fakeWriter{plan: plan}, id); view.Status != campaign.Ready || view.List == nil || view.Audience.Matching != 9 {
+		t.Fatalf("the new brief prepared: status %q (%s), list %+v, audience %+v", view.Status, view.Error, view.List, view.Audience)
+	}
+	if err := campaign.Approve(ctx, pool, id, campaign.Approval{Version: view.Version, SMS: view.List.SMS, Email: view.List.Email}, noon); err != nil {
+		t.Fatal(err)
+	}
+	if err := campaign.ChangeBrief(ctx, pool, id, view.Version, "Herkese haber ver."); !errors.Is(err, campaign.ErrSettled) {
+		t.Errorf("a new brief after the approval: %v, want ErrSettled", err)
+	}
+	if err := campaign.ChangeBrief(ctx, pool, 99, 1, "x"); !errors.Is(err, campaign.ErrNotFound) {
+		t.Errorf("a campaign there is not: %v", err)
+	}
+}

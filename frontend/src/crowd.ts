@@ -379,6 +379,8 @@ export function headlineOf(step: StepName, campaign: Campaign | null, total: num
     }
   }
   if (step === 'mesajlar') return { n: audience.matching, text: 'kişiden kime ne gidecek' }
+  // On the approval the number is that of the frozen list, as on the button.
+  if (step === 'onay' && !campaign.sending && campaign.list) return { n: campaign.list.sms + campaign.list.email, text: 'mesaj listede' }
   if (step === 'onay' || !campaign.sending) return { n: audience.sms + audience.email, text: 'mesaj gidecek' }
   const { sms, email } = campaign.sending
   return { n: sms.sent + email.sent, text: `/ ${count(sms.total + email.total)} mesaj gönderildi` }

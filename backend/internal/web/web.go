@@ -95,6 +95,7 @@ func Handler(app App) http.Handler {
 	api.HandleFunc("GET /api/campaigns/{id}/events", app.events)
 	api.HandleFunc("GET /api/campaigns/{id}/people", app.verdicts)
 	api.HandleFunc("GET /api/campaigns/{id}/people/{person}", app.textsFor)
+	api.HandleFunc("POST /api/campaigns/{id}/brief", app.rebrief)
 	api.HandleFunc("POST /api/campaigns/{id}/say", app.say)
 	api.HandleFunc("POST /api/campaigns/{id}/write", app.write)
 	api.HandleFunc("POST /api/campaigns/{id}/texts/{channel}", app.changeText)
@@ -175,13 +176,8 @@ func (app App) create(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &request) {
 		return
 	}
-	brief := strings.TrimSpace(request.Brief)
-	switch {
-	case brief == "":
-		fail(w, http.StatusBadRequest, "İstek boş.")
-		return
-	case utf8.RuneCountInString(brief) > MaxBriefLength:
-		fail(w, http.StatusBadRequest, fmt.Sprintf("İstek en çok %d karakter olabilir.", MaxBriefLength))
+	brief, ok := briefOf(w, request.Brief)
+	if !ok {
 		return
 	}
 	id, err := campaign.Create(r.Context(), app.DB, brief)
@@ -190,6 +186,51 @@ func (app App) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]int64{"id": id})
+}
+
+// briefOf is a brief as it is stored, and answers itself when it is empty
+// or too long.
+func briefOf(w http.ResponseWriter, written string) (string, bool) {
+	brief := strings.TrimSpace(written)
+	switch {
+	case brief == "":
+		fail(w, http.StatusBadRequest, "İstek boş.")
+		return "", false
+	case utf8.RuneCountInString(brief) > MaxBriefLength:
+		fail(w, http.StatusBadRequest, fmt.Sprintf("İstek en çok %d karakter olabilir.", MaxBriefLength))
+		return "", false
+	}
+	return brief, true
+}
+
+// rebrief writes the brief of a campaign anew: the same campaign is read
+// from the start. Its answers, its texts and its list go with the old words.
+func (app App) rebrief(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	var rebrief campaign.Rebrief
+	if err != nil {
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+		return
+	}
+	if !readJSON(w, r, &rebrief) {
+		return
+	}
+	brief, ok := briefOf(w, rebrief.Brief)
+	if !ok {
+		return
+	}
+	switch err := campaign.ChangeBrief(r.Context(), app.DB, id, rebrief.Version, brief); {
+	case errors.Is(err, campaign.ErrNotFound):
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+	case errors.Is(err, campaign.ErrSettled):
+		fail(w, http.StatusConflict, "Gönderim başladıktan sonra istek değişmez.")
+	case errors.Is(err, campaign.ErrChanged):
+		fail(w, http.StatusConflict, "Kampanya bu arada değişti; bu ekran eski hâlini gösteriyordu. İstek değişmedi: yeni hâline bakıp yeniden dene.")
+	case err != nil:
+		unexpected(w, err)
+	default:
+		app.done(w, r, id)
+	}
 }
 
 func (app App) show(w http.ResponseWriter, r *http.Request) {

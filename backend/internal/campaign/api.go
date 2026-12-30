@@ -337,6 +337,13 @@ type Approval struct {
 	Repeat string `json:"repeat"`
 }
 
+// Rebrief is the brief of a campaign written anew, for the version on the
+// screen of whoever wrote it.
+type Rebrief struct {
+	Version int    `json:"version"`
+	Brief   string `json:"brief"`
+}
+
 // Seen is the version of the campaign on the screen of whoever asks for
 // something that carries nothing else. If it is another by now, nothing happens.
 type Seen struct {

@@ -127,3 +127,31 @@ func TestWhatWasDoneIsNotReportedAsFailedWhenOnlyTheReadingFails(t *testing.T) {
 		t.Errorf("a text after the approval: %d, want 409", again.Code)
 	}
 }
+
+func TestTheBriefIsWrittenAnewThroughTheAPI(t *testing.T) {
+	now := time.Now()
+	handler, pool := waiting(t, web.App{Now: func() time.Time { return now }}, now, 1)
+	for body, want := range map[string]int{
+		`{"version":1,"brief":"   "}`: http.StatusBadRequest,
+		`{"version":1,"brief":"` + strings.Repeat("a", web.MaxBriefLength+1) + `"}`: http.StatusBadRequest,
+		`{"version":7,"brief":"Ankara'dakilere haber ver."}`:                        http.StatusConflict,
+		`{"brief":"Ankara'dakilere haber ver.","to":"all"}`:                         http.StatusBadRequest,
+	} {
+		if got := post(handler, "/api/campaigns/1/brief", body, nil); got.Code != want {
+			t.Errorf("%.60s = %d %s, want %d", body, got.Code, got.Body, want)
+		}
+	}
+	if got := post(handler, "/api/campaigns/9/brief", `{"version":1,"brief":"x"}`, nil); got.Code != http.StatusNotFound {
+		t.Errorf("a campaign there is not = %d", got.Code)
+	}
+	got := post(handler, "/api/campaigns/1/brief", `{"version":1,"brief":"  Ankara'dakilere haber ver.  "}`, nil)
+	if view := viewOf(t, got.Body.Bytes()); got.Code != http.StatusOK || view.ID != 1 || view.Brief != "Ankara'dakilere haber ver." ||
+		view.Status != campaign.Understanding || view.Version != 2 || len(view.Texts) != 0 || view.List != nil {
+		t.Fatalf("the new brief: %d %s", got.Code, got.Body)
+	}
+	var campaigns int
+	pool.QueryRow(context.Background(), "SELECT count(*) FROM campaigns").Scan(&campaigns)
+	if campaigns != 1 {
+		t.Errorf("%d campaigns, want the one", campaigns)
+	}
+}

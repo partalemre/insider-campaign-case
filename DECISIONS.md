@@ -129,20 +129,20 @@ Bu karar 30 Aralık'ta yeniden yazıldı. İlk hali başka bir çizime dayanıyo
   - Hangi adıma bakıldığı adreste yazar (`#/kampanya/12/kitle`). Sayfa yenilenince aynı adım açılır. Adresinde adım olmayan kampanya (listeden açılan) kendi bulunduğu adımda açılır.
   - Kampanyanın henüz varmadığı adım açılmaz: kitle belli değilken ya da kitlede kimse kalmadıysa Mesajlar, onaydan önce Gönderim. Kitle boşsa ekran hangi sözden sonra kimse kalmadığını yazar ve tek ana düğme isteğe götürür.
   - Gönderim başlayınca istek ve mesajlar yalnız okunur.
-  - "İsteği düzelt" isteği açar; değişen istek yeni bir kampanya olarak hazırlanır, eskisi listede kalır.
+  - "İsteği düzelt" isteği açar; değişen istek aynı kampanyada baştan okunur: cevaplar, plan, yazılmış metinler ve alıcı listesi eski sözle birlikte gider, kampanyanın numarası ve adresi aynı kalır. Onaydan sonra istek değişmez. (İlk hali "değişen istek yeni bir kampanya olur" idi; sahibi 31 Aralık'ta değiştirdi. Başka bir kampanya için üstteki "Yeni kampanya" var.)
   - Adımın yanında koyu bir bölmede müşteriler durur: her nokta bir müşteri (karar 30).
   - 861 piksel ve üstünde iki sütun: adım solda, noktalar sağda. Sayfa pencere kadar uzundur; adım kendi bölmesinde kayar, düğmesi ve noktalar yerinde kalır. 860 pikselin altında tek sütun: önce noktalar, altında adım; adımın düğmesi pencerenin altına yapışık durur.
 - **Elenen:**
   - **İlk çizim: istek solda hep durur, o an gereken şey tek koyu kutuda, kime ile ne sağda yan yana iki sütunda.** Uygulama yazılıp kullanılınca görülen: adım adım bir şey olmuyordu. Her durumda aynı iki sütun duruyordu, sağ taraf çoğu zaman boştu ve ilerlendiği belli değildi. O kararın gerekçesi ("kime ile ne yan yana durunca kural ve mesaj birlikte görünür") çizimde doğru görünmüş, kullanımda tutmamıştı.
   - Adımı kampanyanın durumundan çıkarmak. Mesajlar ve Onay sunucuda tek durumdur ("onayını bekliyor"); Mesajlar'a bakarken sayfayı yenileyen Onay'a düşerdi. (Bu karar yazıldığında Kitle de aynı durumdaydı; karar 31 onu ayırdı.)
   - Adımı database'e yazmak. Hangi adıma bakıldığı kampanyanın değil, bakanın bilgisidir; iki sekme birbirini sürüklerdi.
-  - İsteği yerinde düzenlemek. Planın ve iki metnin yeniden yazılmasını ve sürüm artışını ister; metin düzenlemeyle birlikte yapılacak.
+  - Değişen isteği yeni bir kampanya yapmak. İlk hali buydu, çünkü yerinde düzenleme planın ve iki metnin yeniden yazılmasını ve sürüm artışını istiyordu; bunlar artık var (`campaign.ChangeBrief`). Her düzeltme listede yarım bir kampanya bırakıyordu.
   - Onaylanan taslaktaki, arkası henüz olmayan parçalar: sorunun cevap düğmeleri, "SMS'i düzenle", saniyelik hız çizimi, "yaklaşık N sn kaldı", "/160" sayacı. Arkası olmayan düğme konmadı.
 - **Neden:** Pazarlamacı nerede olduğunu ve sırada ne olduğunu bilsin; her ekranda tek bir karar versin.
 - **Bedeli:**
   - Kural ile mesaj aynı anda görünmez; ilk çizimin tek üstünlüğü buydu. Onay adımı ikisini tek ekranda özetler.
   - Metinler kitle görülmeden yazılmaz (karar 31): Mesajlar'a ilk geçişte metnin yazılması beklenir.
-  - Düzeltilen istek listede eski bir kampanya bırakır.
+  - Düzeltilen isteğin eski hali saklanmaz: kampanya yeni sözle baştan hazırlanır.
   - Düzen iki pencerede taslakla yan yana karşılaştırıldı: 1440×790 ve 390×844. Öbür genişliklere bakılmadı.
 - **Sonraya bırakılanların yeri:** soruya cevap, Kitle adımındaki soru kutusunda; metin düzenleme, Mesajlar'da telefonun altında; saniyelik hız çizimi, Gönderim'de iki şeridin altında; gönderim durumlarının noktalarda ayrı ayrı görünmesi, her şeridin altındaki satırda (karar 17); zamanlanmış gönderim, Onay'da ana düğmenin yanında; ikinci dil ve A/B, Mesajlar'daki "Kime böyle görünür?" satırında.
 - **Ne olursa değiştiririz:** Mesajlar okunmadan onaylanıyorsa Onay adımına mesajların tamamını koyarız.
@@ -438,7 +438,7 @@ Bu karar 30 Aralık'ta yeniden yazıldı: ilk halindeki "yeşil yalnız söz ile
   - Soruyu yeni kampanya olarak cevaplatmak (eski hal). İstek kayboluyor, her tur yeni bir soru çıkarıyordu.
   - Seçeneği tarayıcıda uygulayıp planı yerinde değiştirmek. Kuralı ikinci bir yerde yorumlamak olurdu; her dokunuş modele gider ve cevabı yine `Build` denetler.
   - "Herkes" ve vaat denetimini talimata bırakmak. Ölçümde model "Müşterilerin yarısına..." isteğinde kendiliğinden "herkes" dedi ve gerçek sözleri kaynak gösterdi; "sen öner" denince kendiliğinden %10 yazdı.
-  - Seçimleri "Mesajlara geç" ile kesinleştirmek. İlk hali buydu, çünkü yazılan metinleri silmek ve süren bir yazımı durdurmak gerekiyordu. Sahibi 31 Aralık'ta değiştirdi: Mesajlar'dan Kitle'ye dönen kişi seçimini, cevabını ve kabulünü onaya kadar değiştirebilir; metinler ve alıcı listesi o planla birlikte silinir, yeni kitle görülünce yeniden yazılır. O sırada eski plan için yazılmakta olan metin kaydedilmez: metnin kaydı silinmiştir, yazan iş sürümün değiştiğini görünce durur, kampanyayı "hazır" ya da "hazırlanamadı" diye işaretleyemez. Pazarlamacının elle yazdığı metin de silinir; ekran bunu dokunmadan önce söyler. İsteğin kendisi yine yerinde değişmez: "İsteği düzelt" yeni bir kampanya hazırlar (karar 13).
+  - Seçimleri "Mesajlara geç" ile kesinleştirmek. İlk hali buydu, çünkü yazılan metinleri silmek ve süren bir yazımı durdurmak gerekiyordu. Sahibi 31 Aralık'ta değiştirdi: Mesajlar'dan Kitle'ye dönen kişi seçimini, cevabını ve kabulünü onaya kadar değiştirebilir; metinler ve alıcı listesi o planla birlikte silinir, yeni kitle görülünce yeniden yazılır. O sırada eski plan için yazılmakta olan metin kaydedilmez: metnin kaydı silinmiştir, yazan iş sürümün değiştiğini görünce durur, kampanyayı "hazır" ya da "hazırlanamadı" diye işaretleyemez. Pazarlamacının elle yazdığı metin de silinir; ekran bunu dokunmadan önce söyler. İsteğin kendisi de aynı yoldan, aynı kampanyada değişir (karar 13): o zaman cevaplar da gider ve istek baştan okunur.
 - **Bedeli:**
   - Her dokunuş bir model çağrısıdır (mock'ta anında, gerçek Claude'da birkaç saniye).
   - "Herkes" ve yüzde, sözcük aranarak tanınır: "tüm ürünlerde" herkes sayılmaz, ama listede olmayan bir söyleyiş ("istisnasız her müşteriye") kabul düğmesine düşer. Yanlış yöne hata yapmaz: fazladan bir dokunuş ister.
@@ -649,7 +649,7 @@ Case "Aynı kişiye aynı mesaj iki kez gitmez" diyor. `94e52d1` sürümünde ö
   - Telefonu ya da e-postası değişen müşteri aynı kişidir; aynı numarayı sonradan alan başka bir müşteri "almış" sayılmaz.
   - Sayım, onay bekleyen kampanyanın her görünümünde yeniden yapılır: listedeki her kişi için aynı metni taşıyan öbür kampanyalarda bir index araması.
 - **Ne olursa değiştiririz:** Pazarlamacılar aynı metni belli bir süreden sonra yeniden göndermeyi olağan buluyorsa uyarıya bir süre sınırı konur.
-- **Koruyan:** `campaign/approve_test.go`: `TestTheSameTextFromAnotherCampaignIsSaidAndTheMarketerChooses`; `web/approve_test.go`: `TestTheSameMessageASecondTimeNeedsAChoiceThroughTheAPI`; `frontend/src/approval.test.ts`; `e2e/tests/approval.spec.ts` (örnek istek iki kez, baştan sona).
+- **Koruyan:** `campaign/approve_test.go`: `TestTheSameTextFromAnotherCampaignIsSaidAndTheMarketerChooses`; `web/approve_test.go`: `TestTheSameMessageASecondTimeNeedsAChoiceThroughTheAPI`; `frontend/src/approval.test.ts`; `e2e/tests/campaign.spec.ts`: "the same brief sent twice" (örnek istek ikinci kez, baştan sona).
 
 ## 41. Onaylanan şey donmuş bir listedir; onay o listeden hâlâ gönderilebilenlere gider, kimse eklenmez
 
@@ -672,6 +672,7 @@ Case "Aynı kişiye aynı mesaj iki kez gitmez" diyor. `94e52d1` sürümünde ö
   - Listedeki biriyle aynı numarayı kullanan ve listeye girmemiş daha küçük numaralı bir müşteri sonradan kurallara uyarsa, `from` mesajı ona verir, o da listede olmadığı için alamaz: o numaraya hiç mesaj gitmez. Güvenli tarafa hata.
   - Liste en çok bir gün eskidir; o bir gün içinde kitleye yeni giren kişi mesaj almaz.
   - Onay adımı açıkken her görünümde liste sayılır (iki küçük sorgu daha).
+  - Onay adımında büyük sayı ve düğme listeyi gösterir; yanındaki dört grup ve noktalar ise o günün kaydını ("193 kişi ikisini de alacak"). Liste donduktan sonra biri iznini geri çekerse ikisi bir kişi ayrışır; onay anında giden, listeden o an gönderilebilenlerdir ve düşenler nedeniyle yazılır.
 - **Ne olursa değiştiririz:** Zamanlanmış gönderim gelince liste gönderim anında aynı fonksiyonla (`enqueue`) yeniden süzülür; bir gün sınırı o zaman onay ile gönderim arasındaki süreye göre yeniden düşünülür.
 - **Koruyan:** `campaign/approve_test.go`: `TestOnlyPeopleOfTheFrozenListGetAMessageAndTheOthersAreNotHeldBack`, `TestSomebodyWhoLeftTheAudienceSinceTheListGetsNothing`, `TestAListOlderThanADayOrOfAnotherVersionIsNotApproved`, `TestACampaignFromBeforeTheListsIsApprovedByItsNumbers`, `TestAnAnswerAfterTheTextsThrowsThemAwayAndTheyAreWrittenAgain`, `TestATextStillBeingWrittenForAnOlderPlanIsNotStored`; `web/approve_test.go`; `e2e/tests/approval.spec.ts`.
 

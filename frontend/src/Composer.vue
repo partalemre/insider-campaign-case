@@ -117,6 +117,15 @@ function created(campaign: number) {
   location.hash = hashOf(campaign, 'kitle')
 }
 
+// The brief of this campaign was written anew: its plan is read out again,
+// a phrase at a time, as for a campaign that was just asked for.
+function rewritten(view: Campaign | null) {
+  if (id.value === null) return
+  justCreated = id.value
+  take(view)
+  go('kitle')
+}
+
 // --- The people of this campaign ---
 
 let asked = 0
@@ -299,6 +308,7 @@ const steps = computed(() => stepsOf(campaign.value, step.value))
         :campaign="campaign"
         @go="go"
         @created="created"
+        @rewritten="rewritten"
       />
       <template v-else-if="campaign">
         <AudienceStep

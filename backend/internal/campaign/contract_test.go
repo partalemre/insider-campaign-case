@@ -36,6 +36,7 @@ func TestTheGoTypesMatchTheContract(t *testing.T) {
 		"created":           &created{},
 		"approval":          &campaign.Approval{},
 		"seen":              &campaign.Seen{},
+		"rebrief":           &campaign.Rebrief{},
 		"draft":             &campaign.Draft{},
 		"preview":           &campaign.Preview{},
 		"failure":           &campaign.Failure{},

@@ -375,6 +375,40 @@ func Say(ctx context.Context, pool *pgxpool.Pool, id int64, said Said) error {
 	})
 }
 
+// ChangeBrief writes the brief of a campaign anew, until the approval. It is
+// the same campaign: what was answered, the plan, the texts and the list of
+// recipients were all made for the old words and go with them, and the new
+// brief is read from the start (PrepareLoop finds the campaign). seen is the
+// version on the screen of whoever wrote it: a tab that shows an older
+// campaign changes nothing (ErrChanged). A plan or a text that is still
+// being made for the old brief is not stored: it was for another version.
+func ChangeBrief(ctx context.Context, pool *pgxpool.Pool, id int64, seen int, brief string) error {
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		var status string
+		var version int
+		err := tx.QueryRow(ctx, "SELECT status, version FROM campaigns WHERE id = $1 FOR UPDATE", id).Scan(&status, &version)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			return ErrNotFound
+		case err != nil:
+			return err
+		case status == Sending || status == Done:
+			return ErrSettled
+		case version != seen:
+			return ErrChanged
+		}
+		for _, table := range []string{"recipients", "texts"} {
+			if _, err := tx.Exec(ctx, "DELETE FROM "+table+" WHERE campaign_id = $1", id); err != nil {
+				return err
+			}
+		}
+		_, err = tx.Exec(ctx, `UPDATE campaigns SET brief = $2, plan = NULL, written_by = '', answers = '[]', answers_before = NULL,
+			version = version + 1, status = 'understanding', error = '', locked_until = NULL, listed_at = NULL, listed_version = NULL
+			WHERE id = $1`, id, brief)
+		return err
+	})
+}
+
 // checked returns Rejected when a text of the campaign has a finding that
 // stops it.
 func checked(ctx context.Context, tx pgx.Tx, id int64) error {

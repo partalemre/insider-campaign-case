@@ -86,7 +86,7 @@ Packages under `backend/internal/`:
 - `campaign`: the plan (`Build` checks the model's answer against the brief
   and the answers), the audience query, `PrepareLoop`, `Say` (an answer, a
   choice or an acceptance of the marketer), `StartWriting`, `Approve` and
-  `Enqueue`, `Load`, which
+  `ChangeBrief`, `Load`, which
   builds the view the screen gets, and `ListPeople`, `Verdicts` and
   `TextsFor`, the people behind the dots. `api.go` holds the API types.
 - `web`: the routes, and `guard.go` in front of all of them: the names the

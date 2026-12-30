@@ -5,6 +5,7 @@
   "created": {"id": 12},
   "approval": {"version": 1, "sms": 262, "email": 259, "repeat": "skip"},
   "seen": {"version": 3},
+  "rebrief": {"version": 3, "brief": "İstanbul'daki kadınlara yeni sezonu duyur."},
   "draft": {"subject": "", "body": "Merhaba {{first_name}}, sepetindeki ürünler seni bekliyor."},
   "preview": {
     "subject_named": "", "subject_nameless": "",

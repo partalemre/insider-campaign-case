@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
-import type { Recipients } from './api'
+import type { Campaign, Recipients } from './api'
 import { canSkip, dayOf, droppedLines, droppedNote, goes, goesLine, mustChoose, repeatNote } from './approval'
+import { headlineOf } from './crowd'
 
 const list: Recipients = {
   at: '2026-12-30T09:00:00Z',
@@ -40,6 +41,14 @@ test('people who had the same message are named with the day, and the numbers fo
   // and does not offer it.
   expect(canSkip(again)).toBe(true)
   expect(canSkip({ ...again, fresh: { sms: 0, email: 0 } })).toBe(false)
+})
+
+test('the big number of the approval step is the number of the list, as on the button', () => {
+  // Somebody withdrew a consent since the list was frozen: today 572 would
+  // get a message, the list that is approved has 573.
+  const waiting = { status: 'ready', audience: { matching: 426, sms: 294, email: 278 }, list, sending: null } as unknown as Campaign
+  expect(headlineOf('onay', waiting, 5000, null)).toEqual({ n: 573, text: 'mesaj listede' })
+  expect(headlineOf('onay', { ...waiting, list: null }, 5000, null)).toEqual({ n: 572, text: 'mesaj gidecek' })
 })
 
 test('a day is said as people say it', () => {

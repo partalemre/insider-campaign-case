@@ -15,6 +15,7 @@ import {
   type People,
   type PersonTexts,
   type Preview,
+  type Rebrief,
   type Said,
   type Seen,
   type Summary,
@@ -34,6 +35,7 @@ const new_campaign: NewCampaign = { brief: BRIEF }
 const created: Created = { id: 12 }
 const approval: Approval = { version: 1, sms: 262, email: 259, repeat: 'skip' }
 const seen: Seen = { version: 3 }
+const rebrief: Rebrief = { version: 3, brief: "İstanbul'daki kadınlara yeni sezonu duyur." }
 const draft: Draft = { subject: '', body: 'Merhaba {{first_name}}, sepetindeki ürünler seni bekliyor.' }
 const preview: Preview = {
   subject_named: '',
@@ -257,6 +259,7 @@ test('the TypeScript types say what contract/api.json says, key for key', () => 
     created,
     approval,
     seen,
+    rebrief,
     draft,
     preview,
     failure,

@@ -5,6 +5,18 @@ import { expect, test, type Page } from '@playwright/test'
 
 test.use({ viewport: { width: 1440, height: 790 } })
 
+// A picture for the owner to look at, when a folder for them is given
+// (SHOTS; never in `make test`).
+const shot = async (page: Page, name: string) => {
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}-${page.viewportSize()!.width}.png`, fullPage: true })
+}
+
+// Nothing of the page is wider than the window, so nothing scrolls sideways.
+async function fitsTheWindow(page: Page, where: string) {
+  const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+  expect(over, `${where}: the page is ${over}px wider than the window`).toBeLessThanOrEqual(0)
+}
+
 // From the empty screen to the messages step of a new campaign, texts written.
 async function toTheMessages(page: Page, brief: string): Promise<number> {
   await page.goto('/')
@@ -42,6 +54,14 @@ test('a tab with an older text stores nothing over a newer one, what was typed i
   await expect(preview).toContainText('Merhaba Ece, A sekmesinde yazdığım metin.')
   await expect(preview).toContainText('Merhaba, A sekmesinde yazdığım metin.')
   await expect(preview).toContainText('Ret için RET yaz')
+  // The draft, its preview and the closed way on fit a laptop and a phone.
+  await fitsTheWindow(a, 'a draft with its preview')
+  await shot(a, 'mesajlar-taslak-onizleme')
+  await a.setViewportSize({ width: 390, height: 844 })
+  await expect(preview).toBeVisible()
+  await fitsTheWindow(a, 'a draft with its preview on a phone')
+  await shot(a, 'mesajlar-taslak-onizleme')
+  await a.setViewportSize({ width: 1440, height: 790 })
   // Nothing is stored by looking.
   expect((await (await request.get(`/api/campaigns/${id}`)).json()).version).toBe(before)
   // With a text that is not stored the campaign does not go on to the approval.
@@ -56,6 +76,8 @@ test('a tab with an older text stores nothing over a newer one, what was typed i
   // not by the button, and not past the screen with the version it read.
   await expect(b.locator('[data-test="sms"]')).toHaveText('Merhaba Ece, A sekmesinde yazdığım metin.')
   await expect(b.locator('[data-test="overtaken"]')).toBeVisible()
+  await fitsTheWindow(b, 'a draft that was overtaken')
+  await shot(b, 'mesajlar-baska-sekmede-degisti')
   await expect(b.getByRole('button', { name: 'Kaydet' })).toBeDisabled()
   await expect(b.getByLabel('SMS metni')).toHaveValue(mineB)
   const stale = await request.post(`/api/campaigns/${id}/texts/sms`, { data: { version: before, subject: '', body: mineB, accept: null } })
@@ -131,6 +153,23 @@ test('back on the audience after the texts a choice can still be changed: the te
   const again = await (await request.get(`/api/campaigns/${id}`)).json()
   expect(again.status).toBe('ready')
   expect(again.list.sms + again.list.email).toBeGreaterThan(0)
-  // The choice can be changed from here too, until the approval.
-  expect((await request.post(`/api/campaigns/${id}/say`, { data: { version: again.version, question: 0, rule: 0, answer: 1, text: 'Son 90 gün' } })).status()).toBe(200)
+
+  // The brief itself can be written anew too, on the same campaign: it is
+  // read from the start, and what was answered and written goes with it.
+  await page.getByRole('list', { name: 'Adımlar' }).getByRole('button', { name: 'İstek' }).click()
+  await expect(stage).toHaveAttribute('data-step', 'istek')
+  await page.getByLabel('İsteğin').fill("Ankara'daki kadınlara yeni sezonu duyur.")
+  await expect(page.locator('[data-test="rewrites"]')).toContainText('cevapların ve yazılmış mesajlar silinir')
+  await page.getByRole('button', { name: 'Yeniden hazırla' }).click()
+  await expect(stage).toHaveAttribute('data-step', 'kitle')
+  await expect(stage).toHaveAttribute('data-status', 'chosen', { timeout: 20_000 })
+  expect(page.url()).toContain(`/kampanya/${id}/kitle`)
+  await expect(page.locator('.funnel b')).toContainText(['Şehri Ankara'])
+  const anew = await (await request.get(`/api/campaigns/${id}`)).json()
+  expect(anew.brief).toBe("Ankara'daki kadınlara yeni sezonu duyur.")
+  expect([anew.answers, anew.texts, anew.list]).toEqual([[], [], null])
+  expect(anew.version).toBeGreaterThan(again.version)
+  // An older tab cannot put its brief over this one.
+  const stale = await request.post(`/api/campaigns/${id}/brief`, { data: { version: again.version, brief: 'Herkese haber ver.' } })
+  expect(stale.status()).toBe(409)
 })

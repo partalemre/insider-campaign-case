@@ -363,7 +363,7 @@ test('a brief goes step by step to "done", and the provider got exactly what the
 
   // It is in the list of earlier campaigns, with its hour and how many
   // messages went out, and opens from there on the step it is on.
-  const inList = page.getByRole('link', { name: /Son 30 günde sepetine/ }).first()
+  const inList = page.locator(`a[href="#/kampanya/${id}"]`)
   await expect(inList).toContainText(/\d\d:\d\d/)
   await expect(inList).toContainText(`${(sms + email).toLocaleString('tr-TR')} mesaj gönderildi`)
   await inList.click()
@@ -392,10 +392,13 @@ async function toTheApproval(page: Page, brief: string): Promise<number> {
   return Number(/kampanya\/(\d+)/.exec(page.url())![1])
 }
 
-// The approval of a brief whose texts other people already got. No other
-// test file sends the sample brief: a sending in the middle of this one
-// would change what its approval step shows.
-test('the sample brief sent again: the screen says who had the message, waits for a choice, and is not left with nobody', async ({
+// The approval of a brief whose texts other people already got. The brief is
+// the sample of the Case with another percentage, which no other test sends:
+// the tests of this file run side by side, and a sending in the middle of
+// this one would change what its approval step shows. (The sample itself was
+// sent twice by hand, see the verify skill.)
+const TWICE = BRIEF.replace('%30', '%25')
+test('the same brief sent twice: the second time the screen says who had the message, waits for a choice, and is not left with nobody', async ({
   page,
   request,
 }) => {
@@ -404,17 +407,23 @@ test('the sample brief sent again: the screen says who had the message, waits fo
   const repeat = page.locator('[data-test="repeat"]')
   const send = page.getByRole('button', { name: /mesajı gönder$/ })
 
-  // The first test of this file sent this brief once. Should it not have
-  // got that far, this is the first sending, and one more follows.
-  let second = await toTheApproval(page, BRIEF)
+  // The first time nobody had these texts: nothing is asked.
+  await toTheApproval(page, TWICE)
   const sms = await numberIn(page, 'recipients-sms')
   const email = await numberIn(page, 'recipients-email')
   const line = `${sms.toLocaleString('tr-TR')} SMS ve ${email.toLocaleString('tr-TR')} e-posta gidecek`
-  if ((await repeat.count()) === 0) {
-    await send.click()
-    await expect(stage).toHaveAttribute('data-status', 'done', { timeout: 30_000 })
-    second = await toTheApproval(page, BRIEF)
-  }
+  await expect(repeat).toHaveCount(0)
+  await expect(page.locator('[data-test="goes"]')).toHaveText(line)
+  await send.click()
+  await expect(stage).toHaveAttribute('data-status', 'done', { timeout: 30_000 })
+  const second = await toTheApproval(page, TWICE)
+
+  // The numbers on the screen are those of the frozen list, and the screen
+  // says since when.
+  const frozen = (await (await request.get(`/api/campaigns/${second}`)).json()).list
+  expect([frozen.sms, frozen.email]).toEqual([sms, email])
+  await expect(page.locator('[data-test="listed"]')).toContainText('listeye kimse eklenmez')
+  await expect(page.locator('[data-test="headline"]')).toHaveText((sms + email).toLocaleString('tr-TR'))
 
   // The same brief again: the mock writes the same two texts.
   await expect(repeat).toBeVisible()
@@ -435,6 +444,14 @@ test('the sample brief sent again: the screen says who had the message, waits fo
   // can be done instead. The server refuses it too, and names the two ways.
   await expect(page.getByLabel('Onlara gönderme')).toBeDisabled()
   await expect(page.locator('[data-test="all-had-it"]')).toContainText('Yine de gönderebilir ya da mesajlara dönüp metni değiştirebilirsin')
+  // The choice fits a laptop and a phone.
+  await fitsTheWindow(page, 'the approval with a choice')
+  await page.setViewportSize(PHONE)
+  await expect(repeat).toBeVisible()
+  await fitsTheWindow(page, 'the approval with a choice on a phone')
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/onay-ayni-mesaj-390.png`, fullPage: true })
+  await page.setViewportSize(WIDE)
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/onay-ayni-mesaj-1440.png`, fullPage: true })
   const skipped = await request.post(`/api/campaigns/${second}/approve`, {
     data: { version: view.version, sms: view.list.sms, email: view.list.email, repeat: 'skip' },
   })

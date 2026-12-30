@@ -349,6 +349,12 @@ export interface Approval {
   repeat: Repeat
 }
 
+// The brief of a campaign written anew, for the version on the screen.
+export interface Rebrief {
+  version: number
+  brief: string
+}
+
 // The version of the campaign on the screen of whoever asks.
 export interface Seen {
   version: number
@@ -405,6 +411,8 @@ export const createCampaign = (campaign: NewCampaign) => ask<Created>('/api/camp
 // view failed on the server. That is not a failure: the live view brings it.
 export const approveCampaign = (id: number, approval: Approval) =>
   ask<Campaign | null>(`/api/campaigns/${id}/approve`, approval)
+// Writes the brief of a campaign anew: the same campaign is read from the start.
+export const changeBrief = (id: number, rebrief: Rebrief) => ask<Campaign | null>(`/api/campaigns/${id}/brief`, rebrief)
 export const say = (id: number, said: Said) => ask<Campaign | null>(`/api/campaigns/${id}/say`, said)
 // Stores a text the marketer wrote, or their acceptance of a finding.
 export const changeText = (id: number, channel: Channel, edit: Edit) =>
