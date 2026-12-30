@@ -180,9 +180,9 @@ func (h Handler) messages(w http.ResponseWriter, r *http.Request) (problem strin
 	}
 	// A brief may end in a fault to try: "[mock: yogun]", "[mock: kopma]",
 	// "[mock: sms-uzun]" or "[mock: acele]". The mock reads the brief without it.
-	brief, fault := after[:end], ""
+	brief, fault, tagged := after[:end], "", ""
 	if m := faultTag.FindStringSubmatchIndex(brief); m != nil {
-		brief, fault = brief[:m[0]], brief[m[2]:m[3]]
+		brief, fault, tagged = brief[:m[0]], brief[m[2]:m[3]], strings.TrimSpace(brief[m[0]:])
 	}
 	if fault == "yogun" {
 		// As the API answers when it is overloaded.
@@ -190,6 +190,11 @@ func (h Handler) messages(w http.ResponseWriter, r *http.Request) (problem strin
 		return ""
 	}
 	understood := understand(brief, answers, cities)
+	// The tag stands in the brief the app sees, and no word of it may be left
+	// without a rule: it goes with what the message is about, which chooses nobody.
+	if tagged != "" {
+		understood.Rules = append(understood.Rules, rule{Kind: "topic", Phrases: []string{tagged}, Alternatives: []string{}})
+	}
 	// The app says how the customer is addressed, before the brief.
 	siz := strings.Contains(before, "<address>\nsiz\n</address>\n")
 
