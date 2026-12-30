@@ -8,6 +8,8 @@ WORKDIR /src
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download
 COPY backend/ ./
+# The one example of the API that the Go and the TypeScript tests both read.
+COPY contract/ /contract/
 
 FROM backend AS backend-test
 CMD ["sh", "check.sh"]
@@ -20,6 +22,7 @@ WORKDIR /src
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
+COPY contract/ /contract/
 
 FROM frontend AS frontend-test
 CMD ["npm", "test"]
