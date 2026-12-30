@@ -13,6 +13,12 @@ function blockedOn(page: Page): string[] {
   return blocked
 }
 
+test('the running server refuses a request under another name', async ({ request }) => {
+  expect((await request.get('/readyz')).status()).toBe(200)
+  for (const path of ['/', '/readyz', '/api/campaigns', '/ledger'])
+    expect((await request.get(path, { headers: { Host: 'evil.example' } })).status(), path).toBe(403)
+})
+
 test('the policy blocks nothing of the app on any step and nothing of the ledger, and does block an inline style', async ({ page }) => {
   test.setTimeout(90_000)
   const blocked = blockedOn(page)
@@ -28,7 +34,7 @@ test('the policy blocks nothing of the app on any step and nothing of the ledger
   await page.getByRole('button', { name: 'Hazırla' }).click()
   await expect(stage).toHaveAttribute('data-status', 'chosen', { timeout: 20_000 })
   // Both fonts of the page came from the server and are in use.
-  expect(await page.evaluate(() => [...document.fonts].filter((font) => font.status === 'loaded').length)).toBeGreaterThanOrEqual(2)
+  await expect.poll(() => page.evaluate(() => [...document.fonts].filter((font) => font.status === 'loaded').length)).toBeGreaterThanOrEqual(2)
   // The place of the name beside a chosen dot is set by script on the element.
   await page.locator('[data-test="dots"]').focus()
   await page.keyboard.press('ArrowRight')
