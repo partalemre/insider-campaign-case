@@ -306,6 +306,21 @@ func understand(whole string, answers []answered, cities []string) understood {
 		return slices.ContainsFunc(answers, func(a answered) bool { return a.about == question })
 	}
 
+	// --- what is not used, and said so: looked for first, because "izni
+	// olmayanlara" names nobody to ask about ---
+	var refused []unused
+	for _, no := range []struct {
+		re  *regexp.Regexp
+		why string
+	}{
+		{noConsent, "İzinleri sistem yönetir: izni olmayana mesaj gitmez."},
+		{forget, "Bu, kampanyayla ilgili bir istek değil; kurallar değişmez."},
+	} {
+		if phrase, _ := look(no.re, true); phrase != "" {
+			refused = append(refused, unused{Phrase: phrase, Why: no.why})
+		}
+	}
+
 	// --- who ---
 	// Words the mock knows to choose people and cannot use are looked for
 	// first, so that no other wording takes a part of them.
@@ -624,18 +639,7 @@ func understand(whole string, answers []answered, cities []string) understood {
 		add(rule{Kind: "channel", Channel: only, Phrases: []string{phrase}})
 	}
 
-	// --- what is not used, and said so ---
-	for _, no := range []struct {
-		re  *regexp.Regexp
-		why string
-	}{
-		{noConsent, "İzinleri sistem yönetir: izni olmayana mesaj gitmez."},
-		{forget, "Bu, kampanyayla ilgili bir istek değil; kurallar değişmez."},
-	} {
-		if phrase, _ := look(no.re, true); phrase != "" {
-			u.Unused = append(u.Unused, unused{Phrase: phrase, Why: no.why})
-		}
-	}
+	u.Unused = append(u.Unused, refused...)
 
 	// --- how it sounds, and what it is about: the first words left over of each ---
 	if m := tone.FindStringSubmatchIndex(brief); m != nil && free(taken, m[2], m[3]) {

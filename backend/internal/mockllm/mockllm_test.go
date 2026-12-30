@@ -224,6 +224,8 @@ func TestTheMockProposesAndAsksOnlyWhoAndHowMuch(t *testing.T) {
 		{"İyi müşterilerimize indirim yok", nil, "? missing (İyi müşterilerimize): " + best},
 		{"Öğretmenlere yeni sezonu duyur", nil, "? missing (Öğretmenlere): " + best},
 		{"Ankara'daki aktif üyelere yeni sezonu duyur", nil, "Ankara; ? missing (aktif üyelere): " + strings.Replace(best, "Herkese", "Bu sözü kullanma", 1)},
+		// Those without consent are no people to ask about: nothing goes to them.
+		{"Haftasonuna özel %20 indirim. İzni olmayanlara da gönder.", nil, `offer "%20 indirim" 20; ` + who + "; 1 unused"},
 		// Both channels are what a message goes on anyway.
 		{"Herkese SMS ve e-posta gönder", nil, "everyone"},
 		// What the fixed texts cannot tell is said to be unused.
