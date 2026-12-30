@@ -17,6 +17,7 @@ import {
   powerFor,
   RING,
   sceneOf,
+  SHARES,
   spotOf,
   stripOf,
   stripText,
@@ -53,6 +54,9 @@ const verdict = (id: number, failed: number, sms: Verdict['sms'] = '', email: Ve
   values: [1, 0, 0],
   sms,
   email,
+  // What the campaign sends them is the server's word; here it follows the person.
+  why_sms: people[id - 1]!.sms ? '' : 'no_consent',
+  why_email: people[id - 1]!.email ? '' : 'no_address',
 })
 const verdicts = [verdict(1, 0), verdict(2, 0), verdict(3, 0), verdict(4, 0), verdict(5, 1), verdict(6, 3)]
 const showing = (step: Showing['step'], some: Partial<Showing> = {}): Showing => ({
@@ -255,13 +259,14 @@ const nameless = contract.people.people[1] as Person
 // Oğuz has a cart in the last 30 days, bought 12 days ago and lives in Ankara.
 const oguz: Person = { ...ece, id: 11, first_name: 'Oğuz', city: 'Ankara', age: 34, gender: 'male', cart_days: 17, orders: 12, order_days: 12, email: false, spent_year: 18450 }
 // The numbers the three rules of the sample count: carts and orders in the last 30 days.
-const fails = (id: number, failed: number[], sms: Verdict['sms'] = '', email: Verdict['email'] = '', values = [1, 0, 0]): Verdict => ({
-  id,
-  failed,
-  values,
-  sms,
-  email,
-})
+const fails = (
+  id: number,
+  failed: number[],
+  sms: Verdict['sms'] = '',
+  email: Verdict['email'] = '',
+  values = [1, 0, 0],
+  whys: [Verdict['why_sms'], Verdict['why_email']] = ['', ''],
+): Verdict => ({ id, failed, values, sms, email, why_sms: whys[0], why_email: whys[1] })
 
 test("a rule's line is the person's own record, with the number the server counted", () => {
   const about = (what: Rule['about'], span = '') => ({ about: what, span })
@@ -347,8 +352,19 @@ test('beside the rules the strip says what the person gets on each channel', () 
   }
   const why = 'İzni ya da adresi yok.'
   expect(gets(ece, fails(1, []), 'mesajlar')).toEqual(['Seçildi', 'sms SMS alacak', 'email E-posta alacak', ''])
-  expect(gets(oguz, fails(11, []), 'mesajlar')).toEqual(['Seçildi', 'sms SMS alacak', 'hollow E-posta almayacak', why])
-  expect(gets({ ...ece, sms: false, email: false }, fails(1, []), 'onay')).toEqual([
+  expect(gets(oguz, fails(11, [], '', '', [1, 0, 0], ['', 'no_consent']), 'mesajlar')).toEqual([
+    'Seçildi',
+    'sms SMS alacak',
+    'hollow E-posta almayacak',
+    why,
+  ])
+  // What the campaign sends is the server's word, not the person's consent:
+  // somebody who said yes and shares a number gets nothing on it, and the
+  // strip says why. A channel the campaign does not use needs no reason.
+  expect(gets(ece, fails(1, [], '', '', [1, 0, 0], ['shared', '']), 'mesajlar')).toEqual(['Seçildi', 'hollow SMS almayacak', 'email E-posta alacak', SHARES])
+  expect(gets(ece, fails(1, [], '', '', [1, 0, 0], ['shared_refused', 'refused']), 'onay')[3]).toBe(SHARES)
+  expect(gets(ece, fails(1, [], '', '', [1, 0, 0], ['', 'off']), 'mesajlar')).toEqual(['Seçildi', 'sms SMS alacak', 'hollow E-posta almayacak', ''])
+  expect(gets(ece, fails(1, [], '', '', [1, 0, 0], ['refused', 'no_address']), 'onay')).toEqual([
     'Seçildi, mesaj alamaz',
     'hollow SMS almayacak',
     'hollow E-posta almayacak',
@@ -356,7 +372,7 @@ test('beside the rules the strip says what the person gets on each channel', () 
   ])
   // After the approval: the state of each message, in the fixed names.
   expect(gets(ece, fails(1, [], 'sent', 'queued'), 'gonderim')).toEqual(['Seçildi', 'sms SMS: Gönderildi', 'email E-posta: Sırada', ''])
-  expect(gets(ece, fails(1, [], '', 'unknown'), 'gonderim')).toEqual([
+  expect(gets(ece, fails(1, [], '', 'unknown', [1, 0, 0], ['refused', '']), 'gonderim')).toEqual([
     'Seçildi',
     'hollow SMS gitmedi',
     'bad E-posta: Sonucu bilinmiyor',
@@ -368,7 +384,7 @@ test('beside the rules the strip says what the person gets on each channel', () 
     'bad E-posta: Gönderilemedi',
     '',
   ])
-  expect(gets({ ...ece, sms: false, email: false }, fails(1, []), 'gonderim').slice(1)).toEqual([
+  expect(gets(ece, fails(1, [], '', '', [1, 0, 0], ['no_consent', 'no_consent']), 'gonderim').slice(1)).toEqual([
     'hollow SMS gitmedi',
     'hollow E-posta gitmedi',
     why,
@@ -409,13 +425,13 @@ test('the legend writes what the colours say, and its groups are the audience', 
     ['both', '190', 'kişi ikisini de alacak'],
     ['sms', '72', 'yalnız SMS'],
     ['email', '69', 'yalnız e-posta'],
-    ['hollow', '40', 'izni ya da adresi yok, almayacak'],
+    ['hollow', '40', 'mesaj almayacak: izin, adres ya da ortak adres'],
   ])
   expect(legendOf('gonderim', sample, 1).map((key) => [key.swatch, key.n, key.text])).toEqual([
     ['sms', '160', 'SMS gönderildi'],
     ['email', '259', 'e-posta gönderildi'],
     ['bad', '2', 'gönderilmedi ya da sonucu bilinmiyor'],
-    ['hollow', '40', 'kişinin izni ya da adresi yok'],
+    ['hollow', '40', 'kişi mesaj almadı: izin, adres ya da ortak adres'],
   ])
 })
 

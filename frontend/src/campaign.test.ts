@@ -13,6 +13,9 @@ import {
   laneNote,
   lights,
   nobodyReason,
+  sharedNote,
+  stopsNote,
+  unreachableReason,
   rowsOf,
   SENDING_STATES,
   sendingStateLabel,
@@ -231,6 +234,12 @@ test('a channel that is closed to a person says why, with the name when there is
   expect(blockedLine('Zeynep', 'email', 'no_consent')).toBe('Zeynep e-posta almayacak: izin kaydı yok.')
   expect(blockedLine('Ali', 'sms', 'no_address')).toBe('Ali SMS almayacak: telefon numarası kayıtlı değil.')
   expect(blockedLine('', 'email', 'no_address')).toBe('Bu kişi e-posta almayacak: e-posta adresi kayıtlı değil.')
+  // One address gets one message, and none when somebody at it said no.
+  expect(blockedLine('Ece', 'sms', 'shared_refused')).toBe('Ece SMS almayacak: aynı numarayı kullanan biri istemiyor.')
+  expect(blockedLine('Ece', 'email', 'shared')).toBe(
+    'Ece e-posta almayacak: aynı adresi kullanan başka bir müşteriye gidiyor, bir adrese tek mesaj gider.',
+  )
+  expect(blockedLine('Ece', 'email', 'off')).toBe('Ece e-posta almayacak: bu kampanya bu kanaldan gitmiyor.')
 })
 
 // --- What was proposed, and what the pointer is on ---
@@ -269,4 +278,30 @@ test('the pane says how many people the phrase under the pointer put out', () =>
   const audience = sample.audience!
   expect([1, 2, 3].map((n) => putOutBy(audience, n))).toEqual([5000 - 1927, 1927 - 1333, 1333 - 371])
   expect([putOutBy(audience, 4), putOutBy(audience, 0), putOutBy(null, 1)]).toEqual([null, null, null])
+})
+
+test('an audience none of whom can be sent a message is said so, with the reason', () => {
+  expect(unreachableReason(null)).toBe('')
+  expect(unreachableReason({ matching: 0, sms: 0, email: 0 })).toBe('')
+  expect(unreachableReason({ matching: 426, sms: 0, email: 3 })).toBe('')
+  expect(unreachableReason({ matching: 1200, sms: 0, email: 0 })).toBe(
+    'Kurallara uyan 1.200 kişi var, ama hiçbirine mesaj gidemiyor: izinleri ya da adresleri yok, ya da adreslerini kullanan biri istemiyor. Yazılacak mesaj olmadığı için devam edilemez.',
+  )
+})
+
+test('who gets no message of their own because they share an address is counted in a sentence', () => {
+  expect(sharedNote({ shared: { sms: 0, email: 0 } })).toBe('')
+  expect(sharedNote({ shared: { sms: 4, email: 0 } })).toBe(
+    '4 kişiye SMS ayrıca gitmeyecek: numarasını ya da adresini başka bir müşteriyle paylaşıyor. Bir adrese tek mesaj gider; adresi kullananlardan biri istemiyorsa hiç gitmez.',
+  )
+  expect(sharedNote({ shared: { sms: 1200, email: 2 } })).toMatch(/^1\.200 kişiye SMS, 2 kişiye e-posta ayrıca gitmeyecek/)
+})
+
+test('what the check found stands in the way only while the server says it stops', () => {
+  const finding = (stops: boolean, hard = false) => ({ code: 'time', phrase: 'son gün', text: '', hard, accepted: !stops, stops })
+  expect(stopsNote([{ findings: [] }, { findings: [finding(false)] }])).toBe('')
+  expect(stopsNote([{ findings: [finding(true), finding(false)] }, { findings: [finding(true)] }])).toBe(
+    'Mesajlarda kabul etmen ya da düzeltmen gereken 2 şey var.',
+  )
+  expect(stopsNote([{ findings: [finding(true), finding(true, true)] }])).toBe('Mesajlarda düzeltilmesi gereken 1 şey var.')
 })

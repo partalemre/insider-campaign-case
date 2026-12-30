@@ -5,7 +5,7 @@ import { keysOf } from '../arrive'
 import type { Bond } from '../bond'
 import BriefText from '../BriefText.vue'
 import { still } from '../motion'
-import { acceptLabel, count, emptiedBy, funnelOf, waitsForYou } from '../campaign'
+import { acceptLabel, count, emptiedBy, funnelOf, unreachableReason, waitsForYou } from '../campaign'
 import { furthest, titleOf, type StepName } from '../steps'
 
 // Step 2: who. The brief, and under it one row for every phrase that decides
@@ -60,8 +60,9 @@ const canGoOn = computed(() => furthest(props.campaign) !== 'kitle')
 const again = computed(() => props.campaign.status === 'understanding' && props.campaign.rules.length + props.campaign.questions.length > 0)
 // Answers and choices can change until the texts are asked for.
 const open = computed(() => props.campaign.status === 'asking' || props.campaign.status === 'chosen')
-// A proposal of the model that has not been accepted stands in the way.
-const waitsFor = computed(() => waitsForYou(props.campaign.rules))
+// A proposal of the model that has not been accepted stands in the way; so
+// does an audience none of whom can be sent a message.
+const waitsFor = computed(() => waitsForYou(props.campaign.rules) || unreachableReason(props.campaign.audience))
 // The audience is known and somebody is in it: the texts can be asked for.
 const canAsk = computed(() => props.campaign.status === 'chosen' && (props.campaign.audience?.matching ?? 0) > 0)
 
@@ -112,6 +113,9 @@ const ruleOf = (place: object) => ('rule' in place ? (place.rule as number) : 0)
     <p v-else-if="emptied && revealed === null" class="sub" data-test="emptied">
       “{{ emptiedWords }}” sözünden sonra kimse kalmadı. Mesaj yazılacak kimse olmadığı için devam edilemez; isteği
       oradan düzeltebilirsin.
+    </p>
+    <p v-else-if="unreachableReason(campaign.audience) && revealed === null" class="sub" data-test="unreachable">
+      {{ unreachableReason(campaign.audience) }}
     </p>
     <p v-else class="sub">Her söz kalabalığı biraz daha daraltır.</p>
 
@@ -232,7 +236,9 @@ const ruleOf = (place: object) => ('rule' in place ? (place.rule as number) : 0)
   <div class="actions">
     <template v-if="canAsk">
       <button type="button" class="second" @click="emit('go', 'istek')">İsteği düzelt</button>
-      <p :role="refusal ? 'alert' : undefined" data-test="note">{{ refusal || waitsFor || 'Mesajlar sen geçince yazılır.' }}</p>
+      <p :role="refusal ? 'alert' : undefined" data-test="note">
+        {{ refusal || (unreachableReason(campaign.audience) ? 'Mesaj gidebilecek kimse yok.' : waitsFor) || 'Mesajlar sen geçince yazılır.' }}
+      </p>
       <button type="button" class="main" :disabled="busy || waitsFor !== ''" @click="ask">Mesajlara geç</button>
     </template>
     <template v-else-if="canGoOn">

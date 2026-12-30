@@ -74,6 +74,8 @@ test('the row of steps says what is done, where the marketer is and what can be 
     ['ahead', 'sürüyor'],
   ])
   expect(stepsOf(at('done'), 'gonderim').map((step) => step.state)).toEqual(['done', 'done', 'done', 'done', 'now'])
+  // A campaign on one channel says which.
+  expect(stepsOf({ ...at('ready'), texts: [{ channel: 'sms' }] }, 'onay')[2]!.note).toBe('yalnız SMS')
   expect(stepsOf(at('done'), 'istek')[4]).toMatchObject({ state: 'done', note: 'bitti', open: true })
 })
 

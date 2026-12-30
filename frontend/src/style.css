@@ -152,6 +152,32 @@ i.email{background:var(--email)}
 .phone{border:9px solid var(--ink);border-radius:34px;padding:20px 14px 26px;min-height:316px;background:var(--ground)}
 .phone .from{text-align:center;font-weight:600;font-size:14px;margin-bottom:14px}
 .bubble{font-family:"Source Serif 4",serif;background:color-mix(in srgb,var(--sms) 30%,#fff);border-radius:18px 18px 18px 5px;padding:12px 15px;font-size:17px;line-height:1.42;min-height:50px;white-space:pre-wrap}
+/* The way out that code adds to every message: part of the message, and not the writer's words. */
+.way-out{font-family:"Public Sans",system-ui,sans-serif;font-size:13px;line-height:1.4;color:var(--soft);white-space:pre-wrap;overflow-wrap:anywhere}
+.bubble .way-out{margin-top:8px;padding-top:8px;border-top:1px dashed color-mix(in srgb,var(--ink) 22%,transparent)}
+.mail .way-out{padding:0 18px 16px}
+.texts.one{grid-template-columns:minmax(0,1fr)}
+.texts.one > div{max-width:420px}
+/* What the check found in a text, and the form the marketer writes it anew in. */
+.checked{margin-top:22px;border-top:1px solid var(--line);padding-top:14px}
+.checked h2{font-size:15px;font-weight:700;display:flex;gap:10px;align-items:baseline}
+.checked h2 small{font-weight:500;color:var(--soft)}
+.findings{margin-top:8px;display:grid;gap:8px}
+.findings li{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;justify-content:space-between;border-radius:10px;padding:10px 14px;font-size:15px;background:var(--ground)}
+.findings li.stops{background:var(--ask-ground)}
+.findings li span{flex:1 1 260px}
+.findings li b{font-size:13px;font-weight:600;color:var(--soft)}
+.findings li.hard b{color:var(--ask)}
+.findings button,.rewrite button,.pen{background:#fff;border:1.5px solid var(--line);border-radius:9px;padding:8px 14px;font-size:15px;font-weight:600;color:var(--ink)}
+.findings button:hover:enabled,.rewrite button:hover:enabled,.pen:hover{border-color:var(--pine);background:var(--read)}
+.pen{margin-top:10px}
+.rewrite{margin-top:10px;display:grid;gap:8px}
+.rewrite input,.rewrite textarea{width:100%;border:1.5px solid var(--line);border-radius:10px;padding:10px 12px;font:17px/1.45 "Source Serif 4",serif;background:#fff;color:var(--ink);resize:vertical}
+.rewrite input:focus,.rewrite textarea:focus{outline:0;border-color:var(--pine);box-shadow:0 0 0 3px var(--read)}
+.rewrite div{display:flex;gap:8px}
+.rewrite .save{background:var(--pine);border-color:var(--pine);color:#fff}
+.rewrite button:disabled,.findings button:disabled{opacity:.55}
+.rewrite code{font-size:13px;background:var(--ground);border-radius:5px;padding:1px 5px}
 .mail{border:1px solid var(--line);border-radius:12px;overflow:hidden;min-height:316px}
 .mail .subject{background:color-mix(in srgb,var(--email) 34%,#fff);padding:14px 18px;font-weight:700;min-height:52px}
 .mail .letter{font-family:"Source Serif 4",serif;padding:16px 18px;font-size:17px;line-height:1.5;white-space:pre-wrap}
@@ -173,6 +199,8 @@ i.email{background:var(--email)}
 .summary dt{color:var(--soft)}
 .summary dd{font-size:17px}
 .summary dd > b{display:block;font-size:20px;font-variant-numeric:tabular-nums}
+.summary .final{white-space:pre-line}
+.summary .more{display:block;margin-top:8px;font-size:15px;color:var(--soft)}
 
 /* 5 The sending */
 .lanes{margin-top:28px;display:grid;gap:26px}

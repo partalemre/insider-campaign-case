@@ -305,6 +305,7 @@ const steps = computed(() => stepsOf(campaign.value, step.value))
           :person="pinned ? person : null"
           @go="go"
           @release="release"
+          @changed="(now) => (!campaign || now.version > campaign.version) && (campaign = now)"
         />
         <ApprovalStep
           v-else-if="step === 'onay'"

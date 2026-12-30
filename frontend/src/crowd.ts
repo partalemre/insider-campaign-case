@@ -82,7 +82,7 @@ export function sceneOf(people: Person[], verdicts: Verdict[] | null, showing: S
   const channels = (i: number): [Fill | null, Fill | null] =>
     sending
       ? [fillOf(verdicts[i]!.sms), fillOf(verdicts[i]!.email)]
-      : [people[i]!.sms ? 'full' : null, people[i]!.email ? 'full' : null]
+      : [verdicts[i]!.why_sms === '' ? 'full' : null, verdicts[i]!.why_email === '' ? 'full' : null]
   const shown = sending ? everyone.filter((i) => verdicts[i]!.failed.length === 0 || verdicts[i]!.sms || verdicts[i]!.email) : fits
   const group = (i: number) => groupOf(channels(i)[0] !== null, channels(i)[1] !== null)
   shown.sort((a, b) => group(a) - group(b) || a - b)
@@ -228,6 +228,9 @@ const genderName: Record<Person['gender'], string> = {
 }
 // A channel counts only with a consent and an address, so "none" is said so.
 export const NO_WAY = 'izni ya da adresi yok'
+// One address gets one message, and none when somebody at it said no. The strip has room for a few words; the whole reason stands beside the
+// texts of the person and on the approval.
+export const SHARES = 'Numarası ya da adresi ortak.'
 export const GETS_NOTHING = `Mesaj almayacak: ${NO_WAY}`
 
 const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık']
@@ -273,14 +276,22 @@ export function stripOf(person: Person, verdict: Verdict | null, step: StepName,
     channels: [],
     note: '',
   }
+  // Whether a message of this campaign goes to them is the server's word
+  // (why_sms, why_email); without a campaign, their own consent and address.
+  const whys = [verdict?.why_sms ?? (person.sms ? '' : 'no_consent'), verdict?.why_email ?? (person.email ? '' : 'no_consent')]
   const names = [
-    ['SMS', person.sms, verdict?.sms ?? '', 'sms'],
-    ['E-posta', person.email, verdict?.email ?? '', 'email'],
+    ['SMS', whys[0] === '', verdict?.sms ?? '', 'sms'],
+    ['E-posta', whys[1] === '', verdict?.email ?? '', 'email'],
   ] as const
 
-  // A channel counts only with a consent and an address. The lines stay
-  // short, one to a channel; why a channel is closed is said once, under them.
-  const closed = (open: boolean) => (open ? '' : `${NO_WAY[0]!.toLocaleUpperCase('tr-TR')}${NO_WAY.slice(1)}.`)
+  // A channel counts only with a consent and an address of their own. The
+  // lines stay short, one to a channel; why a channel is closed is said
+  // once, under them. A channel the campaign does not use needs no reason.
+  const closed = (_open?: boolean) => {
+    const reasons = whys.filter((why) => why !== '' && why !== 'off')
+    if (reasons.length === 0) return ''
+    return reasons.some((why) => why.startsWith('shared')) ? SHARES : `${NO_WAY[0]!.toLocaleUpperCase('tr-TR')}${NO_WAY.slice(1)}.`
+  }
 
   // Nobody has been chosen yet: their record, and what may reach them.
   if (!verdict || step === 'istek') {
@@ -322,7 +333,7 @@ export function stripOf(person: Person, verdict: Verdict | null, step: StepName,
     strip.note = 'Mesaj almayacak.'
     return strip
   }
-  strip.status = person.sms || person.email ? 'Seçildi' : 'Seçildi, mesaj alamaz'
+  strip.status = whys.includes('') ? 'Seçildi' : 'Seçildi, mesaj alamaz'
   const [will, wont] = step === 'gonderim' ? ['gitti', 'gitmedi'] : ['alacak', 'almayacak']
   strip.channels = names.map(([name, may, , swatch]) =>
     may ? { swatch, text: `${name} ${will}` } : { swatch: 'hollow', text: `${name} ${wont}` },
@@ -399,7 +410,7 @@ export function legendOf(step: StepName, campaign: Campaign | null, perDot: numb
       { swatch: 'sms', n: count(sms.sent), text: 'SMS gönderildi' },
       { swatch: 'email', n: count(email.sent), text: 'e-posta gönderildi' },
       ...(bad > 0 ? [{ swatch: 'bad', n: count(bad), text: 'gönderilmedi ya da sonucu bilinmiyor' } as Key] : []),
-      { swatch: 'hollow', n: count(neither), text: 'kişinin izni ya da adresi yok' },
+      { swatch: 'hollow', n: count(neither), text: 'kişi mesaj almadı: izin, adres ya da ortak adres' },
     ]
   }
   return [
@@ -407,6 +418,6 @@ export function legendOf(step: StepName, campaign: Campaign | null, perDot: numb
     { swatch: 'both', n: count(both), text: 'kişi ikisini de alacak' },
     { swatch: 'sms', n: count(sms_only), text: 'yalnız SMS' },
     { swatch: 'email', n: count(email_only), text: 'yalnız e-posta' },
-    { swatch: 'hollow', n: count(neither), text: 'izni ya da adresi yok, almayacak' },
+    { swatch: 'hollow', n: count(neither), text: 'mesaj almayacak: izin, adres ya da ortak adres' },
   ]
 }

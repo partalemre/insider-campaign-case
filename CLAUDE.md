@@ -73,8 +73,21 @@ Packages under `backend/internal/`:
 - `web`: the routes. `send`: the worker. `provider`, `mockllm`: the two mocks.
 
 Rules of this code:
-- The consent condition is added by code in `campaign/audience.go`, for every
-  channel. The model never decides who may be messaged.
+- Who may be messaged is decided in one place, `from` in
+  `campaign/audience.go`, for every channel: a consent, an address, no
+  refusal by anybody else at that address, one message to an address, and
+  only the channel the plan sends on. The model never decides it. The count,
+  the people behind the dots, the texts of one person and the queue read
+  its columns (`fits`, `why_sms`, `why_email`); do not ask it a second way.
+- A text is checked by one function, `campaign.Check` (`check.go`): after the
+  model wrote it, in `Load`, in `Approve` and in the worker before each
+  message. A new rule for texts goes there, with a row in `check_test.go`;
+  keep the rules few and plain, and list what they miss in the README.
+- The way out of the list (`Footer`) is added by code to the final message
+  and is never part of a stored text. A name gets into a body by `Fit` only,
+  which keeps the message within the limit.
+- Nothing dated after today counts: `events` in `conditions` bounds every
+  period.
 - No text of the model becomes SQL: rules are a closed list of kinds, values
   travel as parameters.
 - Everything the screen shows is read from the database by `campaign.Load`;
@@ -89,11 +102,12 @@ Rules of this code:
 - No phone number or e-mail address goes to the browser through the API:
   `ListPeople` names its columns one by one. (`/ledger` is the provider's own
   page and shows where each message went, on purpose.)
-- A name is put into a text by `campaign.Render` only, into the body and
-  the subject alike. The worker sends with it and the view shows with it;
-  the screen never fills in a name itself.
-- A text the model wrote that breaks a rule goes back to it once with the
-  reason (`campaign.Refused`, `check.go`). Add a rule for texts there.
+- A name is put into a text by `campaign.Render` only (through `Fit` for a
+  body). The worker sends with it and the view shows with it; the screen
+  never fills in a name itself.
+- A text or a plan of the model that code refuses goes back to it once, with
+  the reason (`Refused`, `Mismatch`). What `Build` asks of a plan about the
+  brief itself (the city, "did not buy", the cart) is in `plan.go`.
 - A message is in exactly one of six states; counts are grouped rows, never
   stored counters. "Being sent" is the lease columns, not a state.
 - An approval that would write no message is refused (`ErrNobody`): a

@@ -121,6 +121,16 @@ Kararlar ve nedenleri `DECISIONS.md` dosyasında.
 - **Mock her cümleyi anlamaz.** Tanımadığı bir söyleyişte (örneğin "Toplamda sadece 1 kere alışveriş yapmış kişilere") kitleyi bulamaz ve kime gideceğini hazır cevaplarla sorar; yazdığınız cevabı da aynı kalıplarla okur. Gerçek Claude ile `5f607f0` sürümü sahibinin hazırlık oturumunda ölçüldü: 75 istekte 17 soru, 0 hata; sahibinin yazdığı 11 cümlenin 3'ü tek soru sordu, 8'i doğrudan öneri verdi. O ölçümden sonra plana "indirim geçmesin" yasağı, metin talimatına da konu ve geri gönderme kuralları eklendi; bunlarla ölçüm yinelenmedi (karar 32).
 - **Mock yalnız bildiği günü ve konuyu anar.** Kadınlar Günü, Anneler ve Babalar Günü, Sevgililer Günü, yılbaşı, Black Friday, yeni sezon, yeni koleksiyon, mağaza açılışı, hafta sonu ve doğum günü istekte geçiyorsa iki metinde ve e-posta konusunda geçer. Başka bir konuda metinler genel kalır.
 
+- **Metin denetçisi az sayıda açık kuraldır, her cümleyi anlamaz.** Neyi yakaladığı karar 35'te. Yakalamadıkları:
+  - Listesinde olmayan bir vaat ("sürpriz", "çekiliş", "özel fiyat") ya da aciliyet sözü ("kaçırma", "hemen").
+  - Sayıyla yazılmamış süre ve tarih ("iki gün", "önümüzdeki cuma"), dolaylı izleme cümleleri ("seni bir süredir göremedik").
+  - Yanlış ama kurala uyan her şey: yanlış ürün adı, yazım hatası, kaba bir ton. Bunlar için son söz ekrandaki önizlemeyi okuyan pazarlamacıdadır.
+  - "Sen"/"siz" ayrımı zamirlere ve "-ınız" eklerine bakar; ekleri başka biçimde yazılmış bir cümleyi kaçırabilir.
+  - Tersine, masum bir cümleyi de durdurabilir ("bu hafta" gibi); o zaman tek dokunuşla kabul edilir ya da metin düzeltilir.
+- **SMS'te karakter sayılır, parça sayılmaz.** Türkçe harfli bir SMS operatörde 160'tan kısa parçalara bölünebilir; sınır yine de Case'in istediği 160 karakterdir.
+- **Ret satırındaki numara ve bağlantı uydurmadır.** "Ret için RET yaz 0000'a gönder." ve `https://magaza.example/ayril` kimseye ulaşmaz; gerçek bir sistemde operatörün kısa numarası ve mağazanın abonelikten çıkma sayfası yazılır. Cevap olarak gelen "RET" de işlenmez.
+- **Kimseye mesaj gidemeyen kitle browser'da denenmedi.** Seed'le, mock'un okuduğu hiçbir istek böyle bir kitle vermiyor; kural Go testinde, cümlesi Vitest'te.
+
 ## Bilerek basit bırakılanlar
 
 Bu dilim bütün yolu en basit haliyle baştan sona kurar. Aşağıdakiler bilerek sonraki adımlara bırakıldı:

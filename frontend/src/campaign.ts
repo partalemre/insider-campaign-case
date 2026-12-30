@@ -1,7 +1,7 @@
 // What the screens say and show, as plain functions: the components only
 // place these on the page, so a test can read every sentence without a
 // browser (decision 11).
-import type { Audience, Campaign, CampaignStatus, Channel, ChannelText, Counts, Part, Rule, Summary } from './api'
+import type { Audience, Campaign, CampaignStatus, Channel, ChannelText, Counts, MessageText, Part, Rule, Summary } from './api'
 
 // One label per status. A status without a label does not compile, and
 // api.test.ts compares the keys with the contract.
@@ -206,6 +206,34 @@ export function nobodyReason(audience: Pick<Audience, 'matching' | 'sms' | 'emai
     : `Kurallara uyan ${count(audience.matching)} kişiden hiçbirinin SMS ya da e-posta izni yok. Gönderilecek mesaj olmadığı için bu kampanya onaylanamaz.`
 }
 
+// Why no text can be written for an audience that has people in it; empty
+// when one can. Nobody of them can be sent a message on a channel the
+// campaign uses, and the server refuses to write for nobody.
+export function unreachableReason(audience: Pick<Audience, 'matching' | 'sms' | 'email'> | null): string {
+  if (!audience || audience.matching === 0 || audience.sms + audience.email > 0) return ''
+  return `Kurallara uyan ${count(audience.matching)} kişi var, ama hiçbirine mesaj gidemiyor: izinleri ya da adresleri yok, ya da adreslerini kullanan biri istemiyor. Yazılacak mesaj olmadığı için devam edilemez.`
+}
+
+// How many people get no message of their own because they share a number
+// or an address, in a sentence for the approval; empty when nobody does.
+export function sharedNote(audience: Pick<Audience, 'shared'>): string {
+  const { sms, email } = audience.shared
+  const parts = [sms > 0 ? `${count(sms)} kişiye SMS` : '', email > 0 ? `${count(email)} kişiye e-posta` : ''].filter(Boolean)
+  if (parts.length === 0) return ''
+  return `${parts.join(', ')} ayrıca gitmeyecek: numarasını ya da adresini başka bir müşteriyle paylaşıyor. Bir adrese tek mesaj gider; adresi kullananlardan biri istemiyorsa hiç gitmez.`
+}
+
+// What the check found in the texts that still stands in the way of the
+// approval, in a sentence; empty when nothing does. Whether a finding stops
+// is the server's word.
+export function stopsNote(texts: Pick<MessageText, 'findings'>[]): string {
+  const open = texts.flatMap((text) => text.findings.filter((finding) => finding.stops))
+  if (open.length === 0) return ''
+  const hard = open.filter((finding) => finding.hard).length
+  if (hard > 0) return `Mesajlarda düzeltilmesi gereken ${count(hard)} şey var.`
+  return `Mesajlarda kabul etmen ya da düzeltmen gereken ${count(open.length)} şey var.`
+}
+
 // --- Sending ---
 
 // How much of a channel has been sent, in whole per cent, for the thin bar.
@@ -229,10 +257,15 @@ export function laneNote(counts: Counts): string {
 export function blockedLine(firstName: string, channel: Channel, blocked: ChannelText['blocked']): string {
   if (blocked === '') return ''
   const what = channel === 'sms' ? 'SMS' : 'e-posta'
+  const shares = channel === 'sms' ? 'numarayı' : 'adresi'
   const why = {
     refused: 'izin vermemiş',
     no_consent: 'izin kaydı yok',
     no_address: channel === 'sms' ? 'telefon numarası kayıtlı değil' : 'e-posta adresi kayıtlı değil',
+    // One address gets one message, and none when somebody at it said no.
+    shared_refused: `aynı ${shares} kullanan biri istemiyor`,
+    shared: `aynı ${shares} kullanan başka bir müşteriye gidiyor, bir adrese tek mesaj gider`,
+    off: 'bu kampanya bu kanaldan gitmiyor',
   }[blocked]
   return `${firstName || 'Bu kişi'} ${what} almayacak: ${why}.`
 }

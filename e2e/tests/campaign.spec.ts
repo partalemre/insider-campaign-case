@@ -217,6 +217,9 @@ test('a brief goes step by step to "done", and the provider got exactly what the
   await expect(page.locator('.mail [data-test="subject"]')).toHaveText('Sepetindeki ürünler için %30 indirim')
   await page.getByLabel('Adı kayıtlı olmayan biri', { exact: true }).check()
   await expect(page.locator('[data-test="sms"]')).toHaveText(/^Merhaba, sepetindeki/)
+  // The way out is shown under both texts, as the customer gets it.
+  await expect(page.locator('[data-test="sms-footer"]')).toHaveText("Ret için RET yaz 0000'a gönder.")
+  await expect(page.locator('[data-test="email-footer"]')).toContainText('Bu mesajları almak istemiyorum')
   // The dots are coloured by what each person may be sent: the four groups
   // are written under them and add up to the audience.
   const groups = await Promise.all((await page.locator('.legend b').all()).map(numberOf))
@@ -317,6 +320,14 @@ test('a brief goes step by step to "done", and the provider got exactly what the
   expect(got('sms', '+905550000003')).toBeUndefined() // no consent record at all
   expect(got('email', 'musteri3@example.com')).toBeUndefined()
   expect(got('sms', '+905550000004')!.body).toMatch(/^Merhaba,/) // no name on record
+  // One address gets one message: no number and no address is in the ledger twice.
+  for (const channel of ['sms', 'email']) {
+    const to = entries.filter((e) => e.channel === channel).map((e) => e.to)
+    expect(new Set(to).size, `${channel}: an address got more than one message`).toBe(to.length)
+  }
+  // Every message ends with the way out that code adds.
+  expect(entries.filter((e) => e.channel === 'sms').every((e) => e.body.endsWith("\nRet için RET yaz 0000'a gönder."))).toBe(true)
+  expect(entries.filter((e) => e.channel === 'email').every((e) => e.body.includes('\n\nBu mesajları almak istemiyorum: '))).toBe(true)
 
   // Once sending has begun the brief and the messages only show what went out.
   await step('İstek').click()

@@ -59,14 +59,17 @@ Open http://localhost:8090/ and:
    lets a person go.
 5. The campaign waits here, and a reload opens this step again. "Mesajlara
    geç" starts the texts: "Mesajlar yazılıyor", the SMS growing in a phone,
-   then the e-mail in an inbox, then "Mesajları oku". The dots are in four
-   groups: 197, 102, 81 and 46. A dot chosen here shows both texts with that
+   then the e-mail in an inbox, then "Mesajları oku". Under each text
+   stands the way out that code adds ("Ret için RET yaz 0000'a gönder.").
+   The dots are in four groups: 193, 102, 85 and 46. A dot chosen here shows both texts with that
    person's name; for "Mert", the first blue dot, the SMS is faint and
    "Mert SMS almayacak: izin vermemiş." stands under it.
-6. "Son kontrole geç": 426 people, 299 SMS, 278 e-mails, 46 people who get
-   nothing. Reload the page: the same step, the same numbers.
-7. Click "577 mesajı gönder". The step ends on "Gönderim bitti" with
-   299 / 299 and 278 / 278, and the steps at the top all open again.
+6. "Son kontrole geç": 426 people, 295 SMS, 278 e-mails, 46 people who get
+   nothing, and "4 kişiye SMS ayrıca gitmeyecek": they said yes and share
+   a phone number with another customer. Reload the page: the same step,
+   the same numbers.
+7. Click "573 mesajı gönder". The step ends on "Gönderim bitti" with
+   295 / 295 and 278 / 278, and the steps at the top all open again.
 
 ## 3. The provider's own count
 
@@ -76,11 +79,11 @@ N is the number in the address of the campaign:
 curl -s "http://localhost:8090/ledger.json?tag=N"
 ```
 
-Expect `accepted` 577, `sms` 299, `email` 278, `keys` 577, `repeated_keys` 0:
+Expect `accepted` 573, `sms` 295, `email` 278, `keys` 573, `repeated_keys` 0:
 the numbers of the screen, and no key twice. http://localhost:8090/ledger is
 the same as a page.
 
-426, 299, 278 and 577 are true only on the day the database was first
+426, 295, 278 and 573 are true only on the day the database was first
 installed (the day its volume was created, by the calendar of Istanbul). The
 seed writes every event a fixed number of days before that day, and "the
 last 30 days" is counted from today, so on a later day other people match.
@@ -94,7 +97,7 @@ docker compose -p cc-dev stop worker
 ```
 
 Take a new campaign to the approval and send it: the last step stays on
-"Mesajlar gidiyor" with "0 / 299 gönderildi" and "Sırada: 299" (278 for the
+"Mesajlar gidiyor" with "0 / 295 gönderildi" and "Sırada: 295" (278 for the
 e-mail), every dot is faint, and with the first dot chosen the strip says
 "SMS: Sırada" and "E-posta: Sırada".
 

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
-import { getPersonTexts, type Campaign, type Channel, type Person, type PersonTexts } from '../api'
+import { changeText, getPersonTexts, type Campaign, type Channel, type Edit, type Person, type PersonTexts } from '../api'
 import { rateOf, sharedStart, typedOf, typedOn } from '../arrive'
-import { blockedLine } from '../campaign'
+import { blockedLine, stopsNote } from '../campaign'
 import { still } from '../motion'
 import { titleOf, type StepName } from '../steps'
 
@@ -23,7 +23,7 @@ const props = defineProps<{
   // The person whose dot is pinned; null for none.
   person: Person | null
 }>()
-const emit = defineEmits<{ go: [step: StepName]; release: [] }>()
+const emit = defineEmits<{ go: [step: StepName]; release: []; changed: [campaign: Campaign] }>()
 
 // Whose message is shown: a sample with a name, one without, or the pinned person.
 const whose = ref<'named' | 'nameless' | 'person'>('named')
@@ -55,6 +55,7 @@ function choose(sample: 'named' | 'nameless') {
 }
 
 const text = (channel: Channel) => props.campaign.texts.find((one) => one.channel === channel)
+const sms = computed(() => text('sms'))
 const email = computed(() => text('email'))
 const shown = computed(() => (whose.value === 'person' ? theirs.value : null))
 const body = (channel: Channel) => {
@@ -76,7 +77,8 @@ const blocked = (channel: Channel) =>
 // The three pieces in the order they are typed, as they have arrived, and
 // whether a piece is whole: no more of it will come.
 const pieces = computed(() => {
-  const whole = (channel: Channel) => text(channel)?.status === 'ready'
+  // A channel the campaign does not use has nothing to wait for.
+  const whole = (channel: Channel) => (text(channel)?.status ?? 'ready') === 'ready'
   return [
     { letters: Array.from(body('sms')), whole: whole('sms') },
     { letters: Array.from(subject()), whole: whole('email') || (email.value?.body ?? '') !== '' },
@@ -134,25 +136,70 @@ const caret = computed(() => {
 const waits = (channel: Channel) => text(channel)?.status === 'writing' && caret.value === 'sms' && channel !== 'sms'
 const sent = computed(() => props.campaign.sending !== null)
 const ready = computed(() => (props.campaign.status === 'ready' && typed.value === null) || sent.value)
+
+// --- What the check found, and the marketer's own hand ---
+
+// A text can be changed, and a finding accepted, while the campaign waits
+// for approval and nothing is being typed. The server checks and decides;
+// this only sends what the marketer did and shows what came back.
+const canChange = computed(() => props.campaign.status === 'ready' && typed.value === null)
+const editing = ref<Channel | null>(null)
+const draft = ref({ subject: '', body: '' })
+const saving = ref(false)
+// What the server said when it did not store a text.
+const refusal = ref('')
+function edit(channel: Channel) {
+  const one = text(channel)
+  if (!one) return
+  draft.value = { subject: one.subject, body: one.body }
+  editing.value = channel
+  refusal.value = ''
+}
+async function change(channel: Channel, what: Partial<Edit>) {
+  saving.value = true
+  refusal.value = ''
+  try {
+    emit('changed', await changeText(props.campaign.id, channel, { version: props.campaign.version, subject: '', body: '', accept: null, ...what }))
+    editing.value = null
+  } catch (reason) {
+    refusal.value = (reason as Error).message
+  }
+  saving.value = false
+}
+// The findings of a text, once it stands whole on the screen.
+const findings = (channel: Channel) => (typed.value === null ? (text(channel)?.findings ?? []) : [])
+// The way out that the server adds, shown when the text before it is whole.
+const footer = (channel: Channel) =>
+  typed.value === null || (caret.value !== 'sms' && (channel === 'sms' || caret.value === null)) ? (text(channel)?.footer.trim() ?? '') : ''
 </script>
 
 <template>
   <div class="inner">
     <h1 tabindex="-1">{{ titleOf('mesajlar', campaign, typed !== null) }}</h1>
     <p class="sub">
-      {{ sent ? 'Gönderim başladı; mesajlar artık değişmez.' : 'Müşteri bu iki mesajı böyle görecek.' }}
+      {{
+        sent
+          ? 'Gönderim başladı; mesajlar artık değişmez.'
+          : sms && email
+            ? 'Müşteri bu iki mesajı böyle görecek.'
+            : `Bu kampanya yalnız ${sms ? 'SMS' : 'e-posta'} ile gidiyor; öbür kanal hazırlanmadı.`
+      }}
     </p>
 
-    <div class="texts">
-      <div>
+    <div class="texts" :class="{ one: !sms || !email }">
+      <div v-if="sms">
         <p class="channel"><i class="sms"></i>SMS<span v-if="caret === 'sms'">yazılıyor</span></p>
         <div class="phone" :class="{ closed: blocked('sms') }">
           <p class="from">Mağazan</p>
-          <p class="bubble" data-test="sms">{{ onScreen.texts[0] }}<span v-if="caret === 'sms'" class="caret"></span></p>
+          <div class="bubble">
+            <p data-test="sms">{{ onScreen.texts[0] }}<span v-if="caret === 'sms'" class="caret"></span></p>
+            <!-- The way out: code adds it to every message, nobody writes it. -->
+            <p v-if="footer('sms')" class="way-out" data-test="sms-footer">{{ footer('sms') }}</p>
+          </div>
         </div>
         <p v-if="blocked('sms')" class="blocked" data-test="blocked-sms">{{ blocked('sms') }}</p>
       </div>
-      <div>
+      <div v-if="email">
         <p class="channel">
           <i class="email"></i>E-posta<span v-if="caret === 'subject' || caret === 'email'">yazılıyor</span
           ><span v-else-if="waits('email')">SMS'ten sonra</span>
@@ -160,10 +207,55 @@ const ready = computed(() => (props.campaign.status === 'ready' && typed.value =
         <div class="mail" :class="{ closed: blocked('email') }">
           <p class="subject" data-test="subject">{{ onScreen.texts[1] }}<span v-if="caret === 'subject'" class="caret"></span></p>
           <p class="letter" data-test="email">{{ onScreen.texts[2] }}<span v-if="caret === 'email'" class="caret"></span></p>
+          <p v-if="footer('email')" class="way-out" data-test="email-footer">{{ footer('email') }}</p>
         </div>
         <p v-if="blocked('email')" class="blocked" data-test="blocked-email">{{ blocked('email') }}</p>
       </div>
     </div>
+
+    <!-- What the check found, text by text, and the marketer's own hand. -->
+    <template v-for="one in campaign.texts" :key="one.channel">
+      <section v-if="findings(one.channel).length > 0 || (canChange && !sent)" class="checked" :data-test="`checked-${one.channel}`">
+        <h2>{{ one.channel === 'sms' ? 'SMS' : 'E-posta' }}<small v-if="one.edited">sen yazdın</small></h2>
+        <ul v-if="findings(one.channel).length > 0" class="findings">
+          <li v-for="found in findings(one.channel)" :key="found.code + found.phrase" :class="{ stops: found.stops, hard: found.hard }">
+            <span>{{ found.text }}</span>
+            <button
+              v-if="found.stops && !found.hard"
+              type="button"
+              :disabled="saving || !canChange"
+              @click="change(one.channel, { accept: { code: found.code, phrase: found.phrase } })"
+            >
+              Kabul et
+            </button>
+            <b v-else-if="found.hard">Düzeltilmeden gönderilemez</b>
+            <b v-else-if="found.accepted">Kabul ettin</b>
+            <b v-else>Sen yazdın; yalnız hatırlatma</b>
+          </li>
+        </ul>
+        <form v-if="editing === one.channel" class="rewrite" @submit.prevent="change(one.channel, draft)">
+          <input v-if="one.channel === 'email'" v-model="draft.subject" aria-label="E-postanın konusu" maxlength="200" :disabled="saving" />
+          <textarea
+            v-model="draft.body"
+            :aria-label="one.channel === 'sms' ? 'SMS metni' : 'E-postanın metni'"
+            rows="4"
+            maxlength="3000"
+            :disabled="saving"
+          ></textarea>
+          <p class="quiet-note">
+            Ad için başa <code v-pre>{{first_name}}</code> yaz; yalnız bir kez. Ret satırını sistem ekler. Bağlantı ve telefon
+            yazılamaz.
+          </p>
+          <p v-if="refusal" class="problem" role="alert" data-test="refused">{{ refusal }}</p>
+          <div>
+            <button type="submit" class="save" :disabled="saving || draft.body.trim() === ''">Kaydet</button>
+            <button type="button" :disabled="saving" @click="editing = null">Vazgeç</button>
+          </div>
+        </form>
+        <button v-else-if="canChange && !sent" type="button" class="pen" @click="edit(one.channel)">Metni düzenle</button>
+        <p v-if="refusal && editing !== one.channel && editing === null" class="problem" role="alert">{{ refusal }}</p>
+      </section>
+    </template>
 
     <fieldset class="whose">
       <legend>Kime böyle görünür?</legend>
@@ -181,7 +273,7 @@ const ready = computed(() => (props.campaign.status === 'ready' && typed.value =
 
   <div class="actions">
     <button type="button" class="second" @click="emit('go', 'kitle')">Kitleye dön</button>
-    <p>{{ ready ? '' : 'Mesajlar bitince devam edebilirsin.' }}</p>
+    <p data-test="stops">{{ ready ? (sent ? '' : stopsNote(campaign.texts)) : 'Mesajlar bitince devam edebilirsin.' }}</p>
     <button type="button" class="main" :disabled="!ready" @click="emit('go', 'onay')">
       {{ sent ? 'Onaya geç' : 'Son kontrole geç' }}
     </button>

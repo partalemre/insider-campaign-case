@@ -477,7 +477,7 @@ Tutmadıklarımız: **sağlık, hamilelik, din, siyasi görüş, etnik köken, g
 - **Seçilen:**
   - Her müşterinin bir üyelik günü var; her sepete ekleme ve siparişin bir kategorisi (elbise, üst giyim, alt giyim, dış giyim, ayakkabı, çanta, aksesuar, spor, çocuk); her siparişin TL tutarı ve indirimli alınıp alınmadığı.
   - 90 günden eski, iki yıla uzanan siparişler eklendi. Çoğu müşteri az, birkaçı çok alıyor: 5.000 kişinin 625'i hiç almamış, 2.492'si bir ile üç, 444'ü on ve üzeri sipariş vermiş; en çok alan 30 sipariş vermiş; toplam 19.343 sipariş. Kişinin iki sevdiği kategorisi ve indirimli alma eğilimi var.
-  - **Bugünkü kişiler ve son 90 günde yaptıkları aynen duruyor.** Yeni alanlar yeni alan numaralarından türetildi, eklenen her olay 90 günden eski. Örnek istek yine 1.927, 1.333 ve 426 kişi veriyor; gruplar yine 197, 102, 81 ve 46.
+  - **Bugünkü kişiler ve son 90 günde yaptıkları aynen duruyor.** Yeni alanlar yeni alan numaralarından türetildi, eklenen her olay 90 günden eski. Örnek istek yine 1.927, 1.333 ve 426 kişi veriyor; gruplar o gün 197, 102, 81 ve 46 idi (karar 36'dan sonra 193, 102, 85 ve 46: kişiler aynı, ortak numaralı dört kişi artık SMS almıyor).
   - Seed'in sürümü database'de yazıyor. Eski sürümle kurulmuş bir kopya, yeni program ilk açıldığında güncellenir: müşterilere üyelik günü yazılır, olaylar kurulum gününe göre baştan yazılır. Kampanyalar, metinler ve mesajlar yerinde kalır. Güncelleme bitene kadar `/readyz` "hazır" demez.
   - Bununla gelen kurallar: kategori, indirimli ya da indirimsiz alanlar, toplam harcama, üyelik tarihi, en çok alan ya da harcayan ilk N kişi ya da ilk %N.
   - **"İlk N" en son sorulur:** öbür kurallara uyan ve o dönemde en az bir siparişi olan kişiler arasında sıralanır; puanı eşit iki kişiden müşteri numarası küçük olan öndedir; yüzde yukarı yuvarlanır (üç kişinin %10'u bir kişidir). Bir planda yalnız bir sıralama olabilir. Sıralama da öbür koşullarla aynı sorgudan çıkar.
@@ -513,3 +513,49 @@ Tutmadıklarımız: **sağlık, hamilelik, din, siyasi görüş, etnik köken, g
   - Beklerkenki ışık mock duraklatılarak gözle bakıldı; testi yok, çünkü mock ile bekleme bir karenin altında kalabiliyor.
 - **Ne olursa değiştiririz:** Kullanıcılar bekleyişi uzun bulursa süreler `arrive.ts`'teki üç sayıdan kısalır.
 - **Koruyan:** `frontend/src/arrive.test.ts`; `e2e/tests/arrival.spec.ts` (sayfadaki her değişiklikte, 1440 ve 390'da: satırların ve harflerin sırası, süre, imleç, düğme, kutuların yerinde durması; "hareketi azalt" ile hepsinin tek seferde gelmesi).
+
+## 35. Yanlış metin kimseye gidemez: Claude önerir, son sözü kod ve pazarlamacı söyler
+
+- **Seçilen:**
+  - Bir metni tek bir fonksiyon denetler (`campaign.Check`) ve dört yerde çalışır: model metni yazınca, görünüm hazırlanırken, onayda ve worker'da her mesaj çıkmadan hemen önce. Kurallar az ve açıktır; hepsi düzenli ifade ve söz karşılaştırmasıdır, ikinci bir model yoktur.
+  - **Hiç geçmeyenler:** bağlantı (`24.co/k` gibisi de), telefon, HTML, görünmez karakter, bilinmeyen değişken, adın mesajın başı dışında bir yerde ya da iki kez geçmesi, kart bilgisi, şifre ya da kod isteyen söz, sınırı aşan metin, istekte olmayan indirim ya da vaat. İndirim yalnız plandaki ya da pazarlamacının yazdığı yüzde olabilir; koşullu söz ("%40'a varan") koşuluyla yazılır; "yarı fiyatına", "bedava", "hediye", "ücretsiz" pazarlamacının sözlerinde yoksa verilmemiş bir sözdür. İstek "indirim yok" diyorsa plan ne derse desin metinde indirim geçemez.
+  - **Pazarlamacının bilebilecekleri:** istekte ve cevaplarda olmayan tarih, süre, adet ya da aciliyet ("bugüne özel", "son gün", "stoklar tükenmeden", "3 gün", "31 Aralık"); müşteriye izlendiğini ya da neden seçildiğini söyleyen söz ("45 gündür alışveriş yapmadın", "en çok alışveriş yapan"); yanlış hitap. Söz olarak karşılaştırılır: istek "Bugün kadınlar günü" diyorsa "bugüne özel" yine bulgudur, çünkü indirimin bir gün süreceğini kimse yazmadı.
+  - Model yazdıysa: bulgusu olan metin nedeniyle birlikte bir kez geri gider. Yine çıkarsa metin ekranda bulgusuyla durur; hiç geçmeyen bir bulgu düzeltilene, öbürü pazarlamacı o metin için kabul edene kadar kampanya onaylanamaz. Pazarlamacı yazdıysa: hiç geçmeyen bulgu metni kaydettirmez, öbürü yalnız hatırlatılır, çünkü bildiği bir şeyi ekliyor olabilir.
+  - Pazarlamacı metni Mesajlar adımında kendisi yazabilir (`FLOW-2`). Kabul ve düzenleme database'dedir; metin değişince eski kabuller gider.
+  - **Çıkış yolunu kod ekler, model yazmaz:** SMS'in sonuna "Ret için RET yaz 0000'a gönder.", e-postanın sonuna "Bu mesajları almak istemiyorum" satırı. Önizlemede görünür, sınıra sayılır, saklanan metnin parçası değildir; bağlantı ve telefon yasağı ona uygulanmaz. Numara ve adres uydurmadır.
+  - **Sınır son metni sayar:** SMS 160, konu 80, e-posta gövdesi 1.500 karakter; ad için 18 karakter ayrılır ve ret satırı dahildir. Ad sığmazsa sondaki adlar atılır, ad ortasından kesilmez; tek sözcük sığmıyorsa ya da ad 40 karakterden uzunsa ad yazılmaz (`Fit`).
+  - **Hitabı kod seçer:** pazarlamacının sözlerinde "resmi" geçiyorsa "siz", yoksa "sen". Yazara söylenir ve iki metin aynı kurala bakar; "samimi" "sen"dir.
+  - Plan için de aynı düşünce (`AUD-18`): isteğin tersini seçen ya da yarısını unutan plan bir kez geri gider, sonra kampanya nedenini söyler.
+- **Elenen:**
+  - Metni ikinci bir modele denetletmek. Denetçinin de denetlenmesi gerekirdi; neyi geçirdiği test edilemezdi.
+  - Her bulguda kampanyayı "hazırlanamadı" yapmak. Pazarlamacının tek dokunuşla çözeceği bir şey için bütün isteği yeniden yazdırırdı.
+  - Tarih ve süreyi hiç geçirmemek. Pazarlamacı kampanyanın ne zaman biteceğini isteğe yazmamış ama biliyor olabilir.
+  - Ret satırını modele yazdırmak. Kanunun istediği satır bir modelin unutabileceği bir şey olamaz.
+- **Bedeli:**
+  - Kurallar söz listesidir; kaçırdıkları ve boşuna durdurabilecekleri README'de yazılı.
+  - SMS'e 18 karakter ad ve 32 karakter ret satırı ayrıldığı için yazılan metne 110 karakter kalır.
+  - Gerçek Claude ile denenmedi: metin talimatına hitap, sınırlar ve yasaklar eklendi; "on doğru istek" testindeki metinler onun üslubunda elle yazıldı, çünkü sahibinin ölçümü planları saklamış, metinleri değil.
+  - Düzenleme düz bir kutudur: `{{first_name}}` elle yazılır.
+- **Ne olursa değiştiririz:** Gerçek metinlerde boşuna durdurma sık çıkarsa o kural listeden çıkar ya da daralır; kural eklemek `check.go`'da bir satır ve `check_test.go`'da bir satırdır.
+- **Koruyan:** `campaign/check_test.go` (her kural için satır, demodaki "yarı fiyatına", sahibinin "bugüne özel"i, on doğru istek, ad kuralları), `campaign/texts_test.go` (geri gönderme, kabul, onayın durması, pazarlamacının metni), `send/send_test.go`: `TestTheWorkerChecksTheTextOnceMoreBeforeItSends`, `e2e/tests/checked.spec.ts`.
+
+## 36. Bir adrese tek mesaj; tek kanal; kimseye gidemeyen kitleye metin yazılmaz
+
+- **Seçilen:**
+  - Kime mesaj gidebileceğine tek yerde karar verilir (`from`, `campaign/audience.go`) ve sayım, noktalar, kişinin metinleri ve kuyruk aynı sütunları okur. Neden gitmediği de oradan çıkar: izin vermemiş, izin kaydı yok, adresi yok, **aynı numarayı ya da adresi kullanan biri istemiyor**, **aynı adrese başka bir müşteri için gidiyor**, kampanya bu kanaldan gitmiyor.
+  - Aynı telefon ya da e-posta iki kişide varsa: biri "hayır" demişse o adrese hiç gitmez (o kişi kitlede olmasa da); ikisi de "evet" demişse tek mesaj, müşteri numarası küçük olana gider.
+  - **Örnek istekte SMS 299'dan 295'e indi.** Seed'de her 60 kişiden biri telefonunu bir önceki müşteriyle paylaşır. 426 kişilik kitlede "evet" demiş dört kişi böyle: numaralarını kullanan öbür kişi ya SMS istemiyor ya da aynı mesajı zaten alıyor. E-posta 278 kaldı (seed'de ortak e-posta yok); gruplar 193, 102, 85 ve 46 oldu, toplam mesaj 577'den 573'e indi. Onay adımı bunu yazar: "4 kişiye SMS ayrıca gitmeyecek".
+  - "Sadece SMS" ve "sadece e-posta" bir kuraldır: öbür kanalın metni yazılmaz, sayılmaz, kuyruğa girmez. Modelin kendiliğinden seçtiği kanal kural olmaz.
+  - Kurallara uyan var ama hiçbirine mesaj gidemiyorsa metin yazılmaz; Kitle adımı nedenini söyler, sunucu da reddeder.
+  - Bugünden sonraya tarihli bir kayıt hiçbir dönemde sayılmaz (`AUD-19`).
+- **"Alışveriş yapmayan" iki türlü okunabilir.** Örnek istek "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan" diyor. Seçilen okuma: aynı 30 günde hiç sipariş vermemiş olan, çünkü süre cümlede bir kez geçiyor ve ikisine de bağlanıyor. Öbür okuma: son sepetinden sonra sipariş vermemiş olan; 25 gün önce alışveriş yapıp 3 gün önce sepetine yeni ürün ekleyen biri ilk okumada kitlenin dışında, ikincisinde içindedir. İkincisi "terk edilmiş sepet"e daha yakın, ama isteğin sözü değil; kural olarak eklenirse ayrı bir kural türü olur ve pazarlamacıya seçenek diye sunulur.
+- **Elenen:**
+  - Ortak adreste rastgele birine göndermek. Aynı kampanya iki kez sayılınca başka kişi çıkabilirdi; onaydaki sayı ile kuyruk ayrışırdı.
+  - Kuyruğa adres için tekil index koymak. Eski kurulumlarda iki sahibin mesajı aynı kampanyada duruyor olabilir; migration orada düşerdi. Kural sorguda.
+  - Tek kanalı ekranda bir düğme yapmak. İstekte yazan bir şeyin ikinci bir yeri olurdu.
+- **Bedeli:**
+  - Worker gönderim anında izni yeniden sormuyor: onaydan sonra gelen bir "hayır" bu kampanyada sayılmaz.
+  - Aynı adresi paylaşan iki kişiden hangisinin mesajı aldığı numaraya bağlı; adı farklıysa mesaj birinin adıyla gider.
+  - Her sayım bütün müşteriler için izin ve ortak adres sorgusunu da çalıştırıyor. 5.000 kişide ölçülen: görünüm 21–25 ms, bir kampanyanın kişileri 31–35 ms (önce 14–21 ms; neden alanlarıyla 300 KB'den 480 KB'ye çıktı), bir kişinin metinleri 21–32 ms.
+- **Ne olursa değiştiririz:** Gönderim saatlere yayılırsa (hız sınırı, zamanlama) izin ve ortak adres worker'da da sorulur.
+- **Koruyan:** `campaign/reach_test.go` (sekiz komşu: ortak telefon, ortak e-posta, kitle dışındaki ret; tek kanal; ulaşılamayan kitle; ileri tarihli sipariş), `campaign/campaign_test.go` (5.000 kişide, kuralın düz bir ikinci yazımıyla kişi kişi), `e2e/tests/campaign.spec.ts` (provider'ın defterinde hiçbir adres iki kez yok).

@@ -60,16 +60,24 @@ const watch = (page: Page) =>
 const samplesOf = (page: Page): Promise<Sample[]> => page.evaluate(() => (window as unknown as { samples: Sample[] }).samples)
 
 // The letters of a text as they came: every text on the way is the start of
-// the text that stood there in the end, and the text grew at most `most`
-// letters between two looks. Returns how many different lengths were seen.
-function grewBy(texts: string[], most: number, what: string) {
-  const whole = texts.at(-1)!
-  const lengths = [...new Set(texts.map((text) => text.length))]
-  for (const text of texts) expect(whole.startsWith(text), `${what}: "${text}" is not the start of "${whole}"`).toBe(true)
-  lengths.forEach((length, i) => {
-    const step = length - (lengths[i - 1] ?? 0)
-    expect(step, `${what} grew by ${step} letters at once, through ${lengths.join(', ')}`).toBeLessThanOrEqual(most)
-  })
+// the text that stood there in the end, and the text never grew by a block:
+// at most `most` letters between two looks, or, when the browser was held
+// up and the two looks are far apart, what typing fills that time with (the
+// screen types 45 letters a second, and faster while it catches up). Returns
+// how many different lengths were seen.
+function grewBy(looks: { at: number; text: string }[], most: number, what: string) {
+  const whole = looks.at(-1)!.text
+  const lengths: number[] = []
+  let before = { at: looks[0]!.at, length: 0 }
+  for (const { at, text } of looks) {
+    expect(whole.startsWith(text), `${what}: "${text}" is not the start of "${whole}"`).toBe(true)
+    if (text.length === before.length) continue
+    const step = text.length - before.length
+    const allowed = Math.max(most, 2 + Math.ceil((at - before.at) * 0.12))
+    expect(step, `${what} grew by ${step} letters in ${Math.round(at - before.at)} ms, after ${lengths.join(', ')}`).toBeLessThanOrEqual(allowed)
+    lengths.push(text.length)
+    before = { at, length: text.length }
+  }
   return lengths.length
 }
 
@@ -85,26 +93,42 @@ for (const [name, viewport] of [
     await page.getByRole('button', { name: 'Hazırla' }).click()
     const stage = page.locator('[data-step]')
     const question = page.locator('[data-test="question"]')
+    // On the phone the marketer does not wait: a touch while the plan is
+    // being read ends the reading at once, and everything is there.
+    if (viewport === PHONE) {
+      await expect(stage).toHaveAttribute('data-reading', /\d/, { timeout: 20_000 })
+      const touched = Date.now()
+      await page.getByRole('heading', { name: 'İsteğin okunuyor' }).click()
+      await expect(question).toBeVisible()
+      await expect(page.locator('.funnel li')).toHaveCount(2)
+      expect(Date.now() - touched, 'a touch did not end the reading at once').toBeLessThan(1000)
+    }
     await expect(question).toBeVisible({ timeout: 20_000 })
     await expect(stage).not.toHaveAttribute('data-reading')
 
     // --- The plan ---
     const plan = (await samplesOf(page)).filter((sample) => sample.heading !== '' && sample.sms === '')
     const during = plan.filter((sample) => sample.reading !== null)
-    // The rows came one after the other: none, one, two. A row whose turn
-    // had not come was not on the screen, faint or otherwise.
-    expect([...new Set(during.map((sample) => sample.rows))]).toEqual([0, 1, 2])
-    for (const sample of during) {
-      // A phrase of the brief is filled in with its row, not before.
-      expect(sample.marked, `with ${sample.rows} rows, ${sample.marked} phrases were marked`).toBe(sample.rows)
-      // The question comes last: not while the rows are still coming.
-      expect(sample.question, `the question was there with ${sample.rows} rows, while the plan was being read`).toBe(false)
+    if (viewport === WIDE) {
+      // The rows came one after the other: none, one, two. A row whose turn
+      // had not come was not on the screen, faint or otherwise.
+      expect([...new Set(during.map((sample) => sample.rows))]).toEqual([0, 1, 2])
+      for (const sample of during) {
+        // A phrase of the brief is filled in with its row, not before.
+        expect(sample.marked, `with ${sample.rows} rows, ${sample.marked} phrases were marked`).toBe(sample.rows)
+        // The question comes last: not while the rows are still coming.
+        expect(sample.question, `the question was there with ${sample.rows} rows, while the plan was being read`).toBe(false)
+      }
+      // From the first look at the plan to the last thing that moves: three
+      // seconds at most. That the schedule keeps to it for any number of rows
+      // is shown in arrive.test.ts; here a browser that is held up by the
+      // machine gets a tenth more.
+      const began = during[0]!.at
+      const ended = plan.find((sample) => sample.at > began && sample.reading === null)!.at
+      expect(ended - began + 600, `reading the plan took ${Math.round(ended - began)} ms and the last movement 600 more`).toBeLessThanOrEqual(3300)
+      expect(ended - began).toBeGreaterThan(600)
     }
-    // From the first look at the plan to the last thing that moves: three seconds at most.
-    const began = during[0]!.at
-    const ended = plan.find((sample) => sample.at > began && sample.reading === null)!.at
-    expect(ended - began + 600, `reading the plan took ${Math.round(ended - began)} ms and the last movement 600 more`).toBeLessThanOrEqual(3000)
-    expect(ended - began).toBeGreaterThan(600)
+    const ended = (await samplesOf(page)).findLast((sample) => sample.reading !== null)!.at
 
     // A tap on a ready answer: only what changed moves. The two rows that
     // stay are the same elements as before, and no row is read again.
@@ -121,9 +145,10 @@ for (const [name, viewport] of [
     const typing = (await samplesOf(page)).filter((sample) => sample.heading.startsWith('Mesajlar'))
     const last = typing.at(-1)!
     // A letter or two at a look, never a block: and so in many steps.
-    expect(grewBy(typing.map((sample) => sample.sms), 4, 'the SMS')).toBeGreaterThan(last.sms.length / 3)
-    expect(grewBy(typing.map((sample) => sample.subject), 4, 'the subject')).toBeGreaterThan(last.subject.length / 3)
-    expect(grewBy(typing.map((sample) => sample.email), 4, 'the e-mail')).toBeGreaterThan(last.email.length / 3)
+    const looks = (piece: 'sms' | 'subject' | 'email') => typing.map((sample) => ({ at: sample.at, text: sample[piece] }))
+    expect(grewBy(looks('sms'), 4, 'the SMS')).toBeGreaterThan(last.sms.length / 4)
+    expect(grewBy(looks('subject'), 4, 'the subject')).toBeGreaterThan(last.subject.length / 4)
+    expect(grewBy(looks('email'), 4, 'the e-mail')).toBeGreaterThan(last.email.length / 4)
     expect(last.sms).toMatch(/^Merhaba Ece, .*%10 indirim/)
     for (const sample of typing) {
       // In order: the SMS, then the subject, then the body; the caret is

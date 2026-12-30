@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { approveCampaign, type Campaign } from '../api'
-import { count, nobodyReason } from '../campaign'
+import { count, nobodyReason, sharedNote, stopsNote } from '../campaign'
 import { GETS_NOTHING } from '../crowd'
 import { titleOf, type StepName } from '../steps'
 
@@ -14,8 +14,9 @@ const audience = computed(() => props.campaign.audience!)
 const rules = computed(() => props.campaign.rules.filter((rule) => rule.scope === 'audience'))
 const sms = computed(() => props.campaign.texts.find((text) => text.channel === 'sms'))
 const email = computed(() => props.campaign.texts.find((text) => text.channel === 'email'))
-// Why this campaign cannot be approved; empty when it can.
-const nobody = computed(() => nobodyReason(audience.value))
+// Why this campaign cannot be approved; empty when it can: nobody to send
+// to, or something in a text that the check found and nobody has settled.
+const nobody = computed(() => nobodyReason(audience.value) || stopsNote(props.campaign.texts))
 const sent = computed(() => props.campaign.sending !== null)
 
 const approving = ref(false)
@@ -60,23 +61,26 @@ async function approve() {
       </div>
       <div>
         <dt>SMS</dt>
-        <dd>
+        <dd v-if="sms">
           <b><span data-test="recipients-sms">{{ count(audience.sms) }}</span> kişiye</b>
-          <span class="serif">{{ sms?.body_named }}</span>
+          <span class="serif final">{{ sms.body_named }}{{ sms.footer }}</span>
         </dd>
+        <dd v-else data-test="no-sms">Bu kampanyada SMS yok.</dd>
       </div>
       <div>
         <dt>E-posta</dt>
-        <dd>
+        <dd v-if="email">
           <b><span data-test="recipients-email">{{ count(audience.email) }}</span> kişiye</b>
-          <span class="serif">{{ email?.subject }}</span>
+          <span class="serif">{{ email.subject_named }}</span>
         </dd>
+        <dd v-else data-test="no-email">Bu kampanyada e-posta yok.</dd>
       </div>
       <div>
         <dt>Gitmeyecek</dt>
         <dd>
           <b><span data-test="recipients-none">{{ count(audience.groups.neither) }}</span> kişi</b>
           <span>{{ GETS_NOTHING }}.</span>
+          <span v-if="sharedNote(audience)" class="more" data-test="shared">{{ sharedNote(audience) }}</span>
         </dd>
       </div>
     </dl>

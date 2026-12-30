@@ -36,7 +36,7 @@ export function placeInHash(hash: string): Address | null {
   return { campaign: Number(found[1]), step }
 }
 
-type Where = Pick<Campaign, 'status' | 'audience'>
+type Where = Pick<Campaign, 'status' | 'audience'> & { texts?: Pick<Campaign['texts'][number], 'channel'>[] }
 
 // The last step a campaign can be opened on. Nobody goes past "Kitle" while
 // the audience is unknown or empty: there is nobody to write to.
@@ -71,7 +71,8 @@ export function stepsOf(campaign: Where | null, current: StepName): StepView[] {
   const came: Record<StepName, string> = {
     istek: 'yazıldı',
     kitle: campaign?.audience ? `${count(campaign.audience.matching)} kişi` : '',
-    mesajlar: 'SMS ve e-posta',
+    // A campaign on one channel has one text.
+    mesajlar: campaign?.texts?.length === 1 ? (campaign.texts[0]!.channel === 'sms' ? 'yalnız SMS' : 'yalnız e-posta') : 'SMS ve e-posta',
     onay: sent ? 'verildi' : '',
     gonderim: campaign?.status === 'done' ? 'bitti' : 'sürüyor',
   }
