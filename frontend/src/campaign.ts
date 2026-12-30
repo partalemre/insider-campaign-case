@@ -1,7 +1,7 @@
 // What the screens say and show, as plain functions: the components only
 // place these on the page, so a test can read every sentence without a
 // browser (decision 11).
-import type { Campaign, CampaignStatus, Channel, Counts, MessageText, Part, Progress, Rule } from './api'
+import type { Audience, Campaign, CampaignStatus, Channel, Counts, MessageText, Part, Progress, Rule } from './api'
 
 // One label per status. A status without a label does not compile, and
 // api.test.ts compares the keys with the contract.
@@ -137,6 +137,15 @@ export function lights(parts: Part[], at: Place | null, place: Place): boolean {
 // always at least one such rule: without one the server asks who.
 export const matchingTail = (audienceRules: number) =>
   audienceRules === 1 ? 'bu kurala uyuyor.' : `bu ${audienceRules} kurala birden uyuyor.`
+
+// Why the campaign cannot be approved; empty when it can. A campaign that
+// would reach nobody has nothing to send, and the server refuses it too.
+export function nobodyReason(audience: Audience): string {
+  if (audience.sms + audience.email > 0) return ''
+  return audience.matching === 0
+    ? 'Kurallara uyan kimse yok. Gönderilecek mesaj olmadığı için bu kampanya onaylanamaz.'
+    : `Kurallara uyan ${count(audience.matching)} kişiden hiçbirinin SMS ya da e-posta izni yok. Gönderilecek mesaj olmadığı için bu kampanya onaylanamaz.`
+}
 
 // The line under each heading on the right. It promises nothing the screen
 // cannot do: there is no editing and no answering in this step. Empty when

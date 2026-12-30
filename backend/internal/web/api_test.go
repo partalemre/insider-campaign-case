@@ -172,6 +172,16 @@ func TestApprovingThroughTheAPI(t *testing.T) {
 	if again := post(handler, "/api/campaigns/1/approve", `{"version":1,"sms":7,"email":8}`, nil); again.Code != http.StatusOK {
 		t.Errorf("the same approval again: %d %s, want 200", again.Code, again.Body)
 	}
+
+	// A campaign for a city where nobody lives would send nothing: refused.
+	if _, err := pool.Exec(ctx, `INSERT INTO campaigns (brief, status, plan) VALUES ('Hakkari', 'ready',
+		'{"parts":[],"questions":[],"rules":[{"kind":"city","city":"Hakkari"}]}')`); err != nil {
+		t.Fatal(err)
+	}
+	empty := post(handler, "/api/campaigns/2/approve", `{"version":1,"sms":0,"email":0}`, nil)
+	if after, _ := campaign.Load(ctx, pool, 2, time.Now()); empty.Code != http.StatusUnprocessableEntity || after.Status != campaign.Ready {
+		t.Errorf("a campaign for nobody: %d %s, status %q; want 422 and still ready", empty.Code, empty.Body, after.Status)
+	}
 	if missing := post(handler, "/api/campaigns/99/approve", `{"version":1,"sms":0,"email":0}`, nil); missing.Code != http.StatusNotFound {
 		t.Errorf("a campaign that does not exist: %d, want 404", missing.Code)
 	}

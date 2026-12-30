@@ -441,6 +441,32 @@ func TestApprovingWritesNothingWhenWhatWasSeenIsNoLongerTrue(t *testing.T) {
 	}
 }
 
+// Without this a campaign for nobody was approved and became "done" at once.
+func TestACampaignThatReachesNobodyIsNotApproved(t *testing.T) {
+	ctx := context.Background()
+	pool, id := ready(t)
+	// The rules still match the same people, but none of them may be messaged.
+	if _, err := pool.Exec(ctx, "UPDATE consents SET status = 'refused'"); err != nil {
+		t.Fatal(err)
+	}
+	view, _ := campaign.Load(ctx, pool, id, noon)
+	if view.Audience == nil || view.Audience.Matching == 0 || view.Audience.SMS != 0 || view.Audience.Email != 0 {
+		t.Fatalf("audience %+v, want people who match and nobody to message", view.Audience)
+	}
+	for name, seen := range map[string]campaign.Approval{
+		"the zeros on the screen": {Version: 1},
+		"the numbers from before": seen,
+	} {
+		if err := campaign.Approve(ctx, pool, id, seen, noon); !errors.Is(err, campaign.ErrNobody) {
+			t.Errorf("%s: err %v, want ErrNobody", name, err)
+		}
+	}
+	view, _ = campaign.Load(ctx, pool, id, noon)
+	if n := messages(t, pool, "true"); n != 0 || view.Status != campaign.Ready {
+		t.Errorf("%d messages written and status %q; want none and still ready", n, view.Status)
+	}
+}
+
 func TestTheSameApprovalManyTimesWritesTheMessagesOnce(t *testing.T) {
 	ctx := context.Background()
 	pool, id := ready(t)

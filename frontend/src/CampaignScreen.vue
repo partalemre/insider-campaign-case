@@ -8,6 +8,7 @@ import {
   channelName,
   count,
   matchingTail,
+  nobodyReason,
   rowsOf,
   SENDING_STATES,
   sendingStateLabel,
@@ -52,6 +53,9 @@ const audienceRules = computed(() => campaign.value?.rules.filter((rule) => rule
 // once sending has begun the status table comes first and shares the first
 // column with "who". Before the campaign has arrived, or when it cannot be
 // opened, the same two panes are there, so the page does not jump.
+
+// Why this campaign cannot be approved; empty when it can.
+const nobody = computed(() => (campaign.value?.audience ? nobodyReason(campaign.value.audience) : ''))
 
 const approving = ref(false)
 // What the server said when it refused the approval.
@@ -119,8 +123,14 @@ async function approve(seen: Campaign) {
               {{ count(campaign.audience.sms) }} kişiye SMS, {{ count(campaign.audience.email) }} kişiye
               <span class="nb">e-posta</span> gidecek.
             </p>
-            <p>Onaylayınca gönderim başlar ve geri alınamaz.</p>
-            <button type="button" class="go" :disabled="approving || !campaign.audience" @click="approve(campaign)">
+            <p v-if="nobody" data-test="nobody">{{ nobody }}</p>
+            <p v-else>Onaylayınca gönderim başlar ve geri alınamaz.</p>
+            <button
+              type="button"
+              class="go"
+              :disabled="approving || !campaign.audience || nobody !== ''"
+              @click="approve(campaign)"
+            >
               Onayla ve gönder
             </button>
             <p v-if="refusal" class="warn" role="alert">{{ refusal }}</p>

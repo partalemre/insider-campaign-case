@@ -11,6 +11,7 @@ import {
   lights,
   markOf,
   matchingTail,
+  nobodyReason,
   rowsOf,
   SENDING_STATES,
   sendingStateLabel,
@@ -211,6 +212,17 @@ test('the warning names only what failed or is unknown, and is empty otherwise',
     '1.200 e-posta gönderilemedi, 1 e-postanın sonucu bilinmiyor.',
   )
   expect(sendingWarning(contract.campaign.sending)).toBe("1 SMS gönderilemedi, 1 SMS'in sonucu bilinmiyor.")
+})
+
+test('a campaign that would reach nobody says why it cannot be approved', () => {
+  expect(nobodyReason({ matching: 426, sms: 299, email: 278 })).toBe('')
+  expect(nobodyReason({ matching: 3, sms: 0, email: 1 })).toBe('')
+  expect(nobodyReason({ matching: 0, sms: 0, email: 0 })).toBe(
+    'Kurallara uyan kimse yok. Gönderilecek mesaj olmadığı için bu kampanya onaylanamaz.',
+  )
+  expect(nobodyReason({ matching: 1200, sms: 0, email: 0 })).toBe(
+    'Kurallara uyan 1.200 kişiden hiçbirinin SMS ya da e-posta izni yok. Gönderilecek mesaj olmadığı için bu kampanya onaylanamaz.',
+  )
 })
 
 test('the bar is full only when everything was sent', () => {

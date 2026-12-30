@@ -83,3 +83,27 @@ test('words that are not understood are shown and asked about, and nothing can b
   await expect(page.getByRole('button', { name: 'Onayla ve gönder' })).toHaveCount(0)
   await expect(page.locator('[data-test="recipients-sms"]')).toHaveCount(0)
 })
+
+// In the seed nobody in Eskişehir did this in the last day, on any day.
+test('a campaign that would reach nobody cannot be approved, on the screen or past it', async ({ page, request }) => {
+  await page.goto('/')
+  await page
+    .getByLabel('İsteğin')
+    .fill("Son 1 günde sepetine ürün ekleyip alışveriş yapmayan Eskişehir'deki kullanıcılara %30 indirim hatırlatması gönder.")
+  await page.getByRole('button', { name: 'Kitleyi ve mesajları hazırla' }).click()
+
+  const campaign = page.locator('[data-status]')
+  await expect(campaign).toHaveAttribute('data-status', 'ready', { timeout: 20_000 })
+  expect(await numberIn(page, 'recipients-sms')).toBe(0)
+  expect(await numberIn(page, 'recipients-email')).toBe(0)
+  await expect(page.locator('[data-test="nobody"]')).toContainText('onaylanamaz')
+  await expect(page.getByRole('button', { name: 'Onayla ve gönder' })).toBeDisabled()
+
+  // The same approval sent without the button: the server refuses it, and
+  // the campaign is not "done" with nothing sent.
+  const id = Number(page.url().split('/').pop())
+  const refused = await request.post(`/api/campaigns/${id}/approve`, { data: { version: 1, sms: 0, email: 0 } })
+  expect(refused.status()).toBe(422)
+  await page.reload()
+  await expect(campaign).toHaveAttribute('data-status', 'ready')
+})

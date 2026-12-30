@@ -16,6 +16,9 @@ var (
 	// ErrChanged means that what the marketer approved is no longer what
 	// would be sent.
 	ErrChanged = errors.New("the campaign changed since it was seen")
+	// ErrNobody means that nobody would get a message, so there is nothing
+	// to approve.
+	ErrNobody = errors.New("the campaign has no recipient")
 )
 
 // Create stores a brief. Preparing it starts by itself: PrepareLoop finds it.
@@ -137,8 +140,10 @@ func progressOf(ctx context.Context, pool *pgxpool.Pool, id int64) (Progress, er
 //
 // seen is what the marketer was looking at. If the campaign has another
 // version by now, or the number of recipients on a channel is not what they
-// saw, nothing is written and ErrChanged comes back. The same approval
-// arriving a second time changes nothing and is not an error.
+// saw, nothing is written and ErrChanged comes back. A campaign that would
+// reach nobody is not approved either: with no message to send it would be
+// "done" at once, having done nothing. The same approval arriving a second
+// time changes nothing and is not an error.
 func Approve(ctx context.Context, pool *pgxpool.Pool, id int64, seen Approval, now time.Time) error {
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE campaigns SET status = 'sending', approved_at = $3, approved_version = version
@@ -162,6 +167,9 @@ func Approve(ctx context.Context, pool *pgxpool.Pool, id int64, seen Approval, n
 		sms, email, err := Enqueue(ctx, tx, id, now)
 		if err != nil {
 			return err
+		}
+		if sms+email == 0 {
+			return ErrNobody // rolls the approval back too
 		}
 		if sms != seen.SMS || email != seen.Email {
 			return ErrChanged // rolls the approval back too

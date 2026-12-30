@@ -182,6 +182,8 @@ func (app App) approve(w http.ResponseWriter, r *http.Request) {
 	switch err := campaign.Approve(r.Context(), app.DB, id, seen, app.Now()); {
 	case errors.Is(err, campaign.ErrNotFound):
 		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+	case errors.Is(err, campaign.ErrNobody):
+		fail(w, http.StatusUnprocessableEntity, "Bu kampanyanın alıcısı yok: kurallara uyan ve izni olan kimse bulunmadı. Hiçbir şey gönderilmedi.")
 	case errors.Is(err, campaign.ErrChanged):
 		fail(w, http.StatusConflict, "Onayladığın sayılar artık geçerli değil. Hiçbir şey gönderilmedi; yeni sayılara bakıp yeniden onayla.")
 	case err != nil:
