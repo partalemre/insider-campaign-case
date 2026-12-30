@@ -92,11 +92,18 @@ export const ASKED = 'Tahmin edilmedi, soruldu.'
 // about no phrase ("the brief does not say who") has no row; the dark block
 // asks it.
 export function rowsOf(plan: Plan, scope: Rule['scope']): Row[] {
-  const words = (tied: (part: Part) => boolean) =>
-    plan.parts
-      .filter(tied)
-      .map((part) => part.text)
-      .join(' … ')
+  // The pieces of one rule, with "…" where the brief has other words between
+  // them. Two neighbours are one phrase, cut because another rule shares
+  // some of its words; they are joined as they stand in the brief.
+  const words = (tied: (part: Part) => boolean) => {
+    let said = ''
+    plan.parts.forEach((part, i) => {
+      if (!tied(part)) return
+      const before = plan.parts[i - 1]
+      said += (said && !(before && tied(before)) ? ' … ' : '') + part.text
+    })
+    return said
+  }
   const rows: Row[] = []
   plan.rules.forEach((rule, i) => {
     if (rule.scope !== scope) return

@@ -108,6 +108,18 @@ test('a row shows every part of the brief tied to its rule', () => {
   ])
 })
 
+test('a phrase that shares words with another is whole again in its row', () => {
+  const shared: Plan = {
+    parts: [part('özel bir ', [1]), part('indirim', [1, 2]), part(' bir şey', [2]), part(' '), part('yapalım', [2])],
+    rules: [
+      { scope: 'message', reading: 'konu' },
+      { scope: 'message', reading: 'ton' },
+    ],
+    questions: [],
+  }
+  expect(rowsOf(shared, 'message').map((row) => row.words)).toEqual(['özel bir indirim', 'indirim bir şey … yapalım'])
+})
+
 test('an asked phrase has a row under "who" that claims no rule', () => {
   expect(rowsOf(asked, 'audience')).toEqual([
     { place: { question: 1 }, num: '?', kind: 'ask', words: 'Eski müşterilerimize', reading: ASKED },
