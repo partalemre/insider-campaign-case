@@ -107,3 +107,8 @@ test('a campaign that would reach nobody cannot be approved, on the screen or pa
   await page.reload()
   await expect(campaign).toHaveAttribute('data-status', 'ready')
 })
+
+test('the built page has its icon, and its folders are not listed', async ({ request }) => {
+  expect((await request.get('/favicon.ico')).status()).toBe(200)
+  expect((await request.get('/assets/')).status()).toBe(404)
+})

@@ -3,5 +3,8 @@
 # endings does not run there, and `make test` would fail.
 * text=auto eol=lf
 
+# The page's icon is not text, whatever its bytes look like.
+*.ico binary
+
 # The session records are delivered byte for byte. No conversion at all.
 ai-sessions/** -text
