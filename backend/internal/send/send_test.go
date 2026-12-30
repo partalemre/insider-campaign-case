@@ -2,12 +2,9 @@ package send_test
 
 import (
 	"context"
-	"encoding/json"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -17,211 +14,480 @@ import (
 	"campaign/internal/db"
 	"campaign/internal/db/dbtest"
 	"campaign/internal/llm"
+	"campaign/internal/provider"
 	"campaign/internal/send"
 )
 
-// provider is a stand-in for the sending service. It records every request
-// it gets, by idempotency key, and answers as told.
-type provider struct {
-	*httptest.Server
-	mu       sync.Mutex
-	accepted map[string]int    // key -> how many times it arrived
-	bodies   map[string]string // recipient -> the text it got
-	subjects map[string]string // recipient -> the subject it got
-	answer   func(w http.ResponseWriter, to string)
-}
+// The two witnesses the tests pick out: Ece, and the one with no name on record.
+const ece, nameless = "+905550000001", "+905550000004"
 
-func startProvider(t *testing.T) *provider {
+// key is the id of the SMS to a phone, which is its idempotency key.
+func key(t *testing.T, pool *pgxpool.Pool, phone string) string {
 	t.Helper()
-	p := &provider{accepted: map[string]int{}, bodies: map[string]string{}, subjects: map[string]string{}}
-	p.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var message struct{ Channel, To, Subject, Body, Tag string }
-		json.NewDecoder(r.Body).Decode(&message)
-		p.mu.Lock()
-		p.accepted[r.Header.Get("Idempotency-Key")]++
-		p.bodies[message.Channel+" "+message.To] = message.Body
-		p.subjects[message.Channel+" "+message.To] = message.Subject
-		answer := p.answer
-		p.mu.Unlock()
-		if answer != nil {
-			answer(w, message.To)
-			return
-		}
-		w.WriteHeader(http.StatusAccepted)
-	}))
-	t.Cleanup(p.Close)
-	return p
+	return one[string](t, pool, "SELECT id::text FROM messages WHERE channel = 'sms' AND address = $1", phone)
 }
 
-// keys and body say what arrived so far. They take the lock: the handler of
-// a request whose client gave up waiting has no order with the test otherwise.
-func (p *provider) keys() map[string]int {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return maps.Clone(p.accepted)
-}
-
-func (p *provider) body(to string) string {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.bodies[to]
-}
-
-// sending is a campaign over the ten witnesses with its 15 messages queued:
-// nine of them live in İstanbul, 6 get the SMS and 8 the e-mail. (A seventh
-// said yes to the SMS and shares a phone with a witness who said no.)
-func sending(t *testing.T) *pgxpool.Pool {
+// eachTryIsOneRequest fails the test unless every message came to the
+// provider exactly as often as the database counted a try for it. A request
+// that somebody repeated without counting it shows here.
+func eachTryIsOneRequest(t *testing.T, pool *pgxpool.Pool, p *witness) {
 	t.Helper()
-	ctx := context.Background()
-	pool := dbtest.New(t)
-	now := time.Now()
-	if err := db.SeedPeople(ctx, pool, now, db.People()[:10]); err != nil {
-		t.Fatal(err)
-	}
-	for _, statement := range []string{
-		`INSERT INTO campaigns (brief, status, plan) VALUES ('İstanbul', 'ready', '{"parts":[],"questions":[],"rules":[{"kind":"city","city":"İstanbul"}]}')`,
-		`INSERT INTO texts (campaign_id, channel, subject, body, status) VALUES
-			(1, 'sms', '', 'Merhaba {{first_name}}, sepetin seni bekliyor.', 'ready'), (1, 'email', 'Konu', 'Merhaba {{first_name}},', 'ready')`,
-	} {
-		if _, err := pool.Exec(ctx, statement); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := campaign.Approve(ctx, pool, 1, campaign.Approval{Version: 1, SMS: 6, Email: 8}, now); err != nil {
-		t.Fatal(err)
-	}
-	return pool
-}
-
-func progress(t *testing.T, pool *pgxpool.Pool) (string, campaign.Progress) {
-	t.Helper()
-	view, err := campaign.Load(context.Background(), pool, 1, time.Now())
+	rows, err := pool.Query(context.Background(), "SELECT id::text, attempts FROM messages")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return view.Status, *view.Sending
-}
-
-// drain lets a worker work until the queue is empty.
-func drain(t *testing.T, w *send.Worker) {
-	t.Helper()
-	for {
-		taken, err := w.Once(context.Background())
-		if err != nil {
+	defer rows.Close()
+	requests := p.Requests()
+	for rows.Next() {
+		var id string
+		var attempts int
+		if err := rows.Scan(&id, &attempts); err != nil {
 			t.Fatal(err)
 		}
-		if taken == 0 {
-			return
+		if requests[id] != attempts {
+			t.Errorf("the message %s was tried %d times and came to the provider %d times", id, attempts, requests[id])
 		}
 	}
 }
 
 func TestEveryQueuedMessageIsSentOnceAndTheCampaignIsDone(t *testing.T) {
 	pool, p := sending(t), startProvider(t)
-	drain(t, send.New(pool, p.URL))
+	finish(t, pool, worker(pool, p))
 
 	status, got := progress(t, pool)
 	if status != campaign.Done || got.SMS != (campaign.Counts{Sent: 6, Total: 6}) || got.Email != (campaign.Counts{Sent: 8, Total: 8}) {
 		t.Errorf("status %q, %+v", status, got)
 	}
-	if len(p.keys()) != 14 {
-		t.Errorf("the provider got %d different keys, want 14", len(p.keys()))
+	p.onceEach(14)
+	if f := p.Figures(); f.Repeats != 0 || f.SMS != 6 || f.Email != 8 {
+		t.Errorf("the ledger has %d SMS and %d e-mails, and %d keys came again though nothing failed", f.SMS, f.Email, f.Repeats)
 	}
-	// The name is filled in; the witness with no name gets the bare greeting.
+	eachTryIsOneRequest(t, pool, p)
 	// The name is put in, and the way out is added by code to every message.
-	if got := p.body("sms +905550000001"); got != "Merhaba Ece, sepetin seni bekliyor.\nRet için RET yaz 0000'a gönder." {
+	// The witness with no name gets the bare greeting.
+	if got := p.Got("sms", ece).Body; got != "Merhaba Ece, sepetin seni bekliyor.\nRet için RET yaz 0000'a gönder." {
 		t.Errorf("Ece got %q", got)
 	}
-	if got := p.body("sms +905550000004"); got != "Merhaba, sepetin seni bekliyor.\nRet için RET yaz 0000'a gönder." {
+	if got := p.Got("sms", nameless).Body; got != "Merhaba, sepetin seni bekliyor.\nRet için RET yaz 0000'a gönder." {
 		t.Errorf("the witness with no name got %q", got)
 	}
 }
 
-func TestTwoWorkersAtOnceSendEachMessageOnceAndFinishTheCampaign(t *testing.T) {
+func TestThreeWorkersAtOnceSendEachMessageOnceAndFinishTheCampaign(t *testing.T) {
 	pool, p := sending(t), startProvider(t)
-	var wait sync.WaitGroup
-	for range 2 {
-		w := send.New(pool, p.URL)
-		w.Batch = 2 // small batches, so the two really interleave
-		wait.Add(1)
-		go func() { defer wait.Done(); drain(t, w) }()
+	var workers []*send.Worker
+	for range 3 {
+		w := worker(pool, p)
+		w.Batch = 2 // small batches, so the three really interleave
+		workers = append(workers, w)
 	}
-	wait.Wait()
+	finish(t, pool, workers...)
 
-	for key, times := range p.keys() {
-		if times != 1 {
-			t.Errorf("the key %s reached the provider %d times", key, times)
-		}
+	p.onceEach(14)
+	if status, got := progress(t, pool); status != campaign.Done || got.SMS.Sent+got.Email.Sent != 14 || p.Figures().Repeats != 0 {
+		t.Errorf("status %q, %+v, %d keys came again", status, got, p.Figures().Repeats)
 	}
-	if status, got := progress(t, pool); status != campaign.Done || len(p.keys()) != 14 || got.SMS.Sent+got.Email.Sent != 14 {
-		t.Errorf("status %q, %d keys at the provider, %+v", status, len(p.keys()), got)
-	}
+	eachTryIsOneRequest(t, pool, p)
 }
 
-func TestWhatTheProviderSaysDecidesTheState(t *testing.T) {
+// The owner's own trial: the provider took a message and closed the
+// connection without an answer, and the same message went out several times.
+// Go's client repeats a request by itself when it carries an Idempotency-Key
+// and went over a connection that was used before. Here every request is a
+// try that was counted, and the provider took every message once.
+func TestAConnectionThatBreaksAfterTheProviderTookTheMessageIsATryAndNotASecondMessage(t *testing.T) {
 	pool, p := sending(t), startProvider(t)
-	p.answer = func(w http.ResponseWriter, to string) {
-		switch to {
-		case "+905550000001": // the provider says no
-			http.Error(w, `{"error":"no such number"}`, http.StatusBadRequest)
-		case "+905550000004": // the provider does not answer in time
-			time.Sleep(300 * time.Millisecond)
-		default:
-			w.WriteHeader(http.StatusAccepted)
-		}
+	w := worker(pool, p)
+	w.Batch = 2
+	// The first four go out, so that the connections have been used.
+	if worked, err := w.Once(context.Background()); err != nil || worked != 4 {
+		t.Fatalf("the first pass worked on %d messages: %v", worked, err)
 	}
-	w := send.New(pool, p.URL)
-	w.Timeout = 100 * time.Millisecond
-	drain(t, w)
+	p.Fault(provider.Fault{Fault: "drop", Times: 4})
+	finish(t, pool, w)
+
+	if _, got := progress(t, pool); got.SMS.Sent+got.Email.Sent != 14 {
+		t.Errorf("%+v, want all 14 sent", got)
+	}
+	p.onceEach(14)
+	if p.Figures().Repeats != 4 {
+		t.Errorf("%d keys came again, want the 4 whose connection broke", p.Figures().Repeats)
+	}
+	eachTryIsOneRequest(t, pool, p)
+}
+
+// The owner's own trial: with the provider switched off every message became
+// "result unknown", though none had left. A request that got no connection
+// did not go anywhere: the message waits, its tries are untouched, and the
+// channel says why it is closed.
+func TestWhileTheProviderCannotBeReachedNothingIsFailedOrUnknownAndNoTryIsUsed(t *testing.T) {
+	pool, p := sending(t), startProvider(t)
+	w := worker(pool, p)
+	p.Stop()
+	run(t, func() bool {
+		return one[int](t, pool, "SELECT count(*) FROM channels WHERE reason = 'down' AND detail LIKE '%could not be reached%'") == 2
+	}, w)
 
 	status, got := progress(t, pool)
-	want := campaign.Counts{Sent: 4, Failed: 1, Unknown: 1, Total: 6}
-	if status != campaign.Done || got.SMS != want {
-		t.Errorf("status %q, SMS %+v, want done with %+v", status, got.SMS, want)
+	if status != campaign.Sending || got.SMS.Failed+got.SMS.Unknown+got.Email.Failed+got.Email.Unknown != 0 ||
+		got.SMS.Queued+got.SMS.Retrying != 6 || got.Email.Queued+got.Email.Retrying != 8 {
+		t.Errorf("with the provider away: status %q, %+v; want still sending, all 14 waiting", status, got)
 	}
-	// A message with an unknown result is not sent a second time.
-	drain(t, w)
-	for key, times := range p.keys() {
-		if times != 1 {
-			t.Errorf("the key %s reached the provider %d times", key, times)
+	if used := one[int](t, pool, "SELECT count(*) FROM messages WHERE attempts <> 0 OR doubt OR locked_by IS NOT NULL"); used != 0 {
+		t.Errorf("%d messages lost a try, are in doubt or are still held, though none ever left", used)
+	}
+
+	p.Start()
+	finish(t, pool, w)
+	if _, got := progress(t, pool); got.SMS.Sent != 6 || got.Email.Sent != 8 {
+		t.Errorf("after the provider came back: %+v, want all sent", got)
+	}
+	p.onceEach(14)
+	if open := one[int](t, pool, "SELECT count(*) FROM channels WHERE reason = '' AND paused_until IS NULL"); open != 2 {
+		t.Errorf("%d channels are open again, want both", open)
+	}
+}
+
+func TestAnErrorOfTheProviderIsTriedAgainAndFiveTriesAreTheMost(t *testing.T) {
+	t.Run("two errors, then it goes", func(t *testing.T) {
+		pool, p := sending(t), startProvider(t)
+		w := worker(pool, p)
+		w.Trip = 100 // the message's own tries are looked at here, not the channel's pause
+		p.Fault(provider.Fault{Fault: "500", Times: 2, To: ece})
+		finish(t, pool, w)
+		if tries := one[int](t, pool, "SELECT attempts FROM messages WHERE id = $1 AND status = 'sent'", key(t, pool, ece)); tries != 3 {
+			t.Errorf("Ece's SMS was sent at try %d, want the third", tries)
+		}
+		p.onceEach(14)
+		eachTryIsOneRequest(t, pool, p)
+	})
+	t.Run("always an error", func(t *testing.T) {
+		pool, p := sending(t), startProvider(t)
+		w := worker(pool, p)
+		w.Trip = 100
+		p.Fault(provider.Fault{Fault: "500", Times: 50, To: ece})
+		finish(t, pool, w)
+
+		id := key(t, pool, ece)
+		var status, problem string
+		var tries int
+		pool.QueryRow(context.Background(), "SELECT status, error, attempts FROM messages WHERE id = $1", id).Scan(&status, &problem, &tries)
+		if status != "failed" || tries != 5 || p.Requests()[id] != 5 {
+			t.Errorf("Ece's SMS is %q after %d tries and %d requests; want failed after 5 and 5", status, tries, p.Requests()[id])
+		}
+		// It was not called "failed" on the app's own word: a 500 does not
+		// say that the message was not taken. The provider was asked, and
+		// the key is closed there for good.
+		if !strings.Contains(problem, "500") || !strings.Contains(problem, "will not take it any more") || p.Ledger.State(id).State != "cancelled" {
+			t.Errorf("the reason is %q and the provider says %q about the key", problem, p.Ledger.State(id).State)
+		}
+		if status, got := progress(t, pool); status != campaign.Done || got.SMS != (campaign.Counts{Sent: 5, Failed: 1, Total: 6}) {
+			t.Errorf("status %q, SMS %+v", status, got.SMS)
+		}
+		p.onceEach(13)
+	})
+}
+
+// The wait before the next try grows, and is not the same for two messages.
+func TestTheWaitBeforeTheNextTryDoublesAndIsALittleRandom(t *testing.T) {
+	w := send.New(nil, "")
+	for n, middle := range []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second} {
+		seen := map[time.Duration]bool{}
+		for range 200 {
+			wait := w.BackoffAfter(n + 1)
+			if wait < middle*3/4 || wait >= middle*5/4 {
+				t.Fatalf("after try %d the wait is %v, want %v give or take a quarter", n+1, wait, middle)
+			}
+			seen[wait] = true
+		}
+		if len(seen) < 100 {
+			t.Errorf("after try %d only %d different waits in 200", n+1, len(seen))
 		}
 	}
 }
 
-// A worker took messages and stopped. Nobody knows whether they went out.
-func TestAMessageWhoseWorkerStoppedBecomesUnknownAndOnlyItsHolderMayWrite(t *testing.T) {
+// A campaign with a message that waits for another try is not done.
+func TestACampaignIsNotDoneWhileAMessageWaitsForAnotherTry(t *testing.T) {
+	pool, p := sending(t), startProvider(t)
+	w := worker(pool, p)
+	w.Trip, w.Backoff = 100, time.Hour
+	p.Fault(provider.Fault{Fault: "503", To: ece})
+	run(t, func() bool { return one[int](t, pool, "SELECT count(*) FROM messages WHERE status = 'sent'") == 13 }, w)
+	if _, err := w.Once(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	status, got := progress(t, pool)
+	if status != campaign.Sending || got.SMS != (campaign.Counts{Sent: 5, Retrying: 1, Total: 6}) {
+		t.Errorf("status %q, SMS %+v; want still sending with one message that will be tried again", status, got.SMS)
+	}
+	do(t, pool, "UPDATE messages SET next_try_at = now() WHERE status = 'retrying'")
+	finish(t, pool, w)
+	p.onceEach(14)
+}
+
+// The provider took the message and its answer came too late. The next try
+// carries the same key, the provider answers with the first acceptance, and
+// one message went out.
+func TestAnAnswerThatComesTooLateIsTriedAgainWithTheSameKey(t *testing.T) {
+	pool, p := sending(t), startProvider(t)
+	w := worker(pool, p)
+	w.Timeout = 100 * time.Millisecond
+	p.Fault(provider.Fault{Fault: "late", DelayMS: 400, To: nameless})
+	finish(t, pool, w)
+
+	id := key(t, pool, nameless)
+	if tries := one[int](t, pool, "SELECT attempts FROM messages WHERE id = $1 AND status = 'sent'", id); tries != 2 || p.Came()[id] != 2 {
+		t.Errorf("the SMS was sent at try %d and its key came %d times, want 2 and 2", tries, p.Came()[id])
+	}
+	p.onceEach(14)
+	eachTryIsOneRequest(t, pool, p)
+}
+
+// silent puts a provider in front of the real one that takes the message
+// with this key and never answers, and that does not answer the question
+// about it either unless it may.
+func silent(p *witness, id string, answersQuestions bool) {
+	p.Instead(func(w http.ResponseWriter, r *http.Request) bool {
+		switch {
+		case r.URL.Path == "/messages" && r.Header.Get("Idempotency-Key") == id:
+			p.real.ServeHTTP(httptest.NewRecorder(), r) // it is in the ledger
+			panic(http.ErrAbortHandler)                 // and nobody hears of it
+		case strings.Contains(r.URL.Path, id) && !answersQuestions:
+			http.Error(w, "busy", http.StatusInternalServerError)
+			return true
+		}
+		return false
+	})
+}
+
+// A message whose tries are spent and that may have gone out is not called
+// "failed": the provider is asked.
+func TestWhenTheTriesAreSpentTheProviderIsAskedWhetherItTookTheMessage(t *testing.T) {
+	t.Run("it did: sent", func(t *testing.T) {
+		pool, p := sending(t), startProvider(t)
+		w := worker(pool, p)
+		w.Trip = 100
+		id := key(t, pool, ece)
+		silent(p, id, true)
+		finish(t, pool, w)
+		if status, got := progress(t, pool); status != campaign.Done || got.SMS != (campaign.Counts{Sent: 6, Total: 6}) {
+			t.Errorf("status %q, SMS %+v, want all six sent", status, got.SMS)
+		}
+		if tries := one[int](t, pool, "SELECT attempts FROM messages WHERE id = $1", id); tries != 5 || p.Requests()[id] != 5 {
+			t.Errorf("%d tries and %d requests, want 5 and 5", tries, p.Requests()[id])
+		}
+		p.onceEach(14)
+	})
+	t.Run("no answer: asked again, and unknown when its day is over", func(t *testing.T) {
+		pool, p := sending(t), startProvider(t)
+		w := worker(pool, p)
+		w.Trip = 100
+		id := key(t, pool, ece)
+		silent(p, id, false)
+		run(t, func() bool {
+			return one[int](t, pool, "SELECT count(*) FROM messages WHERE id = $1 AND status = 'retrying' AND error LIKE '%has not said yet%'", id) == 1 &&
+				one[int](t, pool, "SELECT count(*) FROM messages WHERE status = 'sent'") == 13
+		}, w)
+		// Nobody knows yet, so nothing is claimed: not sent, not failed, and
+		// the campaign is not done.
+		if status, got := progress(t, pool); status != campaign.Sending || got.SMS != (campaign.Counts{Sent: 5, Retrying: 1, Total: 6}) {
+			t.Errorf("status %q, SMS %+v", status, got.SMS)
+		}
+
+		// A day later there is still no answer.
+		do(t, pool, "UPDATE messages SET created_at = created_at - interval '25 hours', next_try_at = now()")
+		finish(t, pool, w)
+		status, got := progress(t, pool)
+		if status != campaign.Done || got.SMS != (campaign.Counts{Sent: 5, Unknown: 1, Total: 6}) {
+			t.Errorf("status %q, SMS %+v; want done with one unknown", status, got.SMS)
+		}
+		if problem := one[string](t, pool, "SELECT error FROM messages WHERE id = $1", id); !strings.Contains(problem, "did not say whether it took the message") {
+			t.Errorf("the reason is %q", problem)
+		}
+		// It went out, in fact, and exactly once. An unknown message is not sent again.
+		requests := p.Requests()[id]
+		p.Instead(nil)
+		if _, err := w.Once(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if p.Requests()[id] != requests || requests != 5 {
+			t.Errorf("%d requests, then %d, want 5 and no more", requests, p.Requests()[id])
+		}
+		p.onceEach(14)
+	})
+}
+
+// An answer that says "taken" is enough. What else is in it (nothing, no
+// JSON, an id as long as a book) is not read beyond a limit and is never a
+// reason to send again.
+func TestAnAcceptanceWithABrokenBodyIsSentAndNotSentAgain(t *testing.T) {
+	pool, p := sending(t), startProvider(t)
+	bodies := map[string]string{
+		key(t, pool, ece):             "",
+		key(t, pool, nameless):        "<html>accepted</html>",
+		key(t, pool, "+905550000007"): `{"id":"` + strings.Repeat("9", 1<<20) + `"}`,
+	}
+	p.Instead(func(w http.ResponseWriter, r *http.Request) bool {
+		body, ok := bodies[r.Header.Get("Idempotency-Key")]
+		if !ok || r.URL.Path != "/messages" {
+			return false
+		}
+		p.real.ServeHTTP(httptest.NewRecorder(), r)
+		w.WriteHeader(http.StatusAccepted)
+		w.Write([]byte(body))
+		return true
+	})
+	finish(t, pool, worker(pool, p))
+	if _, got := progress(t, pool); got.SMS != (campaign.Counts{Sent: 6, Total: 6}) {
+		t.Errorf("SMS %+v, want all six sent", got.SMS)
+	}
+	p.onceEach(14)
+	eachTryIsOneRequest(t, pool, p)
+	if p.Figures().Repeats != 0 {
+		t.Errorf("%d keys came again", p.Figures().Repeats)
+	}
+}
+
+// A worker took three messages, was at the gate with the first, and died.
+// When its hold runs out another worker takes them and sends them; the try
+// that was begun counts.
+func TestTheMessagesOfAWorkerThatDiedAreTakenOverAndItsHalfTryCounts(t *testing.T) {
 	ctx := context.Background()
 	pool, p := sending(t), startProvider(t)
-
-	// The first worker is slow: its hold runs out before the provider answers.
-	slow := send.New(pool, p.URL)
-	slow.Batch, slow.Hold = 1, 50*time.Millisecond
-	p.answer = func(w http.ResponseWriter, to string) {
-		time.Sleep(200 * time.Millisecond)
-		w.WriteHeader(http.StatusAccepted)
+	dead, alive := worker(pool, p), worker(pool, p)
+	dead.Hold = 500 * time.Millisecond
+	held, err := dead.Take(ctx, db.SMS, 3)
+	if err != nil || len(held) != 3 {
+		t.Fatalf("the worker took %d messages: %v", len(held), err)
 	}
-	if taken, err := slow.Once(ctx); err != nil || taken != 1 {
-		t.Fatalf("the slow worker took %d: %v", taken, err)
-	}
-	// The provider accepted it, but the result came after the hold ran out,
-	// so the slow worker could not write "sent".
-	var status string
-	pool.QueryRow(ctx, "SELECT status FROM messages WHERE locked_by IS NOT NULL").Scan(&status)
-	if status != "queued" {
-		t.Fatalf("after the late answer the message is %q; want still queued, held by nobody able to write", status)
+	if ok, err := dead.Gate(ctx, held[0]); err != nil || !ok {
+		t.Fatalf("the gate did not let the first one through: %v", err)
 	}
 
-	p.answer = nil
-	drain(t, send.New(pool, p.URL))
-	_, got := progress(t, pool)
-	if got.SMS.Unknown+got.Email.Unknown != 1 || got.SMS.Sent+got.Email.Sent != 13 {
-		t.Errorf("%+v, want one unknown and 13 sent", got)
+	// While the hold lasts they are its own: the other worker sends the rest.
+	if _, err := alive.Once(ctx); err != nil {
+		t.Fatal(err)
 	}
-	for key, times := range p.keys() {
-		if times != 1 {
-			t.Errorf("the key %s reached the provider %d times", key, times)
+	if left := one[int](t, pool, "SELECT count(*) FROM messages WHERE status = 'queued' AND locked_by IS NOT NULL"); left != 3 {
+		t.Fatalf("%d messages are still held and queued, want the 3 of the dead worker", left)
+	}
+	finish(t, pool, alive)
+
+	if status, got := progress(t, pool); status != campaign.Done || got.SMS.Sent != 6 || got.Email.Sent != 8 {
+		t.Errorf("status %q, %+v, want all sent", status, got)
+	}
+	if tries := one[int](t, pool, "SELECT attempts FROM messages WHERE id = $1", held[0].ID()); tries != 2 {
+		t.Errorf("the message whose try was begun has %d tries, want 2", tries)
+	}
+	if tries := one[int](t, pool, "SELECT attempts FROM messages WHERE id = $1", held[1].ID()); tries != 1 {
+		t.Errorf("a message that was only held has %d tries, want 1", tries)
+	}
+	p.onceEach(14)
+}
+
+// The owner's own trial: a worker that was frozen woke up after the campaign
+// was done and went on sending. A worker asks right before each request
+// whether the message is still its own.
+func TestAWorkerThatWasFrozenSendsNothingThatWasTakenOverMeanwhile(t *testing.T) {
+	ctx := context.Background()
+	pool, p := sending(t), startProvider(t)
+	frozen, other := worker(pool, p), worker(pool, p)
+	frozen.Hold = 100 * time.Millisecond
+	held, err := frozen.Take(ctx, db.SMS, 3)
+	if err != nil || len(held) != 3 {
+		t.Fatalf("the worker took %d messages: %v", len(held), err)
+	}
+	finish(t, pool, other)
+
+	// It wakes up and goes on where it was.
+	for _, m := range held {
+		if ok, err := frozen.Gate(ctx, m); err != nil || ok {
+			t.Errorf("the gate let a message through that somebody else has sent (%v)", err)
 		}
 	}
+	if _, err := frozen.Once(ctx); err != nil {
+		t.Fatal(err)
+	}
+	p.onceEach(14)
+	if p.Figures().Repeats != 0 {
+		t.Errorf("%d keys came to the provider again", p.Figures().Repeats)
+	}
+	eachTryIsOneRequest(t, pool, p)
+}
+
+// A worker is slower than its hold: the answer to its request comes after
+// another worker took the message over and sent it too. Both requests carry
+// the same key, so one message went out, and only the worker that holds the
+// message wrote its result.
+func TestAResultThatComesAfterTheMessageWasTakenOverChangesNothing(t *testing.T) {
+	pool, p := sending(t), startProvider(t)
+	first, second := worker(pool, p), worker(pool, p)
+	first.Hold, second.Hold = 100*time.Millisecond, 100*time.Millisecond
+	p.Fault(provider.Fault{Fault: "late", DelayMS: 400, To: ece})
+	finish(t, pool, first, second)
+
+	id := key(t, pool, ece)
+	if tries := one[int](t, pool, "SELECT attempts FROM messages WHERE id = $1 AND status = 'sent'", id); tries < 2 || p.Came()[id] != tries {
+		t.Errorf("Ece's SMS has %d tries and its key came %d times; want the same number, 2 or more", tries, p.Came()[id])
+	}
+	if _, got := progress(t, pool); got.SMS.Sent != 6 || got.Email.Sent != 8 {
+		t.Errorf("%+v, want all sent", got)
+	}
+	p.onceEach(14)
+}
+
+// The owner's own trial: `docker compose stop` cut off messages that were on
+// their way. A worker that is asked to stop takes nothing more, finishes the
+// requests it has begun, writes their results, and gives back the rest.
+func TestAWorkerThatIsStoppedFinishesWhatIsOnItsWay(t *testing.T) {
+	pool, p := sending(t), startProvider(t)
+	w := worker(pool, p)
+	w.Timeout = 5 * time.Second
+	p.Fault(provider.Fault{Fault: "late", DelayMS: 300, Times: 14})
+	// It is stopped while the first requests wait for their answer.
+	run(t, func() bool { return p.Figures().Accepted > 0 }, w)
+
+	took := p.Figures().Accepted
+	if sent := one[int](t, pool, "SELECT count(*) FROM messages WHERE status = 'sent'"); sent != took || took == 14 {
+		t.Errorf("the provider took %d messages and %d are written as sent; want the same number, and fewer than all 14", took, sent)
+	}
+	if odd := one[int](t, pool, "SELECT count(*) FROM messages WHERE locked_by IS NOT NULL OR (status <> 'sent' AND (status <> 'queued' OR attempts <> 0 OR doubt))"); odd != 0 {
+		t.Errorf("%d messages are still held, or neither sent nor untouched", odd)
+	}
+	p.onceEach(took)
+	finish(t, pool, w)
+	p.onceEach(14)
+}
+
+// A copy of the app that was installed before this migration has a campaign
+// in the middle of its sending. The new program starts on it: the old rows
+// stay what they were, and what was still queued, also what a worker of the
+// old program held when it stopped, is sent.
+func TestAnOlderCopyWithACampaignInItIsOpenedAndItsQueueIsSent(t *testing.T) {
+	ctx := context.Background()
+	pool, p := sending(t), startProvider(t)
+	// Back to the database as the old program left it, with rows.
+	do(t, pool, "DROP TABLE channels")
+	do(t, pool, "DROP INDEX messages_waiting, messages_open")
+	do(t, pool, "ALTER TABLE messages DROP COLUMN attempts, DROP COLUMN doubt, DROP COLUMN next_try_at")
+	do(t, pool, "DELETE FROM schema_migrations WHERE version = 20")
+	do(t, pool, "UPDATE messages SET status = 'unknown', error = 'the worker that held it stopped' WHERE address = $1 AND channel = 'sms'", ece)
+	do(t, pool, "UPDATE messages SET status = 'sent', sent_at = now() WHERE address = $1 AND channel = 'sms'", nameless)
+	do(t, pool, "UPDATE messages SET locked_by = gen_random_uuid(), locked_until = now() - interval '1 hour' WHERE address = '+905550000007'")
+
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatalf("a second start: %v", err)
+	}
+	finish(t, pool, worker(pool, p))
+	status, got := progress(t, pool)
+	if status != campaign.Done || got.SMS != (campaign.Counts{Sent: 5, Unknown: 1, Total: 6}) || got.Email != (campaign.Counts{Sent: 8, Total: 8}) {
+		t.Errorf("status %q, %+v", status, got)
+	}
+	// The two that the old program had finished were not touched.
+	p.onceEach(12)
 }
 
 // A model that puts the name into the subject of the e-mail, however often
@@ -294,17 +560,15 @@ func TestNoPlaceholderReachesTheProviderInASubject(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := startProvider(t)
-	drain(t, send.New(pool, p.URL))
-	p.mu.Lock()
-	defer p.mu.Unlock()
+	finish(t, pool, worker(pool, p))
 	mails := 0
-	for to, subject := range p.subjects {
-		if !strings.HasPrefix(to, "email ") {
+	for _, e := range p.Ledger.Entries() {
+		if e.Channel != db.Email {
 			continue
 		}
 		mails++
-		if subject != "İyi ki bizimlesiniz" {
-			t.Errorf("%s got the subject %q", to, subject)
+		if e.Subject != "İyi ki bizimlesiniz" {
+			t.Errorf("%s got the subject %q", e.To, e.Subject)
 		}
 	}
 	if mails != 8 {
@@ -326,8 +590,8 @@ func TestTheWorkerChecksTheTextOnceMoreBeforeItSends(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	drain(t, send.New(pool, p.URL))
-	if arrived := len(p.keys()); arrived != 0 {
+	finish(t, pool, worker(pool, p))
+	if arrived := len(p.Requests()); arrived != 0 {
 		t.Errorf("%d messages reached the provider, want none", arrived)
 	}
 	status, got := progress(t, pool)
