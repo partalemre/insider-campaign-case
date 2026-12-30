@@ -7,6 +7,7 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -46,7 +47,10 @@ type migration struct {
 	sql     string
 }
 
-// migrations reads the embedded files. A file is named NNNN_what.sql.
+// migrations reads the embedded files, in the order of their numbers. A file
+// is named NNNN_what.sql. The numbers only grow; there may be a gap between
+// two of them, so that two pieces of work written side by side can each take
+// numbers of their own.
 func migrations() ([]migration, error) {
 	names, err := fs.Glob(migrationFiles, "migrations/*.sql")
 	if err != nil {
@@ -57,8 +61,8 @@ func migrations() ([]migration, error) {
 	for _, name := range names {
 		number, _, _ := strings.Cut(strings.TrimPrefix(name, "migrations/"), "_")
 		version, err := strconv.Atoi(number)
-		if err != nil || version != len(list)+1 {
-			return nil, fmt.Errorf("migration %q: files must be numbered 0001, 0002, ... with no gap", name)
+		if err != nil || len(number) != 4 || version < 1 || (len(list) > 0 && version <= list[len(list)-1].version) {
+			return nil, fmt.Errorf("migration %q: files must be numbered 0001, 0002, ... with four digits, each number once", name)
 		}
 		sql, err := migrationFiles.ReadFile(name)
 		if err != nil {
@@ -75,11 +79,14 @@ func Latest() int {
 	if err != nil {
 		panic(err)
 	}
-	return len(list)
+	return list[len(list)-1].version
 }
 
 // Migrate applies every migration that the database does not have yet, in
-// order, in one transaction: a failed start leaves no half-built schema.
+// the order of the numbers, in one transaction: a failed start leaves no
+// half-built schema. What the database has is asked file by file and not by
+// its highest number: a file with a lower number that arrives later (from
+// work that was merged later) is applied too.
 func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	list, err := migrations()
 	if err != nil {
@@ -93,14 +100,28 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 			version integer PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())`); err != nil {
 			return err
 		}
-		var applied int
-		if err := tx.QueryRow(ctx, "SELECT coalesce(max(version), 0) FROM schema_migrations").Scan(&applied); err != nil {
+		rows, err := tx.Query(ctx, "SELECT version FROM schema_migrations")
+		if err != nil {
 			return err
 		}
-		if applied > len(list) {
-			return fmt.Errorf("the database is at migration %d, this program knows only %d", applied, len(list))
+		versions, err := pgx.CollectRows(rows, pgx.RowTo[int])
+		if err != nil {
+			return err
 		}
-		for _, m := range list[applied:] {
+		applied := map[int]bool{}
+		for _, version := range versions {
+			applied[version] = true
+		}
+		for _, m := range list {
+			delete(applied, m.version)
+		}
+		for version := range applied {
+			return fmt.Errorf("the database has migration %d, which this program does not know", version)
+		}
+		for _, m := range list {
+			if slices.Contains(versions, m.version) {
+				continue
+			}
 			// A file holds several statements, so it goes through the simple protocol.
 			if _, err := tx.Conn().PgConn().Exec(ctx, m.sql).ReadAll(); err != nil {
 				return fmt.Errorf("migration %04d: %w", m.version, err)
@@ -120,14 +141,18 @@ func Ready(ctx context.Context, pool *pgxpool.Pool) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	var version int
+	known := make([]int32, len(list))
+	for i, m := range list {
+		known[i] = int32(m.version)
+	}
+	var applied int
 	var seeded bool
 	// The seed's version is read through JSON, so that the question can be
 	// asked of a database that does not have the column yet.
-	err = pool.QueryRow(ctx, `SELECT (SELECT coalesce(max(version), 0) FROM schema_migrations),
-		EXISTS (SELECT 1 FROM installation i WHERE coalesce((to_jsonb(i)->>'seed_version')::int, 1) >= $1)`, SeedVersion).Scan(&version, &seeded)
+	err = pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM schema_migrations WHERE version = ANY($2)),
+		EXISTS (SELECT 1 FROM installation i WHERE coalesce((to_jsonb(i)->>'seed_version')::int, 1) >= $1)`, SeedVersion, known).Scan(&applied, &seeded)
 	if err != nil {
 		return false, err
 	}
-	return version == len(list) && seeded, nil
+	return applied == len(list) && seeded, nil
 }
