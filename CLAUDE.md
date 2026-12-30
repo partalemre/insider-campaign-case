@@ -172,6 +172,9 @@ Rules of this code:
   added. A list older than `ListAge`, or of another version, is not
   approved and is made anew (`Refresh`). Do not count recipients for an
   approval any other way.
+- After the approval the database refuses a change to the texts, the list
+  and the campaign (triggers of migration 0010). A test that needs a text
+  changed behind an approval has to switch the trigger off, and say so.
 - "The same message" across campaigns is said in one place, `earlier` in
   `approve.go` (decision 40). The marketer chooses what happens to people
   who had it (`Approval.Repeat`); the server refuses an approval that does
