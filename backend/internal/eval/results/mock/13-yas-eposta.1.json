@@ -1,7 +1,7 @@
 {
   "case": "13-yas-eposta",
   "run": 1,
-  "on": "2026-12-30",
+  "on": "2026-12-31",
   "model": "mock-llm",
   "brief": "25-34 yaş arası müşterilere yeni spor koleksiyonunu yalnız e-postayla haber ver",
   "calls": [
@@ -10,7 +10,7 @@
       "asked": {
         "Brief": "25-34 yaş arası müşterilere yeni spor koleksiyonunu yalnız e-postayla haber ver",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -87,52 +87,25 @@
             "text": "",
             "percent": 0,
             "channel": "email"
-          },
-          {
-            "kind": "topic",
-            "phrases": [
-              "müşterilere yeni spor koleksiyonunu"
-            ],
-            "assumed": "",
-            "alternatives": [],
-            "event": "",
-            "negated": false,
-            "period": {
-              "all_time": false,
-              "from_days_ago": 0,
-              "to_days_ago": 0
-            },
-            "min_count": 0,
-            "max_count": 0,
-            "categories": null,
-            "price": "",
-            "min_total": 0,
-            "max_total": 0,
-            "by": "",
-            "people": 0,
-            "cities": null,
-            "excluded": false,
-            "gender": "",
-            "min": 0,
-            "max": 0,
-            "when": "",
-            "text": "",
-            "percent": 0,
-            "channel": ""
           }
         ],
         "questions": [],
-        "unused": []
+        "unused": [
+          {
+            "phrase": "yeni spor koleksiyonunu",
+            "why": "Hazır kalıplarım bunu anlatamıyor."
+          }
+        ]
       },
       "model": "mock-llm",
-      "seconds": 0.307450326
+      "seconds": 0.304787401
     },
     {
       "what": "email",
       "asked": {
         "Brief": "25-34 yaş arası müşterilere yeni spor koleksiyonunu yalnız e-postayla haber ver",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -149,7 +122,7 @@
         "body": "Merhaba {{first_name}},\n\nMağazamızda seni bekleyen yenilikler var. İyi alışverişler!"
       },
       "model": "mock-llm",
-      "seconds": 0.731474773
+      "seconds": 0.728710269
     }
   ],
   "said": [],
@@ -175,19 +148,15 @@
       "alternatives": [],
       "answer": "",
       "unconfirmed": false
-    },
+    }
+  ],
+  "unused": [
     {
-      "scope": "message",
-      "reading": "Mesajın konusu. Başka indirim, süre ya da söz eklenmez.",
-      "about": "",
-      "span": "",
-      "assumed": "",
-      "alternatives": [],
-      "answer": "",
+      "phrase": "yeni spor koleksiyonunu",
+      "why": "Hazır kalıplarım bunu anlatamıyor.",
       "unconfirmed": false
     }
   ],
-  "unused": [],
   "texts": [
     {
       "channel": "email",
@@ -212,7 +181,7 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 1.430282153,
+  "seconds": 1.432623202,
   "failures": [
     {
       "what": "mention:email",

@@ -1,7 +1,7 @@
 {
   "case": "20-kime-yazmiyor",
   "run": 1,
-  "on": "2026-12-30",
+  "on": "2026-12-31",
   "model": "mock-llm",
   "brief": "Yeni sezon için kısa ve samimi bir mesaj hazırla",
   "calls": [
@@ -10,7 +10,7 @@
       "asked": {
         "Brief": "Yeni sezon için kısa ve samimi bir mesaj hazırla",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -59,7 +59,7 @@
           {
             "kind": "tone",
             "phrases": [
-              "Yeni sezon için kısa ve samimi bir mesaj hazırla"
+              "için kısa ve samimi bir mesaj hazırla"
             ],
             "assumed": "",
             "alternatives": [],
@@ -104,7 +104,7 @@
         "unused": []
       },
       "model": "mock-llm",
-      "seconds": 0.310057705
+      "seconds": 0.318130596
     },
     {
       "what": "plan",
@@ -116,7 +116,7 @@
             "Answer": "Kadın müşterilere"
           }
         ],
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -197,7 +197,7 @@
           {
             "kind": "tone",
             "phrases": [
-              "Yeni sezon için kısa ve samimi bir mesaj hazırla"
+              "için kısa ve samimi bir mesaj hazırla"
             ],
             "assumed": "",
             "alternatives": [],
@@ -231,7 +231,7 @@
         "unused": []
       },
       "model": "mock-llm",
-      "seconds": 0.30685553
+      "seconds": 0.308539243
     },
     {
       "what": "sms",
@@ -243,7 +243,7 @@
             "Answer": "Kadın müşterilere"
           }
         ],
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -260,7 +260,7 @@
         "body": "Merhaba {{first_name}}, yeni sezon için mağazamızda seni bekleyen yenilikler var. İyi alışverişler!"
       },
       "model": "mock-llm",
-      "seconds": 0.730099824
+      "seconds": 0.729659671
     },
     {
       "what": "email",
@@ -272,7 +272,7 @@
             "Answer": "Kadın müşterilere"
           }
         ],
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -289,7 +289,7 @@
         "body": "Merhaba {{first_name}},\n\nYeni sezon için mağazamızda seni bekleyen yenilikler var. İyi alışverişler!"
       },
       "model": "mock-llm",
-      "seconds": 0.974606559
+      "seconds": 0.975137511
     }
   ],
   "said": [
@@ -374,6 +374,6 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 2.9142319199999998,
+  "seconds": 2.907083463,
   "failures": []
 }

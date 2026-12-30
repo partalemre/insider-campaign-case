@@ -105,8 +105,9 @@ race:
 
 # The browser tests of e2e/screen: how a plan and a text come onto the screen
 # (a row at a time, a letter at a time, nothing at once, nothing jumping) and
-# what the check does to a text. They watch the page at every change, which
-# takes its time, and `make test` must stay short, so they are a command of
+# what the check does to a text; and the tests that send whole campaigns (the
+# approval, the unused words, the policy of the page). They take their time,
+# and `make test` must stay short, so they are a command of
 # their own, as the race detector is. CI runs it too. It has a Compose
 # project of its own.
 COMPOSE_SCREEN := $(MOCK) $(BROWSER) APP_PORT=0 COMPOSE_PROFILES=screen docker compose -p cc-screen-$(TEST_ID) -f compose.yaml -f compose.test.yaml

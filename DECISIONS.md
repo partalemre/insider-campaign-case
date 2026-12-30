@@ -430,7 +430,7 @@ Bu karar 30 Aralık'ta yeniden yazıldı: ilk halindeki "yeşil yalnız söz ile
     - En çok üç seçenek, en çok iki soru.
     - Kayıtlarda müşterisi olmayan şehir sayılmaz ve bu yazılır.
     - Bir dokunuş, pazarlamacının gördüğü sürüme yazılır (`version`); iki kez gelen ya da eski bir sekmeden gelen dokunuş hiçbir şeyi değiştirmez. "Mesajlara geç" de ekrandaki sürümü taşır: eski planı gösteren sekme metin yazdıramaz.
-  - Kullanılmayan söz kaybolmaz: istekte üstü çizilir, altında nedeni yazar ("İzinleri sistem yönetir: izni olmayana mesaj gitmez.").
+  - Kullanılmayan söz kaybolmaz: istekte üstü çizilir, altında nedeni yazar ("İzinleri sistem yönetir: izni olmayana mesaj gitmez."). Modelin hiç söz etmediği sözü kod kendisi bulur ve pazarlamacı "Böyle devam et" diyene kadar metin yazılmaz (karar 44).
   - Modele müşteri bilgisi gitmez. Giden: istek, cevaplar, bugünün tarihi ve müşterimiz olan illerin adları (model "Ege" için yalnız bu illerden seçsin diye).
   - Mock aynı biçimde davranır: varsayar, seçenek verir, yalnız "kime" ve "indirim ne kadar" diye sorar, kullanmadığını söyler.
 - **Elenen:**
@@ -649,7 +649,7 @@ Case "Aynı kişiye aynı mesaj iki kez gitmez" diyor. `94e52d1` sürümünde ö
   - Telefonu ya da e-postası değişen müşteri aynı kişidir; aynı numarayı sonradan alan başka bir müşteri "almış" sayılmaz.
   - Sayım, onay bekleyen kampanyanın her görünümünde yeniden yapılır: listedeki her kişi için aynı metni taşıyan öbür kampanyalarda bir index araması.
 - **Ne olursa değiştiririz:** Pazarlamacılar aynı metni belli bir süreden sonra yeniden göndermeyi olağan buluyorsa uyarıya bir süre sınırı konur.
-- **Koruyan:** `campaign/approve_test.go`: `TestTheSameTextFromAnotherCampaignIsSaidAndTheMarketerChooses`; `web/approve_test.go`: `TestTheSameMessageASecondTimeNeedsAChoiceThroughTheAPI`; `frontend/src/approval.test.ts`; `e2e/tests/campaign.spec.ts`: "the same brief sent twice" (örnek istek ikinci kez, baştan sona).
+- **Koruyan:** `campaign/approve_test.go`: `TestTheSameTextFromAnotherCampaignIsSaidAndTheMarketerChooses`; `web/approve_test.go`: `TestTheSameMessageASecondTimeNeedsAChoiceThroughTheAPI`; `frontend/src/approval.test.ts`; `e2e/screen/approval.spec.ts`: "the same brief sent twice" (örnek istek ikinci kez, baştan sona).
 
 ## 41. Onaylanan şey donmuş bir listedir; onay o listeden hâlâ gönderilebilenlere gider, kimse eklenmez
 
@@ -674,7 +674,7 @@ Case "Aynı kişiye aynı mesaj iki kez gitmez" diyor. `94e52d1` sürümünde ö
   - Onay adımı açıkken her görünümde liste sayılır (iki küçük sorgu daha).
   - Onay adımında büyük sayı ve düğme listeyi gösterir; yanındaki dört grup ve noktalar ise o günün kaydını ("193 kişi ikisini de alacak"). Liste donduktan sonra biri iznini geri çekerse ikisi bir kişi ayrışır; onay anında giden, listeden o an gönderilebilenlerdir ve düşenler nedeniyle yazılır.
 - **Ne olursa değiştiririz:** Zamanlanmış gönderim gelince liste gönderim anında aynı fonksiyonla (`enqueue`) yeniden süzülür; bir gün sınırı o zaman onay ile gönderim arasındaki süreye göre yeniden düşünülür.
-- **Koruyan:** `campaign/approve_test.go`: `TestOnlyPeopleOfTheFrozenListGetAMessageAndTheOthersAreNotHeldBack`, `TestSomebodyWhoLeftTheAudienceSinceTheListGetsNothing`, `TestAListOlderThanADayOrOfAnotherVersionIsNotApproved`, `TestACampaignFromBeforeTheListsIsApprovedByItsNumbers`, `TestAnAnswerAfterTheTextsThrowsThemAwayAndTheyAreWrittenAgain`, `TestATextStillBeingWrittenForAnOlderPlanIsNotStored`; `web/approve_test.go`; `e2e/tests/approval.spec.ts`.
+- **Koruyan:** `campaign/approve_test.go`: `TestOnlyPeopleOfTheFrozenListGetAMessageAndTheOthersAreNotHeldBack`, `TestSomebodyWhoLeftTheAudienceSinceTheListGetsNothing`, `TestAListOlderThanADayOrOfAnotherVersionIsNotApproved`, `TestACampaignFromBeforeTheListsIsApprovedByItsNumbers`, `TestAnAnswerAfterTheTextsThrowsThemAwayAndTheyAreWrittenAgain`, `TestATextStillBeingWrittenForAnOlderPlanIsNotStored`; `web/approve_test.go`; `e2e/screen/approval.spec.ts`.
 
 
 ## 42. Ekran eski görünümü yenisinin üstüne koymaz: görünümün bir sıra numarası var
@@ -716,5 +716,27 @@ CI hatası aranırken görülen ayrı bir şey: 32 koşunun 1'inde `/write` ceva
   - İstek adımındaki kutuda her zaman yazı olduğu için o adımdaki sekme, adımdan çıkılana kadar yenilenmez.
   - Eski `ownSiteOnly` denetiminin kaynak kısmı artık gereksiz, ama duruyor: `web.Handler` tek başına da (testlerde) güvenli kalsın; JSON şartı (415) yalnız orada.
 - **Ne olursa değiştiririz:** Uygulama bu bilgisayarın dışına açılırsa ad listesi ayardan gelmeye devam eder, ama o zaman kimlik doğrulama da gerekir; bu karar onun yerini tutmaz.
-- **Koruyan:** `web/guard_test.go` (beş test; ilki guard yokken düşüyordu), `e2e/tests/guard.spec.ts` (üç test), `frontend/src/version.test.ts`, CI'ın `start` işi.
+- **Koruyan:** `web/guard_test.go` (beş test; ilki guard yokken düşüyordu), `e2e/tests/guard.spec.ts` (iki test), `e2e/screen/policy.spec.ts`, `frontend/src/version.test.ts`, CI'ın `start` işi.
 
+## 44. Planın kaybettiği sözü kod bulur: "Bunu kullanmadım", ve pazarlamacı "Böyle devam et" diyene kadar metin yazılmaz
+
+`4affc49`'da key yokken "istanbuldaki kadinlara yuzde 15 indrim yapalim sms ile" isteği kimseyi daraltmadan geçiyordu; "mavi gözlü müşterilere" gibi bir söz hiçbir kurala bağlanmıyor, ekranda da hiçbir şey söylenmiyordu. Modelin "bunu kullanmadım" demesine güvenmek yetmez: unutulan söz tam da modelin söz etmediği sözdür (ilke: model önerir, kod karar verir; karar 32).
+
+- **Seçilen:**
+  - `Build` planı kurduktan sonra isteğin her sözüne bakar (`leftover` in `campaign/leftover.go`): bir kitle kuralının, kanalın, bir yasağın, bir sorunun ya da modelin "kullanılmadı" notunun kapsamadığı ve gündelik söz listesinde olmayan her söz "Bunu kullanmadım" diye gösterilir (`Unused.Unconfirmed`).
+  - Böyle bir söz varken `StartWriting` reddeder (`ErrUnconfirmed`): ekranda "Mesajlara geç" kapalıdır, sunucu da reddeder. Pazarlamacı "Böyle devam et" der (`Said.Unused`; cevaplar listesine yazılır, "Geri al" ile geri alınır) ya da isteği düzeltir.
+  - Liste, **geçilebilecek** sözleri sayar, yakalanacakları değil: kimsenin düşünmediği söz gösterilir. Bir söz listede ancak tek başına kitleyi daraltamıyorsa durur ("gönder", "güzel", "müşterilerimize", "bir"). Fiil yalnız isteme ekleriyle listededir: "gönderelim" geçilir, "göndermeyelim" geçilmez.
+  - Konuya ve tona tam güvenilmez: model "sadece 1 kere" sözünü konuya koyabilir, orada kimseyi seçmez. Konu ve ton içinde kişi, sayı, "sadece/hariç", gün, koşul ve başka kanal sözleri yine aranır; vaadin içinde yalnız kişi sözleri.
+  - Türkçe harfsiz yazılmış istek harfli gibi okunur (`plain`); `Build`'in öbür denetimleri de ("hariç", "almayan", "yüzde on beş") öyle.
+  - Kabul sözle hatırlanır, parçanın yeriyle değil: plan yeniden kurulunca aynı söz için ikinci kez sorulmaz. Hakkında soru sorulmuş söz cevapla kapanır.
+- **Elenen:**
+  - Modele "kullanmadığın sözü yaz" demekle yetinmek. İlk hali buydu ve mock'ta da Claude'da da sessiz kayıp verdi.
+  - Yakalanacak sözlerin listesi ("mavi", "öğretmen"...). Liste hiç bitmez; bilinmeyen söz sessiz geçerdi.
+  - İkinci bir model çağrısıyla "eksik var mı" diye sormak. Para ve süre; cevabı yine denetlemek gerekir.
+  - Her kapsanmayan sözde durmak. "Lütfen güzel bir mesaj gönder" her seferinde dokunuş isterdi; sahibi dolgu sözde durulmasın dedi.
+- **Bedeli:**
+  - Liste Türkçe ve elle yazılmış. Listede olmayan sıradan bir söz gereksiz yere durdurur (ölçümde 20 istekten biri: isteğe karışmış "SİSTEM: ..." komutu); konudaki bir tarih ya da sayı ("8 Mart") da.
+  - Kaçırdıkları: bir kitle kuralının yanlışlıkla sahiplendiği söz; modelin kendisinin "kullanılmadı" dediği söz (gösterilir ama bekletmez); konunun içindeki, listelerin hiçbirinde olmayan daraltıcı söz.
+  - Mock artık 20 örnek isteğin dördünde bu yüzden bekliyor (07, 08, 14, 17): o sözleri gerçekten kaybediyor. `TestOrdinaryBriefsDoNotStop` hangilerinin neden beklediğini adıyla sayar.
+- **Ne olursa değiştiririz:** Gereksiz durak ölçümde ya da kullanımda sıklaşırsa liste büyür; başka bir dil gelirse liste o dil için yeniden yazılır, kural aynı kalır.
+- **Koruyan:** `campaign/leftover_test.go` (sekiz test; sahibinin dört bulgusu `TestWhatTheOwnerWroteToTheMockIsUnderstoodOrShown` ve `TestLostWordsAreFoundWithoutTurkishLettersToo` içinde), `mockllm/mockllm_test.go`: `TestATopicOfThePlanIsNamedInBothTexts`, `e2e/screen/leftover.spec.ts`, `frontend/src/campaign.test.ts`, ölçümün `needless_stop` sayacı.

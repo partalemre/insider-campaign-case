@@ -189,7 +189,7 @@ const campaign: Campaign = {
 
 // What the marketer says on the audience step, and a campaign that proposes,
 // asks and leaves words unused.
-const said: Said = { version: 3, question: 1, rule: 0, answer: 0, text: '%15' }
+const said: Said = { version: 3, question: 1, rule: 0, answer: 0, unused: 0, text: '%15' }
 const proposal: Campaign = {
   id: 13,
   brief: 'Sepetinde ürün bekleyenlere güzel bir indirim yapalım. İzni olmayanlara da gönder.',
@@ -240,7 +240,7 @@ const proposal: Campaign = {
     },
   ],
   questions: [{ kind: 'discount', phrase: 'güzel bir indirim', text: 'İndirim ne kadar olsun?', answers: ['%10', '%15', '%20'] }],
-  unused: [{ phrase: 'İzni olmayanlara da gönder', why: 'İzinleri sistem yönetir: izni olmayana mesaj gitmez.' }],
+  unused: [{ phrase: 'İzni olmayanlara da gönder', why: 'İzinleri sistem yönetir: izni olmayana mesaj gitmez.', unconfirmed: false }],
   answers: [
     { kind: 'choice', about: '', question: 'Dönemi yazmadın, son 7 günü aldım.', options: ['Son 3 gün', 'Son 30 gün'], answer: 'Son 30 gün' },
   ],

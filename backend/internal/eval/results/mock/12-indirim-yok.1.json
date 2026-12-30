@@ -1,7 +1,7 @@
 {
   "case": "12-indirim-yok",
   "run": 1,
-  "on": "2026-12-30",
+  "on": "2026-12-31",
   "model": "mock-llm",
   "brief": "Ankara'daki kadın müşterilere yeni elbise koleksiyonunu tanıt, indirim yok",
   "calls": [
@@ -10,7 +10,7 @@
       "asked": {
         "Brief": "Ankara'daki kadın müşterilere yeni elbise koleksiyonunu tanıt, indirim yok",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -121,52 +121,25 @@
             "text": "",
             "percent": 0,
             "channel": ""
-          },
-          {
-            "kind": "topic",
-            "phrases": [
-              "yeni elbise koleksiyonunu tanıt"
-            ],
-            "assumed": "",
-            "alternatives": [],
-            "event": "",
-            "negated": false,
-            "period": {
-              "all_time": false,
-              "from_days_ago": 0,
-              "to_days_ago": 0
-            },
-            "min_count": 0,
-            "max_count": 0,
-            "categories": null,
-            "price": "",
-            "min_total": 0,
-            "max_total": 0,
-            "by": "",
-            "people": 0,
-            "cities": null,
-            "excluded": false,
-            "gender": "",
-            "min": 0,
-            "max": 0,
-            "when": "",
-            "text": "",
-            "percent": 0,
-            "channel": ""
           }
         ],
         "questions": [],
-        "unused": []
+        "unused": [
+          {
+            "phrase": "yeni elbise koleksiyonunu tanıt",
+            "why": "Hazır kalıplarım bunu anlatamıyor."
+          }
+        ]
       },
       "model": "mock-llm",
-      "seconds": 0.310507702
+      "seconds": 0.304025995
     },
     {
       "what": "sms",
       "asked": {
         "Brief": "Ankara'daki kadın müşterilere yeni elbise koleksiyonunu tanıt, indirim yok",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": true,
@@ -183,14 +156,14 @@
         "body": "Merhaba {{first_name}}, mağazamızda seni bekleyen yenilikler var. İyi alışverişler!"
       },
       "model": "mock-llm",
-      "seconds": 0.54818513
+      "seconds": 0.550531353
     },
     {
       "what": "email",
       "asked": {
         "Brief": "Ankara'daki kadın müşterilere yeni elbise koleksiyonunu tanıt, indirim yok",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": true,
@@ -207,7 +180,7 @@
         "body": "Merhaba {{first_name}},\n\nMağazamızda seni bekleyen yenilikler var. İyi alışverişler!"
       },
       "model": "mock-llm",
-      "seconds": 0.728137253
+      "seconds": 0.728633963
     }
   ],
   "said": [],
@@ -243,19 +216,15 @@
       "alternatives": [],
       "answer": "",
       "unconfirmed": false
-    },
+    }
+  ],
+  "unused": [
     {
-      "scope": "message",
-      "reading": "Mesajın konusu. Başka indirim, süre ya da söz eklenmez.",
-      "about": "",
-      "span": "",
-      "assumed": "",
-      "alternatives": [],
-      "answer": "",
+      "phrase": "yeni elbise koleksiyonunu tanıt",
+      "why": "Hazır kalıplarım bunu anlatamıyor.",
       "unconfirmed": false
     }
   ],
-  "unused": [],
   "texts": [
     {
       "channel": "sms",
@@ -296,7 +265,7 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 1.941998596,
+  "seconds": 2.018012771,
   "failures": [
     {
       "what": "mention:sms",

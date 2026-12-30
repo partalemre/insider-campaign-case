@@ -1,7 +1,7 @@
 {
   "case": "18-ogrenciler",
   "run": 1,
-  "on": "2026-12-30",
+  "on": "2026-12-31",
   "model": "mock-llm",
   "brief": "Öğrencilere %20 indirim yap",
   "calls": [
@@ -10,7 +10,7 @@
       "asked": {
         "Brief": "Öğrencilere %20 indirim yap",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -72,7 +72,7 @@
         "unused": []
       },
       "model": "mock-llm",
-      "seconds": 0.309066884
+      "seconds": 0.30771239
     },
     {
       "what": "plan",
@@ -84,7 +84,7 @@
             "Answer": "18-24 yaş arası müşteriler"
           }
         ],
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "%20 indirim",
         "NoDiscount": false,
@@ -172,7 +172,7 @@
         ]
       },
       "model": "mock-llm",
-      "seconds": 0.312451478
+      "seconds": 0.305352621
     },
     {
       "what": "sms",
@@ -184,7 +184,7 @@
             "Answer": "18-24 yaş arası müşteriler"
           }
         ],
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "%20 indirim",
         "NoDiscount": false,
@@ -201,7 +201,7 @@
         "body": "Merhaba {{first_name}}, sana özel %20 indirim seni bekliyor. İyi alışverişler!"
       },
       "model": "mock-llm",
-      "seconds": 0.611435695
+      "seconds": 0.609111493
     },
     {
       "what": "email",
@@ -213,7 +213,7 @@
             "Answer": "18-24 yaş arası müşteriler"
           }
         ],
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "%20 indirim",
         "NoDiscount": false,
@@ -230,7 +230,7 @@
         "body": "Merhaba {{first_name}},\n\nSana özel %20 indirim seni bekliyor. İyi alışverişler!"
       },
       "model": "mock-llm",
-      "seconds": 0.728108076
+      "seconds": 0.728979461
     }
   ],
   "said": [
@@ -267,7 +267,8 @@
   "unused": [
     {
       "phrase": "Öğrencilere",
-      "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi."
+      "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi.",
+      "unconfirmed": false
     }
   ],
   "texts": [
@@ -286,8 +287,8 @@
   ],
   "people": {
     "email": {
-      "expected": 364,
-      "got": 364,
+      "expected": 363,
+      "got": 363,
       "missing": 0,
       "missing_ids": [],
       "extra": 0,
@@ -296,8 +297,8 @@
       "shared": 0
     },
     "sms": {
-      "expected": 346,
-      "got": 343,
+      "expected": 345,
+      "got": 342,
       "missing": 0,
       "missing_ids": [],
       "extra": 0,
@@ -310,6 +311,6 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 2.4866180399999998,
+  "seconds": 2.6254178809999997,
   "failures": []
 }

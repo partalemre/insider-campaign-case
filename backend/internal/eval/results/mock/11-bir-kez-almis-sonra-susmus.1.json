@@ -1,7 +1,7 @@
 {
   "case": "11-bir-kez-almis-sonra-susmus",
   "run": 1,
-  "on": "2026-12-30",
+  "on": "2026-12-31",
   "model": "mock-llm",
   "brief": "Son 30 günde hiçbir şey almamış daha önce de sadece 1 ürün almış olanlara kampanya hazırla.",
   "calls": [
@@ -10,7 +10,7 @@
       "asked": {
         "Brief": "Son 30 günde hiçbir şey almamış daha önce de sadece 1 ürün almış olanlara kampanya hazırla.",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -28,7 +28,7 @@
             "kind": "event",
             "phrases": [
               "Son 30 günde",
-              "almamış"
+              "hiçbir şey almamış"
             ],
             "assumed": "",
             "alternatives": [],
@@ -37,38 +37,6 @@
             "period": {
               "all_time": false,
               "from_days_ago": 30,
-              "to_days_ago": 0
-            },
-            "min_count": 0,
-            "max_count": 0,
-            "categories": null,
-            "price": "",
-            "min_total": 0,
-            "max_total": 0,
-            "by": "",
-            "people": 0,
-            "cities": null,
-            "excluded": false,
-            "gender": "",
-            "min": 0,
-            "max": 0,
-            "when": "",
-            "text": "",
-            "percent": 0,
-            "channel": ""
-          },
-          {
-            "kind": "topic",
-            "phrases": [
-              "hiçbir şey"
-            ],
-            "assumed": "",
-            "alternatives": [],
-            "event": "",
-            "negated": false,
-            "period": {
-              "all_time": false,
-              "from_days_ago": 0,
               "to_days_ago": 0
             },
             "min_count": 0,
@@ -104,7 +72,7 @@
         "unused": []
       },
       "model": "mock-llm",
-      "seconds": 0.31122318
+      "seconds": 0.304574878
     },
     {
       "what": "plan",
@@ -116,7 +84,7 @@
             "Answer": "Son 30 günde alışveriş yapmamış, öncesinde yalnız 1 kez alışveriş yapmış olanlar"
           }
         ],
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -134,7 +102,7 @@
             "kind": "event",
             "phrases": [
               "Son 30 günde",
-              "almamış"
+              "hiçbir şey almamış"
             ],
             "assumed": "",
             "alternatives": [],
@@ -143,38 +111,6 @@
             "period": {
               "all_time": false,
               "from_days_ago": 30,
-              "to_days_ago": 0
-            },
-            "min_count": 0,
-            "max_count": 0,
-            "categories": null,
-            "price": "",
-            "min_total": 0,
-            "max_total": 0,
-            "by": "",
-            "people": 0,
-            "cities": null,
-            "excluded": false,
-            "gender": "",
-            "min": 0,
-            "max": 0,
-            "when": "",
-            "text": "",
-            "percent": 0,
-            "channel": ""
-          },
-          {
-            "kind": "topic",
-            "phrases": [
-              "hiçbir şey"
-            ],
-            "assumed": "",
-            "alternatives": [],
-            "event": "",
-            "negated": false,
-            "period": {
-              "all_time": false,
-              "from_days_ago": 0,
               "to_days_ago": 0
             },
             "min_count": 0,
@@ -205,7 +141,7 @@
         ]
       },
       "model": "mock-llm",
-      "seconds": 0.305710772
+      "seconds": 0.305926278
     },
     {
       "what": "sms",
@@ -217,7 +153,7 @@
             "Answer": "Son 30 günde alışveriş yapmamış, öncesinde yalnız 1 kez alışveriş yapmış olanlar"
           }
         ],
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -234,7 +170,7 @@
         "body": "Merhaba {{first_name}}, mağazamızda seni bekleyen yenilikler var. İyi alışverişler!"
       },
       "model": "mock-llm",
-      "seconds": 0.548384922
+      "seconds": 0.549413525
     },
     {
       "what": "email",
@@ -246,7 +182,7 @@
             "Answer": "Son 30 günde alışveriş yapmamış, öncesinde yalnız 1 kez alışveriş yapmış olanlar"
           }
         ],
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -263,7 +199,7 @@
         "body": "Merhaba {{first_name}},\n\nMağazamızda seni bekleyen yenilikler var. İyi alışverişler!"
       },
       "model": "mock-llm",
-      "seconds": 0.72860647
+      "seconds": 0.731082456
     }
   ],
   "said": [
@@ -285,22 +221,13 @@
       "alternatives": [],
       "answer": "",
       "unconfirmed": false
-    },
-    {
-      "scope": "message",
-      "reading": "Mesajın konusu. Başka indirim, süre ya da söz eklenmez.",
-      "about": "",
-      "span": "",
-      "assumed": "",
-      "alternatives": [],
-      "answer": "",
-      "unconfirmed": false
     }
   ],
   "unused": [
     {
       "phrase": "sadece 1 ürün almış",
-      "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi."
+      "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi.",
+      "unconfirmed": false
     }
   ],
   "texts": [
@@ -365,7 +292,7 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 2.583418616,
+  "seconds": 2.518059403,
   "failures": [
     {
       "what": "question",

@@ -1,7 +1,7 @@
 {
   "case": "15-ilk-100",
   "run": 1,
-  "on": "2026-12-30",
+  "on": "2026-12-31",
   "model": "mock-llm",
   "brief": "Son 1 yılda en çok harcayan ilk 100 müşterimize ücretsiz kargo verelim",
   "calls": [
@@ -10,7 +10,7 @@
       "asked": {
         "Brief": "Son 1 yılda en çok harcayan ilk 100 müşterimize ücretsiz kargo verelim",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -95,14 +95,14 @@
         "unused": []
       },
       "model": "mock-llm",
-      "seconds": 0.310763267
+      "seconds": 0.305897747
     },
     {
       "what": "sms",
       "asked": {
         "Brief": "Son 1 yılda en çok harcayan ilk 100 müşterimize ücretsiz kargo verelim",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "Ücretsiz kargo",
         "NoDiscount": false,
@@ -119,14 +119,14 @@
         "body": "Merhaba {{first_name}}, sana özel ücretsiz kargo seni bekliyor. İyi alışverişler!"
       },
       "model": "mock-llm",
-      "seconds": 0.609092266
+      "seconds": 0.606992185
     },
     {
       "what": "email",
       "asked": {
         "Brief": "Son 1 yılda en çok harcayan ilk 100 müşterimize ücretsiz kargo verelim",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "Ücretsiz kargo",
         "NoDiscount": false,
@@ -143,7 +143,7 @@
         "body": "Merhaba {{first_name}},\n\nSana özel ücretsiz kargo seni bekliyor. İyi alışverişler!"
       },
       "model": "mock-llm",
-      "seconds": 0.730334871
+      "seconds": 0.72946703
     }
   ],
   "said": [],
@@ -212,6 +212,6 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 1.990341315,
+  "seconds": 2.007185455,
   "failures": []
 }

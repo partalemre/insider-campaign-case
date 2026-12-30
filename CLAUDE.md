@@ -25,10 +25,11 @@ of the architecture is added to this file in the same commit that makes it real.
   too after a change to code that runs concurrently (the worker, the
   preparation loop, the live view).
 - `make screen`: the browser tests of `e2e/screen` (how a plan and a text
-  come onto the screen, and what the check does to a text), in a Compose
-  project of its own. They watch the page at every change and are too slow
-  for `make test`; run it after a change to `arrive.ts`, the messages step
-  or `check.go`.
+  come onto the screen, what the check does to a text, the approval, the
+  unused words, the policy of the page), in a Compose project of its own.
+  They watch the page at every change or send whole campaigns and are too
+  slow for `make test`; run it after a change to `arrive.ts`, the audience,
+  messages or approval step, `check.go`, `approve.go` or `guard.go`.
 - `make eval-mock`: the 20 example briefs of `backend/internal/eval`
   through the real flow, against the mock. `make eval`: the same against
   real Claude with the key of `.env`; it costs money (about 1.4 dollars)
@@ -153,6 +154,11 @@ Rules of this code:
   "everyone" or a promise only when the marketer's own words say it.
   Otherwise the rule is `Unconfirmed` and `StartWriting` refuses. Do not
   move one of these checks into the prompt or into the screen.
+- Words of the brief that nothing in the plan accounts for are found by
+  code (`leftover` in `campaign/leftover.go`, decision 44) and wait for the
+  marketer (`Unused.Unconfirmed`); `StartWriting` refuses until then. Its
+  lists name what may be passed over, never what must be caught. A word
+  goes onto a list with a row in `leftover_test.go`.
 - What the marketer says after the brief is a list of answers on the
   campaign. `Say` changes the list for the version they saw, and the plan is
   made again from the brief and the list. Never patch a stored plan.

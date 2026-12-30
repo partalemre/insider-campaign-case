@@ -64,6 +64,10 @@ func (q *Question) UnmarshalJSON(data []byte) error {
 type Unused struct {
 	Phrase string `json:"phrase"`
 	Why    string `json:"why"`
+	// Code found these words itself: no rule, no question and no note of the
+	// model covers them. They may narrow the audience, so the texts are not
+	// written until the marketer has said "go on without them".
+	Unconfirmed bool `json:"unconfirmed"`
 }
 
 // Answer is one thing the marketer said after the brief. Answering a
@@ -572,9 +576,9 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 		// "Ankara dışındaki herkese": a city rule whose words, or the word
 		// after them in the brief, say "except" leaves those cities out.
 		if rule.Kind == KindCity && !rule.Excluded {
-			outside := leftOut.MatchString(lower(said))
+			outside := leftOut.MatchString(plain(said))
 			for _, s := range placed {
-				outside = outside || leftOutNext.MatchString(lower(brief[s.end:]))
+				outside = outside || leftOutNext.MatchString(plain(brief[s.end:]))
 			}
 			if outside {
 				return Plan{}, Mismatch{
@@ -718,8 +722,8 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 
 	// What a wrong answer could leave out without anyone noticing: a city of
 	// the brief, or one of two conditions. A plan that claims the words for
-	// another rule is refused; words that no phrase covers are said to be
-	// unused, so that the screen shows them struck through.
+	// another rule is refused; words that no phrase covers are found below
+	// (leftover).
 	// Without an audience rule the plan claims nobody: who is asked instead.
 	mentioned := words(brief)
 	if !hasAudience {
@@ -771,17 +775,10 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 					onPurpose = onPurpose || !plan.Rules[n-1].Audience()
 				}
 			}
-			said := brief[at[0]:at[1]]
-			switch {
-			case claimed && !onPurpose:
+			if said := brief[at[0]:at[1]]; claimed && !onPurpose {
 				return Plan{}, Mismatch{
 					Why:      "İstekte “" + said + "” geçiyor, ama bunu sayan bir kural yok.",
 					ForModel: fmt.Sprintf("The brief says %q and the plan has no rule about %s, although a rule claims those words. Add the rule that is missing.", said, needs.what),
-				}
-			case !claimed && len(plan.Unused) < 6:
-				if s, err := find(said); err == nil && s != nil {
-					plan.Unused = append(plan.Unused, Unused{Phrase: said, Why: "Bu söz için bir kural kurulmadı; kitleyi değiştirmedi."})
-					s.unused = len(plan.Unused)
 				}
 			}
 			break
@@ -837,15 +834,15 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 			continue // "2 ayakkabı" is no two months
 		}
 		n, _ := strconv.Atoi(brief[at[2]:at[3]])
-		unit, said := strings.ToLower(brief[at[4]:at[5]]), brief[at[0]:at[1]]
+		unit, said := plain(brief[at[4]:at[5]]), brief[at[0]:at[1]]
 		rules, cited := claimed(at[0], at[1])
 		// Words that no rule cites are still the period of a rule that
 		// counts those days.
 		if !cited {
 			rules = plan.Rules
 		}
-		counted, fits := false, false
-		for _, r := range rules {
+		counted, fits, by := false, false, 0
+		for i, r := range rules {
 			if r.Period == nil || !r.Audience() {
 				continue
 			}
@@ -857,10 +854,12 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 					low, high = 7*n, 7*n
 				case "ay":
 					low, high = 28*n, 31*n
-				case "yıl":
+				case "yil":
 					low, high = 365*n, 366*n
 				}
-				fits = fits || (!r.Period.AllTime && days >= low-1 && days <= high+1)
+				if !r.Period.AllTime && days >= low-1 && days <= high+1 {
+					fits, by = true, i+1
+				}
 			}
 		}
 		// "3 gün sürecek" is how long the campaign lasts; "son 30 günde" and
@@ -872,10 +871,10 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 				Why:      "İstekte “" + said + "” yazıyor, ama o sözü kullanan kural başka bir dönemi sayıyordu.",
 				ForModel: fmt.Sprintf("The brief says %q, and the rule that cites those words counts another period. Give that rule the period the words name, in days ago, and all_time false.", said),
 			}
-		case !cited && !fits && choosing && hasAudience && len(plan.Unused) < 6:
+		case !cited && fits && choosing:
+			// The rule counts these days and did not cite them.
 			if s, err := find(said); err == nil && s != nil {
-				plan.Unused = append(plan.Unused, Unused{Phrase: said, Why: "Bu dönem için bir kural kurulmadı; kitleyi değiştirmedi."})
-				s.unused = len(plan.Unused)
+				s.rules = append(s.rules, by)
 			}
 		}
 	}
@@ -883,35 +882,66 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 	// The brief is cut wherever a phrase begins or ends. A piece belongs to
 	// every rule whose phrase covers it, so words that two phrases share are
 	// a piece of their own with both numbers.
-	cuts := []int{0, len(brief)}
-	for _, s := range spans {
-		cuts = append(cuts, s.start, s.end)
-	}
-	sort.Ints(cuts)
-	for i := 1; i < len(cuts); i++ {
-		from, to := cuts[i-1], cuts[i]
-		if from == to {
-			continue
-		}
-		part := Part{Text: brief[from:to], Rules: []int{}}
+	pieces := func() (parts []Part) {
+		cuts := []int{0, len(brief)}
 		for _, s := range spans {
-			if s.start > from || to > s.end {
+			cuts = append(cuts, s.start, s.end)
+		}
+		sort.Ints(cuts)
+		for i := 1; i < len(cuts); i++ {
+			from, to := cuts[i-1], cuts[i]
+			if from == to {
 				continue
 			}
-			part.Rules = append(part.Rules, s.rules...)
-			// Of two questions about the same words the earlier one is shown.
-			if s.question > 0 && (part.Question == 0 || s.question < part.Question) {
-				part.Question = s.question
+			part := Part{Text: brief[from:to], Rules: []int{}}
+			for _, s := range spans {
+				if s.start > from || to > s.end {
+					continue
+				}
+				part.Rules = append(part.Rules, s.rules...)
+				// Of two questions about the same words the earlier one is shown.
+				if s.question > 0 && (part.Question == 0 || s.question < part.Question) {
+					part.Question = s.question
+				}
+				if s.unused > 0 && (part.Unused == 0 || s.unused < part.Unused) {
+					part.Unused = s.unused
+				}
 			}
-			if s.unused > 0 && (part.Unused == 0 || s.unused < part.Unused) {
-				part.Unused = s.unused
-			}
+			sort.Ints(part.Rules)
+			part.Rules = slices.Compact(part.Rules)
+			parts = append(parts, part)
 		}
-		sort.Ints(part.Rules)
-		part.Rules = slices.Compact(part.Rules)
-		plan.Parts = append(plan.Parts, part)
+		return parts
 	}
+	plan.Parts = pieces()
+	// Words with a meaning that nothing in the plan accounts for wait for the
+	// marketer's word: they may change who gets the message, on which channel
+	// or with what promise.
+	for _, at := range leftover(plan.Parts, plan.Rules) {
+		note := Unused{Phrase: brief[at[0]:at[1]], Why: "Bu söz için bir kural kurmadım; kime, hangi kanaldan ya da hangi sözle gideceğini değiştiriyor olabilir.", Unconfirmed: true}
+		if goOnWithout(note.Phrase, answers) {
+			note.Why, note.Unconfirmed = "Bu söz için bir kural yok; cevabınla devam ediliyor.", false
+		}
+		plan.Unused = append(plan.Unused, note)
+		// The key is no phrase: the same words may stand twice in the brief.
+		spans[fmt.Sprintf("\x00%d", at[0])] = &span{start: at[0], end: at[1], unused: len(plan.Unused)}
+	}
+	plan.Parts = pieces()
 	return plan, nil
+}
+
+// goOnWithout says whether the marketer has settled these words: they said to
+// go on without them, or answered the question that was asked about them. A
+// plan made again may cut the brief elsewhere, so the words are compared and
+// not the phrase.
+func goOnWithout(phrase string, answers []Answer) bool {
+	return slices.ContainsFunc(answers, func(a Answer) bool {
+		settled, asked := strings.CutPrefix(a.About, "missing:")
+		if a.Kind == "accept" && a.About == AboutUnused {
+			settled, asked = a.Question, true
+		}
+		return asked && saidBy(words(settled), words(phrase))
+	})
 }
 
 // Only is the one channel the plan sends on; "" when it sends on both.
@@ -983,13 +1013,13 @@ func words(text string) []string {
 // saysEveryone says whether the words name all customers: "herkese", "tüm
 // müşterilere", "bütün üyeler", "hepsine". "Tüm ürünlerde" does not.
 func saysEveryone(text string) bool {
-	all := words(text)
+	all := words(plain(text))
 	for i, word := range all {
 		switch {
 		case strings.HasPrefix(word, "herkes"), strings.HasPrefix(word, "hepsi"):
 			return true
-		case (word == "tüm" || word == "bütün") && i+1 < len(all):
-			for _, whom := range []string{"müşteri", "üye", "kullanıcı", "liste"} {
+		case (word == "tum" || word == "butun") && i+1 < len(all):
+			for _, whom := range []string{"musteri", "uye", "kullanici", "liste"} {
 				if strings.HasPrefix(all[i+1], whom) {
 					return true
 				}
@@ -1002,7 +1032,17 @@ func saysEveryone(text string) bool {
 var (
 	ones = map[string]int{"bir": 1, "iki": 2, "üç": 3, "dört": 4, "beş": 5, "altı": 6, "yedi": 7, "sekiz": 8, "dokuz": 9}
 	tens = map[string]int{"on": 10, "yirmi": 20, "otuz": 30, "kırk": 40, "elli": 50, "altmış": 60, "yetmiş": 70, "seksen": 80, "doksan": 90}
+	// The same, to look up a word that went through plain.
+	plainOnes, plainTens = plainKeys(ones), plainKeys(tens)
 )
+
+func plainKeys(numbers map[string]int) map[string]int {
+	keys := map[string]int{}
+	for word, n := range numbers {
+		keys[plain(word)] = n
+	}
+	return keys
+}
 
 // Mismatch is a plan that does not say what the brief says. Why is the
 // sentence the marketer reads; ForModel goes back to the model, once.
@@ -1013,20 +1053,20 @@ func (m Mismatch) Error() string { return m.ForModel }
 var (
 	// A condition beside a promise: up to a percentage, above or below an
 	// amount, between two hours, on weekdays.
-	besideOffer = regexp.MustCompile(`(?i)%\s?\d{1,3}\s?['’]?\p{L}{0,2} (varan|kadar)|\d+(\.\d{3})* ?(tl|lira\p{L}*|₺) (ve )?(üzeri|üstü|üzerinde|üstünde|altı|altında)\p{L}*|\d{1,2}\s?[-–]\s?\d{1,2}( saat\p{L}*)? aras\p{L}*|hafta içi\p{L}*`)
+	besideOffer = regexp.MustCompile(`(?i)%\s?\d{1,3}\s?['’]?\p{L}{0,2} (varan|kadar)|\d+(\.\d{3})* ?(tl|lira\p{L}*|₺) (ve )?([üu]zeri|[üu]st[üu]|[üu]zerinde|[üu]st[üu]nde|alt[ıi]|alt[ıi]nda)\p{L}*|\d{1,2}\s?[-–]\s?\d{1,2}( saat\p{L}*)? aras\p{L}*|hafta i[çc]i\p{L}*`)
 	// A number of days, weeks, months or years: "30 gündür", "son 3 ayda".
-	lasting = regexp.MustCompile(`(?i)(\d{1,4}) ?(gün|hafta|ay|yıl)(d[ıiuü]r|d[ae]n?|l[ıiuü]k|[ıiuü])?`)
+	lasting = regexp.MustCompile(`(?i)(\d{1,4}) ?(g[üu]n|hafta|ay|y[ıi]l)(d[ıiuü]r|d[ae]n?|l[ıiuü]k|[ıiuü])?`)
 	// A reason that says what the message will or will not say.
 	aboutText = regexp.MustCompile(`(mesaj|metin|metn)\p{L}*.*(yaz|geç|kullan|ekle|belirt)|(yaz|geç|kullan|ekle|belirt)\p{L}*.*(mesaj|metin|metn)`)
 	// Words of a brief that speak of buying, and of the cart.
-	bought = regexp.MustCompile(`(?i)al[ıi]şveriş\p{L}*|sat[ıi]n\s+al\p{L}*|sipari[şs]\p{L}*`)
+	bought = regexp.MustCompile(`(?i)al[ıi][şs]veri[şs]\p{L}*|sat[ıi]n\s+al\p{L}*|sipari[şs]\p{L}*`)
 	carted = regexp.MustCompile(`(?i)sepet\p{L}*`)
 	// "did not buy", "did not add to the cart": the verb, negated.
-	notBought = regexp.MustCompile(`(alışveriş|sipariş|satın|ürün|bir şey)\p{L}* (\p{L}+ )?(yap|al|ver|et)\p{L}*m[ae](y[ae]n|m[ıi]ş|d[ıi])\p{L}*|^(al|satın al)m[ae](y[ae]n|m[ıi]ş)\p{L}*`)
+	notBought = folded(`(alışveriş|sipariş|satın|ürün|bir şey)\p{L}* (\p{L}+ )?(yap|al|ver|et)\p{L}*m[ae](y[ae]n|m[ıi]ş|d[ıi])\p{L}*|^(al|satın al)m[ae](y[ae]n|m[ıi]ş)\p{L}*`)
 	// "Except": in the words of a city rule, or right after them in the brief.
-	leftOut     = regexp.MustCompile(`hariç|dışında|haricinde`)
-	leftOutNext = regexp.MustCompile(`^[^\p{L}]*(hariç|dışında|haricinde)`)
-	notCarted   = regexp.MustCompile(`sepet\p{L}* (\p{L}+ )?(ekle|at|koy)\p{L}*m[ae](y[ae]n|m[ıi]ş|d[ıi])\p{L}*`)
+	leftOut     = folded(`hariç|dışında|haricinde`)
+	leftOutNext = folded(`^[^\p{L}]*(hariç|dışında|haricinde)`)
+	notCarted   = folded(`sepet\p{L}* (\p{L}+ )?(ekle|at|koy)\p{L}*m[ae](y[ae]n|m[ıi]ş|d[ıi])\p{L}*`)
 )
 
 // saysTheOpposite refuses a rule that selects those who did something when
@@ -1040,7 +1080,7 @@ func saysTheOpposite(rule Rule, phrases []string) error {
 		not, what = notCarted, "sepete eklemeyenleri"
 	}
 	for _, phrase := range phrases {
-		if said := not.FindString(strings.Join(words(phrase), " ")); said != "" {
+		if said := not.FindString(strings.Join(words(plain(phrase)), " ")); said != "" {
 			return Mismatch{
 				Why:      "İstek “" + phrase + "” diyor, ama kural " + strings.TrimSuffix(what, "mayanları") + " seçiyordu: tersi.",
 				ForModel: fmt.Sprintf("The phrase %q says who did NOT do it, and the rule selects those who did. Set negated to true.", phrase),
@@ -1059,7 +1099,7 @@ func holds(all, name []string) bool {
 	for at := 0; len(name) > 0 && at+len(name) <= len(all); at++ {
 		fits := true
 		for i, word := range name {
-			rest, has := strings.CutPrefix(all[at+i], word)
+			rest, has := strings.CutPrefix(plain(all[at+i]), plain(word))
 			fits = fits && has && (rest == "" || slices.Contains(endings, rest))
 		}
 		if fits {
@@ -1072,7 +1112,7 @@ func holds(all, name []string) bool {
 // bansDiscount says whether the words forbid a discount in the message:
 // "İndirim yok", "indirim yazma", "indirimsiz".
 func bansDiscount(text string) bool {
-	all := words(text)
+	all := words(plain(text))
 	for i, word := range all {
 		if word == "indirimsiz" {
 			return true
@@ -1080,8 +1120,8 @@ func bansDiscount(text string) bool {
 		if strings.HasPrefix(word, "indirim") && i+1 < len(all) {
 			// The whole word: "indirim yapma" forbids, "indirim yapmak
 			// istiyoruz" asks for one.
-			if slices.Contains([]string{"yok", "yazma", "yazmayın", "yazmayalım", "olmasın", "geçmesin", "verme", "vermeyin", "vermeyelim",
-				"yapma", "yapmayın", "yapmayalım", "olmayacak", "istemiyorum", "istemiyoruz"}, all[i+1]) {
+			if slices.Contains([]string{"yok", "yazma", "yazmayin", "yazmayalim", "olmasin", "gecmesin", "verme", "vermeyin", "vermeyelim",
+				"yapma", "yapmayin", "yapmayalim", "olmayacak", "istemiyorum", "istemiyoruz"}, all[i+1]) {
 				return true
 			}
 		}
@@ -1128,19 +1168,19 @@ func saysPercent(text string, n int, bare bool) bool {
 			return true
 		}
 	}
-	all := words(text)
+	all := words(plain(text))
 	for i, word := range all {
 		if bare && word == strconv.Itoa(n) {
 			return true
 		}
-		if word != "yüzde" || i+1 == len(all) {
+		if word != "yuzde" || i+1 == len(all) {
 			continue
 		}
-		said := ones[all[i+1]]
-		if ten, ok := tens[all[i+1]]; ok {
+		said := plainOnes[all[i+1]]
+		if ten, ok := plainTens[all[i+1]]; ok {
 			said = ten
 			if i+2 < len(all) {
-				said += ones[all[i+2]]
+				said += plainOnes[all[i+2]]
 			}
 		}
 		if said == n || all[i+1] == strconv.Itoa(n) {

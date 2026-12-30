@@ -1,7 +1,7 @@
 {
   "case": "09-hafta-sonu",
   "run": 1,
-  "on": "2026-12-30",
+  "on": "2026-12-31",
   "model": "mock-llm",
   "brief": "Haftasonuna özel herkese %20 indirim.",
   "calls": [
@@ -10,7 +10,7 @@
       "asked": {
         "Brief": "Haftasonuna özel herkese %20 indirim.",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -125,14 +125,14 @@
         "unused": []
       },
       "model": "mock-llm",
-      "seconds": 0.184311356
+      "seconds": 0.186198728
     },
     {
       "what": "sms",
       "asked": {
         "Brief": "Haftasonuna özel herkese %20 indirim.",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "%20 indirim",
         "NoDiscount": false,
@@ -149,14 +149,14 @@
         "body": "Merhaba {{first_name}}, hafta sonu için sana özel %20 indirim seni bekliyor. İyi alışverişler!"
       },
       "model": "mock-llm",
-      "seconds": 0.728909974
+      "seconds": 0.732442513
     },
     {
       "what": "email",
       "asked": {
         "Brief": "Haftasonuna özel herkese %20 indirim.",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "%20 indirim",
         "NoDiscount": false,
@@ -173,7 +173,7 @@
         "body": "Merhaba {{first_name}},\n\nHafta sonu için sana özel %20 indirim seni bekliyor. İyi alışverişler!"
       },
       "model": "mock-llm",
-      "seconds": 1.106505487
+      "seconds": 1.096162973
     }
   ],
   "said": [],
@@ -252,6 +252,6 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 2.713276962,
+  "seconds": 2.571678496,
   "failures": []
 }

@@ -98,7 +98,7 @@ Yalnız `make test` çalıştırırsanız race dedektörü koşmamış olur. CI 
 make screen
 ```
 
-`e2e/screen` altındaki testleri koşar: planın söz söz, metnin harf harf gelmesi (sayfadaki her değişiklikte ölçülür), "hareketi azalt", tek kanallı kampanya, denetçinin bulduğunun kabulü ve pazarlamacının kendi yazdığı metin. Bu testler sayfayı baştan sona izlediği için uzun sürer; `make test` kısa kalsın diye ayrı bir komuttur ve CI onu da koşar. Yavaş bir makinede `make test` ile birlikte koşunca birbirlerini bozuyorlardı: CI'da bir karede 26 harf geldi ve bir metin 20 saniyede bitmedi.
+`e2e/screen` altındaki testleri koşar: planın söz söz, metnin harf harf gelmesi (sayfadaki her değişiklikte ölçülür), "hareketi azalt", tek kanallı kampanya, denetçinin bulduğunun kabulü ve pazarlamacının kendi yazdığı metin; onay (eski sekme, kaydedilmemiş taslak ve önizlemesi, aynı mesajın ikinci gönderiminde seçim, seçimin ve isteğin metinlerden sonra değişmesi), kullanılmayan söz ve sayfa politikası. Bu testler sayfayı baştan sona izlediği ya da birkaç kampanyayı sonuna kadar gönderdiği için uzun sürer; `make test` kısa kalsın diye ayrı bir komuttur ve CI onu da koşar. Yavaş bir makinede `make test` ile birlikte koşunca birbirlerini bozuyorlardı: CI'da bir karede 26 harf geldi ve bir metin 20 saniyede bitmedi.
 
 ## CI
 
@@ -106,7 +106,7 @@ Her branch'e yapılan her push'ta GitHub Actions dört ayrı iş koşar (`.githu
 
 - **`make test`**: yukarıdaki yedi adımın tamamı.
 - **`make race`**: backend testleri, race dedektörü açıkken.
-- **`make screen`**: ekrana gelişlerin ve metin denetiminin browser testleri.
+- **`make screen`**: ekrana gelişlerin, metin denetiminin, onayın (iki sekme, taslak, aynı mesajın ikinci gönderimi, isteğin değişmesi), kullanılmayan sözün ve sayfa politikasının browser testleri. Baştan sona birkaç kampanya gönderirler; `make test`'in 3 dakikasına sığmazlar.
 - **`.env` olmadan `docker compose up`**: `.env` dosyası ve API key yokken uygulamayı açar, servisler sağlıklı olana kadar bekler, sonra 8080 portundan `/healthz`, `/readyz` ve sayfayı ister.
 
 İşler birbirine bağlı değildir; biri düşse de öbürleri koşar. Hiçbir secret kullanılmaz ve işlerin repo'ya yalnız okuma izni vardır. Bilerek cache kullanılmaz: her koşu imajları baştan indirir ve derler, yani temiz bir makinedeki ilk koşudur. `make test`'in süresi orada ölçülür: imajların indirilmesi ve derlenmesi ayrı yazılır, kalan süre (servislerin açılması ve bütün testler) 180 saniyeyi geçerse `make test` işi düşer. İndirme ve derleme ağa ve makineye bağlı olduğu için sınırın dışındadır; toplam süre yine yazılır.
@@ -201,7 +201,8 @@ Kodun durdurmadığı: kurallara uyan ama kötü yazılmış, kaba ya da yanılt
 
 ## Bilinen eksikler
 
-- **Mock her cümleyi anlamaz.** Tanımadığı bir söyleyişte (örneğin "Toplamda sadece 1 kere alışveriş yapmış kişilere") kitleyi bulamaz ve kime gideceğini hazır cevaplarla sorar; yazdığınız cevabı da aynı kalıplarla okur. Gerçek Claude ile `5f607f0` sürümü sahibinin hazırlık oturumunda ölçüldü: 75 istekte 17 soru, 0 hata; sahibinin yazdığı 11 cümlenin 3'ü tek soru sordu, 8'i doğrudan öneri verdi. O ölçümden sonra plana "indirim geçmesin" yasağı, metin talimatına da konu ve geri gönderme kuralları eklendi; bunlarla ölçüm yinelenmedi (karar 32).
+- **Kullanılmayan söz bir kelime listesiyle bulunur.** Planın hiçbir kurala, soruya ya da nota bağlamadığı söz "Bunu kullanmadım" diye gösterilir ve "Böyle devam et" denene kadar mesaj yazılmaz (karar 44). Hangi sözün geçilebileceğini Türkçe, elle yazılmış bir gündelik söz listesi söyler. Kaçırdıkları: bir kitle kuralının yanlışlıkla sahiplendiği söz; modelin kendisinin "kullanılmadı" dediği söz (gösterilir, bekletmez); konunun içinde kalan ve listelerde olmayan daraltıcı söz. Gereksiz durduğu yerler: listede olmayan sıradan bir söz, konudaki bir tarih ya da sayı ("8 Mart"). Mock, 20 örnek isteğin dördünde bu yüzden bekler.
+- **Mock her cümleyi anlamaz.** Türkçe harfsiz yazılmış isteği ("istanbuldaki kadinlara yuzde 15 indrim"), bugün, bu hafta ve bu ay doğum günü olanları ve tek adı geçen kanalı ("SMS ile" yalnız SMS demektir) okur. Tanımadığı bir söyleyişte (örneğin "Toplamda sadece 1 kere alışveriş yapmış kişilere") kitleyi bulamaz ve kime gideceğini hazır cevaplarla sorar; yazdığınız cevabı da aynı kalıplarla okur. Gerçek Claude ile `5f607f0` sürümü sahibinin hazırlık oturumunda ölçüldü: 75 istekte 17 soru, 0 hata; sahibinin yazdığı 11 cümlenin 3'ü tek soru sordu, 8'i doğrudan öneri verdi. O ölçümden sonra plana "indirim geçmesin" yasağı, metin talimatına da konu ve geri gönderme kuralları eklendi; bunlarla ölçüm yinelenmedi (karar 32).
 - **Mock yalnız bildiği günü ve konuyu anar.** Kadınlar Günü, Anneler ve Babalar Günü, Sevgililer Günü, yılbaşı, Black Friday, yeni sezon, yeni koleksiyon, mağaza açılışı, hafta sonu ve doğum günü istekte geçiyorsa iki metinde ve e-posta konusunda geçer. Başka bir konuda metinler genel kalır.
 
 - **Metin denetçisi az sayıda açık kuraldır, her cümleyi anlamaz.** Neyi yakaladığı karar 35'te. Yakalamadıkları:

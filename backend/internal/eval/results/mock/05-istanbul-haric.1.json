@@ -1,7 +1,7 @@
 {
   "case": "05-istanbul-haric",
   "run": 1,
-  "on": "2026-12-30",
+  "on": "2026-12-31",
   "model": "mock-llm",
   "brief": "İstanbul hariç herkese duyur",
   "calls": [
@@ -10,7 +10,7 @@
       "asked": {
         "Brief": "İstanbul hariç herkese duyur",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -96,14 +96,14 @@
         "unused": []
       },
       "model": "mock-llm",
-      "seconds": 0.063321923
+      "seconds": 0.062196069
     },
     {
       "what": "sms",
       "asked": {
         "Brief": "İstanbul hariç herkese duyur",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -120,14 +120,14 @@
         "body": "Merhaba {{first_name}}, mağazamızda seni bekleyen yenilikler var. İyi alışverişler!"
       },
       "model": "mock-llm",
-      "seconds": 0.54827233
+      "seconds": 0.549915742
     },
     {
       "what": "email",
       "asked": {
         "Brief": "İstanbul hariç herkese duyur",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -144,7 +144,7 @@
         "body": "Merhaba {{first_name}},\n\nMağazamızda seni bekleyen yenilikler var. İyi alışverişler!"
       },
       "model": "mock-llm",
-      "seconds": 0.730872797
+      "seconds": 0.730822866
     }
   ],
   "said": [],
@@ -213,6 +213,6 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 1.77412306,
+  "seconds": 1.7658840649999998,
   "failures": []
 }

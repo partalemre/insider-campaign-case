@@ -148,6 +148,9 @@ func TestAWarningIsAboutWhatIsWrong(t *testing.T) {
 		{"the note that was expected", unused("Yarın"), false},
 		{"an assumption about whom", rule("audience", "son 7 günü aldım"), true},
 		{"an assumption about the offer", rule("offer", "ücretsiz kargo"), false},
+		{"words that wait for the marketer", Result{Unused: []campaign.Unused{{Phrase: "VIP", Unconfirmed: true}}}, true},
+		{"words the marketer went on without", Result{Said: []Said{{Kind: goOn, Question: "VIP"}}}, true},
+		{"words that were expected to wait", Result{Said: []Said{{Kind: goOn, Question: "Yarın"}}}, false},
 		{"the question that was expected", Result{Said: []Said{{Kind: "who"}}}, false},
 		{"a question about the discount", Result{Said: []Said{{Kind: "discount"}}}, false},
 	} {
@@ -219,6 +222,30 @@ func TestARunIsJudgedAndItsRecordingGivesTheSameVerdict(t *testing.T) {
 	}
 }
 
+// A lost word that is about whom stops the scripted marketer, one the case
+// expects to be unused does not, and one that lost nobody is a needless stop.
+func TestTheMarketerGoesOnWithoutWordsThatDoNotMatter(t *testing.T) {
+	pool, now := seeded(t)
+	plan := llm.Plan{Rules: []llm.Rule{{Kind: campaign.KindCity, Phrases: []string{"Ankara"}, Cities: []string{"Ankara"}}}}
+	for _, test := range []struct {
+		brief, who, meant string
+		unused, want      []string
+		status            string
+	}{
+		{"Yarın Ankara müşterilerine selam", "p.city = 'Ankara'", "Ankara'daki müşteriler", []string{"yarın"}, nil, campaign.Sending},
+		{"Acilen Ankara müşterilerine selam", "p.city = 'Ankara'", "Ankara'daki müşteriler", nil, []string{"needless_stop"}, campaign.Sending},
+		{"Ankara müşterilerine selam, genç olanlara", "p.city = 'Ankara' AND p.age < 30", "Ankara'daki genç müşteriler", nil,
+			[]string{"audience:sms", "audience:email", "stopped"}, campaign.Chosen},
+	} {
+		c := Case{ID: "test", Brief: test.brief, Who: []string{test.who}, Channels: []string{db.SMS, db.Email}, Unused: test.unused,
+			Answers: map[string]string{"who": test.meant}}
+		r := one(t, pool, &Recorder{Writer: scripted{plan}}, c, now)
+		if got := whats(r); !slices.Equal(got, test.want) || r.Status != test.status || r.silent() {
+			t.Errorf("%q: %s, %+v; want %v and %s", test.brief, r.Status, r.Failures, test.want, test.status)
+		}
+	}
+}
+
 // known is a failure of a recording that is understood, and why it happens.
 type known struct {
 	What string `json:"what"`
@@ -268,6 +295,9 @@ func TestTheRecordedAnswersStillGiveTheKnownOutcome(t *testing.T) {
 			}
 			if err := RunAll(t.Context(), pool, &Recorder{Writer: &replay}, jobs, len(jobs), now, func(c Case, r Result) {
 				got := whats(r)
+				if lost := waited(c, &r); len(lost) > 0 {
+					t.Logf("%s/%s stops for %q", mode, r.name(), lost)
+				}
 				// Today's code asked more or less often than the one that recorded.
 				if slices.ContainsFunc(r.Calls, func(call Call) bool { return call.Error == errNoMore.Error() }) {
 					got = append(got, "recording_too_short")
