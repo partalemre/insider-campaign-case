@@ -1,21 +1,27 @@
 # Smart Campaign Composer
 
-Insider One'ın AI Software Engineer case'i için hazırlanan uygulama. Hedef: pazarlamacının doğal dille yazdığı kampanya isteğini kitleye ve mesajlara çevirmek, onaya sunmak, gönderip durumunu canlı göstermek. Case metni ve mail `case/` klasöründe, gereksinimlerin tamamı kaynak satırlarıyla `docs/requirements.md` dosyasında.
+Insider One'ın AI Software Engineer case'i için hazırlanan uygulama. Pazarlamacı kampanya isteğini doğal dille yazar; sistem kime gideceğini ve SMS ile e-posta metnini çıkarır, onaya sunar, onaydan sonra gönderir ve durumu canlı gösterir. Case metni ve mail `case/` klasöründe, gereksinimlerin tamamı kaynak satırlarıyla `docs/requirements.md` dosyasında.
 
-Şu an yalnız iskelet var: database, sunucu, iki health check ve sunucunun durumunu gösteren tek bir sayfa. Ürün özellikleri henüz yok; ayrıntısı aşağıda "Sınırlamalar" bölümünde.
+Şu an ilk uçtan uca dilim çalışıyor: Case'in örnek isteği, baştan sona, en basit haliyle. Henüz olmayanlar aşağıda "Bilerek basit bırakılanlar" ve "Sınırlamalar" bölümlerinde.
 
 ## Kurulum
 
-Yalnız Docker gerekir. `.env` dosyası gerekmez.
+Yalnız Docker gerekir. `.env` dosyası ve API key gerekmez.
 
 ```bash
 docker compose up
 ```
 
-Sayfa http://localhost:8080 adresinde açılır ve yalnız bu bilgisayardan erişilebilir. Sayfa, sunucuya birkaç saniyede bir sorar ve aldığı cevabı gösterir: hazır, database'e ulaşılamıyor ya da sunucudan cevap yok.
+Sayfa http://localhost:8080 adresinde açılır ve yalnız bu bilgisayardan erişilebilir. İlk açılışta 5.000 uydurma müşteri yüklenir; her kurulumda aynı kişiler gelir.
 
-- `http://localhost:8080/healthz`: program çalışıyor mu.
-- `http://localhost:8080/readyz`: program database'e ulaşabiliyor mu. En çok 2 saniyede cevap verir; ulaşamıyorsa 503 döner.
+Denemek için:
+
+1. "Bir örnek" bölümündeki "Bu örneği isteğe yaz" düğmesine, sonra "Kitleyi ve mesajları hazırla"ya basın.
+2. Sistem isteği okur: hangi sözden hangi kuralı çıkardığını, kaç kişinin kurala uyduğunu ve kaç kişiye SMS, kaç kişiye e-posta gideceğini gösterir. İki metin yazılırken ekrana akar.
+3. "Onayla ve gönder"e basın. Gönderim sunucuda sürer; sayfayı yenileseniz de kapatıp açsanız da kampanya kaldığı yerden görünür.
+4. Bitince http://localhost:8080/ledger sayfasına bakın: gönderim servisinin kendi kayıt defteri. Kaç mesajı kabul ettiğini ve aynı mesajın iki kez gelip gelmediğini orada görürsünüz. Sayı ekrandakiyle aynı olmalı.
+
+Metinleri şu an Claude değil, ayrı çalışan bir mock LLM yazıyor; ekranın üstünde de böyle yazar. Mock, örnek isteği ve onun şehir, gün ve indirim değişikliklerini anlar. Anlamadığı sözü uydurmaz, gösterip sorar.
 
 Port doluysa başka bir portla açın:
 
@@ -25,22 +31,27 @@ APP_PORT=8090 docker compose up
 
 Kalıcı olsun isterseniz `.env.example` dosyasını `.env` adıyla kopyalayıp içindeki değeri değiştirin.
 
+Sunucunun durumu için iki adres var:
+
+- `http://localhost:8080/healthz`: program çalışıyor mu.
+- `http://localhost:8080/readyz`: program database'e ulaşabiliyor mu ve database hazır mı (tablolar ve müşteriler yüklü). En çok 2 saniyede cevap verir; hazır değilse 503 döner.
+
 ## Testler
 
 ```bash
 make test
 ```
 
-Yalnız make ve Docker gerekir; bilgisayarda Go, Node ya da başka bir araç kurulu olması gerekmez, API key de gerekmez. `Makefile` ayrıca macOS ve Linux'ta hazır gelen `sh`, `grep`, `cut` ve `cksum` komutlarını kullanır. Testler kendi Compose projesinde ve rastgele bir portta çalışır; açık duran uygulamaya ve database'ine dokunmaz.
+Yalnız make ve Docker gerekir; bilgisayarda Go, Node ya da başka bir araç kurulu olması gerekmez, API key de gerekmez. `Makefile` ayrıca macOS ve Linux'ta hazır gelen `sh`, `grep`, `cut`, `cksum` ve `date` komutlarını kullanır. Testler kendi Compose projesinde ve rastgele bir portta çalışır; açık duran uygulamaya ve database'ine dokunmaz.
 
-`make test` sırasıyla şunları yapar:
+`make test` sırasıyla şunları yapar ve her test grubunun süresini yazar:
 
-1. İmajları derler.
-2. `docker compose up` ile açılan aynı `compose.yaml`'ı açar ve servislerin sağlıklı olmasını bekler.
-3. Sunucu portunun yalnız `127.0.0.1`'e bağlı olduğunu, database portunun hiç açılmadığını ve sunucunun root olmayan kullanıcıyla çalıştığını kontrol eder.
-4. Backend testlerini gerçek database'e karşı koşar (`gofmt`, `go vet`, `go test -race`).
+1. İmajı derler.
+2. `docker compose up` ile açılan aynı `compose.yaml`'ı açar ve beş servisin sağlıklı olmasını bekler.
+3. Her serviste kontrol eder: yalnız sunucunun portu açık ve yalnız `127.0.0.1`'e bağlı, öbür servislerin hiçbir portu açık değil, programlar root olmayan kullanıcıyla çalışıyor.
+4. Backend testlerini gerçek database'e karşı koşar (`gofmt`, `go vet`, `go test -race`). Her test kendi boş database'inde çalışır.
 5. Frontend'in type kontrolünü ve testlerini koşar (`vue-tsc`, `vitest`).
-6. Browser testlerini gerçek bir Chromium ile, açtığı sunucuya karşı koşar (Playwright). "Database'e ulaşılamıyor" durumu için database adresi boş bir yeri gösteren ikinci bir sunucu açar; cevap taklit edilmez.
+6. Browser testlerini gerçek bir Chromium ile, açtığı uygulamaya karşı koşar (Playwright). Test isteği yazar, onaylar, "tamamlandı"yı bekler ve gönderim servisinin kayıt defterindeki sayıyı ekrandakiyle karşılaştırır. Hiçbir cevap taklit edilmez.
 7. Açtığı her şeyi kapatır ve siler. Bir adım düşerse `make test` de düşer; silmeden önce her servisin durumunu ve son 20 log satırını yazar, böylece neden düştüğü kaybolmaz.
 
 ## CI
@@ -54,10 +65,31 @@ Her branch'e yapılan her push'ta GitHub Actions iki ayrı iş koşar (`.github/
 
 ## Mimari
 
-- `backend/`: Go ile yazılmış sunucu. `cmd/server` programı başlatır, `internal/web` HTTP adreslerini tutar. Aynı program derlenmiş sayfayı da sunar; ayrı bir web sunucusu yoktur.
-- `frontend/`: Vue ve TypeScript ile yazılmış sayfa. `src/readiness.ts` sunucunun cevabını sayfanın gösterdiği duruma çevirir.
+`compose.yaml`'da beş servis var. Dört program tek imajdan çalışır; yalnız sunucunun portu dışarı açıktır.
+
+| Servis | İşi |
+|---|---|
+| `db` | PostgreSQL 18. Kuyruk da burada bir tablodur. |
+| `server` | Sayfayı, API'yi ve canlı görünümü (SSE) sunar. Açılışta tabloları kurar ve müşterileri yükler. Kampanyayı hazırlar: modelden planı ve iki metni ister. |
+| `worker` | Sıradaki mesajları alır, gönderim servisine yollar, sonucu yazar. |
+| `provider` | Mock gönderim servisi. Kabul ettiği her mesajı kendi dosyasındaki kayıt defterine yazar; uygulamanın database'ine dokunmaz. |
+| `llm` | Mock LLM. Claude'un Messages API'siyle aynı adresi, aynı streaming olaylarını ve aynı hata biçimini kullanır. Uygulama ona resmî SDK ile konuşur ve mock olduğunu bilmez. |
+
+Bir istek şöyle ilerler:
+
+1. Sayfa isteği `server`'a yollar; `server` kaydeder ve hemen cevap verir.
+2. `server` arkada modelden planı ister. Plan, API'nin JSON şemasıyla gelir. Backend her kuralın dayandığı sözü istekte harfi harfine arar; bulamazsa planı reddeder. Sorguyu kapalı bir kural listesinden kod kurar; modelin yazdığı hiçbir şey SQL olarak çalışmaz. İzin koşulunu da kod ekler.
+3. `server` iki metni ister. Metinler yazılırken database'e yazılır; ekran her şeyi oradan okur. Bitince JSON sıkıca denetlenir.
+4. Onay tek bir transaction'dır: kampanya onaylandı diye işaretlenir ve her alıcı için bir mesaj kuyruğa yazılır; ya ikisi de olur ya hiçbiri. Onay, ekranda görülen sürümü ve iki sayıyı taşır; biri değiştiyse hiçbir şey yazılmaz.
+5. `worker` mesajları alır ve yollar. Her mesajın değişmeyen kimliği gönderim servisine idempotency key olarak gider.
+6. Sayfa canlı bilgiyi SSE ile alır; her olay kampanyanın tam görünümüdür.
+
+Klasörler:
+
+- `backend/`: Go. `cmd/` altında dört program; `internal/` altında `db` (migration'lar ve seed), `llm` (modele üç çağrı), `campaign` (plan, kitle, hazırlama, onay), `web` (HTTP), `send` (worker), `provider` ve `mockllm` (iki mock).
+- `frontend/`: Vue ve TypeScript ile yazılmış sayfa.
+- `contract/api.json`: API'nin her cevabından bir örnek. Go ve TypeScript tipleri elle yazılır; iki tarafın testi de kendi tipini bu dosyayla karşılaştırır.
 - `e2e/`: browser testleri.
-- `compose.yaml`: iki servis. `db` PostgreSQL 18, `server` uygulamanın kendisi.
 - `compose.test.yaml`: yalnız `make test` kullanır; `compose.yaml`'ın üstüne test servislerini ekler, hiçbir şeyi değiştirmez.
 - `.github/workflows/ci.yml`: CI'ın iki işi.
 - `Dockerfile`: tek dosya; uygulamanın ve test gruplarının imajlarını aşama aşama üretir.
@@ -65,10 +97,29 @@ Her branch'e yapılan her push'ta GitHub Actions iki ayrı iş koşar (`.github/
 
 Kararlar ve nedenleri `DECISIONS.md` dosyasında.
 
+## Bilerek basit bırakılanlar
+
+Bu dilim bütün yolu en basit haliyle baştan sona kurar. Aşağıdakiler bilerek sonraki adımlara bırakıldı:
+
+- **Gerçek Claude yok.** `.env`'e key yazsanız da metinleri mock LLM yazar. Mock'un Messages API'ye uygunluğu resmî SDK ile ve dokümanla sınandı, gerçek API ile karşılaştırılmadı.
+- **Karakter sınırı yok.** SMS'in 160, e-posta konusunun 80 karakteri ve ada ayrılan 18 karakter henüz denetlenmiyor.
+- **Metinde istekte olmayan vaat denetimi yok.**
+- **Soru cevaplanamıyor.** Sistem anlamadığı sözü gösterip sorar, ama cevap ekrandan verilemez; isteği yeniden yazmak gerekir.
+- **İstek ve metinler düzenlenemiyor.**
+- **Retry yok.** Gönderim servisi "hayır" derse mesaj "Gönderilemedi" olur ve yeniden denenmez.
+- **Hız sınırı yok.** Kanal başına saniyede 100 mesaj sınırı henüz uygulanmıyor.
+- **Gönderim servisi hata üretmiyor.** Mock servis her geçerli isteği kabul eder; hata, gecikme ve 429 henüz yok.
+- **Aynı telefonu paylaşan iki kişiye iki SMS gider.**
+- **Onaydan sonra çekilen izin dikkate alınmıyor.** İzin yalnız onay anında okunur.
+- **Sonucu bilinmeyen mesaj öylece kalır.** Cevabı gelmeyen ya da worker'ı duran mesaj "Sonucu bilinmiyor" olur ve yeniden gönderilmez; gönderim servisine sonradan sorulmaz.
+- **Adsız kişide tek kural var:** "Merhaba {{first_name}}," yerine "Merhaba," yazılır.
+- **Ekran yalnız 1440 piksel genişlikte çizimle karşılaştırıldı.** Telefon ve öbür genişlikler denenmedi.
+- **Zamanlanmış gönderim, alıcının diline göre içerik ve A/B henüz yok.** Tablolarda yerleri hazır.
+- **Metrics adresi yok.**
+
 ## Sınırlamalar
 
-- Ürün özelliklerinin hiçbiri henüz yok: kitle çıkarma, mesaj üretme, onay, gönderim, canlı takip, mock provider ve seed verisi.
-- Ekranda yalnız sunucunun durumu var.
 - Çöken servis kendiliğinden geri gelir, ama donup kalan (çıkmayan) bir program yeniden başlatılmaz.
+- Gönderim servisinin kayıt defteri tek bir dosyadır ve servis onu açılışta belleğe okur; çok büyük hacim için tasarlanmadı.
 - Aynı klasörde aynı anda iki `make test` çalıştırılırsa ikisi aynı test projesini kullanır ve birbirini bozar. Bir koşu bitmeden aynı klasörde ikincisini başlatmayın. Farklı klasörlerdeki koşular birbirini etkilemez.
 - Aynı adlı iki klasörden (farklı üst klasörlerde) `docker compose up` çalıştırılırsa ikisi aynı Compose projesini paylaşır. Ayırmak için birinde `COMPOSE_PROJECT_NAME=baska-ad docker compose up` kullanın. Farklı adlı klasörlerde ve `make test`'te bu sorun yoktur.

@@ -4,47 +4,88 @@ Take-home case for Insider One. A marketer writes a campaign brief; Claude
 turns it into an audience rule and SMS/email copy; a human approves; messages
 go through a queue to a mock provider; a dashboard shows live status.
 
-Only the skeleton exists so far: the database, the server, two health
-checks and one page that shows the server's state. A command or a part of the architecture is added to this file in the
-same commit that makes it real.
+The first vertical slice works end to end with the sample brief: brief,
+audience, two texts, approval, sending, "done". What is left simple on purpose
+is listed in the README under "Bilerek basit bırakılanlar". A command or a part
+of the architecture is added to this file in the same commit that makes it real.
 
 ## Commands
-- `docker compose up`: starts the database and the server; the page is on
+- `docker compose up`: starts the five services; the page is on
   http://localhost:8080. `APP_PORT=8090 docker compose up` uses another port.
   No `.env` file is needed.
-- `make test`: builds the images, starts the stack of `compose.yaml` in a
-  separate Compose project on a free port, runs every test group and removes
+- `make test`: builds the image, starts the stack of `compose.yaml` in a
+  separate Compose project on a free port, checks the ports and the user of
+  every service, runs every test group (each prints its time) and removes
   what it started. It needs only make, Docker and the standard `sh`, `grep`,
-  `cut` and `cksum`. When a step fails it prints each service's state and
-  last log lines before removing them.
+  `cut`, `cksum` and `date`. When a step fails it prints each service's state
+  and last log lines before removing them.
 - CI (`.github/workflows/ci.yml`) runs on every push to every branch, as two
   separate jobs on a clean machine: `make test`, and `docker compose up` with
   no `.env`. No secrets, a read-only token, no cache. `gh run list` shows the runs.
 - There is no Go or Node on the host on purpose. Run them through Docker:
   `docker run --rm -v "$PWD/backend":/src -w /src golang:1.27.5 go mod tidy`
   `docker run --rm -v "$PWD/frontend":/src -w /src node:26.15.1-alpine npm install --package-lock-only`
+- `.claude/skills/verify/SKILL.md`: how to start the app and try the whole
+  flow by hand. Only commands that were really run are in it.
 
 ## Architecture
-- `backend/`: the Go server. `cmd/server` starts the program, `internal/web`
-  holds the HTTP routes (`/healthz`, `/readyz`) and their tests. The same
-  program serves the built page from `PAGE_DIR`.
-- `frontend/`: the page, Vue and TypeScript, built with Vite.
-  `src/readiness.ts` turns the answer of `/readyz` into the state the page
-  shows; `src/App.vue` keeps asking and shows it. UI text is Turkish.
-- `e2e/`: browser tests (Playwright, Chromium). They run against the `server`
-  of `compose.yaml` and against `server-db-down`, the same image with a
-  database address where nothing listens. Do not fake a server answer in a
-  browser test; delaying or aborting a real request is fine.
-- The Playwright image tag in `Dockerfile` and `@playwright/test` in
-  `e2e/package.json` must be the same version.
-- Screens follow decisions 13 to 17 in `DECISIONS.md`: the layout, the visible
-  bond between a phrase of the brief and its rule, colours, typefaces and the
-  screen rules. The accent colour is used for that bond and nothing else.
-  Only the readiness page exists so far; those decisions are not built yet.
+Five services in `compose.yaml`, one image for the four programs of `backend/cmd/`:
+- `db`: PostgreSQL 18, no password, port not published.
+- `server` (`cmd/server`): the only published port, on 127.0.0.1. Serves the
+  API, the live view (SSE) and the built page; applies the migrations and the
+  seed when it starts; prepares campaigns (asks the model for the plan and the
+  two texts). Until the database is prepared `/readyz` and the API answer 503.
+- `worker` (`cmd/worker`): takes queued messages, hands them to the provider,
+  writes the result.
+- `provider` (`cmd/provider`): the mock SMS/e-mail provider. Its ledger is a
+  file on its own volume, never the app's database. `server` shows its pages
+  at `/ledger`.
+- `llm` (`cmd/llm`): the mock LLM. It speaks the Messages API, and the app
+  reaches it through the official SDK at `ANTHROPIC_BASE_URL`. There is no
+  "if mock" in the app; do not add one.
+
+Packages under `backend/internal/`:
+- `db`: numbered migrations (`migrations/NNNN_*.sql`, applied in order at
+  start), the seed, and `dbtest`, which gives every test its own database.
+  A schema change is a new numbered file; never edit an applied one.
+- `llm`: the three calls to the model. The plan comes through the API's JSON
+  schema; the SMS and the e-mail are JSON asked for in the instruction, so
+  they stream, and are checked strictly when complete.
+- `campaign`: the plan (`Build` checks the model's answer against the brief),
+  the audience query, `PrepareLoop`, `Approve` and `Enqueue`, and `Load`,
+  which builds the view the screen gets. `api.go` holds the API types.
+- `web`: the routes. `send`: the worker. `provider`, `mockllm`: the two mocks.
+
+Rules of this code:
+- The consent condition is added by code in `campaign/audience.go`, for every
+  channel. The model never decides who may be messaged.
+- No text of the model becomes SQL: rules are a closed list of kinds, values
+  travel as parameters.
+- Everything the screen shows is read from the database by `campaign.Load`;
+  each SSE event is the whole view. Do not add state that lives only in memory.
+- A message is in exactly one of six states; counts are grouped rows, never
+  stored counters. "Being sent" is the lease columns, not a state.
+- Approval and enqueue are one transaction; only the worker that holds a
+  message writes its result; a message with no known result becomes
+  `unknown` and is not sent again.
+- `contract/api.json` is one example of every API payload. The Go test
+  (`campaign/contract_test.go`) and the TypeScript test (`frontend/src/api.test.ts`)
+  both compare their hand-written types with it. Change the three together.
+- Every call between services has a timeout.
+
+Frontend and tests:
+- `frontend/`: the page, Vue and TypeScript, built with Vite. UI text is
+  Turkish. Screens follow decisions 13 to 17 in `DECISIONS.md`; the green
+  accent is used for the bond between a phrase and its rule and nothing else.
+  The approved drawing is `mockups/` on the owner's machine and is not committed.
 - Versions in `package.json` are exact and `typescript` stays on 6.0: the
   official Vue template pins it and `vue-tsc` is not known to work with 7.
-- `compose.yaml`: `db` (PostgreSQL 18, no password, port not published) and
-  `server` (published on 127.0.0.1 only).
+- `e2e/`: browser tests (Playwright, Chromium) against the running stack and
+  against `server-db-down`, the same image with a database address where
+  nothing listens. Do not fake a server answer in a browser test; delaying or
+  aborting a real request is fine.
+- The Playwright image tag in `Dockerfile` and `@playwright/test` in
+  `e2e/package.json` must be the same version.
 - `compose.test.yaml`: used only by `make test`. It adds test services on top
   of `compose.yaml` and changes nothing in it.
 - `Dockerfile`: one file with a stage per image; the last stage is the app.
@@ -52,7 +93,8 @@ same commit that makes it real.
 - `.gitattributes`: text files are checked out with LF on every machine.
   Nothing under `ai-sessions/` is converted.
 - `Makefile`: `make test`. To add a test group, add its service to
-  `compose.test.yaml` and its name to `GROUPS`.
+  `compose.test.yaml` and its name to `GROUPS`; a new service of the app goes
+  into `SERVICES`.
 
 ## Sources of truth
 - `case/CASE.md` and `case/MAIL.md` are the original brief. Never edit them;

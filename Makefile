@@ -1,4 +1,4 @@
-# `make test` needs make, Docker and the standard sh, grep, cut and cksum.
+# `make test` needs make, Docker and the standard sh, grep, cut, cksum and date.
 #
 # The tests run in their own Compose project. Its name comes from the full
 # path of this folder, so a test run never touches the running app or another
@@ -11,25 +11,42 @@ endif
 # APP_PORT=0: Docker picks a free port, so the tests run next to a running app.
 COMPOSE_TEST := APP_PORT=0 docker compose -p cc-test-$(TEST_ID) -f compose.yaml -f compose.test.yaml
 
-# db-port-closed asks Docker itself which host ports each container has: the
-# database must have none. The server must have one, or the question did not work.
+# The services of compose.yaml besides the database. All follow the same
+# rules, and `make test` checks them on each one: the user is not root, and no
+# port is open to the host. The one exception is the server's port, which
+# must be there and on 127.0.0.1 only.
 #
-# Each group runs with its own `docker compose run`, so each has its own exit code.
+# The port checks ask Docker itself which host ports a container has, and do
+# not read Compose's text. The server must have one, or the question did not
+# work and "no ports" on the others would mean nothing.
+SERVICES := server worker provider llm
+
+# Each group runs with its own `docker compose run`, so each has its own exit
+# code, and each says how long it took.
 GROUPS := backend-test frontend-test e2e
 
 .PHONY: test
 test:
-	@failed=""; \
+	@failed=""; began=$$(date +%s); \
 	$(COMPOSE_TEST) build || failed="build"; \
+	echo "== build took $$(( $$(date +%s) - began )) seconds =="; \
 	if [ -z "$$failed" ]; then \
-		$(COMPOSE_TEST) up --detach --wait db server || failed="$$failed start"; \
+		began=$$(date +%s); \
+		$(COMPOSE_TEST) up --detach --wait db $(SERVICES) || failed="$$failed start"; \
+		echo "== start took $$(( $$(date +%s) - began )) seconds =="; \
 		$(COMPOSE_TEST) port server 8080 | grep -q "^127\.0\.0\.1:" || failed="$$failed local-only-port"; \
-		db=$$($(COMPOSE_TEST) ps --quiet db); server=$$($(COMPOSE_TEST) ps --quiet server); \
-		[ -n "$$db" ] && [ -n "$$(docker port $$server)" ] && [ -z "$$(docker port $$db)" ] || failed="$$failed db-port-closed"; \
-		$(COMPOSE_TEST) exec -T server id -u | grep -qx 10001 || failed="$$failed non-root-user"; \
+		[ -n "$$(docker port $$($(COMPOSE_TEST) ps --quiet server))" ] || failed="$$failed local-only-port"; \
+		for service in db worker provider llm; do \
+			id=$$($(COMPOSE_TEST) ps --quiet $$service); \
+			[ -n "$$id" ] && [ -z "$$(docker port $$id)" ] || failed="$$failed $$service-port-closed"; \
+		done; \
+		for service in $(SERVICES); do \
+			$(COMPOSE_TEST) exec -T $$service id -u | grep -qx 10001 || failed="$$failed $$service-non-root-user"; \
+		done; \
 		for group in $(GROUPS); do \
-			echo "== $$group =="; \
+			echo "== $$group =="; began=$$(date +%s); \
 			$(COMPOSE_TEST) run --rm $$group || failed="$$failed $$group"; \
+			echo "== $$group took $$(( $$(date +%s) - began )) seconds =="; \
 		done; \
 	fi; \
 	if [ -n "$$failed" ]; then \
@@ -39,4 +56,4 @@ test:
 	fi; \
 	$(COMPOSE_TEST) down --volumes --remove-orphans --rmi local; \
 	if [ -n "$$failed" ]; then echo "FAILED:$$failed"; exit 1; fi; \
-	echo "PASSED: start local-only-port db-port-closed non-root-user $(GROUPS)"
+	echo "PASSED: start, ports and users of db $(SERVICES), $(GROUPS)"

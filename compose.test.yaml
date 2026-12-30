@@ -23,6 +23,13 @@ services:
     build: .
     environment:
       DATABASE_URL: postgres://postgres@127.0.0.1:5432/campaign?sslmode=disable
+    # The image's own check asks /readyz, which this server never passes.
+    # Here "healthy" only means the program runs.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
 
   e2e:
     build:
@@ -33,6 +40,8 @@ services:
       APP_DB_DOWN_URL: http://server-db-down:8080
     depends_on:
       server:
+        condition: service_healthy
+      worker:
         condition: service_healthy
       server-db-down:
         condition: service_healthy

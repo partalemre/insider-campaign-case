@@ -212,3 +212,117 @@ Bu ve sonraki dört karar ekranın çizimi üzerinde verildi. Çizim repo'da de�
 - **Bedeli:** Her koşu bütün imajları baştan indirir ve derler. Süre GitHub'ın makinesinde ve ağında ölçülür; daha yavaş bir bağlantıda ilk koşu daha uzun sürer. Makine Linux/amd64'tür; macOS ve Windows denenmiş olmaz. O makinede Go ve Node kuruludur, yani CI "yalnız Docker olan bilgisayar"ı kanıtlamaz; testler yine de container içinde koşar. `actions/checkout` elle güncellenir.
 - **Ne olursa değiştiririz:** `make test` temiz makinede 5 dakikayı geçerse önce nedenine bakarız. Ağır yük denemeleri gelirse ayrı bir komuta alınır, CI ikisini de koşar.
 - **Koruyan:** `.github/workflows/ci.yml`. `make test` adımı süresini yazar ve 300 saniyeyi geçerse düşer. İlk koşuda 3 dakika 29 saniye sürdü (Docker 29.4.2, Compose 5.1.3). `/readyz` sınırı bilerek bozulan `ci-red-proof` branch'inde `make test` işi kırmızı oldu, açılış işi yeşil kaldı; o branch merge edilmez.
+
+## 19. İlk iş bütün yolu en basit haliyle baştan sona kurmak
+
+- **Seçilen:** Özellikler tek tek derinleştirilmeden önce Case'in örnek isteği baştan sona çalıştırıldı: istek, kitle, iki metin, onay, kuyruk, gönderim, "tamamlandı". Sonradan değiştirmesi zor şeyler (mesajın altı durumu, metnin ayrı kayıt olması, kampanya sürümü, mesajı tutan worker'ın süresi) tablolarda ilk günden var; özellikleri sonra yazılacak. Basit bırakılanlar README'de listeli.
+- **Elenen:** Parçaları sırayla bitirmek: önce kitle, sonra içerik, sonra gönderim.
+- **Neden:** Hazırlık denemesinde parçalar ayrı ayrı yazıldı ve asıl hatalar birleşince çıktı. Bütün yol en başta görülsün.
+- **Bedeli:** Dilim bittiğinde hiçbir parça tam değil: karakter sınırı, retry, hız sınırı, soru cevaplama yok.
+- **Ne olursa değiştiririz:** Değişmez; bu bir sıra kararı.
+- **Koruyan:** `e2e/tests/campaign.spec.ts`: isteği yazıp "tamamlandı"yı görüyor ve gönderim servisinin kayıt defterindeki sayıyı ekrandakiyle karşılaştırıyor.
+
+## 20. Dört program, tek imaj
+
+- **Seçilen:** `server` (API, sayfa, canlı görünüm, hazırlama), `worker` (gönderim), `provider` (mock gönderim servisi) ve `llm` (mock LLM) ayrı process. Dördü aynı imajdan çalışır; servis hangi programı çalıştıracağını `entrypoint` ile seçer. Yalnız `server`'ın portu dışarı açık; kayıt defteri sayfasını `server` kendi portundan gösterir.
+- **Elenen:**
+  - Tek program içinde goroutine'ler. Worker'ın ve gönderim servisinin çökmesi, ağın kopması denenemezdi.
+  - Her servise ayrı imaj. `make test` süresi artardı.
+  - Hazırlamayı da `worker`'a vermek. Worker kapalıyken browser testi daha kitle görünmeden düşerdi; gönderimi sınadığı belli olmazdı.
+- **Neden:** Mesajı gönderen ile mesajı kabul eden ayrı olmalı ki arada olanlar (cevapsız kalan istek, yarıda duran worker) gerçek olsun.
+- **Bedeli:** Beş servis, dört healthcheck. `server` iki iş yapıyor: istek cevaplıyor ve arkada kampanya hazırlıyor.
+- **Ne olursa değiştiririz:** Hazırlama `server`'ı yavaşlatırsa ayrı bir programa alınır; kod zaten database'deki bir bekletme süresiyle iş alıyor.
+- **Koruyan:** `Makefile`: her servis için port ve kullanıcı kontrolü. Worker kapalıyken browser testinin düştüğü bir kez elle görüldü.
+
+## 21. Plan tek sütun, istek ekrana parçalara bölünmüş gider
+
+- **Seçilen:** Modelin cevabı backend'de doğrulandıktan sonra kampanyanın `plan` sütununa JSON olarak yazılır; yalnız doğrulanmış plan yazılır. Plan, isteği parçalara bölünmüş tutar: her parça bir yazı ve bağlı olduğu kuralların numaraları. Bir parça iki kurala bağlanabilir ("Son 30 günde" hem sepete hem alışverişe ait). Ekrana da bu parçalar gider.
+- **Elenen:**
+  - Dört tablo (`phrases`, `rules`, `rule_phrases`, `questions`). İlk planım buydu; bu dilim için gereğinden ağırdı.
+  - Sözün yerini sayı olarak yollamak. Go bayt sayar, tarayıcı UTF-16 birimi; "İstanbul'daki" gibi sözlerde kayardı.
+- **Neden:** Mail "gereksiz karmaşıklık yaratmadan" diyor. Plan hep bütün olarak okunup yazılıyor; ayrı tablolar bir işe yaramıyordu.
+- **Bedeli:** Database planın içini denetleyemez; denetim Go'da (`campaign.Build`). Kurallar üzerinden sorgu yazmak zor.
+- **Ne olursa değiştiririz:** Kurallar kampanyalar arasında aranacak ya da raporlanacaksa tabloya alınır.
+- **Koruyan:** `campaign_test.go`: `TestThePlanIsTheBriefInPiecesTiedToTheirRules`, `TestAPlanThatDoesNotFitTheBriefIsRefusedOrAsked`, `TestAPhraseIsPlacedWhereItIsFree`.
+
+## 22. Kuralı model önerir, sorguyu kod kurar; izni kod ekler
+
+- **Seçilen:** Model yalnız kapalı bir listeden kural türü seçer (olay, şehir, konu, ton) ve her kural için istekten aynen alınmış sözleri verir. Backend sözü istekte harfi harfine arar; bulamazsa planı reddeder. Kayıtlarda olmayan şehir tahmin edilmez, sorulur. Kime gideceğini söyleyen kural yoksa yine sorulur. Sorguyu kod kurar, her değer parametre olarak gider. İzin ve adres koşulunu her kanal için kod ekler: reddetmiş olan da, hiç izin kaydı olmayan da listeye girmez.
+- **Elenen:** Modelin SQL ya da serbest biçimli filtre yazması; izin koşulunu modelin eklemesi.
+- **Neden:** Case modelin çıktısının SQL olarak çalıştırılmamasını istiyor. İzin bir güvenlik koşulu; modelin unutabileceği bir şeye bırakılamaz.
+- **Bedeli:** Listede olmayan bir istek ("son siparişi 500 liradan büyük olanlar") bugün anlaşılmaz; yeni kural türü kod ister.
+- **Ne olursa değiştiririz:** Kural türleri çoğalırsa "ve/veya" içeren bir ağaç gerekir.
+- **Koruyan:** `campaign_test.go`: `TestWhoTheSampleBriefReaches`, `TestApprovingWritesOneMessageForEveryoneWhoMayGetOne`. İzin koşulu silinince üç test kırmızı oluyor (görüldü).
+
+## 23. Plan API'nin şemasıyla, iki metin talimatla istenen JSON ile gelir
+
+- **Seçilen:** Üç ayrı çağrı. Plan, API'nin JSON şemasıyla (`output_config.format`) gelir. SMS ve e-posta da JSON'dur, ama biçim talimatta istenir, şema API'ye gönderilmez. Metin gelirken yarım JSON'dan okunup ekrana akar; bitince kod JSON'u sıkıca denetler: tek nesne, yalnız bilinen alanlar, önünde ve arkasında hiçbir şey.
+- **Elenen:**
+  - Üç çağrıda da şema. Doküman, şemalı çıktıda bir metnin ancak ilk 200 baytından sonra parça parça geldiğini söylüyor; SMS hiç akmazdı. Hazırlık denemesinde gerçek Claude ile ölçülmüştü: şemayla SMS hep tek parça geldi.
+  - İki metni düz metin istemek. Case çıktının JSON olmasını istiyor.
+- **Neden:** Hem metin ekrana aksın hem çıktı JSON olsun ve denetlensin. Hazırlık denemesinde şemasız JSON 8 ile 12 parça geldi ve 24 cevabın 24'ü denetimden geçti.
+- **Bedeli:** İki metinde biçimi API garanti etmiyor; bozuk bir cevap kampanyayı "hazırlanamadı" yapar. 12 SMS'in 5'inde parçalar neredeyse aynı anda ulaşmıştı; gerçek Claude ile yeniden ölçülecek.
+- **Ne olursa değiştiririz:** Gerçek Claude'da denetimden geçmeyen cevap görülürse o çağrı da şemaya alınır.
+- **Koruyan:** `llm/llm_test.go`: `TestPartialReadsUnfinishedJSON`, `TestACompleteAnswerIsCheckedStrictly`. Gerçek Claude ile henüz denenmedi.
+
+## 24. Mock LLM, Messages API'yi konuşan ayrı bir program
+
+- **Seçilen:** Mock, Claude'un Messages API'siyle aynı adresi (`POST /v1/messages`), aynı streaming olaylarını ve aynı hata gövdesini kullanır. Uygulama ona resmî Go SDK'sıyla, adresi ayardan okuyarak konuşur; kodda "mock ise" diye bir ayrım yoktur. Mock bir kalıp okuyucudur: örnek isteği ve onun şehir, gün ve indirim değişikliklerini anlar; anlamadığı sözü kurala çevirmez, soruya çevirir. Metni kimin yazdığı ekranda görünür.
+- **Elenen:**
+  - Uygulamanın içinde ikinci bir yazıcı (interface'in mock hali). Gerçek yol test edilmeden kalırdı.
+  - Mock olarak ikinci bir AI. Testler tekrarlanamaz olurdu.
+- **Neden:** Gerçeğe geçince yalnız adres ve key değişsin; testlerin koştuğu yol ile gerçek yol aynı olsun.
+- **Bedeli:** Mock'un gerçeğe benzerliği yalnız SDK'nın onu okuyabilmesiyle ve dokümanla sınandı. Düşünme blokları, ret ve token sınırı gibi durumları mock üretmiyor.
+- **Ne olursa değiştiririz:** Gerçek Claude ile ilk denemede fark çıkarsa mock ona göre düzeltilir.
+- **Koruyan:** `mockllm/mockllm_test.go`: mock, uygulamanın gerçek istemcisiyle sürülüyor.
+
+## 25. Canlı bilgi SSE ile, her olay kampanyanın tam görünümü
+
+- **Seçilen:** Hazırlama ve gönderim sunucuda sürer, ekran yalnız izler. Ekranın gösterdiği her şey database'den okunur (akan metin de oraya yazılır). Canlı bilgi SSE ile gelir; her olay kampanyanın tam görünümüdür ve yalnız değiştiğinde yollanır.
+- **Elenen:**
+  - WebSocket. Bilgi yalnız sunucudan ekrana akıyor; iki yönlü kanal gerekmiyor.
+  - Yalnız değişen parçayı yollamak. Kopan bağlantıda kaçan parçaları yeniden oynatmak gerekirdi.
+  - Akan metni sunucunun belleğinde tutmak. Sayfa yenilenince ya da sunucu yeniden başlayınca kaybolurdu.
+- **Neden:** Bilgi tek yönlü akıyor ve bağlantı kopunca tarayıcı kendisi yeniden bağlanıyor. Sayfayı yenileyen ya da kapatıp açan, kampanyayı kaldığı yerde görmeli.
+- **Bedeli:** Açık her ekran için sunucu database'e saniyede dört kez bakar. Metin yazılırken database'e sık yazılır.
+- **Ne olursa değiştiririz:** Aynı anda çok ekran açık olursa bakma yerine database bildirimi (LISTEN/NOTIFY) kullanılır.
+- **Koruyan:** `web/api_test.go`: `TestTheLiveStreamSendsTheViewAndThenEveryChange`; browser testi sayfayı onaydan önce yeniliyor.
+
+## 26. Onay tek transaction; mesajın sonucunu yalnız onu tutan yazar
+
+- **Seçilen:**
+  - Onay ile kuyruğa yazma tek transaction'dır. Onay, ekranda görülen sürümü ve SMS ile e-posta sayısını taşır; biri değiştiyse hiçbir şey yazılmaz. Aynı onay ikinci kez gelirse yeni mesaj yazılmaz.
+  - Aynı kampanyada aynı kişiye aynı kanaldan ikinci mesajı database reddeder. Mesajın değişmeyen kimliği gönderim servisine idempotency key olarak gider.
+  - Worker mesajı bir süreliğine alır; sonucu yalnız o süre dolmadan, alan worker yazabilir.
+  - Cevabı gelmeyen (zaman aşımı, kopan bağlantı) ya da worker'ı duran mesaj "Sonucu bilinmiyor" olur ve yeniden gönderilmez.
+  - Gönderim servisi aynı key'i ikinci kez de kabul eder ve kayıt defterine ayrı satır yazar.
+- **Elenen:**
+  - Süresi dolan mesajı yeniden göndermek. Servis ilkini kabul ettiyse aynı kişiye iki mesaj giderdi.
+  - Gönderim servisinin tekrar eden key'i sessizce yutması. Bizim tekrar hatamız gizlenirdi.
+- **Neden:** Emin değilsek göndermeyelim (ilke 1); ekran bilmediğini biliyormuş gibi göstermesin (ilke 2). Kayıt defteri, uygulamanın kendi tablolarından bağımsız bir tanık olsun.
+- **Bedeli:** Sonucu bilinmeyen mesaj bu dilimde öylece kalır; gerçekte gitmiş ya da gitmemiş olabilir. Retry adımında gönderim servisine sorulacak.
+- **Ne olursa değiştiririz:** Retry adımında: servis aynı key'i tanıyıp ilk cevabı verecekse yeniden gönderme güvenli olur.
+- **Koruyan:** `campaign_test.go`: `TestApprovingWritesNothingWhenWhatWasSeenIsNoLongerTrue`, `TestTheSameApprovalManyTimesWritesTheMessagesOnce`. `send_test.go`: `TestTwoWorkersAtOnceSendEachMessageOnceAndFinishTheCampaign`, `TestWhatTheProviderSaysDecidesTheState`, `TestAMessageWhoseWorkerStoppedBecomesUnknownAndOnlyItsHolderMayWrite`.
+
+## 27. Seed herkese aynı kişileri verir, günler İstanbul takvimiyle sayılır
+
+- **Seçilen:** 5.000 uydurma müşteri. Her alan kişinin numarasından ve alanın kendi numarasından türetilir. Olaylar ilk kurulum gününe göre yazılır ve o gün database'de saklanır; kurulum gününe ve sonrasına olay düşmez. "Son N gün" İstanbul'da gece yarısından sayılır. İlk on kişi elle yazılmış tanıklardır: izni olmayan, izin kaydı hiç olmayan, adsız, aynı telefonu paylaşan iki kişi, tam 30 ve 31 gün önce sepete ekleyenler.
+- **Elenen:**
+  - Rastgele üretim. Her kurulumda başka sayılar çıkar, testler sabit sayıya bakamazdı.
+  - Sabit tarihli olaylar. Bir hafta sonra kuran "son 30 gün"de başka sayı görürdü.
+  - Alanları sırayla tek bir rastgele akıştan çekmek. Sonradan bir alan (dil) eklenince herkes değişirdi.
+- **Neden:** Sabah erken, gece geç ya da bir hafta sonra kuran da aynı sayıları görsün.
+- **Bedeli:** Kurulumdan günler sonra bakan kişi, olaylar eskidiği için başka sayı görür; bu gerçek bir sistemde de böyledir.
+- **Ne olursa değiştiririz:** Değerlendirme kurulumdan günler sonra yapılacaksa olayları "bugüne" göre yeniden tarihleyen bir komut eklenir.
+- **Koruyan:** `db/seed_test.go`: parmak izi testi ve `TestTheNumbersDoNotDependOnTheHourOrTheDayOfInstallation`, `TestASecondStartChangesNothing`.
+
+## 28. Tablolar numaralı migration dosyalarıyla, açılışta sunucu tarafından kurulur
+
+- **Seçilen:** Şema `backend/internal/db/migrations/` altında numaralı SQL dosyalarıdır. `server` açılışta eksik olanları sırayla, tek transaction'da ve bir database kilidi altında uygular. Sunucu önce dinlemeye başlar, database'i arkada hazırlar; hazır olana kadar `/readyz` ve API 503 döner, container'ın healthcheck'i `/readyz`'e bakar. `worker` şemanın hazır olmasını bekler.
+- **Elenen:**
+  - Bir migration kütüphanesi. İhtiyaç birkaç satırlık kodla karşılanıyor.
+  - Önce migration, sonra dinleme. Database yokken sunucu hiç açılmaz, "database'e ulaşılamıyor" ekranı gösterilemezdi.
+- **Neden:** Tablo değişiklikleri tek bir process tarafından ve sırayla uygulansın.
+- **Bedeli:** Geri alma (down) dosyası yok. İçinde veri olan eski bir kopyanın yeni sürümle açılması henüz denenmedi; ikinci migration gelince denenecek.
+- **Ne olursa değiştiririz:** Geri alma gerekirse ya da migration'lar uzun sürmeye başlarsa.
+- **Koruyan:** `db/seed_test.go`: `TestReadyOnlyAfterMigrationsAndSeed`; `web/api_test.go`: `TestTheAPIAnswers503UntilTheDatabaseIsPrepared`.

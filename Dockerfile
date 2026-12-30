@@ -14,8 +14,9 @@ COPY contract/ /contract/
 FROM backend AS backend-test
 CMD ["sh", "check.sh"]
 
+# The four programs: server, worker, provider and llm.
 FROM backend AS backend-build
-RUN CGO_ENABLED=0 go build -o /server ./cmd/server
+RUN CGO_ENABLED=0 go build -o /out/ ./cmd/...
 
 FROM node:26.15.1-alpine AS frontend
 WORKDIR /src
@@ -39,14 +40,19 @@ RUN npm ci --no-audit --no-fund
 COPY e2e/ ./
 CMD ["npm", "test"]
 
-# The app: the server program and the built page it serves.
+# One image for every service of the app: the four programs and the built
+# page. A service picks its program with `entrypoint`; the default is the server.
 FROM alpine:3.25.1
-RUN adduser -D -H -u 10001 app
-COPY --from=backend-build /server /server
+# /data is where the provider keeps its ledger. A new volume mounted there
+# takes over this folder's owner, so the non-root user can write to it.
+RUN adduser -D -H -u 10001 app && mkdir /data && chown app /data
+COPY --from=backend-build /out/ /
 COPY --from=frontend-build /src/dist /page
 ENV PAGE_DIR=/page
 USER app
 EXPOSE 8080
-HEALTHCHECK --interval=3s --timeout=3s --retries=20 \
-	CMD wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1
+# Every program listens on 8080 and answers /readyz with 200 only when it can
+# do its work, so `docker compose up --wait` waits for all of them.
+HEALTHCHECK --interval=2s --timeout=3s --retries=30 \
+	CMD wget -q -O /dev/null http://127.0.0.1:8080/readyz || exit 1
 ENTRYPOINT ["/server"]

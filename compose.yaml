@@ -24,14 +24,53 @@ services:
   server:
     build: .
     environment:
-      DATABASE_URL: postgres://postgres@db:5432/campaign?sslmode=disable
+      # A statement may run for 15 seconds at most, a connection attempt for 5.
+      DATABASE_URL: &database postgres://postgres@db:5432/campaign?sslmode=disable&connect_timeout=5&statement_timeout=15000
+      # Where the Messages API is, and which model is asked. Here it is the
+      # mock LLM of this file; the app itself does not know that.
+      ANTHROPIC_BASE_URL: http://llm:8080
+      ANTHROPIC_MODEL: mock-llm
+      PROVIDER_URL: &provider http://provider:8080
     ports:
-      # 127.0.0.1: the app opens only from this machine.
+      # 127.0.0.1: the app opens only from this machine. It is the only
+      # published port; the other services are reached through the server.
       - "127.0.0.1:${APP_PORT:-8080}:8080"
     depends_on:
       db:
         condition: service_healthy
+      llm:
+        condition: service_healthy
+      provider:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Sends the queued messages. It starts after the server, which applies the
+  # migrations.
+  worker:
+    build: .
+    entrypoint: ["/worker"]
+    environment:
+      DATABASE_URL: *database
+      PROVIDER_URL: *provider
+    depends_on:
+      server:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # The mock SMS and e-mail provider. Its ledger is a file on its own volume.
+  provider:
+    build: .
+    entrypoint: ["/provider"]
+    volumes:
+      - provider-data:/data
+    restart: unless-stopped
+
+  # The mock LLM: answers at the address and in the shapes of the Messages API.
+  llm:
+    build: .
+    entrypoint: ["/llm"]
     restart: unless-stopped
 
 volumes:
   db-data:
+  provider-data:
