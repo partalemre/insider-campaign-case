@@ -271,7 +271,7 @@ func TestWordsTheMockCannotCarryOutAreAskedAboutOnce(t *testing.T) {
 func TestAFaultAtTheEndOfTheBriefChangesNothingInThePlan(t *testing.T) {
 	client := llm.New(serve(t), "no-key", model)
 	want, _ := built(t, client, sample, nil)
-	for _, tag := range []string{" [mock: kopma]", " [mock: sms-uzun]", "\n[mock:sms-uzun]\n"} {
+	for _, tag := range []string{" [mock: kopma]", " [mock: sms-uzun]", " [mock: acele]", "\n[mock:sms-uzun]\n"} {
 		if got, _ := built(t, client, sample+tag, nil); fmt.Sprintf("%+v", got) != fmt.Sprintf("%+v", want) {
 			t.Errorf("with %q:\n got  %+v\n want %+v", tag, got, want)
 		}
@@ -359,6 +359,45 @@ func TestTheFaultSmsUzunIsPutRightByOneSentence(t *testing.T) {
 			if last := i == len(before)-1; (before[i] == after[i]) == last {
 				t.Errorf("%q: sentence %d was %q and is %q; only the last one may change", brief, i+1, before[i], after[i])
 			}
+		}
+		// The e-mail is not part of the fault.
+		email, _, err := client.Write(context.Background(), "email", ask, nil)
+		if err != nil || len(campaign.Check(plan, brief, "email", email.Subject, email.Body)) != 0 {
+			t.Errorf("%q: the e-mail is %+v, %v", brief, email, err)
+		}
+	}
+}
+
+// Under "acele" the SMS names a deadline that the brief does not, also when
+// it is asked again: findings the marketer may accept, and no other.
+func TestTheFaultAceleStaysUntilTheMarketerAcceptsIt(t *testing.T) {
+	client := llm.New(serve(t), "no-key", model)
+	for brief, want := range map[string]string{
+		"Kadın müşterilere yeni sezonu duyur. Sadece SMS olsun. Resmi bir dil kullan.": "Merhaba {{first_name}}, yeni sezon için mağazamızda sizi bekleyen yenilikler var. İyi alışverişler! Son gün yarın!",
+		"Kadın müşterilere yeni sezonu duyur.":                                         "Merhaba {{first_name}}, yeni sezon için mağazamızda seni bekleyen yenilikler var. İyi alışverişler! Son gün yarın!",
+	} {
+		brief += " [mock: acele]"
+		_, plan := built(t, client, brief, nil)
+		ask := toModel(brief, nil)
+		for attempt := 1; attempt <= 3; attempt++ {
+			sms, _, err := client.Write(context.Background(), "sms", ask, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if sms.Body != want || utf8.RuneCountInString(sms.Body) > smsRoom {
+				t.Errorf("%q, attempt %d: got %q, want %q within %d characters", brief, attempt, sms.Body, want, smsRoom)
+			}
+			var phrases []string
+			for _, finding := range campaign.Check(plan, brief, "sms", "", sms.Body) {
+				if finding.Code != "time" || finding.Hard {
+					t.Errorf("%q: the finding %+v is not one the marketer may accept about time", brief, finding)
+				}
+				phrases = append(phrases, finding.Phrase)
+			}
+			if got := strings.Join(phrases, ", "); got != "son gün, yarın" {
+				t.Errorf("%q: the findings are about %q", brief, got)
+			}
+			ask.Feedback = campaign.Refused(plan, brief, "sms", "", sms.Body)
 		}
 		// The e-mail is not part of the fault.
 		email, _, err := client.Write(context.Background(), "email", ask, nil)

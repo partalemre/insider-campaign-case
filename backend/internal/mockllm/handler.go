@@ -105,6 +105,10 @@ const (
 	shortEnd = " Seni bekliyoruz."
 )
 
+// hurry is the last sentence of every SMS under [mock: acele]: an urgency the
+// brief does not name, which the mock does not correct when it is asked again.
+const hurry = " Son gün yarın!"
+
 // thinking is how many delays the mock waits before the corrected SMS, as a
 // model takes its time: about 2.5 seconds with the 60 ms of cmd/llm. The
 // first text stands whole on the screen meanwhile.
@@ -165,8 +169,8 @@ func (h Handler) messages(w http.ResponseWriter, r *http.Request) (problem strin
 	if line := citiesLine.FindStringSubmatch(asked); line != nil && line[1] != "" {
 		cities = strings.Split(line[1], ", ")
 	}
-	// A brief may end in a fault to try: "[mock: yogun]", "[mock: kopma]" or
-	// "[mock: sms-uzun]". The mock reads the brief without it.
+	// A brief may end in a fault to try: "[mock: yogun]", "[mock: kopma]",
+	// "[mock: sms-uzun]" or "[mock: acele]". The mock reads the brief without it.
 	brief, fault := after[:end], ""
 	if m := faultTag.FindStringSubmatchIndex(brief); m != nil {
 		brief, fault = brief[:m[0]], brief[m[2]:m[3]]
@@ -190,8 +194,11 @@ func (h Handler) messages(w http.ResponseWriter, r *http.Request) (problem strin
 			return `The mock answers a request with output_config.format, or one whose system prompt has the line "Channel: sms" or "Channel: email".`
 		}
 		room := smsRoom
-		if fault == "sms-uzun" {
+		switch fault {
+		case "sms-uzun":
 			room -= utf8.RuneCountInString(shortEnd)
+		case "acele":
+			room -= utf8.RuneCountInString(hurry)
 		}
 		answer, most = write(channel[1], understood, siz, room), 12
 		if channel[1] == "email" {
@@ -205,6 +212,9 @@ func (h Handler) messages(w http.ResponseWriter, r *http.Request) (problem strin
 				end, wait = shortEnd, thinking*h.Delay
 			}
 			answer = smsText{Body: sms.Body + address(end, siz)}
+		}
+		if sms, ok := answer.(smsText); ok && fault == "acele" {
+			answer = smsText{Body: sms.Body + hurry}
 		}
 		broken = fault == "kopma"
 	}
