@@ -4,6 +4,7 @@ package campaign
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -76,7 +77,8 @@ func (r Rule) Reading() string {
 
 // Build checks what the model returned against the brief and turns it into
 // a Plan. Every phrase must be in the brief word for word; where it is, the
-// backend finds itself. An error means the answer cannot be trusted at all.
+// backend finds itself. Two phrases may share words. An error means the
+// answer cannot be trusted at all.
 //
 // cities are the cities that exist in the data. A rule for any other city is
 // not guessed at: it becomes a question.
@@ -93,24 +95,35 @@ func Build(brief string, raw llm.Plan, cities map[string]bool) (Plan, error) {
 			return s, nil
 		}
 		// The same letters may also stand inside a phrase that is already
-		// placed ("ve" inside "alışveriş"), so the first free place is taken.
+		// placed ("ve" inside "alışveriş"), so a free place is taken when
+		// there is one. When there is none the phrase shares words with
+		// another ("özel bir indirim" and "indirim bir şey"): it is in the
+		// brief all the same, and it is placed where it first stands.
+		var first *span
 		for from := 0; phrase != ""; {
 			at := strings.Index(brief[from:], phrase)
 			if at < 0 {
 				break
 			}
 			found := &span{start: from + at, end: from + at + len(phrase)}
+			if first == nil {
+				first = found
+			}
 			free := true
 			for _, other := range spans {
 				free = free && (found.end <= other.start || other.end <= found.start)
 			}
 			if free {
-				spans[phrase] = found
-				return found, nil
+				first = found
+				break
 			}
 			from = found.start + 1
 		}
-		return nil, fmt.Errorf("the phrase %q is not in the brief", phrase)
+		if first == nil {
+			return nil, fmt.Errorf("the phrase %q is not in the brief", phrase)
+		}
+		spans[phrase] = first
+		return first, nil
 	}
 	ask := func(phrase, question string) error {
 		s, err := find(phrase)
@@ -178,28 +191,33 @@ func Build(brief string, raw llm.Plan, cities map[string]bool) (Plan, error) {
 		plan.Questions = append(plan.Questions, "İstekte mesajın kime gideceği yazmıyor. Kime gitsin?")
 	}
 
-	ordered := make([]*span, 0, len(spans))
+	// The brief is cut wherever a phrase begins or ends. A piece belongs to
+	// every rule whose phrase covers it, so words that two phrases share are
+	// a piece of their own with both numbers.
+	cuts := []int{0, len(brief)}
 	for _, s := range spans {
-		ordered = append(ordered, s)
+		cuts = append(cuts, s.start, s.end)
 	}
-	sort.Slice(ordered, func(i, j int) bool { return ordered[i].start < ordered[j].start })
-	at := 0
-	for _, s := range ordered {
-		if s.start < at {
-			return Plan{}, fmt.Errorf("two phrases overlap at %q", brief[s.start:s.end])
+	sort.Ints(cuts)
+	for i := 1; i < len(cuts); i++ {
+		from, to := cuts[i-1], cuts[i]
+		if from == to {
+			continue
 		}
-		if s.start > at {
-			plan.Parts = append(plan.Parts, Part{Text: brief[at:s.start], Rules: []int{}})
+		part := Part{Text: brief[from:to], Rules: []int{}}
+		for _, s := range spans {
+			if s.start > from || to > s.end {
+				continue
+			}
+			part.Rules = append(part.Rules, s.rules...)
+			// Of two questions about the same words the earlier one is shown.
+			if s.question > 0 && (part.Question == 0 || s.question < part.Question) {
+				part.Question = s.question
+			}
 		}
-		rules := s.rules
-		if rules == nil {
-			rules = []int{}
-		}
-		plan.Parts = append(plan.Parts, Part{Text: brief[s.start:s.end], Rules: rules, Question: s.question})
-		at = s.end
-	}
-	if at < len(brief) {
-		plan.Parts = append(plan.Parts, Part{Text: brief[at:], Rules: []int{}})
+		sort.Ints(part.Rules)
+		part.Rules = slices.Compact(part.Rules)
+		plan.Parts = append(plan.Parts, part)
 	}
 	return plan, nil
 }

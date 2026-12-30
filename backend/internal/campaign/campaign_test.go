@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -72,7 +73,6 @@ func TestAPlanThatDoesNotFitTheBriefIsRefusedOrAsked(t *testing.T) {
 		"an unknown event":                  change(func(p *llm.Plan) { p.Rules[0].Event = "DROP TABLE customers" }),
 		"no days":                           change(func(p *llm.Plan) { p.Rules[0].Days = 0 }),
 		"a rule with no phrase":             change(func(p *llm.Plan) { p.Rules[2].Phrases = nil }),
-		"two phrases that overlap":          change(func(p *llm.Plan) { p.Rules[3].Phrases = []string{"kullanıcılara %30 indirim"} }),
 		"a question about words not in it":  change(func(p *llm.Plan) { p.Questions = []llm.Question{{Phrase: "VIP", Question: "Kim?"}} }),
 	} {
 		if _, err := campaign.Build(sampleBrief, raw, cities); err == nil {
@@ -121,6 +121,34 @@ func TestAPhraseIsPlacedWhereItIsFree(t *testing.T) {
 	}
 	if joined.String() != brief || len(asked) != 1 || asked[0] != "ve" || !strings.Contains(joined.String(), "yapmayan ve İstanbul") {
 		t.Errorf("asked parts %q, joined %q", asked, joined.String())
+	}
+}
+
+// A model may tie the same words to two rules through two phrases that share
+// them. Both phrases are in the brief, so the plan is good: the shared words
+// become a piece of their own that belongs to both rules.
+func TestPhrasesThatShareWordsAreBothPlaced(t *testing.T) {
+	brief := "Son 1 ayda hiç alışveriş yapmayan ve daha önce de sadece 1 kere alışveriş yapmış olanlara özel bir indirim bir şey yapalım ki gelsinler."
+	plan, err := campaign.Build(brief, llm.Plan{Rules: []llm.Rule{
+		{Kind: "event", Event: "purchase", Negated: true, Days: 30, Phrases: []string{"Son 1 ayda", "hiç alışveriş yapmayan"}},
+		{Kind: "topic", Phrases: []string{"özel bir indirim"}},
+		{Kind: "tone", Phrases: []string{"indirim bir şey", "yapalım ki gelsinler"}},
+	}}, cities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var joined, tied strings.Builder
+	for _, part := range plan.Parts {
+		joined.WriteString(part.Text)
+		if len(part.Rules) > 0 {
+			fmt.Fprintf(&tied, "%q%v ", part.Text, part.Rules)
+		}
+	}
+	if joined.String() != brief {
+		t.Errorf("the pieces joined are %q, want the brief itself", joined.String())
+	}
+	if want := `"Son 1 ayda"[1] "hiç alışveriş yapmayan"[1] "özel bir "[2] "indirim"[2 3] " bir şey"[3] "yapalım ki gelsinler"[3] `; tied.String() != want {
+		t.Errorf("pieces tied to rules:\n got %s\nwant %s", tied.String(), want)
 	}
 }
 
