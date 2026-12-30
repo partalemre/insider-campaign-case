@@ -182,6 +182,16 @@ i.email{background:var(--email)}
 .rewrite .save{background:var(--pine);border-color:var(--pine);color:#fff}
 .rewrite button:disabled,.findings button:disabled{opacity:.55}
 .rewrite code{font-size:13px;background:var(--ground);border-radius:5px;padding:1px 5px}
+.rewrite .preview{display:grid;gap:10px;border-radius:10px;padding:12px 14px;background:var(--ground)}
+.rewrite .preview b{display:block;font-size:13px;font-weight:600;color:var(--soft)}
+.rewrite .preview .serif{display:block;white-space:pre-line}
+.rewrite .preview .subject{font-weight:600}
+.rewrite .preview ul{font-size:15px;color:var(--ask)}
+.rewrite .problem button{margin-top:6px}
+.repeat{display:grid;gap:8px;margin:22px 0 0;border:0;border-radius:10px;padding:14px 16px;background:var(--ask-ground)}
+.repeat legend{float:left;width:100%;margin-bottom:4px;padding:0;font-weight:600}
+.repeat label{display:flex;gap:7px;align-items:center;clear:both}
+.repeat input{accent-color:var(--pine);width:17px;height:17px;margin:0}
 .mail{border:1px solid var(--line);border-radius:12px;overflow:hidden;min-height:316px}
 .mail .subject{background:color-mix(in srgb,var(--email) 34%,#fff);padding:14px 18px;font-weight:700;min-height:52px}
 .mail .letter{font-family:"Source Serif 4",serif;padding:16px 18px;font-size:17px;line-height:1.5;white-space:pre-wrap}

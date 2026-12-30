@@ -264,7 +264,11 @@ func play(ctx context.Context, pool *pgxpool.Pool, id int64, c Case, r *Result, 
 			said.Rule = at + 1
 			r.Said = append(r.Said, Said{Kind: "accept", Question: rule.Reading, Answer: rule.Reading})
 		case campaign.Ready:
-			seen := campaign.Approval{Version: view.Version, SMS: view.Audience.SMS, Email: view.Audience.Email}
+			// What is approved is the frozen list. Every brief is measured on
+			// its own: when another brief of this run was sent the same text
+			// (the mock writes few, and the briefs run side by side), this
+			// one is sent all the same.
+			seen := campaign.Approval{Version: view.Version, SMS: view.List.SMS, Email: view.List.Email, Repeat: campaign.RepeatSend}
 			if err := campaign.Approve(ctx, pool, id, seen, now); err != nil {
 				return stop("onaylanamadı: " + err.Error())
 			}

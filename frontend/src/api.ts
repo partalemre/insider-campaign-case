@@ -102,7 +102,13 @@ export interface Audience {
   email: number
   // Of the matching people who said yes to a channel, those who get no
   // message of their own on it because they share the number or address.
-  shared: { sms: number; email: number }
+  shared: Channels
+}
+
+// A number for each channel.
+export interface Channels {
+  sms: number
+  email: number
 }
 
 // How many people are left after one rule and the rules before it. `rule` is
@@ -261,6 +267,9 @@ export interface Campaign {
   brief: string
   status: CampaignStatus
   version: number
+  // Goes up with every change to the campaign and its texts: of two views
+  // the one with the higher number is the newer.
+  rev: number
   error: string
   created_at: string
   written_by: string
@@ -272,8 +281,45 @@ export interface Campaign {
   // Null while a question is open: the audience is not known yet.
   audience: Audience | null
   texts: MessageText[]
+  // The people the messages are for, written down when the texts were
+  // ready. Null until then.
+  list: Recipients | null
   // Null before the approval.
   sending: Progress | null
+}
+
+// The frozen list of recipients: what the marketer reads on the approval
+// step and approves. Nobody who is not on it gets a message.
+export interface Recipients {
+  // When it was written down. A list older than a day is not approved.
+  at: string
+  sms: number
+  email: number
+  // Of them, the people another campaign already sent the same message to,
+  // and when the last of those messages was written; zeros and null when
+  // there are none, and after the approval.
+  repeat: Channels
+  repeat_at: string | null
+  // The people of the list who did not have the same message before.
+  fresh: Channels
+  // What the marketer chose about them at the approval.
+  choice: Repeat
+  // After the approval: the people of the list who got no message after
+  // all, by channel and reason.
+  dropped: Drop[]
+}
+
+// What to do about people who already had the same message: not to them,
+// or to them too; '' when there are none, or nothing is chosen yet.
+export type Repeat = '' | 'skip' | 'send'
+
+// How many people of the list got no message on a channel for one reason:
+// one of ChannelText.blocked, 'left' (they no longer fit the rules) or
+// 'repeat' (they had the same message before and it was not sent again).
+export interface Drop {
+  channel: Channel
+  why: string
+  n: number
 }
 
 // One line of the list of earlier campaigns.
@@ -294,11 +340,35 @@ export interface Created {
   id: number
 }
 
-// What the marketer approves: the version and the numbers on their screen.
+// What the marketer approves: the version and the numbers of the list on
+// their screen, and what to do about the people who already had the message.
 export interface Approval {
   version: number
   sms: number
   email: number
+  repeat: Repeat
+}
+
+// The version of the campaign on the screen of whoever asks.
+export interface Seen {
+  version: number
+}
+
+// A text the marketer is writing, not stored yet.
+export interface Draft {
+  subject: string
+  body: string
+}
+
+// How two customers would get a draft, one with a name and one without,
+// and what the check would say of it. The server puts the name in.
+export interface Preview {
+  subject_named: string
+  subject_nameless: string
+  body_named: string
+  body_nameless: string
+  footer: string
+  findings: Finding[]
 }
 
 export interface AppInfo {
@@ -321,6 +391,8 @@ export async function ask<T>(path: string, body?: unknown, fetcher: typeof fetch
   const response = await fetcher(path, body === undefined ? undefined : post).catch(() => null)
   const answer: unknown = await response?.json().catch(() => null)
   if (!response?.ok) throw new Error((answer as Failure | null)?.error || NO_ANSWER)
+  // 204: done, with nothing to show for it. Any other answer without JSON is none.
+  if (answer === null && response.status !== 204) throw new Error(NO_ANSWER)
   return answer as T
 }
 
@@ -328,14 +400,22 @@ export const getApp = () => ask<AppInfo>('/api/app')
 export const listCampaigns = () => ask<Summary[]>('/api/campaigns')
 export const getCampaign = (id: number) => ask<Campaign>(`/api/campaigns/${id}`)
 export const createCampaign = (campaign: NewCampaign) => ask<Created>('/api/campaigns', campaign)
+// A request that changes a campaign answers with its new view; or with
+// nothing (null) when the change was made and only the reading of the new
+// view failed on the server. That is not a failure: the live view brings it.
 export const approveCampaign = (id: number, approval: Approval) =>
-  ask<Campaign>(`/api/campaigns/${id}/approve`, approval)
-export const say = (id: number, said: Said) => ask<Campaign>(`/api/campaigns/${id}/say`, said)
+  ask<Campaign | null>(`/api/campaigns/${id}/approve`, approval)
+export const say = (id: number, said: Said) => ask<Campaign | null>(`/api/campaigns/${id}/say`, said)
 // Stores a text the marketer wrote, or their acceptance of a finding.
-export const changeText = (id: number, channel: Channel, edit: Edit) => ask<Campaign>(`/api/campaigns/${id}/texts/${channel}`, edit)
+export const changeText = (id: number, channel: Channel, edit: Edit) =>
+  ask<Campaign | null>(`/api/campaigns/${id}/texts/${channel}`, edit)
+// A draft as two customers would get it. Nothing is stored.
+export const previewText = (id: number, channel: Channel, draft: Draft) =>
+  ask<Preview>(`/api/campaigns/${id}/texts/${channel}/preview`, draft)
 export const getPeople = () => ask<People>('/api/people')
 export const getPersonTexts = (id: number, person: number) => ask<PersonTexts>(`/api/campaigns/${id}/people/${person}`)
-// Asks for the texts of a campaign whose audience is known. Asking again changes nothing.
-export const startWriting = (id: number) => ask<Campaign>(`/api/campaigns/${id}/write`, {})
+// Asks for the texts of a campaign whose audience is known, for the version
+// on the screen. Asking again changes nothing.
+export const startWriting = (id: number, version: number) => ask<Campaign | null>(`/api/campaigns/${id}/write`, { version } satisfies Seen)
 export const getVerdicts = (id: number) => ask<Verdict[]>(`/api/campaigns/${id}/people`)
 export const eventsPath = (id: number) => `/api/campaigns/${id}/events`

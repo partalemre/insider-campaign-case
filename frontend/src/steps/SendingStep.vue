@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { Campaign } from '../api'
+import { droppedLines, droppedNote } from '../approval'
 import { CHANNELS, channelName, count, laneNote, sentShare } from '../campaign'
 import { titleOf } from '../steps'
 
@@ -37,6 +38,13 @@ const unknown = computed(() => CHANNELS.some((channel) => (props.campaign.sendin
         <div class="track"><i :class="channel" :style="{ width: `${sentShare(campaign.sending[channel])}%` }"></i></div>
         <p class="note" :data-test="`lane-note-${channel}`">{{ laneNote(campaign.sending[channel]) }}</p>
       </div>
+    </div>
+    <!-- The people of the approved list who got no message after all, and why. -->
+    <div v-if="campaign.list && campaign.list.dropped.length > 0" class="quiet-note" data-test="dropped">
+      <p>{{ droppedNote(campaign) }}</p>
+      <ul>
+        <li v-for="line in droppedLines(campaign.list.dropped)" :key="line">{{ line }}</li>
+      </ul>
     </div>
     <p v-if="unknown" class="quiet-note">
       Sonucu bilinmeyen mesaj yeniden gönderilmez: aynı kişiye iki kez gitmesin.

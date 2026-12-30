@@ -3,6 +3,7 @@ import { computed, nextTick, onUnmounted, ref, useTemplateRef, watch } from 'vue
 import { eventsPath, getCampaign, getPeople, getVerdicts, type Campaign, type People, type Verdict } from './api'
 import { paceOf } from './arrive'
 import { useBond } from './bond'
+import { mayReplace } from './fresh'
 import { count, funnelOf, putOutBy, writerLine } from './campaign'
 import { headlineOf, legendOf, sceneOf, stripOf, stripText } from './crowd'
 import Crowd from './Crowd.vue'
@@ -61,9 +62,16 @@ const showOut = ref(false)
 
 // Every event of the stream is the whole view again, so the screen just
 // replaces what it shows, and the browser reconnects by itself. The view is
-// also asked for once: a stream cannot say "there is no such campaign", and
-// an answer that comes after the first event must not put an older view back.
+// also asked for once: a stream cannot say "there is no such campaign".
+//
+// A view comes from the stream, from that first question, or as the answer
+// to something a step asked for, and they can arrive out of order. All of
+// them go through take: a view older than the one on the screen is dropped
+// (fresh.ts), so neither a text nor a number ever goes back.
 let events: EventSource | null = null
+function take(view: Campaign | null) {
+  if (view && id.value === view.id && mayReplace(campaign.value, view)) campaign.value = view
+}
 watch(
   id,
   (now) => {
@@ -77,13 +85,8 @@ watch(
     release()
     if (now === null) return
     events = new EventSource(eventsPath(now))
-    events.addEventListener('campaign', (event) => {
-      if (id.value === now) campaign.value = JSON.parse(event.data)
-    })
-    getCampaign(now).then(
-      (first) => id.value === now && (campaign.value ??= first),
-      (reason: Error) => id.value === now && (problem.value = reason.message),
-    )
+    events.addEventListener('campaign', (event) => take(JSON.parse(event.data)))
+    getCampaign(now).then(take, (reason: Error) => id.value === now && (problem.value = reason.message))
   },
   { immediate: true },
 )
@@ -225,7 +228,14 @@ const headline = computed(() => {
   return headlineOf(step.value, campaign.value, total.value, left)
 })
 const legend = computed(() => legendOf(step.value, campaign.value, people.value?.per_dot ?? 1))
-const canShowOut = computed(() => step.value === 'kitle' && verdicts.value !== null && revealed.value === null)
+// "Show those put out" is there only when somebody was.
+const canShowOut = computed(
+  () =>
+    step.value === 'kitle' &&
+    verdicts.value !== null &&
+    revealed.value === null &&
+    (campaign.value?.audience?.matching ?? 0) < (campaign.value?.audience?.total ?? 0),
+)
 
 // The big number counts up or down to its new value, unless motion is not
 // wanted. The first number is simply there: nothing changed yet.
@@ -239,7 +249,8 @@ watch(
     if (to === null || from === null || still.value) return void (counted.value = to)
     const began = performance.now()
     const tick = (at: number) => {
-      const done = Math.min(1, (at - began) / 600)
+      // The time of a frame may lie before the moment it was asked for.
+      const done = Math.min(1, Math.max(0, at - began) / 600)
       counted.value = Math.round(from + (to - from) * (1 - (1 - done) ** 3))
       if (done < 1) counting = requestAnimationFrame(tick)
     }
@@ -296,8 +307,8 @@ const steps = computed(() => stepsOf(campaign.value, step.value))
           :bond="bond"
           :revealed="revealed"
           @go="go"
-          @asked="(asked) => ((campaign?.status === 'chosen' && (campaign = asked)), go('mesajlar'))"
-          @said="(now) => (!campaign || now.version > campaign.version) && (campaign = now)"
+          @asked="(asked) => (take(asked), go('mesajlar'))"
+          @said="take"
         />
         <MessagesStep
           v-else-if="step === 'mesajlar'"
@@ -305,13 +316,13 @@ const steps = computed(() => stepsOf(campaign.value, step.value))
           :person="pinned ? person : null"
           @go="go"
           @release="release"
-          @changed="(now) => (!campaign || now.version > campaign.version) && (campaign = now)"
+          @changed="take"
         />
         <ApprovalStep
           v-else-if="step === 'onay'"
           :campaign="campaign"
           @go="go"
-          @approved="(approved) => ((campaign?.status === 'ready' && (campaign = approved)), go('gonderim'))"
+          @approved="(approved) => (take(approved), go('gonderim'))"
         />
         <SendingStep v-else :campaign="campaign" @fresh="toStart" />
       </template>

@@ -43,10 +43,16 @@ type App struct {
 	// are shown through this server. Nil when there is none.
 	Provider *url.URL
 	Now      func() time.Time
+	// Load reads the view of a campaign: campaign.Load, unless a test puts
+	// a reading that fails in its place.
+	Load func(ctx context.Context, pool *pgxpool.Pool, id int64, now time.Time) (campaign.View, error)
 }
 
 // Handler returns the routes of the app.
 func Handler(app App) http.Handler {
+	if app.Load == nil {
+		app.Load = campaign.Load
+	}
 	mux := http.NewServeMux()
 
 	// Alive: answers as long as the program runs. It never asks the database.
@@ -92,6 +98,7 @@ func Handler(app App) http.Handler {
 	api.HandleFunc("POST /api/campaigns/{id}/say", app.say)
 	api.HandleFunc("POST /api/campaigns/{id}/write", app.write)
 	api.HandleFunc("POST /api/campaigns/{id}/texts/{channel}", app.changeText)
+	api.HandleFunc("POST /api/campaigns/{id}/texts/{channel}/preview", app.preview)
 	api.HandleFunc("POST /api/campaigns/{id}/approve", app.approve)
 	mux.Handle("/api/", app.whenPrepared(ownSiteOnly(api)))
 
@@ -186,9 +193,32 @@ func (app App) create(w http.ResponseWriter, r *http.Request) {
 }
 
 func (app App) show(w http.ResponseWriter, r *http.Request) {
+	// A campaign that waits for approval with a list older than a day gets a
+	// new one when somebody opens it: the list on the screen is one that can
+	// be approved. When this fails the view still comes, and says its age.
+	if id, err := strconv.ParseInt(r.PathValue("id"), 10, 64); err == nil {
+		if _, err := campaign.Refresh(r.Context(), app.DB, id, app.Now()); err != nil && !errors.Is(err, campaign.ErrNotFound) {
+			log.Printf("api: the list of campaign %d was not made anew: %v", id, err)
+		}
+	}
 	if view, ok := app.load(w, r); ok {
 		writeJSON(w, http.StatusOK, view)
 	}
+}
+
+// done answers a request that did what it was asked, with the campaign as
+// it is now. When only the reading of the new view fails, the answer is 204:
+// what was done is never reported as failed. The screen then waits for the
+// live view.
+func (app App) done(w http.ResponseWriter, r *http.Request, id int64) {
+	view, err := app.Load(r.Context(), app.DB, id, app.Now())
+	if err != nil {
+		log.Printf("api: campaign %d: done, but the new view could not be read: %v", id, err)
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	writeJSON(w, http.StatusOK, view)
 }
 
 // verdicts is what a campaign makes of each person behind the dots. It is
@@ -236,9 +266,15 @@ func (app App) write(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
 		return
 	}
-	switch err := campaign.StartWriting(r.Context(), app.DB, id, app.Now()); {
+	var seen campaign.Seen
+	if !readJSON(w, r, &seen) {
+		return
+	}
+	switch err := campaign.StartWritingAs(r.Context(), app.DB, id, seen.Version, app.Now()); {
 	case errors.Is(err, campaign.ErrNotFound):
 		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+	case errors.Is(err, campaign.ErrChanged):
+		fail(w, http.StatusConflict, "Kampanya bu arada değişti; bu ekran eski hâlini gösteriyordu. Mesaj yazılmadı: yeni kitleye bakıp yeniden geç.")
 	case errors.Is(err, campaign.ErrNobody):
 		fail(w, http.StatusUnprocessableEntity, "Kitlede kimse yok. Mesaj yazılmadı.")
 	case errors.Is(err, campaign.ErrNoAudience):
@@ -250,7 +286,7 @@ func (app App) write(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		unexpected(w, err)
 	default:
-		app.show(w, r)
+		app.done(w, r, id)
 	}
 }
 
@@ -270,7 +306,7 @@ func (app App) say(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, campaign.ErrNotFound):
 		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
 	case errors.Is(err, campaign.ErrSettled):
-		fail(w, http.StatusConflict, "Mesajlar yazılmaya başladıktan sonra seçimler değişmez. İsteği düzeltip yeni bir kampanya hazırlayabilirsin.")
+		fail(w, http.StatusConflict, "Gönderim başladıktan sonra seçimler değişmez. İsteği düzeltip yeni bir kampanya hazırlayabilirsin.")
 	case errors.Is(err, campaign.ErrChanged):
 		fail(w, http.StatusConflict, "Kampanya bu arada değişti. Ekrandaki yeni hâline bakıp yeniden seç.")
 	case errors.Is(err, campaign.ErrNoSuch):
@@ -278,7 +314,7 @@ func (app App) say(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		unexpected(w, err)
 	default:
-		app.show(w, r)
+		app.done(w, r, id)
 	}
 }
 
@@ -302,7 +338,7 @@ func (app App) changeText(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, campaign.ErrSettled):
 		fail(w, http.StatusConflict, "Gönderim başladıktan sonra mesajlar değişmez.")
 	case errors.Is(err, campaign.ErrChanged):
-		fail(w, http.StatusConflict, "Kampanya bu arada değişti. Ekrandaki yeni hâline bakıp yeniden dene.")
+		fail(w, http.StatusConflict, "Bu metin sen yazarken değişti: başka bir sekmede ya da başka biri kaydetti. Yazdığın kaydedilmedi ve silinmedi; ekrandaki yeni hâline bakıp yeniden kaydedebilirsin.")
 	case errors.Is(err, campaign.ErrNoSuch):
 		fail(w, http.StatusBadRequest, "Böyle bir mesaj ya da bulgu yok, ya da metin boş.")
 	case errors.As(err, &rejected):
@@ -314,7 +350,31 @@ func (app App) changeText(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		unexpected(w, err)
 	default:
-		app.show(w, r)
+		app.done(w, r, id)
+	}
+}
+
+// preview shows a text the marketer is writing as two customers would get
+// it. Nothing is stored.
+func (app App) preview(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	var draft campaign.Draft
+	if err != nil {
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+		return
+	}
+	if !readJSON(w, r, &draft) {
+		return
+	}
+	switch preview, err := campaign.PreviewDraft(r.Context(), app.DB, id, r.PathValue("channel"), draft); {
+	case errors.Is(err, campaign.ErrNotFound):
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+	case errors.Is(err, campaign.ErrNoSuch):
+		fail(w, http.StatusBadRequest, "Bu kampanyada böyle bir mesaj yok.")
+	case err != nil:
+		unexpected(w, err)
+	default:
+		writeJSON(w, http.StatusOK, preview)
 	}
 }
 
@@ -333,14 +393,26 @@ func (app App) approve(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
 	case errors.Is(err, campaign.ErrNobody):
 		fail(w, http.StatusUnprocessableEntity, "Bu kampanyanın alıcısı yok: kurallara uyan ve izni olan kimse bulunmadı. Hiçbir şey gönderilmedi.")
+	case errors.Is(err, campaign.ErrAllHadIt):
+		fail(w, http.StatusUnprocessableEntity, "Listedeki herkes bu mesajı daha önce almış: onlara göndermeyince gönderilecek kimse kalmıyor. Hiçbir şey gönderilmedi. Metni değiştirebilir ya da yine de göndermeyi seçebilirsin.")
+	case errors.Is(err, campaign.ErrChoose):
+		fail(w, http.StatusConflict, "Listedeki bazı kişiler bu mesajı başka bir kampanyayla daha önce almış. Hiçbir şey gönderilmedi; onlara gönderilsin mi, seçip yeniden onayla.")
+	case errors.Is(err, campaign.ErrStale):
+		// The new list is made now, so that it is what the screen shows next.
+		if _, err := campaign.Refresh(r.Context(), app.DB, id, app.Now()); err != nil {
+			log.Printf("api: the list of campaign %d was not made anew: %v", id, err)
+		}
+		fail(w, http.StatusConflict, "Alıcı listesi bir günden eski. Hiçbir şey gönderilmedi; liste yenilendi, yeni listeye bakıp yeniden onayla.")
 	case errors.Is(err, campaign.ErrChanged):
-		fail(w, http.StatusConflict, "Onayladığın sayılar artık geçerli değil. Hiçbir şey gönderilmedi; yeni sayılara bakıp yeniden onayla.")
+		fail(w, http.StatusConflict, "Onayladığın kampanya ya da liste artık bu değil. Hiçbir şey gönderilmedi; ekrandaki yeni hâline bakıp yeniden onayla.")
+	case errors.Is(err, campaign.ErrNoSuch):
+		fail(w, http.StatusBadRequest, "Daha önce alanlar için seçim ya “gönderme” ya da “yine de gönder” olabilir.")
 	case errors.As(err, &campaign.Rejected{}):
 		fail(w, http.StatusUnprocessableEntity, "Mesajlarda düzeltilmesi ya da kabul edilmesi gereken bir şey var. Hiçbir şey gönderilmedi.")
 	case err != nil:
 		unexpected(w, err)
 	default:
-		app.show(w, r)
+		app.done(w, r, id)
 	}
 }
 

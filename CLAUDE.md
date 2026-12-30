@@ -89,7 +89,11 @@ Packages under `backend/internal/`:
   `Enqueue`, `Load`, which
   builds the view the screen gets, and `ListPeople`, `Verdicts` and
   `TextsFor`, the people behind the dots. `api.go` holds the API types.
-- `web`: the routes. `send`: the worker. `provider`, `mockllm`: the two mocks.
+- `web`: the routes, and `guard.go` in front of all of them: the names the
+  app answers to, the origin of a changing request, the security headers and
+  the build of the page. A new name goes into `ALLOWED_HOSTS`, which only
+  the test setup sets. Something new the page loads needs the policy there.
+  `send`: the worker. `provider`, `mockllm`: the two mocks.
 
 Rules of this code:
 - Who may be messaged is decided in one place, `from` in
@@ -161,6 +165,25 @@ Rules of this code:
 - Approval and enqueue are one transaction; only the worker that holds a
   message writes its result; a message with no known result becomes
   `unknown` and is not sent again.
+- What is approved is a frozen list (`recipients`, `campaign/approve.go`,
+  decision 41): written when the texts are ready, for that version. An
+  approval sends to the people of the list who may still be sent a message
+  (asked of `from` again) and marks the others with the reason; nobody is
+  added. A list older than `ListAge`, or of another version, is not
+  approved and is made anew (`Refresh`). Do not count recipients for an
+  approval any other way.
+- "The same message" across campaigns is said in one place, `earlier` in
+  `approve.go` (decision 40). The marketer chooses what happens to people
+  who had it (`Approval.Repeat`); the server refuses an approval that does
+  not choose.
+- A view carries `rev`, which the database raises with every change of the
+  campaign's row; whoever changes a text of a campaign that is being
+  written raises it in the same transaction, campaign row first (`store` in
+  `prepare.go`). The screen takes every view through `take` in
+  `Composer.vue` and drops an older one (`fresh.ts`, decision 42). `Load`
+  reads in one snapshot.
+- A request that did what it was asked answers with the view, or 204 when
+  only reading the view failed (`done` in `web.go`): never an error.
 - `contract/api.json` is one example of every API payload. The Go test
   (`campaign/contract_test.go`) and the TypeScript test (`frontend/src/api.test.ts`)
   both compare their hand-written types with it. Change the three together.
@@ -194,7 +217,12 @@ Frontend and tests:
 - A colour means one thing everywhere: yellow is SMS, blue is e-mail, mint is
   a customer. Nothing is said by colour alone: it is also written.
 - The step is in the address (`#/kampanya/12/kitle`), never in the database.
+- A text the marketer is changing is a draft of the tab (`drafts.ts`, kept
+  in session storage), stored for the version its text was read in. With a
+  draft that is not stored the campaign does not go on to the approval.
 - Do not add a control that has nothing behind it.
+- A tab older than the server's page reloads itself (`version.ts`), but not
+  while a text field is in use or has text in it.
 - Nothing moves unless something changed, and nothing at all for a person who
   asked for less motion (`motion.ts`, and the media rule in `style.css`).
 - When the next row of a plan or the next letter of a text is due is decided
@@ -208,7 +236,8 @@ Frontend and tests:
   official Vue template pins it and `vue-tsc` is not known to work with 7.
 - `e2e/`: browser tests (Playwright, Chromium) against the running stack and
   against `server-db-down`, the same image with a database address where
-  nothing listens. Do not fake a server answer in a browser test; delaying or
+  nothing listens, and `server-updated`, which restarts with another build of
+  the page when a test asks. Do not fake a server answer in a browser test; delaying or
   aborting a real request is fine.
 - The Playwright image tag in `Dockerfile` and `@playwright/test` in
   `e2e/package.json` must be the same version.

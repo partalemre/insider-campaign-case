@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
-import { changeText, getPersonTexts, type Campaign, type Channel, type Edit, type Person, type PersonTexts } from '../api'
+import { changeText, getPersonTexts, previewText, type Campaign, type Channel, type Edit, type Person, type PersonTexts, type Preview } from '../api'
+import { changed, draftOf, dropDraft, follow, openDraft, overtaken, rebase, typeDraft, unsaved } from '../drafts'
 import { rateOf, sentencesOf, sharedStart, shownAfter, swappedOf, typedOf, typedOn } from '../arrive'
 import { blockedLine, correctedLine, stopsIn, stopsNote } from '../campaign'
 import { still } from '../motion'
@@ -167,29 +168,60 @@ const ready = computed(() => (props.campaign.status === 'ready' && typed.value =
 // for approval and nothing is being typed. The server checks and decides;
 // this only sends what the marketer did and shows what came back.
 const canChange = computed(() => props.campaign.status === 'ready' && typed.value === null)
-const editing = ref<Channel | null>(null)
-const draft = ref({ subject: '', body: '' })
 const saving = ref(false)
 // What the server said when it did not store a text.
 const refusal = ref('')
+
+// A text the marketer is changing is a draft of this tab (drafts.ts): it
+// outlives this step, so going on, going back or a refusal loses nothing.
+// It is stored for the version its text was read in: a tab that shows an
+// older text stores nothing over a newer one.
+const draft = (channel: Channel) => draftOf(props.campaign.id, channel)
+watch(() => props.campaign, follow, { immediate: true })
+// The texts that were changed and not stored: with one the campaign does
+// not go on to the approval.
+const pending = computed(() => unsaved(props.campaign.id))
+// A draft as two customers would get it, as the server filled it in.
+const previews = ref<Partial<Record<Channel, Preview>>>({})
 function edit(channel: Channel) {
-  const one = text(channel)
-  if (!one) return
-  draft.value = { subject: one.subject, body: one.body }
-  editing.value = channel
+  openDraft(props.campaign, channel)
   refusal.value = ''
 }
-async function change(channel: Channel, what: Partial<Edit>) {
+function giveUp(channel: Channel) {
+  dropDraft(props.campaign.id, channel)
+  delete previews.value[channel]
+  refusal.value = ''
+}
+// One request at a time; what comes back is shown, what is refused is said.
+async function doing(what: () => Promise<void>) {
   saving.value = true
   refusal.value = ''
   try {
-    emit('changed', await changeText(props.campaign.id, channel, { version: props.campaign.version, subject: '', body: '', accept: null, ...what }))
-    editing.value = null
+    await what()
   } catch (reason) {
     refusal.value = (reason as Error).message
   }
   saving.value = false
 }
+const store = (channel: Channel) =>
+  doing(async () => {
+    const mine = draft(channel)
+    if (!mine) return
+    const now = await changeText(props.campaign.id, channel, { version: mine.version, subject: mine.subject, body: mine.body, accept: null })
+    giveUp(channel)
+    // Stored. When the server could not read the new view, the stream brings it.
+    if (now) emit('changed', now)
+  })
+const preview = (channel: Channel) =>
+  doing(async () => {
+    const mine = draft(channel)
+    if (mine) previews.value[channel] = await previewText(props.campaign.id, channel, { subject: mine.subject, body: mine.body })
+  })
+const accept = (channel: Channel, accepted: NonNullable<Edit['accept']>) =>
+  doing(async () => {
+    const now = await changeText(props.campaign.id, channel, { version: props.campaign.version, subject: '', body: '', accept: accepted })
+    if (now) emit('changed', now)
+  })
 // The findings of a text, once it stands whole on the screen.
 const findings = (channel: Channel) => (typed.value === null ? (text(channel)?.findings ?? []) : [])
 // The way out that the server adds, shown when the text before it is whole.
@@ -227,7 +259,7 @@ const footer = (channel: Channel) =>
               v-if="found.stops && !found.hard"
               type="button"
               :disabled="saving || !canChange"
-              @click="change(one.channel, { accept: { code: found.code, phrase: found.phrase } })"
+              @click="accept(one.channel, { code: found.code, phrase: found.phrase })"
             >
               Kabul et
             </button>
@@ -263,27 +295,65 @@ const footer = (channel: Channel) =>
         <p v-if="typed === null && correctedLine(one)" class="corrected" :data-test="`corrected-${one.channel}`">{{ correctedLine(one) }}</p>
         <p v-if="blocked(one.channel)" class="blocked" :data-test="`blocked-${one.channel}`">{{ blocked(one.channel) }}</p>
 
-        <form v-if="editing === one.channel" class="rewrite" @submit.prevent="change(one.channel, draft)">
-          <input v-if="one.channel === 'email'" v-model="draft.subject" aria-label="E-postanın konusu" maxlength="200" :disabled="saving" />
+        <form v-if="draft(one.channel)" class="rewrite" :data-test="`draft-${one.channel}`" @submit.prevent="store(one.channel)">
+          <input
+            v-if="one.channel === 'email'"
+            :value="draft(one.channel)!.subject"
+            aria-label="E-postanın konusu"
+            maxlength="200"
+            :disabled="saving"
+            @input="typeDraft(campaign.id, one.channel, { subject: ($event.target as HTMLInputElement).value })"
+          />
           <textarea
-            v-model="draft.body"
+            :value="draft(one.channel)!.body"
             :aria-label="one.channel === 'sms' ? 'SMS metni' : 'E-postanın metni'"
             rows="4"
             maxlength="3000"
             :disabled="saving"
+            @input="typeDraft(campaign.id, one.channel, { body: ($event.target as HTMLTextAreaElement).value })"
           ></textarea>
           <p class="quiet-note">
             Ad için başa <code v-pre>{{first_name}}</code> yaz; yalnız bir kez. Ret satırını sistem ekler. Bağlantı ve telefon
             yazılamaz.
           </p>
+          <!-- Another tab stored another text meanwhile: both are on the
+               screen, and nothing is stored over the other unseen. -->
+          <p v-if="overtaken(draft(one.channel)!, campaign, one.channel)" class="problem" role="alert" data-test="overtaken">
+            Bu metin sen yazarken başka bir yerde değişti: kayıtlı yeni hâli yukarıda, senin yazdığın bu kutuda duruyor.
+            <button type="button" :disabled="saving" @click="rebase(campaign, one.channel)">Yeni hâlini gördüm, benimkini kaydedeceğim</button>
+          </p>
+          <div v-if="previews[one.channel]" class="preview" data-test="preview">
+            <p>
+              <b>Adı kayıtlı biri</b>
+              <span v-if="one.channel === 'email'" class="serif subject">{{ previews[one.channel]!.subject_named }}</span>
+              <span class="serif">{{ previews[one.channel]!.body_named }}{{ previews[one.channel]!.footer }}</span>
+            </p>
+            <p>
+              <b>Adı kayıtlı olmayan biri</b>
+              <span v-if="one.channel === 'email'" class="serif subject">{{ previews[one.channel]!.subject_nameless }}</span>
+              <span class="serif">{{ previews[one.channel]!.body_nameless }}{{ previews[one.channel]!.footer }}</span>
+            </p>
+            <ul v-if="previews[one.channel]!.findings.length > 0">
+              <li v-for="found in previews[one.channel]!.findings" :key="found.code + found.phrase">
+                {{ found.text }} {{ found.hard ? 'Bununla kaydedilmez.' : 'Yalnız hatırlatma.' }}
+              </li>
+            </ul>
+          </div>
           <p v-if="refusal" class="problem" role="alert" data-test="refused">{{ refusal }}</p>
           <div>
-            <button type="submit" class="save" :disabled="saving || draft.body.trim() === ''">Kaydet</button>
-            <button type="button" :disabled="saving" @click="editing = null">Vazgeç</button>
+            <button
+              type="submit"
+              class="save"
+              :disabled="saving || !canChange || draft(one.channel)!.body.trim() === '' || overtaken(draft(one.channel)!, campaign, one.channel)"
+            >
+              Kaydet
+            </button>
+            <button type="button" :disabled="saving || draft(one.channel)!.body.trim() === ''" @click="preview(one.channel)">Önizle</button>
+            <button type="button" :disabled="saving" @click="giveUp(one.channel)">Vazgeç</button>
           </div>
         </form>
         <button v-else-if="canChange && !sent" type="button" class="pen" @click="edit(one.channel)">Metni düzenle</button>
-        <p v-if="refusal && editing === null" class="problem" role="alert">{{ refusal }}</p>
+        <p v-if="refusal && !draft(one.channel)" class="problem" role="alert">{{ refusal }}</p>
       </div>
     </div>
 
@@ -298,17 +368,27 @@ const footer = (channel: Channel) =>
         (noktadan seçtin)
       </label>
     </fieldset>
-    <p class="quiet-note">Sağdaki bir noktayı seç, o kişiye gidecek mesajı gör.</p>
+    <p class="quiet-note">Noktalardan birini seç, o kişiye gidecek mesajı gör.</p>
   </div>
 
   <div class="actions">
     <button type="button" class="second" @click="emit('go', 'kitle')">Kitleye dön</button>
-    <p data-test="stops">{{ ready ? (sent ? '' : stopsNote(campaign.texts)) : 'Mesajlar bitince devam edebilirsin.' }}</p>
+    <p data-test="stops">
+      {{
+        !ready
+          ? 'Mesajlar bitince devam edebilirsin.'
+          : sent
+            ? ''
+            : pending.length > 0
+              ? 'Kaydetmediğin bir metin var: önce kaydet ya da vazgeç.'
+              : stopsNote(campaign.texts)
+      }}
+    </p>
     <!-- While a finding stands in the way the button leads to it, not on. -->
     <button v-if="ready && !sent && stopsIn(campaign.texts)" type="button" class="main" data-test="to-finding" @click="toFinding">
       Bekleyen bulguyu göster
     </button>
-    <button v-else type="button" class="main" :disabled="!ready" @click="emit('go', 'onay')">
+    <button v-else type="button" class="main" :disabled="!ready || (!sent && pending.length > 0)" @click="emit('go', 'onay')">
       {{ sent ? 'Onaya geç' : 'Son kontrole geç' }}
     </button>
   </div>
