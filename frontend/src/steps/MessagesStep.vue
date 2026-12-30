@@ -21,6 +21,7 @@ const emit = defineEmits<{ go: [step: StepName]; release: [] }>()
 const whose = ref<'named' | 'nameless' | 'person'>('named')
 // The texts as the pinned person gets them, as the server says.
 const theirs = ref<PersonTexts | null>(null)
+let asked = 0
 watch(
   // Asked again when the texts change, so a text that is still being written grows here too.
   [() => props.person?.id, () => JSON.stringify(props.campaign.texts.map((one) => [one.subject, one.body]))],
@@ -31,8 +32,11 @@ watch(
       return
     }
     whose.value = 'person'
+    // Only the answer to the latest question counts: while a text grows the
+    // answers may come back out of order.
+    const mine = ++asked
     const got = await getPersonTexts(props.campaign.id, id as number).catch(() => null)
-    if (props.person?.id === id) theirs.value = got
+    if (mine === asked && props.person?.id === id) theirs.value = got
   },
   { immediate: true },
 )
@@ -46,7 +50,9 @@ const text = (channel: Channel) => props.campaign.texts.find((one) => one.channe
 const email = computed(() => text('email'))
 const shown = computed(() => (whose.value === 'person' ? theirs.value : null))
 const body = (channel: Channel) => {
-  if (shown.value) return shown.value[channel].body
+  // For the pinned person only what the server said about them is shown:
+  // nothing while it is on its way, and never a sample under their name.
+  if (whose.value === 'person') return shown.value?.[channel].body ?? ''
   const one = text(channel)
   return one ? (whose.value === 'nameless' ? one.body_nameless : one.body_named) : ''
 }

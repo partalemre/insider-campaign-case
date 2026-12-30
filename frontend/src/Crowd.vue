@@ -192,15 +192,19 @@ function release() {
   choose(-1, false)
 }
 
-// The name stands by the chosen dot, and the lens opens over it.
-watch(chosen, async (person) => {
-  redraw()
-  if (person < 0) return
+// Puts the name by the chosen dot: where the dot is going, not where it is
+// on the way. Called again whenever the dots are laid anew.
+async function placeTag() {
   await nextTick()
-  const to = dots[person]?.to
+  const to = dots[chosen.value]?.to
   if (!tag.value || !to) return
   const at = tagSpot(to, tag.value.offsetWidth, width, bleed)
   tagAt.value = { transform: `translate(${at.x}px, ${at.y}px)` }
+}
+// The name stands by the chosen dot, and the lens opens over it.
+watch(chosen, () => {
+  redraw()
+  placeTag()
 })
 
 // The person whose dot is under the pointer; -1 for none. The dots are
@@ -248,6 +252,7 @@ watch(
   (scene) => {
     lay()
     if (chosen.value >= 0 && !scene.list.includes(chosen.value)) release()
+    else placeTag()
   },
 )
 
@@ -270,6 +275,7 @@ onMounted(() => {
     placed = false
     lens.open = 0
     lay()
+    placeTag()
   })
   sizes.observe(box.value!)
 })

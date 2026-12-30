@@ -136,7 +136,7 @@ Bu dilim bütün yolu en basit haliyle baştan sona kurar. Aşağıdakiler biler
 - **Onaydan sonra çekilen izin dikkate alınmıyor.** İzin yalnız onay anında okunur.
 - **Sonucu bilinmeyen mesaj öylece kalır.** Cevabı gelmeyen ya da worker'ı duran mesaj "Sonucu bilinmiyor" olur ve yeniden gönderilmez; gönderim servisine sonradan sorulmaz.
 - **Adsız kişide tek kural var:** "Merhaba {{first_name}}," yerine "Merhaba," yazılır.
-- **Ekran iki genişlikte taslakla karşılaştırıldı:** 1440×790 ve 390×844. Browser testleri bu iki genişlikte yana taşma olmadığını ölçer; öbür genişliklere bakılmadı.
+- **Ekran iki genişlikte taslakla karşılaştırıldı:** 1440×790 ve 390×844. Browser testleri bu iki genişlikte yana taşma olmadığını ölçer. Öbür genişliklerde yalnız kişi şeridinin metni ölçüldü (900 ile 1920 arasında altı genişlik); düzenin geri kalanına bakılmadı.
 - **Gönderim adımında yalnız boş olmayan durumlar yazar,** saniyelik hız çizimi yok. Noktalar üç şeyi ayırır: gönderildi, sırada, gönderilmedi ya da sonucu bilinmiyor.
 - **Bir noktanın birden çok kişi olduğu durum ekranda görülemez.** 5.000'den çok müşteride sunucu bunu yapar ve ekran yazar, ama seed tam 5.000 kişidir; yalnız testte görülür.
 - **Zamanlanmış gönderim, alıcının diline göre içerik ve A/B henüz yok.** Tablolarda yerleri hazır.

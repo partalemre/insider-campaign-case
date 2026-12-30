@@ -38,6 +38,16 @@ getPeople().then(
   () => (peopleProblem.value = true),
 )
 
+// The chosen dot: the person's place in the list, and whether they are
+// pinned. Who they are is written in the strip under the dots, which is
+// always there, so nothing jumps while the pointer walks the dots.
+const picked = ref(-1)
+const pinned = ref(false)
+function release() {
+  picked.value = -1
+  pinned.value = false
+}
+
 // While the rules are being read one by one: how many count so far.
 const revealed = ref<number | null>(null)
 let nextRule = 0
@@ -62,6 +72,7 @@ watch(
     problem.value = ''
     stopReading()
     showOut.value = false
+    release()
     if (now === null) return
     events = new EventSource(eventsPath(now))
     events.addEventListener('campaign', (event) => {
@@ -151,6 +162,8 @@ function stopReading() {
   revealed.value = null
 }
 watch(step, async (now, before) => {
+  // Another step lays the dots anew: the person chosen on the last one is let go.
+  release()
   if (now !== 'kitle') {
     stopReading()
     showOut.value = false
@@ -173,21 +186,12 @@ const scene = computed(() =>
     showOut: showOut.value,
   }),
 )
-// The chosen dot: the person's place in the list, and whether they are
-// pinned. Who they are is written in the strip under the dots, which is
-// always there, so nothing jumps while the pointer walks the dots.
-const picked = ref(-1)
-const pinned = ref(false)
 const crowd = useTemplateRef<{ focus: () => void }>('crowd')
 const person = computed(() => people.value?.people[picked.value] ?? null)
 const strip = computed(() =>
   person.value ? stripOf(person.value, verdicts.value?.[picked.value] ?? null, step.value, campaign.value?.rules ?? []) : null,
 )
 const nameOf = (place: number) => people.value?.people[place]?.first_name || 'Adsız'
-function release() {
-  picked.value = -1
-  pinned.value = false
-}
 function letGo() {
   release()
   crowd.value?.focus()
@@ -311,14 +315,14 @@ const steps = computed(() => stepsOf(campaign.value, step.value))
         :name="nameOf"
       />
       <p v-else class="no-dots">{{ peopleProblem ? 'Müşteri noktaları yüklenemedi; sayılar yine doğru.' : '' }}</p>
-      <div class="foot">
+      <div class="foot" :style="{ '--rows': Math.max(3, strip?.lines.length ?? 0, campaign?.audience?.steps.length ?? 0) }">
         <div v-if="strip" class="person" data-test="person">
           <div>
             <b>{{ strip.name }}</b>
             <span class="who">{{ strip.who }}<br />{{ strip.where }}</span>
           </div>
           <ul class="lines">
-            <li v-for="line in strip.lines" :key="line.text" :class="{ fits: line.fits === true, fails: line.fits === false }">
+            <li v-for="(line, i) in strip.lines" :key="i" :class="{ fits: line.fits === true, fails: line.fits === false }">
               <svg v-if="line.fits !== null" viewBox="0 0 16 16" aria-hidden="true">
                 <path :d="line.fits ? 'M2.5 8.5l3.5 3.5 7.5-8' : 'M3.5 3.5l9 9m0-9l-9 9'" />
               </svg>

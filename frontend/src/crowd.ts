@@ -258,6 +258,10 @@ export function stripOf(person: Person, verdict: Verdict | null, step: StepName,
     ['E-posta', person.email, verdict?.email ?? '', 'email'],
   ] as const
 
+  // A channel counts only with a consent and an address. The lines stay
+  // short, one to a channel; why a channel is closed is said once, under them.
+  const closed = (open: boolean) => (open ? '' : `${NO_WAY[0]!.toLocaleUpperCase('tr-TR')}${NO_WAY.slice(1)}.`)
+
   // Nobody has been chosen yet: their record, and what may reach them.
   if (!verdict || step === 'istek') {
     strip.lines = [
@@ -267,8 +271,9 @@ export function stripOf(person: Person, verdict: Verdict | null, step: StepName,
     ].map((text) => ({ fits: null, text }))
     strip.status = 'Mesaj izni'
     strip.channels = names.map(([name, may, , swatch]) =>
-      may ? { swatch, text: `${name}: izni var` } : { swatch: 'hollow', text: `${name}: ${NO_WAY}` },
+      may ? { swatch, text: `${name}: var` } : { swatch: 'hollow', text: `${name}: yok` },
     )
+    strip.note = closed(person.sms && person.email)
     return strip
   }
 
@@ -281,12 +286,13 @@ export function stripOf(person: Person, verdict: Verdict | null, step: StepName,
     strip.status = 'Seçildi'
     strip.channels = names.map(([name, , state, swatch]) =>
       state === ''
-        ? { swatch: 'hollow', text: `${name} gitmedi: ${NO_WAY}` }
+        ? { swatch: 'hollow', text: `${name} gitmedi` }
         : {
             swatch: state === 'unknown' || state === 'failed' || state === 'consent_withdrawn' ? 'bad' : swatch,
             text: `${name}: ${sendingStateLabel[state]}`,
           },
     )
+    strip.note = closed(verdict.sms !== '' && verdict.email !== '')
     return strip
   }
   if (verdict.failed.length > 0) {
@@ -294,11 +300,12 @@ export function stripOf(person: Person, verdict: Verdict | null, step: StepName,
     strip.note = 'Mesaj almayacak.'
     return strip
   }
-  strip.status = person.sms || person.email ? 'Seçildi' : 'Seçildi, ama mesaj alamaz'
+  strip.status = person.sms || person.email ? 'Seçildi' : 'Seçildi, mesaj alamaz'
   const [will, wont] = step === 'gonderim' ? ['gitti', 'gitmedi'] : ['alacak', 'almayacak']
   strip.channels = names.map(([name, may, , swatch]) =>
-    may ? { swatch, text: `${name} ${will}` } : { swatch: 'hollow', text: `${name} ${wont}: ${NO_WAY}` },
+    may ? { swatch, text: `${name} ${will}` } : { swatch: 'hollow', text: `${name} ${wont}` },
   )
+  strip.note = closed(person.sms && person.email)
   return strip
 }
 

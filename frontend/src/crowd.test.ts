@@ -274,14 +274,15 @@ test('before anybody is chosen the strip is the record of the person, and never 
     ],
     status: 'Mesaj izni',
     channels: [
-      { swatch: 'sms', text: 'SMS: izni var' },
-      { swatch: 'email', text: 'E-posta: izni var' },
+      { swatch: 'sms', text: 'SMS: var' },
+      { swatch: 'email', text: 'E-posta: var' },
     ],
     note: '',
   })
   const other = stripOf(nameless, null, 'kitle', sample.rules)
   expect([other.name, other.who]).toEqual(['Adı kayıtlı değil', '36 yaşında, cinsiyeti kayıtlı değil'])
-  expect(other.channels[1]).toEqual({ swatch: 'hollow', text: 'E-posta: izni ya da adresi yok' })
+  // A channel is closed without a consent or without an address; which, is said once.
+  expect([other.channels[1], other.note]).toEqual([{ swatch: 'hollow', text: 'E-posta: yok' }, 'İzni ya da adresi yok.'])
   // The rules are known but this view was opened on the first step: still the record.
   expect(stripOf(ece, fails(1, []), 'istek', sample.rules).lines.every((line) => line.fits === null)).toBe(true)
 })
@@ -314,27 +315,36 @@ test('every rule has its line with the record, and whether the person fits it as
 test('beside the rules the strip says what the person gets on each channel', () => {
   const gets = (who: Person, v: Verdict, step: Showing['step']) => {
     const strip = stripOf(who, v, step, sample.rules)
-    return [strip.status, ...strip.channels.map((channel) => `${channel.swatch} ${channel.text}`)]
+    return [strip.status, ...strip.channels.map((channel) => `${channel.swatch} ${channel.text}`), strip.note]
   }
-  expect(gets(oguz, fails(11, []), 'mesajlar')).toEqual(['Seçildi', 'sms SMS alacak', 'hollow E-posta almayacak: izni ya da adresi yok'])
+  const why = 'İzni ya da adresi yok.'
+  expect(gets(ece, fails(1, []), 'mesajlar')).toEqual(['Seçildi', 'sms SMS alacak', 'email E-posta alacak', ''])
+  expect(gets(oguz, fails(11, []), 'mesajlar')).toEqual(['Seçildi', 'sms SMS alacak', 'hollow E-posta almayacak', why])
   expect(gets({ ...ece, sms: false, email: false }, fails(1, []), 'onay')).toEqual([
-    'Seçildi, ama mesaj alamaz',
-    'hollow SMS almayacak: izni ya da adresi yok',
-    'hollow E-posta almayacak: izni ya da adresi yok',
+    'Seçildi, mesaj alamaz',
+    'hollow SMS almayacak',
+    'hollow E-posta almayacak',
+    why,
   ])
   // After the approval: the state of each message, in the fixed names.
-  expect(gets(ece, fails(1, [], 'sent', 'queued'), 'gonderim')).toEqual(['Seçildi', 'sms SMS: Gönderildi', 'email E-posta: Sırada'])
+  expect(gets(ece, fails(1, [], 'sent', 'queued'), 'gonderim')).toEqual(['Seçildi', 'sms SMS: Gönderildi', 'email E-posta: Sırada', ''])
   expect(gets(ece, fails(1, [], '', 'unknown'), 'gonderim')).toEqual([
     'Seçildi',
-    'hollow SMS gitmedi: izni ya da adresi yok',
+    'hollow SMS gitmedi',
     'bad E-posta: Sonucu bilinmiyor',
+    why,
   ])
   expect(gets(ece, fails(1, [], 'consent_withdrawn', 'failed'), 'gonderim')).toEqual([
     'Seçildi',
     'bad SMS: İzni geri çekildi, gönderilmedi',
     'bad E-posta: Gönderilemedi',
+    '',
   ])
-  expect(gets({ ...ece, sms: false, email: false }, fails(1, []), 'gonderim')[1]).toBe('hollow SMS gitmedi: izni ya da adresi yok')
+  expect(gets({ ...ece, sms: false, email: false }, fails(1, []), 'gonderim').slice(1)).toEqual([
+    'hollow SMS gitmedi',
+    'hollow E-posta gitmedi',
+    why,
+  ])
 })
 
 test('a screen reader hears the whole strip, and hears in words whether a rule fits', () => {
@@ -342,7 +352,7 @@ test('a screen reader hears the whole strip, and hears in words whether a rule f
     'Oğuz, 34 yaşında, erkek, Ankara, Uyuyor: Sepetine en son 17 gün önce ürün ekledi, Uymuyor: Son siparişini 12 gün önce verdi, Uymuyor: Şehri Ankara, Seçilmedi, Mesaj almayacak.',
   )
   expect(stripText(stripOf(ece, null, 'istek', []))).toBe(
-    'Ece, 36 yaşında, kadın, İstanbul, Sepetine son ekleme: 3 gün önce, Sipariş sayısı: 0, Son sipariş: kaydı yok, Mesaj izni, SMS: izni var, E-posta: izni var',
+    'Ece, 36 yaşında, kadın, İstanbul, Sepetine son ekleme: 3 gün önce, Sipariş sayısı: 0, Son sipariş: kaydı yok, Mesaj izni, SMS: var, E-posta: var',
   )
 })
 

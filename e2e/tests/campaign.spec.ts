@@ -116,7 +116,8 @@ test('a brief goes step by step to "done", and the provider got exactly what the
   // The second witness refused the SMS.
   await page.keyboard.press('ArrowRight')
   await expect(tag).toHaveText('Mert')
-  await expect(person.locator('.gets li')).toHaveText(['SMS almayacak: izni ya da adresi yok', 'E-posta alacak'])
+  await expect(person.locator('.gets li')).toHaveText(['SMS almayacak', 'E-posta alacak'])
+  await expect(person).toContainText('İzni ya da adresi yok.')
   // The strip stands where the legend stood, and is as tall: nothing jumped.
   expect(await page.locator('.foot').boundingBox()).toEqual(foot)
   // A person chosen by key stays until they are let go, by Escape or by "Bırak".
@@ -167,8 +168,16 @@ test('a brief goes step by step to "done", and the provider got exactly what the
       if (length !== lengths.at(-1)) lengths.push(length)
     }).observe(document.body, { subtree: true, childList: true, characterData: true })
   })
+  // A person who is still chosen is let go with the step: the dots are laid
+  // anew there, and the texts open with the sample, not with their name.
+  await dots.focus()
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await expect(tag).toHaveText('Mert')
   await page.getByRole('button', { name: 'Mesajlara geç' }).click()
   await expect(stage).toHaveAttribute('data-step', 'mesajlar')
+  await expect(person).toHaveCount(0)
+  await expect(tag).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'Mesajlar yazılıyor' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Mesajları oku' })).toBeVisible({ timeout: 20_000 })
   const lengths: number[] = await page.evaluate(() => (window as unknown as { lengths: number[] }).lengths)
@@ -362,6 +371,19 @@ test('words that are not understood are shown and asked about, and nothing can b
 // person asked for less motion here: nothing on the screen may move.
 test('a campaign that would reach nobody stops at the audience, says which phrase emptied it, and moves nothing for a person who asked for less motion', async ({ page, request }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
+  // The lens over a chosen dot opens at once, without gliding there: the
+  // picture of the dots two frames after the key is the picture that stays.
+  await page.goto('/')
+  const all = page.locator('[data-test="dots"]')
+  await expect(all).toHaveAttribute('data-dots', '5000')
+  await all.focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(page.locator('[data-test="tag"]')).toHaveText('Ece')
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+  const atOnce = await all.screenshot()
+  await page.waitForTimeout(400)
+  expect(atOnce.equals(await all.screenshot()), 'the lens was still moving two frames after the key').toBe(true)
+
   await writeBrief(
     page,
     "Son 1 günde sepetine ürün ekleyip alışveriş yapmayan Eskişehir'deki kullanıcılara %30 indirim hatırlatması gönder.",

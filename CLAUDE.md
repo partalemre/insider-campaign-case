@@ -115,8 +115,9 @@ Frontend and tests:
 - Do not add a control that has nothing behind it.
 - Nothing moves unless something changed, and nothing at all for a person who
   asked for less motion (`motion.ts`, and the media rule in `style.css`).
-- The approved drawing is `mockups/c-adim-adim.html` on the owner's machine;
-  `mockups/` is not committed.
+- The approved drawings are `mockups/c-adim-adim.html` (the five steps) and
+  `mockups/d-nokta-bilgisi.html` (the lens and the strip) on the owner's
+  machine; `mockups/` is not committed.
 - Versions in `package.json` are exact and `typescript` stays on 6.0: the
   official Vue template pins it and `vue-tsc` is not known to work with 7.
 - `e2e/`: browser tests (Playwright, Chromium) against the running stack and
