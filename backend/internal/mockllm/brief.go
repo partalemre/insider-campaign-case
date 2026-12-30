@@ -120,7 +120,7 @@ var (
 	cartWords = folded(`[Ss]epet\p{L}*(?: ürün\p{L}*)? (?:ekle|bırak|bekle|at|unut|kal|olan|duran|terk)\p{L}*`)
 	noCart    = folded(`[Ss]epet\p{L}*(?: \p{L}+)? (?:ekleme|atma)(?:yen|yan|miş|mış)\p{L}*`)
 	// "did not buy" is looked for before "bought": the two differ by one letter.
-	notBought = folded(`(?:[Hh]iç )?(?:[Aa]lışveriş yapma(?:yan|mış|dı)|[Ss]ipariş verme(?:yen|miş|di)|(?:[Ss]atın )?alma(?:yan|mış))\p{L}*`)
+	notBought = folded(`(?:[Hh]iç(?:bir (?:şey|ürün))? )?(?:[Aa]lışveriş yapma(?:yan|mış|dı)|[Ss]ipariş verme(?:yen|miş|di)|(?:[Ss]atın )?alma(?:yan|mış))\p{L}*`)
 	bought    = folded(`[Aa]lışveriş yap(?:an|mış)\p{L}*|[Ss]ipariş ver(?:en|miş)\p{L}*|[Ss]atın al(?:an|mış)\p{L}*`)
 	everyone  = folded(`[Hh]erkes\p{L}*|[Hh]epsine|(?:[Tt]üm|[Bb]ütün) (?:müşteri|üye|kullanıcı)\p{L}*`)
 	gender    = folded(`([Kk]adın|[Ee]rkek)(?:lar|ler)?\p{L}*(?: (?:müşteri|üye|kullanıcı)\p{L}*)?`)
@@ -155,7 +155,7 @@ var (
 	// People named by a word the mock does not know, to ask about: a group
 	// ("öğretmenlere"), those who are something ("... üyemiz olanlara"), or a
 	// word before "müşteriler" ("mutlu müşterilerimize").
-	somebody = folded(`(?:[\p{L}\d]+ ){0,4}olanl[ae]r\p{L}*|\p{L}+ (?:müşteri|üye|kullanıcı)\p{L}*|\p{L}+l[ae]r(?:[ıi]m[ıi]z)?[ae]`)
+	somebody = folded(`(?:[\p{L}\d]+ ){0,5}olanl[ae]r\p{L}*|\p{L}+ (?:müşteri|üye|kullanıcı)\p{L}*|\p{L}+l[ae]r(?:[ıi]m[ıi]z)?[ae]`)
 	nobody   = folded(`^(?i:(?:tüm|bütün|her|değerli|sevgili|ve|ile|için|bir|bu|olan|özel) (?:müşteri|üye|kullanıcı)|\p{L}+(?:[ae]l[ıi]m|[nyd][ıiuü]) (?:müşteri|üye|kullanıcı)|(?:müşteri|üye|kullanıcı|kişi|ürün|indirim|kampanya|mağaza|alışveriş|sipariş|renk|sezon|koleksiyon|model|elbise|ayakkabı|çanta|aksesuar))`)
 	// What the marketer wants told ("mağazamızın kapalı olacağını haber
 	// ver"): the texts are fixed sentences and cannot tell it. Words that may
@@ -491,6 +491,11 @@ func understand(whole string, answers []answered, cities []string) understood {
 		}
 		ask.Answers = append(ask.Answers, last)
 		u.Questions = append(u.Questions, ask)
+	}
+	// "Uzun süredir" that no rule counts is not used up: "1 yıldan uzun
+	// süredir üyemiz olanlara" is asked about as a whole.
+	if !slices.ContainsFunc(u.Rules, func(r rule) bool { return slices.Contains(r.Phrases, vague) }) {
+		taken = slices.DeleteFunc(taken, func(span [2]int) bool { return vague != "" && from.cut(span[0], span[1]) == vague })
 	}
 	// The brief may still name people, in words the mock does not know. When
 	// nothing else says who, it asks about those words and does not say that
