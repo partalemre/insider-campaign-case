@@ -8,8 +8,8 @@ description: Start the Smart Campaign Composer and try the whole flow by hand, f
 Every command here was run as written on 30 December 2026. If one stops
 working, fix this file in the commit that broke it.
 
-Port 8080 belongs to the owner's own demo. Use 8090, and a project name of
-your own so nothing of theirs is touched.
+If port 8080 is taken (on the owner's machine it is), use 8090 as below, and
+a project name of your own so that no other running copy is touched.
 
 ## 1. Start
 
