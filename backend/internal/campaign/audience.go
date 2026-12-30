@@ -49,8 +49,11 @@ func (q *query) conditions(rules []Rule, now time.Time) []condition {
 			if r.Negated {
 				not = "NOT "
 			}
+			// The customers who did it are listed once, and not looked up
+			// again for every customer: asked inside an expression, as
+			// "failed" asks it, a lookup per customer took 40 times longer.
 			conditions = append(conditions, condition{i + 1, fmt.Sprintf(
-				"%sEXISTS (SELECT 1 FROM customer_events e WHERE e.customer_id = c.id AND e.kind = %s AND e.occurred_at >= %s)",
+				"c.id %sIN (SELECT e.customer_id FROM customer_events e WHERE e.kind = %s AND e.occurred_at >= %s)",
 				not, q.arg(r.Event), q.arg(db.DayStart(now, r.Days)))})
 		case KindCity:
 			conditions = append(conditions, condition{i + 1, "c.city = " + q.arg(r.City)})
@@ -146,32 +149,34 @@ const MaxDots = 5000
 // dots is the customers the screen draws, as c: every customer while there
 // are at most maxDots, otherwise every k-th by number, where k is the
 // smallest step that fits. It says how many customers there are and k.
-func dots(ctx context.Context, conn querier, maxDots int) (from string, total, perDot int, err error) {
+func dots(ctx context.Context, conn querier, maxDots int) (from, where string, total, perDot int, err error) {
 	if err := conn.QueryRow(ctx, "SELECT count(*) FROM customers").Scan(&total); err != nil {
-		return "", 0, 0, err
+		return "", "", 0, 0, err
 	}
 	perDot = max(1, (total+maxDots-1)/maxDots)
-	return fmt.Sprintf(`(SELECT *, row_number() OVER (ORDER BY id) AS nth FROM customers) c
-		WHERE (c.nth - 1) %% %d = 0`, perDot), total, perDot, nil
+	return "(SELECT *, row_number() OVER (ORDER BY id) AS nth FROM customers) c",
+		fmt.Sprintf("(c.nth - 1) %% %d = 0", perDot), total, perDot, nil
 }
 
 // ListPeople returns the customers behind the dots. The columns are named
 // one by one: a phone number or an e-mail address is never selected, so it
-// cannot reach a browser. Days are counted in Istanbul's calendar.
+// cannot reach a browser. Days are counted in Istanbul's calendar; -1 means
+// that there is no such event.
 func ListPeople(ctx context.Context, conn querier, now time.Time, maxDots int) (People, error) {
-	from, total, perDot, err := dots(ctx, conn, maxDots)
+	from, where, total, perDot, err := dots(ctx, conn, maxDots)
 	if err != nil {
 		return People{}, err
 	}
-	// Days since the last event of a kind; -1 when there is none.
 	since := func(kind string) string {
-		return fmt.Sprintf(`coalesce((SELECT $1::date - (max(e.occurred_at) AT TIME ZONE 'Europe/Istanbul')::date
-			FROM customer_events e WHERE e.customer_id = c.id AND e.kind = '%s'), -1)`, kind)
+		return fmt.Sprintf(`coalesce($1::date - (max(e.occurred_at) FILTER (WHERE e.kind = '%s') AT TIME ZONE 'Europe/Istanbul')::date, -1)`, kind)
 	}
 	rows, err := conn.Query(ctx, fmt.Sprintf(`SELECT c.id, coalesce(c.first_name, ''), c.city,
-			extract(year FROM age($1::date, c.birth_date))::int, c.gender, %s,
-			(SELECT count(*) FROM customer_events e WHERE e.customer_id = c.id AND e.kind = '%s'), %s, %s, %s
-		FROM %s ORDER BY c.id`, since(db.CartAdd), db.Purchase, since(db.Purchase), reachable(db.SMS), reachable(db.Email), from),
+			extract(year FROM age($1::date, c.birth_date))::int, c.gender,
+			%s, count(e.id) FILTER (WHERE e.kind = '%s'), %s, %s, %s
+		FROM %s LEFT JOIN customer_events e ON e.customer_id = c.id
+		WHERE %s
+		GROUP BY c.id, c.first_name, c.city, c.birth_date, c.gender, c.phone, c.email ORDER BY c.id`,
+		since(db.CartAdd), db.Purchase, since(db.Purchase), reachable(db.SMS), reachable(db.Email), from, where),
 		db.DayStart(now, 0).Format(time.DateOnly))
 	if err != nil {
 		return People{}, err
@@ -199,7 +204,7 @@ func Verdicts(ctx context.Context, conn querier, campaignID int64, now time.Time
 	if plan == nil || len(plan.Questions) > 0 {
 		return []Verdict{}, nil
 	}
-	from, _, _, err := dots(ctx, conn, maxDots)
+	from, where, _, _, err := dots(ctx, conn, maxDots)
 	if err != nil {
 		return nil, err
 	}
@@ -208,8 +213,8 @@ func Verdicts(ctx context.Context, conn querier, campaignID int64, now time.Time
 		return fmt.Sprintf(`coalesce((SELECT m.status FROM messages m
 			WHERE m.campaign_id = $1 AND m.customer_id = c.id AND m.channel = '%s'), '')`, channel)
 	}
-	rows, err := conn.Query(ctx, fmt.Sprintf("SELECT c.id, %s, %s, %s FROM %s ORDER BY c.id",
-		q.failed(plan.Rules, now), state(db.SMS), state(db.Email), from), q.args...)
+	rows, err := conn.Query(ctx, fmt.Sprintf("SELECT c.id, %s, %s, %s FROM %s WHERE %s ORDER BY c.id",
+		q.failed(plan.Rules, now), state(db.SMS), state(db.Email), from, where), q.args...)
 	if err != nil {
 		return nil, err
 	}
