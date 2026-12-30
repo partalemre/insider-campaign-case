@@ -151,27 +151,32 @@ func TestTheRateTheAppRunsWithStaysBelowAHundredASecond(t *testing.T) {
 	}
 }
 
-// Every message fails once at the provider and comes again almost at once.
-// The second tries wait for their moment like the first ones.
+// Every message fails once at the provider, and then all are due again at the
+// same moment. They wait for their turn like messages that were never tried.
 func TestTriesThatAreRepeatedKeepToTheSameRate(t *testing.T) {
 	t.Parallel()
 	pool, p := crowd(t, 20, 0), startProvider(t)
-	do(t, pool, "UPDATE channels SET per_second = 20")
-	var seen sync.Map
-	d := watch(t, pool, p, func(_ int, w http.ResponseWriter, r *http.Request) bool {
-		_, again := seen.LoadOrStore(r.Header.Get("Idempotency-Key"), true)
-		return !again && refuse(w, 500, "")
-	})
+	do(t, pool, "UPDATE channels SET per_second = 10")
+	d := watch(t, pool, p, func(n int, w http.ResponseWriter, _ *http.Request) bool { return n <= 20 && refuse(w, 500, "") })
 	workers := threeWorkers(pool, p)
 	for _, w := range workers {
-		w.Trip = 100 // the rate is looked at here, not the pause
+		w.Trip = 100          // the rate is looked at here, not the pause
+		w.Backoff = time.Hour // nobody comes again before all have failed
 	}
-	finish(t, pool, workers...)
+	due := false
+	run(t, func() bool {
+		if !due && one[int](t, pool, "SELECT count(*) FROM messages WHERE status = 'retrying'") == 20 {
+			do(t, pool, "UPDATE messages SET next_try_at = clock_timestamp()")
+			due = true
+		}
+		return len(p.Ledger.Entries()) == 20
+	}, workers...)
 
-	if came := d.times("sms"); len(came) != 40 {
-		t.Errorf("%d requests came, want two for each of the 20", len(came))
+	came := d.times("sms")
+	if len(came) != 40 {
+		t.Fatalf("%d requests came, want two for each of the 20", len(came))
 	}
-	atThePace(t, "requests", d.times("sms"), 20, 3, 0)
+	atThePace(t, "second tries", came[20:], 10, 3, 0)
 	p.onceEach(20)
 }
 
