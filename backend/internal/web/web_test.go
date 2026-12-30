@@ -89,6 +89,29 @@ func TestServesTheBuiltPage(t *testing.T) {
 	}
 }
 
+func TestAFolderOfThePageIsNotListed(t *testing.T) {
+	pageDir := t.TempDir()
+	os.Mkdir(filepath.Join(pageDir, "assets"), 0o755)
+	for _, name := range []string{"index.html", "assets/app.js"} {
+		if err := os.WriteFile(filepath.Join(pageDir, name), []byte(pageMarker), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	handler := web.Handler(web.App{PageDir: pageDir, Prepared: func() bool { return true }, Now: time.Now})
+	for path, want := range map[string]int{
+		"/":              http.StatusOK,
+		"/assets/app.js": http.StatusOK,
+		"/assets/":       http.StatusNotFound,
+		"/assets":        http.StatusMovedPermanently, // to /assets/, which is not there
+	} {
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
+		if recorder.Code != want || strings.Contains(recorder.Body.String(), "app.js") {
+			t.Errorf("GET %s = %d %q, want %d and no file names", path, recorder.Code, recorder.Body.String(), want)
+		}
+	}
+}
+
 func TestReadyzSaysReadyWithTheRealDatabase(t *testing.T) {
 	handler := handlerFor(t, realDatabaseURL(t))
 	if code, _ := get(handler, "/readyz"); code != http.StatusOK {

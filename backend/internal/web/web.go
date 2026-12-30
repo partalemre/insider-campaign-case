@@ -91,8 +91,17 @@ func Handler(app App) http.Handler {
 		}
 	}
 
-	// Everything else is a file of the built frontend.
-	mux.Handle("/", http.FileServer(http.Dir(app.PageDir)))
+	// Everything else is a file of the built frontend. The file server would
+	// answer a folder's address with the list of its files; the only address
+	// ending in "/" that is served is the page itself.
+	files := http.FileServer(http.Dir(app.PageDir))
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" && strings.HasSuffix(r.URL.Path, "/") {
+			http.NotFound(w, r)
+			return
+		}
+		files.ServeHTTP(w, r)
+	})
 	return mux
 }
 
