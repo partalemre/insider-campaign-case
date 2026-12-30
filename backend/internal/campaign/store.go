@@ -246,7 +246,7 @@ func StartWriting(ctx context.Context, pool *pgxpool.Pool, id int64, now time.Ti
 		}
 		// Nobody holds the campaign now: a hold left over from the reading of
 		// the brief would make the texts wait until it ran out.
-		if _, err := tx.Exec(ctx, "UPDATE campaigns SET status = 'writing', locked_until = NULL WHERE id = $1", id); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE campaigns SET status = 'writing', error = '', locked_until = NULL WHERE id = $1", id); err != nil {
 			return err
 		}
 		// A plan that sends on one channel gets one text: the other is not prepared.
@@ -321,8 +321,10 @@ func Say(ctx context.Context, pool *pgxpool.Pool, id int64, said Said) error {
 		if len(answers) > MaxAnswers {
 			return ErrNoSuch
 		}
-		_, err = tx.Exec(ctx, `UPDATE campaigns SET answers = $2, version = version + 1, status = 'understanding', locked_until = NULL
-			WHERE id = $1`, id, answers)
+		// The list as it was is kept: when the plan cannot be made again
+		// with this word, it is taken back and the proposal stays.
+		_, err = tx.Exec(ctx, `UPDATE campaigns SET answers_before = answers, answers = $2, version = version + 1, status = 'understanding',
+			error = '', locked_until = NULL WHERE id = $1`, id, answers)
 		return err
 	})
 }

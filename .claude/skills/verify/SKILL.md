@@ -17,8 +17,11 @@ a project name of your own so that no other running copy is touched.
 ## 1. Start
 
 ```
-APP_PORT=8090 docker compose -p cc-dev up --build --detach --wait
+LLM_MOCK=1 APP_PORT=8090 docker compose -p cc-dev up --build --detach --wait
 ```
+
+`LLM_MOCK=1` because a `.env` with a key of the Claude API may lie in the
+folder: without it every campaign you try here would cost money.
 
 It returns when all five services are healthy. Then:
 

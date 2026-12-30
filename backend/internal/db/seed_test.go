@@ -246,7 +246,8 @@ func TestTheLaterMigrationsRunOnADatabaseThatHasCampaigns(t *testing.T) {
 	if _, err := pool.Exec(ctx, `ALTER TABLE campaigns DROP CONSTRAINT campaigns_status_check;
 		ALTER TABLE campaigns ADD CONSTRAINT campaigns_status_check CHECK (status IN
 			('understanding', 'asking', 'writing', 'ready', 'sending', 'done', 'failed'));
-		ALTER TABLE campaigns DROP COLUMN answers;
+		ALTER TABLE campaigns DROP COLUMN answers, DROP COLUMN answers_before;
+		DROP TABLE spend;
 		ALTER TABLE customers DROP COLUMN joined_on;
 		ALTER TABLE customer_events DROP COLUMN category, DROP COLUMN amount, DROP COLUMN discounted;
 		ALTER TABLE installation DROP COLUMN seed_version;

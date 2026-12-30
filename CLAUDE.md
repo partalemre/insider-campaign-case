@@ -52,8 +52,11 @@ Five services in `compose.yaml`, one image for the four programs of `backend/cmd
   file on its own volume, never the app's database. `server` shows its pages
   at `/ledger`.
 - `llm` (`cmd/llm`): the mock LLM. It speaks the Messages API, and the app
-  reaches it through the official SDK at `ANTHROPIC_BASE_URL`. There is no
-  "if mock" in the app; do not add one.
+  reaches it through the official SDK. Who writes is decided in one place,
+  `cmd/server/main.go`: Claude when `ANTHROPIC_API_KEY` is set, the mock when
+  it is empty or `LLM_MOCK` is set. Nothing else in the app knows the
+  difference: there is no "if mock" anywhere else; do not add one. Only
+  `server` is given the key.
 
 Packages under `backend/internal/`:
 - `db`: numbered migrations (`migrations/NNNN_*.sql`, applied in order at
@@ -151,6 +154,20 @@ Rules of this code:
   (`campaign/contract_test.go`) and the TypeScript test (`frontend/src/api.test.ts`)
   both compare their hand-written types with it. Change the three together.
 - Every call between services has a timeout.
+- No test spends money: the `Makefile` empties the key and sets `LLM_MOCK=1`
+  in every Compose command. Start a copy of your own the same way
+  (`ANTHROPIC_API_KEY= LLM_MOCK=1 docker compose -p … up`) unless real
+  Claude is what you want to try; `.env` may hold a key. Never print the
+  key: no `docker compose config`, no `docker inspect`, no `env`.
+- A failed request to the model has a kind (`llm.Failure`) and a sentence
+  (`whyNot` in `prepare.go`), and never leaves a campaign "writing": the
+  texts' failure takes it back to `chosen`, a failure after a tap takes the
+  last answer back (`answers_before`). The marketer's words go to the model
+  between tags that end in a code made for each request (`message` in
+  `llm.go`); the mock reads the same. The plan's schema keeps the order of
+  its fields (`object` in `llm.go`): words, kind, values, assumption.
+- What a request cost is logged and added to `spend` by day; `Spend.Before`
+  stops requests at the day's limit.
 
 Frontend and tests:
 - `frontend/`: the page, Vue and TypeScript, built with Vite. UI text is

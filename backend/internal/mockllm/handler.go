@@ -95,7 +95,8 @@ func (w *words) UnmarshalJSON(data []byte) error {
 var (
 	faultTag    = regexp.MustCompile(`\s*\[mock: ?([a-z-]+)\]\s*$`)
 	channelLine = regexp.MustCompile(`(?m)^Channel: (sms|email)$`)
-	citiesLine  = regexp.MustCompile(`(?m)\A<store>\n.*\ncities: (.*)$`)
+	citiesLine  = regexp.MustCompile(`(?m)\A(?:code: .*\n)?<store>\n.*\ncities: (.*)$`)
+	codeLine    = regexp.MustCompile(`\Acode: ([a-z0-9]+)\n`)
 )
 
 // The last sentence of an SMS under [mock: sms-uzun]: the one that makes it
@@ -150,17 +151,25 @@ func (h Handler) messages(w http.ResponseWriter, r *http.Request) (problem strin
 	// The answers stand after the brief, one to a line, so the last
 	// "</brief>\n<answers>" is the real one whatever the brief contains.
 	var answers []answered
-	if at := strings.LastIndex(asked, "\n</brief>\n<answers>\n"); at >= 0 && strings.HasSuffix(asked, "\n</answers>") {
-		for _, line := range strings.Split(strings.TrimSuffix(asked[at+len("\n</brief>\n<answers>\n"):], "\n</answers>"), "\n") {
+	// The app ends the names of the two tags of the marketer's text in a code
+	// that stands on the first line, so that a brief cannot close its own
+	// tag. A request written by hand may leave the code out.
+	tag, said := "brief", "answers"
+	if code := codeLine.FindStringSubmatch(asked); code != nil {
+		tag, said = tag+"-"+code[1], said+"-"+code[1]
+	}
+	if between := "\n</" + tag + ">\n<" + said + ">\n"; strings.LastIndex(asked, between) >= 0 && strings.HasSuffix(asked, "\n</"+said+">") {
+		at := strings.LastIndex(asked, between)
+		for _, line := range strings.Split(strings.TrimSuffix(asked[at+len(between):], "\n</"+said+">"), "\n") {
 			if about, answer, found := strings.Cut(line, " → "); found {
 				answers = append(answers, answered{about, answer})
 			}
 		}
-		asked = asked[:at+len("\n</brief>")]
+		asked = asked[:at+len("\n</"+tag+">")]
 	}
-	before, after, opened := strings.Cut(asked, "<brief>\n")
+	before, after, opened := strings.Cut(asked, "<"+tag+">\n")
 	// The last closing tag: the brief itself may contain one.
-	end := strings.LastIndex(after, "\n</brief>")
+	end := strings.LastIndex(after, "\n</"+tag+">")
 	if !opened || end < 0 {
 		return "The mock reads a brief between <brief> tags in the last user message, and found none."
 	}

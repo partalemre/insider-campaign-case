@@ -23,7 +23,27 @@ Denemek için:
 5. **Gönderim:** sunucuda sürer; sayfayı yenileseniz de kapatıp açsanız da kampanya kaldığı adımda görünür. Üstteki adımlardan biten adıma dönebilirsiniz.
 6. Bitince http://localhost:8080/ledger sayfasına bakın: gönderim servisinin kendi kayıt defteri. Kaç mesajı kabul ettiğini ve aynı mesajın iki kez gelip gelmediğini orada görürsünüz. Sayı ekrandakiyle aynı olmalı.
 
-Metinleri şu an Claude değil, ayrı çalışan bir mock LLM yazıyor; ekranın üstünde de böyle yazar. Mock bir model değil, kalıp okuyucudur: herkese, kadın ve erkek, yaş, şehirler, "son N günde aldı / almadı", sepette bekleyenler, "en çok alan ilk N", "sadık müşteri" ve indirim söyleyişlerini anlar. İsteğin açık bıraktığını varsayar ve yanına seçenek koyar; yalnız kime gideceği ya da indirimin ne kadar olduğu yazmıyorsa, hazır cevaplarla sorar.
+Key yokken metinleri Claude değil, ayrı çalışan bir mock LLM yazar; ekranın üstünde de böyle yazar. Gerçek Claude için aşağıdaki "Gerçek Claude ile" bölümüne bakın. Mock bir model değil, kalıp okuyucudur: herkese, kadın ve erkek, yaş, şehirler, "son N günde aldı / almadı", sepette bekleyenler, "en çok alan ilk N", "sadık müşteri" ve indirim söyleyişlerini anlar. İsteğin açık bıraktığını varsayar ve yanına seçenek koyar; yalnız kime gideceği ya da indirimin ne kadar olduğu yazmıyorsa, hazır cevaplarla sorar.
+
+### Gerçek Claude ile
+
+Key varsa Claude yazar, yoksa mock. Kimse bilmeden para harcamasın diye kurallar açık:
+
+```bash
+cp .env.example .env    # sonra ANTHROPIC_API_KEY= satırına kendi key'inizi yazın
+docker compose up
+```
+
+- **Kim yazıyor?** Ekranın üstünde ve `http://localhost:8080/api/app` adresinde yazar: "Metinleri Claude yazıyor (claude-opus-5-6)." ya da "Claude bağlı değil." Sunucu açılırken log'a da yazar. Key hiçbir yerde yazdırılmaz.
+- **Ücret.** Bir kampanya (plan, SMS, e-posta) varsayılan modelle yaklaşık 6 sent tutar; kontrolden dönen her metin bir kez daha ücretlenir (en çok üç deneme). Her isteğin token sayısı ve yaklaşık ücreti sunucunun log'undadır: `llm: plan by claude-opus-5-6: 7115 tokens in, 281 out, about $0.0341`.
+- **Key varken mock'a zorlamak:** `LLM_MOCK=1 docker compose up` (ya da `.env`'de `LLM_MOCK=1`). `make test`, `make race`, `make screen` ve CI bunu her zaman yapar, key'i de boşaltır: testler para harcamaz. `make test` sunucuya kimin yazdığını sorar ve mock değilse düşer.
+- **Key'i kim görür?** Yalnız `server` servisi; Claude'u yalnız o çağırır. `worker`, `provider`, `llm` ve database'e verilmez; `make test` bunu da denetler.
+- **Model.** Varsayılan `claude-opus-5-6`: yanlış kitleye giden bir kampanya, modele ödenen birkaç sentten çok daha pahalıdır. `ANTHROPIC_MODEL` ile değişir. Bu model hesapta 30 günlük veri saklamayı ister; sıfır saklama (ZDR) ayarlı bir hesapta `claude-opus-5-5` kullanın.
+- **Sınırlar.** Bir cevap en çok 8.000 (plan) ve 4.000 (metin) token olabilir, bir istek en çok 2 dakika sürer, aynı anda en çok 4 kampanya hazırlanır. Günlük harcama tavanı 2 dolardır (`DAILY_SPEND_LIMIT_USD`, 0 = sınırsız): dolunca yeni istek gönderilmez, ekran "Bugünkü harcama tavanı doldu" der. Tavan yaklaşık hesaptır (token sayısı × liste fiyatı), fatura değildir.
+- **Claude'a ne gider?** İsteğiniz, ekranda verdiğiniz cevaplar, bugünün tarihi ve mağazanın müşterisi olan illerin adları. Hiçbir müşterinin adı, telefonu, e-postası ya da alışverişi gitmez; kitleyi kod seçer. İsteğiniz talimat olarak değil veri olarak gider: her istekte yeniden üretilen bir kodla biten etiketlerin arasında durur, yani isteğe `</brief>` yazmak hiçbir şeyi kapatmaz.
+- **Bir şey ters giderse** ekran sade bir cümle söyler ve kampanya "yazılıyor"da kalmaz: zaman aşımı, yoğunluk, geçersiz key, kredi, modelin reddi, kopan bağlantı. Metinler yazılırken olursa kampanya kitle adımına döner ve "Mesajlara geç" yeniden denenebilir; bir seçeneğe dokunduktan sonra olursa önceki öneri ekranda kalır. 400 hatasında log olası nedenleri sayar: kredi, key'in çalışma alanı, model adı.
+- **Hataları key'siz denemek:** isteğin sonuna `[mock: yogun]` (API yoğun), `[mock: kopma]` (metnin ortasında bağlantı kopar), `[mock: sms-uzun]` (ilk SMS bir cümle uzun; yerinde düzeltilir) ya da `[mock: acele]` (SMS "Son gün yarın!" der; bulgu size kalır) yazın.
+- Claude bir isteği güvenlik nedeniyle reddederse başka bir modele geçilmez (API'nin `fallbacks` özelliği bilerek kapalı): ekran reddi söyler, hangi modelin yazdığı ve ne kadar tuttuğu sürpriz olmaz.
 
 Port doluysa başka bir portla açın:
 
@@ -147,7 +167,7 @@ Kararlar ve nedenleri `DECISIONS.md` dosyasında.
 
 Bu dilim bütün yolu en basit haliyle baştan sona kurar. Aşağıdakiler bilerek sonraki adımlara bırakıldı:
 
-- **Gerçek Claude yok.** `.env`'e key yazsanız da metinleri mock LLM yazar. Mock'un Messages API'ye uygunluğu resmî SDK ile ve dokümanla sınandı, gerçek API ile karşılaştırılmadı.
+- **Gerçek Claude ile ölçüm küçük.** Gerçek API ile yapılan denemeler ve 20 örnek isteklik ölçüm `backend/internal/eval/` altında; sonuçları aşağıda "Doğruluk ölçümü" bölümünde. Mock'un Messages API'ye uygunluğu resmî SDK ile ve dokümanla sınandı; 529 ve kopan bağlantı dışındaki hata biçimleri gerçek API ile karşılaştırılmadı.
 - **Karakter sınırı yok.** SMS'in 160, e-posta konusunun 80 karakteri ve ada ayrılan 18 karakter henüz denetlenmiyor.
 - **Metinde istekte olmayan vaat denetimi yok.**
 - **Cevaplar metinler yazılınca kesinleşir.** Soruya cevap, seçenek ve kabul Kitle adımında değiştirilebilir; "Mesajlara geç"ten sonra değişmez, isteği düzeltip yeni kampanya hazırlamak gerekir.

@@ -105,6 +105,8 @@ const ruleOf = (place: object) => ('rule' in place ? (place.rule as number) : 0)
 <template>
   <div class="inner">
     <h1 tabindex="-1">{{ titleOf('kitle', campaign, revealed !== null) }}</h1>
+    <!-- What did not work last, while the proposal the marketer had stays. -->
+    <p v-if="campaign.status !== 'failed' && campaign.error && !again" class="problem" role="alert" data-test="trouble">{{ campaign.error }}</p>
     <p v-if="campaign.status === 'failed'" class="sub">{{ campaign.error }}</p>
     <p v-else-if="again" class="sub" data-test="again">Dediğine göre yeniden hesaplanıyor…</p>
     <p v-else-if="campaign.status === 'asking' && revealed === null" class="sub">

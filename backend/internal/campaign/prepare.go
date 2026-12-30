@@ -3,6 +3,7 @@ package campaign
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"maps"
 	"slices"
@@ -30,6 +31,10 @@ const (
 	holdRenew = 5 * time.Second
 )
 
+// AtOnce is how many campaigns are prepared at the same time. One more
+// waits its turn: a burst of briefs does not become a burst of requests.
+const AtOnce = 4
+
 // Attempts is how often the model is asked for one plan or one text: once,
 // and twice more when code refused the answer. After that the marketer has
 // the last word: they correct the text, or write the brief another way.
@@ -39,7 +44,14 @@ const Attempts = 3
 // campaign and, once the marketer has asked for them, writes its texts. The screen does not take part; it only
 // watches what this loop writes to the database.
 func PrepareLoop(ctx context.Context, pool *pgxpool.Pool, writer Writer, now func() time.Time) {
+	free := make(chan struct{}, AtOnce)
 	for ctx.Err() == nil {
+		// No campaign is taken, and so none is held, before there is room for it.
+		select {
+		case free <- struct{}{}:
+		case <-ctx.Done():
+			return
+		}
 		var id int64
 		var version int
 		var brief, status string
@@ -54,6 +66,7 @@ func PrepareLoop(ctx context.Context, pool *pgxpool.Pool, writer Writer, now fun
 			if err != pgx.ErrNoRows && ctx.Err() == nil {
 				log.Printf("prepare: looking for work: %v", err)
 			}
+			<-free
 			select {
 			case <-ctx.Done():
 			case <-time.After(200 * time.Millisecond):
@@ -77,7 +90,10 @@ func PrepareLoop(ctx context.Context, pool *pgxpool.Pool, writer Writer, now fun
 		// model writes it: the limit less the footer and the room for a name.
 		asked.Address = Address(Theirs(brief, answers))
 		asked.SMSRoom = SMSLimit - utf8.RuneCountInString(Footer(db.SMS)) - NameRoom + len("{{first_name}}")
-		go prepare(ctx, pool, writer, id, version, status, asked, answers, plan)
+		go func() {
+			defer func() { <-free }()
+			prepare(ctx, pool, writer, id, version, status, asked, answers, plan)
+		}()
 	}
 }
 
@@ -100,29 +116,97 @@ func prepare(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64, v
 		}
 	}()
 
-	var reason string
 	var err error
 	if status == Understanding {
-		reason, err = understand(ctx, pool, writer, id, version, asked, answers)
+		err = understand(ctx, pool, writer, id, version, asked, answers)
 	} else {
-		reason, err = write(ctx, pool, writer, id, asked, *plan)
+		err = write(ctx, pool, writer, id, asked, *plan)
 	}
-	if err != nil {
-		if ctx.Err() != nil {
-			return // the server is stopping; the hold runs out and the work is taken up again
+	if err == nil || ctx.Err() != nil {
+		return // done; or the server is stopping, the hold runs out and the work is taken up again
+	}
+	log.Printf("prepare: campaign %d: %v", id, err)
+	why := whyNot(err)
+	var mismatch Mismatch
+	rewrite := errors.As(err, &mismatch)
+	// A campaign never stays "being written", and what the marketer already
+	// had is not thrown away with what did not work.
+	switch status {
+	case Writing:
+		// Back to the audience: the texts can be asked for again.
+		err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, "DELETE FROM texts WHERE campaign_id = $1", id); err != nil {
+				return err
+			}
+			_, err := tx.Exec(ctx, `UPDATE campaigns SET status = 'chosen', error = $2, version = version + 1, locked_until = NULL
+				WHERE id = $1 AND status = 'writing'`, id, "Mesajlar yazılamadı. "+why+" “Mesajlara geç” ile yeniden deneyebilirsin.")
+			return err
+		})
+		if err == nil {
+			return
 		}
-		log.Printf("prepare: campaign %d: %v", id, err)
-		pool.Exec(ctx, "UPDATE campaigns SET status = 'failed', error = $2, locked_until = NULL WHERE id = $1", id, reason)
+	case Understanding:
+		// After a tap or an answer: their last word is taken back, and the
+		// proposal they had stays.
+		kept, err := pool.Exec(ctx, `UPDATE campaigns SET answers = answers_before, answers_before = NULL, error = $2,
+				status = CASE WHEN jsonb_array_length(COALESCE(plan->'questions', '[]')) > 0 THEN 'asking' ELSE 'chosen' END,
+				version = version + 1, locked_until = NULL
+			WHERE id = $1 AND status = 'understanding' AND plan IS NOT NULL AND answers_before IS NOT NULL`,
+			id, "Bu cevapla öneri yenilenemedi. "+why+" Önceki öneri duruyor.")
+		if err == nil && kept.RowsAffected() == 1 {
+			return
+		}
+		if rewrite {
+			why += " İsteği başka sözlerle yazmayı dene."
+		}
 	}
+	pool.Exec(ctx, "UPDATE campaigns SET status = 'failed', error = $2, locked_until = NULL WHERE id = $1", id, "İstek okunamadı. "+why)
 }
+
+// whyNot is what went wrong, in a plain sentence for the marketer.
+func whyNot(err error) string {
+	var mismatch Mismatch
+	var failure llm.Failure
+	switch {
+	case errors.As(err, &mismatch):
+		return mismatch.Why
+	case errors.Is(err, errPlan):
+		return "Modelin önerisi isteğinle tutmuyor."
+	case !errors.As(err, &failure):
+		return "Kayıtlara ulaşılamadı."
+	}
+	switch failure.Kind {
+	case llm.Timeout:
+		return "Yazan model zamanında cevap vermedi."
+	case llm.Busy:
+		return "Yazan model şu an çok yoğun; birkaç dakika sonra yeniden dene."
+	case llm.Key:
+		return "Yazan modele bağlanılamadı: API anahtarı geçersiz ya da bu iş için yetkisi yok."
+	case llm.Credit:
+		return "Yazan modele bağlanılamadı: anahtarın hesabında kredi kalmamış."
+	case llm.Request:
+		return "Yazan model isteği kabul etmedi: kredi, anahtarın çalışma alanı ya da model adı yanlış olabilir (ayrıntısı sunucunun log'unda)."
+	case llm.Refusal:
+		return "Yazan model bu isteği yazmayı kabul etmedi."
+	case llm.Cut:
+		return "Modelin cevabı izin verilen boyu aştı ve yarıda kaldı."
+	case llm.Dropped:
+		return "Yazan modelle bağlantı koptu."
+	case llm.Limit:
+		return "Bugünkü harcama tavanı doldu; yeni istek gönderilmiyor. Yarın yeniden dene ya da tavanı yükselt (README)."
+	}
+	return "Modelin cevabı beklenen biçimde değil."
+}
+
+// errPlan is a plan that code refused for a reason the marketer cannot act on.
+var errPlan = errors.New("the plan does not fit the brief")
 
 // understand asks for the plan, checks it against the brief and the answers
 // and stores it. The plan is stored only for the version it was made from.
-// On failure it returns the sentence the marketer reads and the error for the log.
-func understand(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64, version int, asked llm.Asked, answers []Answer) (string, error) {
+func understand(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64, version int, asked llm.Asked, answers []Answer) error {
 	cities, err := Cities(ctx, pool)
 	if err != nil {
-		return "İstek okunamadı: kayıtlara ulaşılamadı.", err
+		return err
 	}
 	// The model is told which cities there are, and nothing else about the customers.
 	asked.Cities = slices.Sorted(maps.Keys(cities))
@@ -131,7 +215,7 @@ func understand(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64
 	for attempt := 1; ; attempt++ {
 		var raw llm.Plan
 		if raw, model, err = writer.Plan(ctx, asked); err != nil {
-			return "İstek okunamadı: metni yazan modelden cevap alınamadı.", err
+			return err
 		}
 		// A plan that does not fit the brief goes back to the model with
 		// the reason. Every answer is checked the same way.
@@ -142,10 +226,10 @@ func understand(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64
 	}
 	var mismatch Mismatch
 	if errors.As(err, &mismatch) {
-		return "İstek okunamadı. " + mismatch.Why + " İsteği başka sözlerle yazmayı dene.", err
+		return err
 	}
 	if err != nil {
-		return "İstek okunamadı: modelin cevabı istekle tutmuyor.", err
+		return fmt.Errorf("%w: %w", errPlan, err)
 	}
 	// With the audience known the campaign waits: the texts are written when
 	// the marketer asks for them (StartWriting), not before.
@@ -153,18 +237,17 @@ func understand(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64
 	if len(plan.Questions) > 0 {
 		next = Asking
 	}
-	_, err = pool.Exec(ctx, `UPDATE campaigns SET plan = $2, written_by = $3, status = $4, locked_until = NULL
+	_, err = pool.Exec(ctx, `UPDATE campaigns SET plan = $2, written_by = $3, status = $4, locked_until = NULL, answers_before = NULL, error = ''
 		WHERE id = $1 AND status = 'understanding' AND version = $5`, id, plan, model, next, version)
-	return "İstek okunamadı: kayıt yazılamadı.", err
+	return err
 }
 
 // write writes the texts that are not ready yet, one after the other. What
 // has arrived so far is stored as it arrives, so the screen sees it grow.
-func write(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64, asked llm.Asked, plan Plan) (string, error) {
-	const failed = "Mesajlar yazılamadı: modelin cevabı beklenen biçimde değil."
+func write(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64, asked llm.Asked, plan Plan) error {
 	rows, err := pool.Query(ctx, "SELECT id, channel FROM texts WHERE campaign_id = $1 AND status = 'writing' ORDER BY id", id)
 	if err != nil {
-		return failed, err
+		return err
 	}
 	type unwritten struct {
 		id      int64
@@ -174,7 +257,7 @@ func write(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64, ask
 		return t, row.Scan(&t.id, &t.channel)
 	})
 	if err != nil {
-		return failed, err
+		return err
 	}
 	for _, t := range texts {
 		var stored time.Time
@@ -188,7 +271,7 @@ func write(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64, ask
 		}
 		final, model, err := writer.Write(ctx, t.channel, asked, show)
 		if err != nil {
-			return failed, err
+			return err
 		}
 		// A text that breaks a rule goes back to the model with the text
 		// itself and the reasons, so that it changes only what is wrong. The
@@ -205,12 +288,12 @@ func write(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64, ask
 		for attempt := 1; len(found) > 0 && attempt < Attempts; attempt++ {
 			if _, err := pool.Exec(ctx, "UPDATE texts SET subject = $2, body = $3, checking = true WHERE id = $1 AND status = 'writing'",
 				t.id, final.Subject, final.Body); err != nil {
-				return failed, err
+				return err
 			}
 			again := asked
 			again.Draft, again.Feedback = final, forModel(found)
 			if final, model, err = writer.Write(ctx, t.channel, again, nil); err != nil {
-				return failed, err
+				return err
 			}
 			final.Subject = withoutName(final.Subject)
 			found = Check(plan, theirs, t.channel, final.Subject, final.Body)
@@ -224,9 +307,9 @@ func write(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64, ask
 		}
 		if _, err := pool.Exec(ctx, `UPDATE texts SET subject = $2, body = $3, written_by = $4, status = 'ready', checking = false, corrected = $5
 			WHERE id = $1 AND status = 'writing'`, t.id, final.Subject, final.Body, model, corrected); err != nil {
-			return failed, err
+			return err
 		}
 	}
 	_, err = pool.Exec(ctx, "UPDATE campaigns SET status = 'ready', locked_until = NULL WHERE id = $1 AND status = 'writing'", id)
-	return failed, err
+	return err
 }

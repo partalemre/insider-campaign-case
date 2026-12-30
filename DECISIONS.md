@@ -589,3 +589,28 @@ Sahibi 35. kararın sürümünü gerçek Claude ile denedi ve `check.go`'yu okud
 - **Ne olursa değiştiririz:** Ölçüm (`make eval`) geri çevrilen metin sayısının düşmediğini gösterirse kurallar tek tek değil, ölçümle birlikte gözden geçirilir.
 - **Koruyan:** `campaign/check_test.go` (sahibinin cümleleri satır satır; `TestWhatChoseThePeopleIsNotACondition`), `campaign/forgot_test.go` (`TestAPeriodOfTheBriefIsCountedOrSaidToBeUnused`, üç deneme), `campaign/propose_test.go` (kaybolan koşul), `campaign/texts_test.go` (`TestARefusedTextIsCorrectedInPlace`), `frontend/src/arrive.test.ts`, `e2e/screen/corrected.spec.ts` (yazı her değişiklikte ölçülür, hiç başa dönmez), `e2e/screen/checked.spec.ts` (bulgu metnin üstünde, düğme oraya götürür).
 
+## 38. Key varsa Claude, yoksa mock; kimse bilmeden para harcamaz
+
+- **Seçilen:**
+  - **Kimin yazdığına tek yerde karar verilir:** `cmd/server/main.go`. `ANTHROPIC_API_KEY` doluysa Claude (SDK'nın kendi adresi, model `ANTHROPIC_MODEL`), boşsa ya da `LLM_MOCK` doluysa bu kurulumun mock LLM'i. Uygulamanın geri kalanı farkı bilmez: "bir adresteki Messages API" ile konuşur. Karar 22'deki "uygulamada `if mock` yok" kuralı bunun dışında aynen durur.
+  - **Key'i yalnız `server` alır.** `compose.yaml`'da başka hiçbir servise verilmez; `make test` bunu dosyada ve çalışan container'larda denetler.
+  - **Testler her zaman mock.** `Makefile` her Compose komutunda key'i boşaltır ve `LLM_MOCK=1` verir; `.env`'de key olsa da `make test`, `make race`, `make screen` para harcamaz. `make test` sunucuya kimin yazdığını sorar.
+  - **Model Opus 5.6**, ayardan değişir. Yanlış kitleye giden bir kampanya, modele ödenen birkaç sentten çok daha pahalıdır. Efor: plan için orta, metin için düşük (`LLM_EFFORT_PLAN`, `LLM_EFFORT_TEXT`); neden bu ikisi, ölçümde.
+  - **İstek veri olarak gider.** İsteğin ve cevapların etiketleri her istekte yeniden üretilen bir kodla biter (`<brief-k3x…>`); kod mesajın ilk satırındadır. İsteği yazan kodu bilemez, yani `</brief>` yazarak sınırı kapatamaz. Müşteri bilgisi hiç gitmez: `llm.Asked`'de onun için bir alan yok.
+  - **Plan schema'sında alan sırası sabit:** önce söz (`phrases`), sonra tür (`kind`), sonra değerler, en son varsayım. Model alanları schema'daki sırayla yazar; Go map'i alfabetik gönderdiği için `alternatives` ve `assumed` sözün önüne, `kind` kendi değerlerinin arkasına düşüyordu. Sıra, gerçekten gönderilen baytlarda test edilir.
+  - **Hata türleri sayılıdır** (`llm.Failure`): zaman aşımı, yoğunluk, key, kredi, kabul edilmeyen istek, modelin reddi, boyu aşan cevap, kopan bağlantı, günlük tavan, yanlış biçim. Her birinin ekranda bir cümlesi var; hiçbiri kampanyayı "yazılıyor"da bırakmaz. Metin yazılırken olursa kampanya kitle adımına döner; bir dokunuştan sonra olursa son söz geri alınır ve önceki öneri kalır (`campaigns.answers_before`).
+  - **Sınırlar:** cevap boyu (plan 8.000, metin 4.000 token), istek başına 2 dakika, aynı anda 4 kampanya (`campaign.AtOnce`), günlük harcama tavanı (`spend` tablosu, varsayılan 2 dolar). Her isteğin token'ı ve yaklaşık ücreti log'da.
+- **Elenen:**
+  - Key'i her servise vermek (`env_file`). Worker ve mock'un onu görmesi için bir neden yok.
+  - İsteği kaçış karakterleriyle temizlemek. `Build` sözleri istekte harfi harfine arar; isteği değiştirmek onu bozardı.
+  - Reddedilince başka modele geçmek (API'nin `fallbacks` özelliği). Hangi modelin yazdığı ve ne kadar tuttuğu sahibinin kararı; sessizce değişmemeli.
+  - Tavanı bellekte tutmak. Sunucu yeniden başlayınca sıfırlanırdı.
+  - Schema'yı elle yazılmış bir JSON metni yapmak. Sıra korunurdu ama kural türleri iki yerde yazılırdı.
+- **Bedeli:**
+  - Günlük tavan yaklaşık: liste fiyatı × token. Bilinmeyen bir model en pahalı fiyattan sayılır. Aynı anda süren istekler tavanı bir iki istek kadar aşabilir.
+  - Tavan kurulumun database'indedir; aynı key'le çalışan iki kopya birbirini görmez.
+  - Plan isteği yaklaşık 7.000 token girdi: talimat ve schema her seferinde gider. Önbellekleme (prompt caching) denenmedi.
+  - Hata türü HTTP durumuna bakar; API'nin mesajı log'a yazılır ama eşleştirilmez. Kredi sorunu 400 ile gelirse ekran "kredi, çalışma alanı ya da model adı" der, hangisi olduğunu log söyler.
+- **Ne olursa değiştiririz:** Birden çok kişi aynı kurulumu kullanırsa tavan kişi başına olur. Plan isteği pahalı gelirse talimat ve schema önbelleğe alınır.
+- **Koruyan:** `llm/request_test.go` (alan sırası, etiket, on hata türü, ücret), `campaign/trouble_test.go` (her hata için cümle, önceki öneri, tavan), `e2e/screen/trouble.spec.ts` (yoğunluk ve kopma ekranda), `Makefile` (`the-mock-writes`, `key-only-for-server`, her serviste key yok).
+

@@ -9,13 +9,21 @@ ifeq ($(strip $(TEST_ID)),)
 $(error Could not name the test project. Refusing to run: with an empty name Compose would use the project of the running app and delete its database)
 endif
 
+# No test spends money. A .env file with a key of the Claude API may lie in
+# this folder, and Compose reads it for every project started here; what the
+# shell sets comes first, so the key is emptied and the mock LLM is asked for
+# by name in every command below. `make test` then asks the server who writes.
+MOCK := ANTHROPIC_API_KEY= LLM_MOCK=1
+
 # APP_PORT=0: Docker picks a free port, so the tests run next to a running app.
-COMPOSE_TEST := APP_PORT=0 docker compose -p cc-test-$(TEST_ID) -f compose.yaml -f compose.test.yaml
+COMPOSE_TEST := $(MOCK) APP_PORT=0 docker compose -p cc-test-$(TEST_ID) -f compose.yaml -f compose.test.yaml
 
 # The services of compose.yaml besides the database. All follow the same
 # rules, and `make test` checks them on each one: the user is not root, and no
 # port is open to the host. The one exception is the server's port, which
-# must be there and on 127.0.0.1 only.
+# must be there and on 127.0.0.1 only. No service has a key of the Claude API
+# in a test, the server answers that the mock writes, and in compose.yaml
+# only the server is given the key at all.
 #
 # The port checks ask Docker itself which host ports a container has, and do
 # not read Compose's text. The server must have one, or the question did not
@@ -47,7 +55,10 @@ test:
 		done; \
 		for service in $(SERVICES); do \
 			$(COMPOSE_TEST) exec -T $$service id -u | grep -qx 10001 || failed="$$failed $$service-non-root-user"; \
+			$(COMPOSE_TEST) exec -T $$service sh -c 'test -z "$$ANTHROPIC_API_KEY"' || failed="$$failed $$service-has-a-key"; \
 		done; \
+		$(COMPOSE_TEST) exec -T server wget -q -O - http://127.0.0.1:8080/api/app | grep -q '"writer":"mock-llm"' || failed="$$failed the-mock-writes"; \
+		[ "$$(grep '^  [a-z-]*:$$\|^ *ANTHROPIC_API_KEY:' compose.yaml | grep -B 1 'ANTHROPIC_API_KEY:' | grep -v 'ANTHROPIC_API_KEY:\|^--')" = "  server:" ] || failed="$$failed key-only-for-server"; \
 		for group in $(GROUPS); do \
 			echo "== $$group =="; began=$$(date +%s); \
 			$(COMPOSE_TEST) run --rm $$group || failed="$$failed $$group"; \
@@ -61,7 +72,7 @@ test:
 	fi; \
 	$(COMPOSE_TEST) down --volumes --remove-orphans --rmi local; \
 	if [ -n "$$failed" ]; then echo "FAILED:$$failed"; exit 1; fi; \
-	echo "PASSED: start, ports and users of db $(SERVICES), $(GROUPS)"
+	echo "PASSED: start, ports, users and no key of db $(SERVICES), the mock writes, $(GROUPS)"
 
 # The backend tests once more, with the race detector on. It is a command of
 # its own because compiling with the detector takes several times longer than
@@ -69,7 +80,7 @@ test:
 # project of its own, so it can run next to `make test` and the running app.
 # Its service is in the profile `race` of compose.test.yaml, so only this
 # command builds its image, and removes it afterwards.
-COMPOSE_RACE := APP_PORT=0 COMPOSE_PROFILES=race docker compose -p cc-race-$(TEST_ID) -f compose.yaml -f compose.test.yaml
+COMPOSE_RACE := $(MOCK) APP_PORT=0 COMPOSE_PROFILES=race docker compose -p cc-race-$(TEST_ID) -f compose.yaml -f compose.test.yaml
 
 .PHONY: race
 race:
@@ -94,7 +105,7 @@ race:
 # takes its time, and `make test` must stay short, so they are a command of
 # their own, as the race detector is. CI runs it too. It has a Compose
 # project of its own.
-COMPOSE_SCREEN := APP_PORT=0 COMPOSE_PROFILES=screen docker compose -p cc-screen-$(TEST_ID) -f compose.yaml -f compose.test.yaml
+COMPOSE_SCREEN := $(MOCK) APP_PORT=0 COMPOSE_PROFILES=screen docker compose -p cc-screen-$(TEST_ID) -f compose.yaml -f compose.test.yaml
 
 .PHONY: screen
 screen:
