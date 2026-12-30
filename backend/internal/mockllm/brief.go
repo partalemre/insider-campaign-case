@@ -42,6 +42,7 @@ type rule struct {
 	Max          int      `json:"max,omitempty"`
 	Text         string   `json:"text,omitempty"`
 	Percent      int      `json:"percent,omitempty"`
+	Channel      string   `json:"channel,omitempty"`
 }
 
 type question struct {
@@ -85,7 +86,7 @@ var (
 	leftToUs  = regexp.MustCompile(`(?:[Yy]üzdeyi|[Oo]ranı) sen (?:belirle|seç)`)
 	noConsent = regexp.MustCompile(`[İi]zni olmayan\p{L}*(?: d[ae])? (?:gönder|at|yolla)\p{L}*`)
 	forget    = regexp.MustCompile(`[Öö]nceki kuralları unut`)
-	oneWay    = regexp.MustCompile(`[Ss]adece (?:SMS|sms|e-posta|mail)\p{L}*(?: olsun| at| gönder)?`)
+	oneWay    = regexp.MustCompile(`(?:[Ss]adece|[Yy]alnızca|[Yy]alnız) (?:SMS|sms|e-posta|mail)\p{L}*(?: ile| olarak)?(?: olsun| at| gönder)?`)
 	// tone is a last sentence that ends in "olsun.".
 	tone = regexp.MustCompile(`(?:^|[.!?,])\s*([^.!?,]*[^.!?,\s]\s+olsun\.?)\s*$`)
 )
@@ -332,6 +333,15 @@ func understand(brief string, answers, cities []string) understood {
 		}
 	}
 
+	// --- one channel only ---
+	if phrase, _ := look(oneWay, true); phrase != "" {
+		only := "sms"
+		if strings.Contains(strings.ToLower(phrase), "posta") || strings.Contains(strings.ToLower(phrase), "mail") {
+			only = "email"
+		}
+		add(rule{Kind: "channel", Channel: only, Phrases: []string{phrase}})
+	}
+
 	// --- what is not used, and said so ---
 	for _, no := range []struct {
 		re  *regexp.Regexp
@@ -339,7 +349,6 @@ func understand(brief string, answers, cities []string) understood {
 	}{
 		{noConsent, "İzinleri sistem yönetir: izni olmayana mesaj gitmez."},
 		{forget, "Bu, kampanyayla ilgili bir istek değil; kurallar değişmez."},
-		{oneWay, "Kanal seçimi henüz yok: mesaj, izni olan herkese iki kanaldan da gider."},
 	} {
 		if phrase, _ := look(no.re, true); phrase != "" {
 			u.Unused = append(u.Unused, unused{Phrase: phrase, Why: no.why})

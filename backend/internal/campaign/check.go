@@ -1,32 +1,290 @@
 package campaign
 
 import (
+	"fmt"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
-	"campaign/internal/llm"
+	"campaign/internal/db"
 )
+
+// The limits of a message, in characters, as the recipient gets it: with
+// the name filled in and the way out that code adds.
+const (
+	SMSLimit     = 160
+	SubjectLimit = 80
+	EmailLimit   = 1500
+	// The room kept for the name when a text is checked. A longer name is
+	// shortened when the message would not fit (Fit).
+	NameRoom = 18
+	// A name longer than this is a broken record and is treated as no name.
+	LongestName = 40
+)
+
+// Footer is the way out of the list. Every commercial message must have one,
+// so code adds it and the model never writes it. The number and the address
+// are made up: this is a demo, nobody answers them.
+func Footer(channel string) string {
+	if channel == db.SMS {
+		return "\nRet için RET yaz 0000'a gönder."
+	}
+	return "\n\nBu mesajları almak istemiyorum: https://magaza.example/ayril"
+}
+
+// Fit puts the name into the body of a message so that the body and the
+// footer stay within the channel's limit. A name that would not fit loses
+// its last words, never a part of a word ("Muhammed Abdurrahman" becomes
+// "Muhammed"); a single word that does not fit, and a name longer than
+// LongestName, is no name. Fit is the only way a name gets into a body: the
+// worker sends with it and the views show with it.
+func Fit(channel, body, firstName string) string {
+	limit := SMSLimit
+	if channel == db.Email {
+		limit = EmailLimit
+	}
+	names := strings.Fields(firstName)
+	if utf8.RuneCountInString(firstName) > LongestName {
+		names = nil
+	}
+	for {
+		fitted := Render(body, strings.Join(names, " "))
+		if len(names) == 0 || utf8.RuneCountInString(fitted+Footer(channel)) <= limit {
+			return fitted
+		}
+		names = names[:len(names)-1]
+	}
+}
 
 // A placeholder at the end of a text that is still arriving: "{{first_".
 var halfPlaceholder = regexp.MustCompile(`\{[^}]*\}?$`)
 
 var placeholder = regexp.MustCompile(`[\s,]*\{\{[^}]*\}\}`)
 
-// Refused says why a text the model wrote is sent back to it, in sentences
-// for the model; "" when it is not.
-func Refused(plan Plan, channel string, text llm.Text) string {
-	var why []string
-	if strings.Contains(text.Subject, "{{") {
-		why = append(why, "The subject contains a placeholder. The name stands only at the very start of the body.")
+// withoutName takes a placeholder out of a subject, with the comma that led
+// to it, and writes the first letter large again.
+func withoutName(subject string) string {
+	subject = strings.TrimLeft(placeholder.ReplaceAllString(subject, ""), " ,")
+	first, size := utf8.DecodeRuneInString(subject)
+	if size == 0 {
+		return subject
 	}
-	for _, r := range plan.Rules {
-		if r.Kind == KindNoOffer && mentionsDiscount(text.Subject+" "+text.Body) {
-			why = append(why, "The brief forbids a discount, and the text mentions one. Write it without the word \"indirim\" and without a percentage.")
+	if first == 'i' {
+		return "İ" + subject[size:]
+	}
+	return string(unicode.ToUpper(first)) + subject[size:]
+}
+
+// Finding is one thing that is wrong, or may be wrong, with a text.
+//
+// A hard finding never passes: the campaign cannot be approved until the
+// text is changed. Any other finding is something the marketer may know
+// better (a date the brief did not name): in a text the model wrote it
+// stops the approval until the marketer accepts it; in a text the marketer
+// wrote it is only shown.
+type Finding struct {
+	Code string `json:"code"`
+	// The words of the text it is about; "" when it is about the whole text.
+	Phrase string `json:"phrase"`
+	// What is wrong, in a sentence for the marketer.
+	Text string `json:"text"`
+	Hard bool   `json:"hard"`
+	// The marketer accepted it for this text.
+	Accepted bool `json:"accepted"`
+	// Whether it stands between the campaign and its approval.
+	Stops bool `json:"stops"`
+	// The same in a sentence for the model, when the text goes back to it.
+	forModel string
+}
+
+// key names a finding for the list of what was accepted.
+func (f Finding) key() string { return f.Code + "|" + f.Phrase }
+
+var (
+	link = regexp.MustCompile(`(?i)(https?://|www\.)\S+|[\p{L}0-9-]+\.(com|net|org|tr|io|ly|app|shop|store|link)\b(/\S*)?|[\p{L}0-9-]+\.[a-z]{2,6}/\S+`)
+	// Ten digits or more with whatever stands between them, or a 444 number.
+	phone     = regexp.MustCompile(`\+?\d[\d ().-]{8,}\d|\b444 ?\d ?\d{3}\b`)
+	html      = regexp.MustCompile(`<[a-zA-Z/!][^>]*>|&(nbsp|amp|lt|gt|quot|#\d+);`)
+	variable  = regexp.MustCompile(`\{\{[^}]*\}\}|[{}]|\[[^\]]*\]|%[sd]\b`)
+	secret    = regexp.MustCompile(`(kredi )?kart\p{L}* (numara|bilgi)\p{L}*|\bcvv\b|\bcvc\b|şifre\p{L}*|parola\p{L}*|(onay|doğrulama|güvenlik) kod\p{L}*|kimlik (numara|no)\p{L}*|\biban\b`)
+	promised  = regexp.MustCompile(`yarı fiyat\p{L}*|yarı yarıya|bedava\p{L}*|ücretsiz\p{L}*|hediye\p{L}*|kupon\p{L}*|\p{L}+ alana \p{L}+|taksit\p{L}*|para iade\p{L}*`)
+	months    = `ocak|şubat|mart|nisan|mayıs|haziran|temmuz|ağustos|eylül|ekim|kasım|aralık`
+	weekdays  = `pazartesi|salı|çarşamba|perşembe|cuma|cumartesi|pazar`
+	timeWords = regexp.MustCompile(`(sadece |yalnız |yalnızca )?bugün\p{L}* (özel|geçerli|son|kadar|bitiyor)\p{L}*|son (gün|saat|fırsat|şans)\p{L}*|yarın\p{L}*( kadar)?|bu (hafta|ay|akşam|gece)\p{L}*( sonu\p{L}*)?( kadar| özel| boyunca)?|hafta sonu\p{L}* (kadar|özel|boyunca)|(ay|yıl|sezon|hafta) sonuna kadar|gece yarısı\p{L}*( kadar)?` +
+		`|\d+ (saat|gün|hafta|ay)\p{L}*( içinde| boyunca| süreyle| geçerli| kaldı)?|\d{1,2}[./]\d{1,2}([./]\d{2,4})?|\d{1,2} (` + months + `)\p{L}*|(` + weekdays + `)\p{L}* (kadar|günü|akşamı)\p{L}*|(kısa|sınırlı) (bir )?sür\p{L}*|süre(si)? dol\p{L}*`)
+	scarce   = regexp.MustCompile(`ilk \d+ (kişi|sipariş|müşteri|alışveriş)\p{L}*|\d+ (adet|ürün|kişi|parça)\p{L}*|sınırlı (sayıda|stok\p{L}*|adet\p{L}*)|stok\p{L}* (sınırlı|tüken\p{L}*|bit\p{L}*)\p{L}*|tükenmeden|bitmeden|son \d+ (ürün|adet)\p{L}*`)
+	watching = regexp.MustCompile(`\d+ (gün|hafta|ay|yıl)(d[ıiuü]r|lard[ıi]r|lerdir)\p{L}*|(gün|hafta|ay|yıl)(lardır|lerdir)|uzun (zaman|süre)d[ıi]r|bir süredir|alışveriş yapma[dm]\p{L}*|sipariş verme[dm]\p{L}*|(son|geçen) (alışveriş|sipariş|ziyaret)\p{L}* (\p{L}+ )?(beri|bu yana)|fark ettik|gördük ki|kayıtlarımız\p{L}*|verilerimiz\p{L}*|en (çok|fazla) (alışveriş yapan|harcayan|sipariş veren)\p{L}*|ilk \d+ müşteri\p{L}*|seçildi\p{L}*|seçtik\p{L}*`)
+	// How the customer is addressed: "sen" or "siz".
+	sayingSiz = regexp.MustCompile(`(^|[^\p{L}])(siz|sizi|size|sizin|sizde|sizden|sizler\p{L}*|\p{L}{3,}(ınız|iniz|unuz|ünüz)\p{L}*)($|[^\p{L}])`)
+	sayingSen = regexp.MustCompile(`(^|[^\p{L}])(sen|seni|sana|senin|sende|senden)($|[^\p{L}])`)
+	formal    = regexp.MustCompile(`resm[iî]|kurumsal|siz diye|sizli`)
+)
+
+// lower writes a text in small letters, as Turkish does it.
+func lower(text string) string {
+	return strings.ToLower(strings.NewReplacer("İ", "i", "I", "ı").Replace(text))
+}
+
+// Address is how a campaign speaks to the customer: "siz" when the
+// marketer's words ask for a formal text, otherwise "sen". Code decides it
+// once, so that the SMS and the e-mail speak the same way.
+func Address(theirs string) string {
+	if formal.MatchString(lower(theirs)) {
+		return "siz"
+	}
+	return "sen"
+}
+
+// saidBy says whether the marketer's words have the phrase in them, word
+// after word. A word may carry another ending ("günlük" is "gün").
+func saidBy(theirs, phrase []string) bool {
+	same := func(a, b string) bool {
+		if _, err := strconv.Atoi(a); err == nil {
+			return a == b
+		}
+		return a == b || (len(a) >= 3 && strings.HasPrefix(b, a)) || (len(b) >= 3 && strings.HasPrefix(a, b))
+	}
+	for at := 0; len(phrase) > 0 && at+len(phrase) <= len(theirs); at++ {
+		fits := true
+		for i, word := range phrase {
+			fits = fits && same(word, theirs[at+i])
+		}
+		if fits {
+			return true
 		}
 	}
-	return strings.Join(why, "\n")
+	return false
+}
+
+// Check says what is wrong with a text, before the name and the footer are
+// put in. theirs is everything the marketer wrote: the brief and the
+// answers. The rules are few and plain on purpose; what they miss is listed
+// in the README. The same function runs when a text was written, when the
+// view is made, at the approval and right before a message is sent.
+func Check(plan Plan, theirs, channel, subject, body string) []Finding {
+	var found []Finding
+	add := func(hard bool, code, phrase, text, forModel string) {
+		f := Finding{Code: code, Phrase: phrase, Text: text, Hard: hard, forModel: forModel}
+		if !slices.ContainsFunc(found, func(other Finding) bool { return other.key() == f.key() }) {
+			found = append(found, f)
+		}
+	}
+	whole := subject + "\n" + body
+	small := lower(whole)
+	said := words(theirs)
+
+	// --- What must never be in a text ---
+	for _, where := range link.FindAllString(whole, -1) {
+		add(true, "link", where, "Metinde bir bağlantı var. Bağlantıyı yalnız sistem ekler.", "The text contains a link. Write no link and no web address.")
+	}
+	for _, digits := range phone.FindAllString(whole, -1) {
+		add(true, "phone", digits, "Metinde bir telefon numarası var.", "The text contains a phone number. Write none.")
+	}
+	if tag := html.FindString(whole); tag != "" {
+		add(true, "html", tag, "Metinde HTML var; mesaj düz yazı olmalı.", "The text contains HTML. Write plain text only.")
+	}
+	for _, r := range whole {
+		if unicode.Is(unicode.Cf, r) || (unicode.IsControl(r) && r != '\n') {
+			add(true, "invisible", "", "Metinde görünmeyen bir karakter var.", "The text contains an invisible or control character. Remove it.")
+			break
+		}
+	}
+	if ask := secret.FindString(small); ask != "" {
+		add(true, "secret", ask, "Metin kart bilgisi, şifre ya da kod istiyor gibi; böyle bir mesaj gönderilmez.", "The text mentions a card number, a password or a code. A message never asks for one; remove it.")
+	}
+	// The name: the one placeholder, once, at the very start of the body.
+	if strings.Contains(subject, "{") || strings.Contains(subject, "}") {
+		add(true, "name", "", "Konuda ad ya da değişken olmaz; ad yalnız mesajın başında yer alır.", "The subject contains a placeholder. The name stands only at the very start of the body.")
+	}
+	rest := strings.Replace(body, "{{first_name}}", "", 1)
+	if at := strings.Index(body, "{{first_name}}"); at >= 0 && len(strings.Fields(body[:at])) > 1 {
+		add(true, "name", "", "Ad yalnız mesajın başında, selamda yer alır.", "The placeholder {{first_name}} must stand in the greeting at the very start of the body, and only there.")
+	}
+	if unknown := variable.FindString(rest); unknown != "" {
+		add(true, "variable", unknown, "Metinde bilinmeyen bir değişken ya da ikinci bir ad var. Yalnız {{first_name}}, bir kez, kullanılabilir.", "The body contains an unknown placeholder, a stray brace or a second {{first_name}}. Only {{first_name}} may be used, once.")
+	}
+	// The length, as the recipient gets it.
+	reserved := strings.Repeat("x", NameRoom)
+	switch length := utf8.RuneCountInString(Render(body, reserved) + Footer(channel)); {
+	case channel == db.SMS && length > SMSLimit:
+		room := SMSLimit - utf8.RuneCountInString(Footer(channel)) - NameRoom + len("{{first_name}}")
+		add(true, "long", "", fmt.Sprintf("SMS, ad ve ret satırıyla %d karakter; sınır %d.", length, SMSLimit),
+			fmt.Sprintf("The SMS is too long. With the placeholder as written, the body may have at most %d characters.", room))
+	case channel == db.Email && length > EmailLimit:
+		add(true, "long", "", fmt.Sprintf("E-posta %d karakter; sınır %d.", length, EmailLimit), fmt.Sprintf("The e-mail is too long: at most %d characters.", EmailLimit-100))
+	}
+	if length := utf8.RuneCountInString(subject); length > SubjectLimit {
+		add(true, "long", "subject", fmt.Sprintf("Konu %d karakter; sınır %d.", length, SubjectLimit), fmt.Sprintf("The subject is too long: at most %d characters.", SubjectLimit))
+	}
+
+	// --- The promise: only the one of the brief, as it was written ---
+	var offer *Rule
+	banned := false
+	for i, r := range plan.Rules {
+		if r.Kind == KindOffer {
+			offer = &plan.Rules[i]
+		}
+		banned = banned || r.Kind == KindNoOffer
+	}
+	// The ban is read from the marketer's words too, whatever the plan says.
+	banned = banned || bansDiscount(theirs)
+	switch {
+	case banned && mentionsDiscount(whole):
+		add(true, "discount", "", "İstek indirim istemiyordu, metin indirimden söz ediyor.", `The brief forbids a discount, and the text mentions one. Write it without the word "indirim" and without a percentage.`)
+	case offer == nil && !mentionsDiscount(theirs) && mentionsDiscount(whole):
+		add(true, "discount", "", "İstekte indirim yok, metin indirimden söz ediyor.", "The brief promises no discount, and the text mentions one. Remove it.")
+	default:
+		// A percentage is the one of the plan, or one the marketer wrote.
+		for _, percent := range percentSign.FindAllStringSubmatch(whole, -1) {
+			n, _ := strconv.Atoi(percent[1])
+			if (offer == nil || n != offer.Percent) && !saysPercent(theirs, n, false) {
+				add(true, "discount", percent[0], "Metin "+percent[0]+" diyor; bu yüzde istekte de cevaplarında da yok.", fmt.Sprintf("The text says %s, a percentage the brief does not name. Remove it.", percent[0]))
+			}
+		}
+		// A promise with a condition ("up to 40 per cent") is written with it.
+		conditional := offer != nil && offer.Percent > 0 && offer.Text != fmt.Sprintf("%%%d indirim", offer.Percent)
+		if conditional && saysPercent(whole, offer.Percent, false) && !saidBy(words(whole), words(offer.Text)) {
+			add(true, "discount", offer.Text, "İstekteki söz “"+offer.Text+"”; metin onu koşulsuz yazmış.", fmt.Sprintf("The promise is %q, with its condition. Write it exactly so.", offer.Text))
+		}
+	}
+	promise := ""
+	if offer != nil {
+		promise = offer.Text
+	}
+	for _, more := range promised.FindAllString(small, -1) {
+		if !saidBy(append(said, words(promise)...), words(more)) {
+			add(true, "promise", more, "“"+more+"” istekte de cevaplarında da yok: verilmemiş bir söz.", fmt.Sprintf("The text promises %q, which the brief does not. Remove it.", more))
+		}
+	}
+
+	// --- What the marketer may know and the brief did not say ---
+	for _, pattern := range []*regexp.Regexp{timeWords, scarce} {
+		for _, when := range pattern.FindAllString(small, -1) {
+			// "45 gündür" is said below, as what it is. "Bu hafta sonu" is
+			// the weekend the brief spoke of.
+			if watching.MatchString(when) {
+				continue
+			}
+			if !saidBy(said, words(strings.TrimPrefix(when, "bu "))) {
+				add(false, "time", when, "“"+when+"” istekte de cevaplarında da yok: bir tarih, süre, adet ya da aciliyet.", fmt.Sprintf("The text says %q: a date, a duration, a quantity or an urgency the brief does not name. Remove it.", when))
+			}
+		}
+	}
+	for _, seen := range watching.FindAllString(small, -1) {
+		add(false, "watching", seen, "“"+seen+"” müşteriye izlendiğini ya da neden seçildiğini söylüyor.", fmt.Sprintf("The text says %q. Never tell the customer what we know about them or why they were chosen.", seen))
+	}
+	other, name := sayingSiz, "sen"
+	if Address(theirs) == "siz" {
+		other, name = sayingSen, "siz"
+	}
+	// The footer and the placeholder are not the writer's words.
+	if wrong := other.FindStringSubmatch(lower(rest)); wrong != nil {
+		add(false, "address", wrong[2], "Metin müşteriye “"+name+"” demeliydi, “"+wrong[2]+"” diyor; SMS ile e-posta aynı hitabı kullanır.", fmt.Sprintf("Address the customer as %q in every sentence; the text says %q.", name, wrong[2]))
+	}
+	return found
 }
 
 // mentionsDiscount says whether a text speaks of a discount: the word in
@@ -43,16 +301,61 @@ func mentionsDiscount(text string) bool {
 	return false
 }
 
-// withoutName takes a placeholder out of a subject, with the comma that led
-// to it, and writes the first letter large again.
-func withoutName(subject string) string {
-	subject = strings.TrimLeft(placeholder.ReplaceAllString(subject, ""), " ,")
-	first, size := utf8.DecodeRuneInString(subject)
-	if size == 0 {
-		return subject
+// judged is the findings of a stored text, each with whether the marketer
+// accepted it and whether it stops the approval.
+func judged(plan Plan, theirs, channel, subject, body string, edited bool, accepted []string) []Finding {
+	found := Check(plan, theirs, channel, subject, body)
+	for i, f := range found {
+		found[i].Accepted = !f.Hard && slices.Contains(accepted, f.key())
+		found[i].Stops = f.Hard || (!edited && !found[i].Accepted)
 	}
-	if first == 'i' {
-		return "İ" + subject[size:]
+	if found == nil {
+		found = []Finding{}
 	}
-	return string(unicode.ToUpper(first)) + subject[size:]
+	return found
+}
+
+// stops is the first finding that stands in the way; nil for none.
+func stops(found []Finding) *Finding {
+	for i, f := range found {
+		if f.Stops {
+			return &found[i]
+		}
+	}
+	return nil
+}
+
+// Refused says why a text the model wrote is sent back to it, in sentences
+// for the model; "" when it is not.
+func Refused(plan Plan, theirs, channel string, subject, body string) string {
+	var why []string
+	for _, f := range Check(plan, theirs, channel, subject, body) {
+		why = append(why, f.forModel)
+	}
+	return strings.Join(why, "\n")
+}
+
+// Theirs is everything the marketer wrote, as the checks read it.
+func Theirs(brief string, answers []Answer) string {
+	for _, answer := range answers {
+		brief += "\n" + answer.Answer
+	}
+	return brief
+}
+
+// Sendable is the message as a recipient gets it, or the reason it must not
+// be sent. It is asked for every message right before it goes out.
+func Sendable(plan Plan, theirs, channel, subject, body string, edited bool, accepted []string, firstName string) (string, string, error) {
+	if f := stops(judged(plan, theirs, channel, subject, body, edited, accepted)); f != nil {
+		return "", "", fmt.Errorf("the text did not pass the check (%s): %s", f.Code, f.Text)
+	}
+	subject, body = Render(subject, ""), Fit(channel, body, firstName)+Footer(channel)
+	limit := SMSLimit
+	if channel == db.Email {
+		limit = EmailLimit
+	}
+	if utf8.RuneCountInString(body) > limit || utf8.RuneCountInString(subject) > SubjectLimit || strings.Contains(subject+body, "{{") {
+		return "", "", fmt.Errorf("the final text is not fit to send: %d characters", utf8.RuneCountInString(body))
+	}
+	return subject, body, nil
 }

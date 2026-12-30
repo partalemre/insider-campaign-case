@@ -2,10 +2,12 @@ package campaign
 
 import (
 	"context"
+	"errors"
 	"log"
 	"maps"
 	"slices"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -66,6 +68,10 @@ func PrepareLoop(ctx context.Context, pool *pgxpool.Pool, writer Writer, now fun
 				asked.NoDiscount = asked.NoDiscount || r.Kind == KindNoOffer
 			}
 		}
+		// How the customer is addressed, and how long an SMS may be as the
+		// model writes it: the limit less the footer and the room for a name.
+		asked.Address = Address(Theirs(brief, answers))
+		asked.SMSRoom = SMSLimit - utf8.RuneCountInString(Footer(db.SMS)) - NameRoom + len("{{first_name}}")
 		go prepare(ctx, pool, writer, id, version, status, asked, answers, plan)
 	}
 }
@@ -121,6 +127,19 @@ func understand(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64
 	}
 	plan, err := Build(asked.Brief, raw, answers, cities)
 	if err != nil {
+		// A plan that does not fit the brief goes back to the model once,
+		// with the reason. The second answer is checked the same way.
+		asked.Feedback = err.Error()
+		if raw, model, err = writer.Plan(ctx, asked); err != nil {
+			return "İstek okunamadı: metni yazan modelden cevap alınamadı.", err
+		}
+		plan, err = Build(asked.Brief, raw, answers, cities)
+	}
+	var mismatch Mismatch
+	if errors.As(err, &mismatch) {
+		return "İstek okunamadı. " + mismatch.Why + " İsteği başka sözlerle yazmayı dene.", err
+	}
+	if err != nil {
 		return "İstek okunamadı: modelin cevabı istekle tutmuyor.", err
 	}
 	// With the audience known the campaign waits: the texts are written when
@@ -169,7 +188,11 @@ func write(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64, ask
 		// A text that breaks a rule goes back to the model once, with the
 		// reason. A name that is still in the subject then is taken out by
 		// code: the name stands only at the start of the message.
-		if why := Refused(plan, t.channel, final); why != "" {
+		theirs := asked.Brief
+		for _, answer := range asked.Answers {
+			theirs += "\n" + answer.Answer
+		}
+		if why := Refused(plan, theirs, t.channel, final.Subject, final.Body); why != "" {
 			again := asked
 			again.Feedback = why
 			if final, model, err = writer.Write(ctx, t.channel, again, show); err != nil {

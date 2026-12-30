@@ -29,6 +29,10 @@ type query struct {
 	// rule that ranks people; 0 when none does.
 	inner []condition
 	top   int
+	// The conditions as they are asked outside from, and the one channel
+	// the plan sends on; "" when it sends on both.
+	outer []condition
+	only  string
 }
 
 func (q *query) arg(value any) string {
@@ -44,7 +48,39 @@ func (q *query) arg(value any) string {
 // A rule that ranks people needs a second step: the rank is taken among the
 // customers who fit every other rule and have a score above 0, the highest
 // score first and, of two with the same score, the lower number first.
+//
+// The last step says whether the customer fits every rule (fits) and, for
+// each channel, why no message goes to them on it (why_sms, why_email; ""
+// when one does). This is the one place that decides who may be messaged,
+// whatever the plan says:
+//
+//   - "off": the plan sends on the other channel only;
+//   - "refused", "no_consent": they said no, or never said yes;
+//   - "no_address": no phone number, or no e-mail address;
+//   - "shared_refused": somebody else with the same number or address said
+//     no. Whoever answers that phone has refused, so nothing goes to it;
+//   - "shared": somebody else in this audience has the same number or
+//     address and gets the message. One address gets one message: it goes
+//     to the customer with the lower number.
 func (q *query) from(customers string) string {
+	source := q.narrowed(customers)
+	fits := matches(q.outer)
+	why := func(channel, address string) string {
+		off := "false"
+		if q.only != "" && q.only != channel {
+			off = "true"
+		}
+		open := fmt.Sprintf("c.consent_%[1]s = 'granted' AND c.%[2]s IS NOT NULL AND NOT c.shut_%[1]s", channel, address)
+		return fmt.Sprintf(`CASE WHEN %[3]s THEN 'off' WHEN c.consent_%[1]s = 'refused' THEN 'refused' WHEN c.consent_%[1]s IS NULL THEN 'no_consent'
+			WHEN c.%[2]s IS NULL THEN 'no_address' WHEN c.shut_%[1]s THEN 'shared_refused'
+			WHEN (%[4]s) AND row_number() OVER (PARTITION BY c.%[2]s, (%[4]s) AND %[5]s ORDER BY c.id) > 1 THEN 'shared'
+			ELSE '' END AS why_%[1]s`, channel, address, off, fits, open)
+	}
+	return fmt.Sprintf("(SELECT c.*, (%s) AS fits, %s, %s FROM %s) c", fits, why(db.SMS, "phone"), why(db.Email, "email"), source)
+}
+
+// narrowed is the first two steps of from.
+func (q *query) narrowed(customers string) string {
 	columns, pool := "", []string{"true"}
 	for _, c := range q.inner {
 		columns += fmt.Sprintf(", %s AS v%d, (%s) AS f%d", c.value, c.rule, c.sql, c.rule)
@@ -54,7 +90,17 @@ func (q *query) from(customers string) string {
 			pool = append(pool, c.value+" > 0")
 		}
 	}
-	source := fmt.Sprintf("(SELECT c.*%s, (%s) AS pool FROM %s %s) c", columns, strings.Join(pool, " AND "), customers, strings.Join(q.joins, " "))
+	// Their consents, and whether another holder of their number or address refused.
+	for _, channel := range [][2]string{{db.SMS, "phone"}, {db.Email, "email"}} {
+		columns += fmt.Sprintf(", k_%[1]s.status AS consent_%[1]s, (x_%[1]s.address IS NOT NULL AND k_%[1]s.status IS DISTINCT FROM 'refused') AS shut_%[1]s", channel[0])
+	}
+	consents := ""
+	for _, channel := range [][2]string{{db.SMS, "phone"}, {db.Email, "email"}} {
+		consents += fmt.Sprintf(` LEFT JOIN consents k_%[1]s ON k_%[1]s.customer_id = c.id AND k_%[1]s.channel = '%[1]s'
+			LEFT JOIN (SELECT o.%[2]s AS address FROM customers o JOIN consents k ON k.customer_id = o.id
+				WHERE k.channel = '%[1]s' AND k.status = 'refused' AND o.%[2]s IS NOT NULL GROUP BY o.%[2]s) x_%[1]s ON x_%[1]s.address = c.%[2]s`, channel[0], channel[1])
+	}
+	source := fmt.Sprintf("(SELECT c.*%s, (%s) AS pool FROM %s %s%s) c", columns, strings.Join(pool, " AND "), customers, strings.Join(q.joins, " "), consents)
 	if q.top == 0 {
 		return source
 	}
@@ -87,12 +133,16 @@ func (q *query) conditions(rules []Rule, now time.Time) []condition {
 	// once for all of them, and returns the customer's own number. Asked
 	// inside an expression for every customer, a lookup took 40 times longer.
 	events := func(n int, what, kind string, p *Period, more string) string {
-		when := ""
+		// Nothing dated after today counts, in any period: a record from the
+		// future (a clock that was wrong, an order entered ahead) is not
+		// something the customer has done.
+		until := 0
 		if p != nil && !p.AllTime {
-			when = " AND e.occurred_at >= " + q.arg(db.DayStart(now, p.FromDaysAgo))
-			if p.ToDaysAgo > 0 {
-				when += " AND e.occurred_at < " + q.arg(db.DayStart(now, p.ToDaysAgo-1))
-			}
+			until = p.ToDaysAgo
+		}
+		when := " AND e.occurred_at < " + q.arg(db.DayStart(now, until-1))
+		if p != nil && !p.AllTime {
+			when += " AND e.occurred_at >= " + q.arg(db.DayStart(now, p.FromDaysAgo))
 		}
 		q.joins = append(q.joins, fmt.Sprintf(`LEFT JOIN (SELECT e.customer_id, %s AS n FROM customer_events e
 			WHERE e.kind = %s%s%s GROUP BY e.customer_id) r%d ON r%d.customer_id = c.id`, what, q.arg(kind), when, more, n, n))
@@ -104,10 +154,13 @@ func (q *query) conditions(rules []Rule, now time.Time) []condition {
 		}
 		return fmt.Sprintf("%s >= %d", value, least)
 	}
-	q.inner, q.top = nil, 0
+	q.inner, q.top, q.only = nil, 0, ""
 	for i, r := range rules {
 		c := condition{rule: i + 1, value: "0"}
 		switch r.Kind {
+		case KindChannel:
+			q.only = r.Channel
+			continue
 		case KindEveryone:
 			c.sql = "true"
 		case KindEvent:
@@ -187,6 +240,7 @@ func (q *query) conditions(rules []Rule, now time.Time) []condition {
 			outer[n].sql = fmt.Sprintf("coalesce(c.place <= %s, false)", limit)
 		}
 	}
+	q.outer = outer
 	return outer
 }
 
@@ -212,10 +266,9 @@ func failed(conditions []condition) string {
 	return "CASE " + cases + "ELSE 0 END"
 }
 
-// reachable is the condition that a customer c may be sent a message on a
-// channel: they said yes to it and have an address for it. A refusal and a
-// missing consent record both fail it. This is added by code to every
-// channel, whatever the plan says.
+// reachable is the condition that a customer c has said yes to a channel and
+// has an address for it, whatever campaign: the people behind the dots are
+// listed with it. Who gets a message of a campaign is said by from.
 func reachable(channel string) string {
 	address := "c.phone"
 	if channel == db.Email {
@@ -232,31 +285,38 @@ func reachable(channel string) string {
 func Count(ctx context.Context, conn querier, rules []Rule, now time.Time) (Audience, error) {
 	var q query
 	conditions := q.conditions(rules, now)
-	rows, err := conn.Query(ctx, fmt.Sprintf(`SELECT failed, sms, email, count(*) FROM
-		(SELECT %s AS failed, %s AS sms, %s AS email FROM %s) v
-		GROUP BY failed, sms, email`, failed(conditions), reachable(db.SMS), reachable(db.Email), q.from("customers c")), q.args...)
+	rows, err := conn.Query(ctx, fmt.Sprintf(`SELECT failed, why_sms, why_email, count(*) FROM
+		(SELECT %s AS failed, c.why_sms, c.why_email FROM %s) v
+		GROUP BY failed, why_sms, why_email`, failed(conditions), q.from("customers c")), q.args...)
 	if err != nil {
 		return Audience{}, err
 	}
 	a := Audience{Steps: []Step{}}
 	out := map[int]int{} // by the rule that put them out
 	var failed, count int
-	var sms, email bool
-	_, err = pgx.ForEachRow(rows, []any{&failed, &sms, &email, &count}, func() error {
+	var whySMS, whyEmail string
+	_, err = pgx.ForEachRow(rows, []any{&failed, &whySMS, &whyEmail, &count}, func() error {
 		a.Total += count
 		if failed != 0 {
 			out[failed] += count
 			return nil
 		}
+		sms, email := whySMS == "", whyEmail == ""
+		if strings.HasPrefix(whySMS, "shared") {
+			a.Shared.SMS += count
+		}
+		if strings.HasPrefix(whyEmail, "shared") {
+			a.Shared.Email += count
+		}
 		switch {
 		case sms && email:
-			a.Groups.Both = count
+			a.Groups.Both += count
 		case sms:
-			a.Groups.SMSOnly = count
+			a.Groups.SMSOnly += count
 		case email:
-			a.Groups.EmailOnly = count
+			a.Groups.EmailOnly += count
 		default:
-			a.Groups.Neither = count
+			a.Groups.Neither += count
 		}
 		return nil
 	})
@@ -304,11 +364,11 @@ func ListPeople(ctx context.Context, conn querier, now time.Time, maxDots int) (
 			%s, count(e.id) FILTER (WHERE e.kind = '%s'), %s, %s, %s, to_char(c.birth_date, 'MM-DD'),
 			coalesce(sum(e.amount) FILTER (WHERE e.kind = 'purchase' AND e.occurred_at >= $2), 0),
 			coalesce($1::date - c.joined_on, -1)
-		FROM %s LEFT JOIN customer_events e ON e.customer_id = c.id
+		FROM %s LEFT JOIN customer_events e ON e.customer_id = c.id AND e.occurred_at < $3
 		WHERE %s
 		GROUP BY c.id, c.first_name, c.city, c.birth_date, c.gender, c.phone, c.email, c.joined_on ORDER BY c.id`,
 		since(db.CartAdd), db.Purchase, since(db.Purchase), reachable(db.SMS), reachable(db.Email), from, where),
-		db.DayStart(now, 0).Format(time.DateOnly), db.DayStart(now, 365))
+		db.DayStart(now, 0).Format(time.DateOnly), db.DayStart(now, 365), db.DayStart(now, -1))
 	if err != nil {
 		return People{}, err
 	}
@@ -361,13 +421,13 @@ func Verdicts(ctx context.Context, conn querier, campaignID int64, now time.Time
 			WHERE m.campaign_id = $1 AND m.customer_id = c.id AND m.channel = '%s'), '')`, channel)
 	}
 	unfit, values := fails(q.conditions(plan.Rules, now))
-	rows, err := conn.Query(ctx, fmt.Sprintf("SELECT c.id, %s, %s, %s, %s FROM %s WHERE %s ORDER BY c.id",
+	rows, err := conn.Query(ctx, fmt.Sprintf("SELECT c.id, %s, %s, %s, %s, c.why_sms, c.why_email FROM %s WHERE %s ORDER BY c.id",
 		unfit, values, state(db.SMS), state(db.Email), q.from(from), where), q.args...)
 	if err != nil {
 		return nil, err
 	}
 	verdicts, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (v Verdict, err error) {
-		err = row.Scan(&v.ID, &v.Failed, &v.Values, &v.SMS, &v.Email)
+		err = row.Scan(&v.ID, &v.Failed, &v.Values, &v.SMS, &v.Email, &v.WhySMS, &v.WhyEmail)
 		if v.Failed == nil {
 			v.Failed = []int{}
 		}
@@ -402,11 +462,11 @@ func Enqueue(ctx context.Context, tx pgx.Tx, campaignID int64, now time.Time) (s
 			address = "c.email"
 		}
 		q := query{args: []any{campaignID, version, channel}}
-		fits := matches(q.conditions(plan.Rules, now))
+		q.conditions(plan.Rules, now)
 		tag, err := tx.Exec(ctx, fmt.Sprintf(`INSERT INTO messages (campaign_id, campaign_version, customer_id, channel, text_id, first_name, address)
 			SELECT $1, $2, c.id, $3, t.id, c.first_name, %s
 			FROM %s CROSS JOIN texts t
-			WHERE t.campaign_id = $1 AND t.channel = $3 AND %s AND %s`, address, q.from("customers c"), reachable(channel), fits), q.args...)
+			WHERE t.campaign_id = $1 AND t.channel = $3 AND c.fits AND c.why_%s = ''`, address, q.from("customers c"), channel), q.args...)
 		if err != nil {
 			return 0, 0, err
 		}
@@ -416,36 +476,36 @@ func Enqueue(ctx context.Context, tx pgx.Tx, campaignID int64, now time.Time) (s
 }
 
 // TextsFor returns the texts of a campaign as one person would get them:
-// their name put in by Render, as the worker does it, and for each channel
-// why no message can go to them, if none can. A channel is open exactly when
-// reachable says so: a consent that was given, and an address.
-func TextsFor(ctx context.Context, conn querier, campaignID, personID int64) (PersonTexts, error) {
+// their name put in by Fit, as the worker does it, and for each channel why
+// no message goes to them on it, if none does. The reason is the one from
+// decides: it is asked with the plan of the campaign, so a shared number, a
+// refusal of somebody else at the same address and a channel the campaign
+// does not use are said here too.
+func TextsFor(ctx context.Context, conn querier, campaignID, personID int64, now time.Time) (PersonTexts, error) {
 	texts := PersonTexts{ID: personID}
-	var name *string
-	var phone, email bool
-	var consent [2]string
-	err := conn.QueryRow(ctx, `SELECT c.first_name, c.phone IS NOT NULL, c.email IS NOT NULL,
-			coalesce((SELECT k.status FROM consents k WHERE k.customer_id = c.id AND k.channel = 'sms'), ''),
-			coalesce((SELECT k.status FROM consents k WHERE k.customer_id = c.id AND k.channel = 'email'), '')
-		FROM customers c WHERE c.id = $2 AND EXISTS (SELECT 1 FROM campaigns WHERE id = $1)`, campaignID, personID).
-		Scan(&name, &phone, &email, &consent[0], &consent[1])
+	var plan *Plan
+	err := conn.QueryRow(ctx, "SELECT plan FROM campaigns WHERE id = $1", campaignID).Scan(&plan)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return PersonTexts{}, ErrNotFound
 	} else if err != nil {
 		return PersonTexts{}, err
 	}
-	blocked := func(consent string, address bool) string {
-		switch {
-		case consent == "refused":
-			return "refused"
-		case consent != "granted":
-			return "no_consent"
-		case !address:
-			return "no_address"
-		}
-		return ""
+	// Without a plan, or while who is still asked, only the person's own
+	// consent and address can be said.
+	var rules []Rule
+	if plan != nil && !plan.Open() {
+		rules = plan.Rules
 	}
-	texts.SMS.Blocked, texts.Email.Blocked = blocked(consent[0], phone), blocked(consent[1], email)
+	q := query{args: []any{personID}}
+	q.conditions(rules, now)
+	var name *string
+	err = conn.QueryRow(ctx, fmt.Sprintf("SELECT c.first_name, c.why_sms, c.why_email FROM %s WHERE c.id = $1", q.from("customers c")), q.args...).
+		Scan(&name, &texts.SMS.Blocked, &texts.Email.Blocked)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return PersonTexts{}, ErrNotFound
+	} else if err != nil {
+		return PersonTexts{}, err
+	}
 
 	firstName := ""
 	if name != nil {
@@ -461,7 +521,9 @@ func TextsFor(ctx context.Context, conn querier, campaignID, personID int64) (Pe
 		if channel == db.Email {
 			into = &texts.Email
 		}
-		into.Subject, into.Body = Render(subject, firstName), Render(body, firstName)
+		// Half a placeholder of a text that is still arriving is not shown.
+		subject, body = halfPlaceholder.ReplaceAllString(subject, ""), halfPlaceholder.ReplaceAllString(body, "")
+		into.Subject, into.Body = Render(subject, firstName), Fit(channel, body, firstName)
 		return nil
 	})
 	return texts, err

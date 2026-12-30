@@ -104,6 +104,17 @@ type Audience struct {
 	// they have consented to it and have an address for it.
 	SMS   int `json:"sms"`
 	Email int `json:"email"`
+	// Of the matching people who said yes to a channel, those who get no
+	// message of their own on it because they share the number or the
+	// address: somebody else there said no, or somebody else in the
+	// audience gets the one message that goes to it.
+	Shared Channels `json:"shared"`
+}
+
+// Channels is a number for each channel.
+type Channels struct {
+	SMS   int `json:"sms"`
+	Email int `json:"email"`
 }
 
 // Step is how many people are left after one rule and the rules before it.
@@ -168,6 +179,11 @@ type Verdict struct {
 	// The state of their message on each channel; "" when they have none.
 	SMS   string `json:"sms"`
 	Email string `json:"email"`
+	// Why no message of this campaign goes to them on each channel, were
+	// they to fit its rules; "" when one does. The reasons are those of
+	// ChannelText.Blocked.
+	WhySMS   string `json:"why_sms"`
+	WhyEmail string `json:"why_email"`
 }
 
 type TextView struct {
@@ -189,6 +205,13 @@ type TextView struct {
 	// in here as the worker fills it in, never shown as a placeholder.
 	SubjectNamed    string `json:"subject_named"`
 	SubjectNameless string `json:"subject_nameless"`
+	// The way out that code adds to the end of every message of this
+	// channel. The model does not write it, and it is not in Body.
+	Footer string `json:"footer"`
+	// The marketer wrote this text, or changed it.
+	Edited bool `json:"edited"`
+	// What the check found in the text; empty while it is being written.
+	Findings []Finding `json:"findings"`
 }
 
 // PersonTexts is the texts of a campaign as one person would get them.
@@ -200,8 +223,12 @@ type PersonTexts struct {
 
 // ChannelText is one text with the person's name in it, put there by Render.
 type ChannelText struct {
-	// Why no message can go to them on this channel: "refused", "no_consent"
-	// (no record at all) or "no_address"; "" when one can.
+	// Why no message goes to them on this channel; "" when one does:
+	// "refused", "no_consent" (no record at all), "no_address",
+	// "shared_refused" (somebody else with the same number or address said
+	// no), "shared" (somebody else in the audience has the same number or
+	// address and gets the one message that goes to it) or "off" (the
+	// campaign does not send on this channel).
 	Blocked string `json:"blocked"`
 	Subject string `json:"subject"`
 	Body    string `json:"body"`

@@ -242,17 +242,17 @@ func TestApprovingThroughTheAPI(t *testing.T) {
 		(1, 'sms', '', 'Merhaba {{first_name}},', 'ready'), (1, 'email', 'Konu', 'Merhaba {{first_name}},', 'ready')`); err != nil {
 		t.Fatal(err)
 	}
-	// Nine witnesses live in İstanbul: 7 may get the SMS, 8 the e-mail.
-	if got := post(handler, "/api/campaigns/1/approve", `{"version":1,"sms":7,"email":9}`, nil); got.Code != http.StatusConflict {
+	// Nine witnesses live in İstanbul: 6 get the SMS, 8 the e-mail.
+	if got := post(handler, "/api/campaigns/1/approve", `{"version":1,"sms":6,"email":9}`, nil); got.Code != http.StatusConflict {
 		t.Fatalf("numbers that are not true: %d %s, want 409", got.Code, got.Body)
 	}
-	approved := post(handler, "/api/campaigns/1/approve", `{"version":1,"sms":7,"email":8}`, nil)
+	approved := post(handler, "/api/campaigns/1/approve", `{"version":1,"sms":6,"email":8}`, nil)
 	var view campaign.View
 	json.Unmarshal(approved.Body.Bytes(), &view)
-	if approved.Code != http.StatusOK || view.Status != campaign.Sending || view.Sending.SMS.Total != 7 || view.Sending.Email.Queued != 8 {
+	if approved.Code != http.StatusOK || view.Status != campaign.Sending || view.Sending.SMS.Total != 6 || view.Sending.Email.Queued != 8 {
 		t.Fatalf("approval: %d %s", approved.Code, approved.Body)
 	}
-	if again := post(handler, "/api/campaigns/1/approve", `{"version":1,"sms":7,"email":8}`, nil); again.Code != http.StatusOK {
+	if again := post(handler, "/api/campaigns/1/approve", `{"version":1,"sms":6,"email":8}`, nil); again.Code != http.StatusOK {
 		t.Errorf("the same approval again: %d %s, want 200", again.Code, again.Body)
 	}
 
@@ -273,6 +273,44 @@ func TestApprovingThroughTheAPI(t *testing.T) {
 // What the model proposed by itself is stopped by the server, not by the
 // screen: the texts are refused until the marketer accepts it, and an
 // acceptance is taken only for the version of the campaign they saw.
+// A text is changed and a finding accepted through the API: a text that
+// must not go out is answered with 422 and the reason, and is not stored.
+func TestATextIsChangedThroughTheAPI(t *testing.T) {
+	handler, pool := api(t, true)
+	ctx := context.Background()
+	for _, statement := range []string{
+		`INSERT INTO campaigns (brief, status, plan) VALUES ('İstanbul', 'ready', '{"parts":[],"questions":[],"rules":[{"kind":"city","cities":["İstanbul"]}]}')`,
+		`INSERT INTO texts (campaign_id, channel, subject, body, status) VALUES
+			(1, 'sms', '', 'Merhaba {{first_name}}, son gün! Mağazamıza bekleriz.', 'ready'), (1, 'email', 'Konu', 'Merhaba {{first_name}},', 'ready')`,
+	} {
+		if _, err := pool.Exec(ctx, statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := post(handler, "/api/campaigns/1/approve", `{"version":1,"sms":6,"email":8}`, nil); got.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("an approval over an open finding: %d %s, want 422", got.Code, got.Body)
+	}
+	refused := post(handler, "/api/campaigns/1/texts/sms", `{"version":1,"subject":"","body":"Merhaba {{first_name}}, 24.co/k adresine bekleriz.","accept":null}`, nil)
+	if refused.Code != http.StatusUnprocessableEntity || !strings.Contains(refused.Body.String(), "bağlantı") {
+		t.Errorf("a text with a link: %d %s", refused.Code, refused.Body)
+	}
+	if got := post(handler, "/api/campaigns/1/texts/sms", `{"version":7,"subject":"","body":"Merhaba","accept":null}`, nil); got.Code != http.StatusConflict {
+		t.Errorf("another version: %d %s, want 409", got.Code, got.Body)
+	}
+	accepted := post(handler, "/api/campaigns/1/texts/sms", `{"version":1,"subject":"","body":"","accept":{"code":"time","phrase":"son gün"}}`, nil)
+	var view campaign.View
+	json.Unmarshal(accepted.Body.Bytes(), &view)
+	if accepted.Code != http.StatusOK || view.Version != 2 || len(view.Texts[0].Findings) != 1 || view.Texts[0].Findings[0].Stops {
+		t.Fatalf("the acceptance: %d %s", accepted.Code, accepted.Body)
+	}
+	if got := post(handler, "/api/campaigns/1/approve", `{"version":2,"sms":6,"email":8}`, nil); got.Code != http.StatusOK {
+		t.Errorf("the approval after it: %d %s", got.Code, got.Body)
+	}
+	if got := post(handler, "/api/campaigns/1/texts/sms", `{"version":2,"subject":"","body":"Merhaba","accept":null}`, nil); got.Code != http.StatusConflict {
+		t.Errorf("a change after the approval: %d %s, want 409", got.Code, got.Body)
+	}
+}
+
 func TestAProposalIsAcceptedThroughTheAPIBeforeTheTextsAreWritten(t *testing.T) {
 	handler, pool := api(t, true)
 	ctx := context.Background()

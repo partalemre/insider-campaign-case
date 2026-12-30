@@ -166,6 +166,47 @@ func TestPhrasesThatShareWordsAreBothPlaced(t *testing.T) {
 }
 
 // witnessed is a database with only the ten hand-written people.
+// reachedPlainly says, by a plain look at the people, why each of them gets
+// no message of a campaign on a channel ("" when they get one): the rule
+// that from asks in SQL, written a second time without it. fits is who the
+// rules match; only is the one channel of the campaign, "" for both.
+func reachedPlainly(people []db.Person, fits map[int64]bool, only string) map[string]map[int64]string {
+	why := map[string]map[int64]string{db.SMS: {}, db.Email: {}}
+	for _, channel := range []string{db.SMS, db.Email} {
+		address := func(p db.Person) string {
+			if channel == db.SMS {
+				return p.Phone
+			}
+			return p.Email
+		}
+		refused, taken := map[string]int64{}, map[string]bool{}
+		for _, p := range people {
+			if p.Consents[channel] == "refused" && address(p) != "" {
+				refused[address(p)] = p.ID
+			}
+		}
+		for _, p := range people { // in the order of their numbers
+			switch at := address(p); {
+			case only != "" && only != channel:
+				why[channel][p.ID] = "off"
+			case p.Consents[channel] == "refused":
+				why[channel][p.ID] = "refused"
+			case p.Consents[channel] != "granted":
+				why[channel][p.ID] = "no_consent"
+			case at == "":
+				why[channel][p.ID] = "no_address"
+			case refused[at] != 0:
+				why[channel][p.ID] = "shared_refused"
+			case fits[p.ID] && taken[at]:
+				why[channel][p.ID] = "shared"
+			case fits[p.ID]:
+				taken[at] = true
+			}
+		}
+	}
+	return why
+}
+
 func witnessed(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	pool := dbtest.New(t)
@@ -187,7 +228,9 @@ func audienceRules(t *testing.T) []campaign.Rule {
 // witnessAudience is what the sample brief gives over the ten witnesses.
 var witnessAudience = campaign.Audience{
 	Total: 10, Steps: []campaign.Step{{Rule: 1, Left: 9}, {Rule: 2, Left: 8}, {Rule: 3, Left: 7}},
-	Matching: 7, Groups: campaign.Groups{Both: 5, EmailOnly: 1, Neither: 1}, SMS: 5, Email: 6,
+	// One of the seven shares a phone with a witness who refused the SMS:
+	// nothing goes to that number.
+	Matching: 7, Groups: campaign.Groups{Both: 4, EmailOnly: 2, Neither: 1}, SMS: 4, Email: 6, Shared: campaign.Channels{SMS: 1},
 }
 
 func TestWhoTheSampleBriefReaches(t *testing.T) {
@@ -222,6 +265,16 @@ func TestTheQueryAgreesWithAPlainCountOverTheWholeSeed(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := campaign.Audience{Steps: []campaign.Step{{Rule: 1}, {Rule: 2}, {Rule: 3}}}
+	fits := map[int64]bool{}
+	for _, p := range db.People() {
+		cart, bought := false, false
+		for _, e := range p.Events {
+			cart = cart || (e.Kind == db.CartAdd && e.DaysAgo <= 30)
+			bought = bought || (e.Kind == db.Purchase && e.DaysAgo <= 30)
+		}
+		fits[p.ID] = cart && !bought && p.City == "İstanbul"
+	}
+	reached := reachedPlainly(db.People(), fits, "")
 	for _, p := range db.People() {
 		cart, bought := false, false
 		for _, e := range p.Events {
@@ -239,8 +292,13 @@ func TestTheQueryAgreesWithAPlainCountOverTheWholeSeed(t *testing.T) {
 			continue
 		}
 		want.Matching++
-		sms := p.Phone != "" && p.Consents[db.SMS] == "granted"
-		email := p.Email != "" && p.Consents[db.Email] == "granted"
+		sms, email := reached[db.SMS][p.ID] == "", reached[db.Email][p.ID] == ""
+		if strings.HasPrefix(reached[db.SMS][p.ID], "shared") {
+			want.Shared.SMS++
+		}
+		if strings.HasPrefix(reached[db.Email][p.ID], "shared") {
+			want.Shared.Email++
+		}
 		switch {
 		case sms && email:
 			want.Groups.Both++
@@ -332,12 +390,20 @@ func TestThePeopleBehindTheDotsAddUpToTheNumbers(t *testing.T) {
 			continue
 		}
 		got.Matching++
+		// What the campaign sends them is said beside the person, with the reason.
+		sms, email := v.WhySMS == "", v.WhyEmail == ""
+		if strings.HasPrefix(v.WhySMS, "shared") {
+			got.Shared.SMS++
+		}
+		if strings.HasPrefix(v.WhyEmail, "shared") {
+			got.Shared.Email++
+		}
 		switch {
-		case p.SMS && p.Email:
+		case sms && email:
 			got.Groups.Both++
-		case p.SMS:
+		case sms:
 			got.Groups.SMSOnly++
-		case p.Email:
+		case email:
 			got.Groups.EmailOnly++
 		default:
 			got.Groups.Neither++
@@ -356,12 +422,27 @@ func TestThePeopleBehindTheDotsAddUpToTheNumbers(t *testing.T) {
 	pool.Exec(ctx, "UPDATE messages SET status = 'sent' WHERE campaign_id = $1 AND customer_id = 1 AND channel = 'sms'", id)
 	verdicts, _ = campaign.Verdicts(ctx, pool, id, noon, campaign.MaxDots)
 	queued := map[string]int{}
+	// Beside every person stands why no message goes to them, and it is
+	// what a plain look at the seed says; a message was queued for exactly
+	// those with no reason.
+	fits := map[int64]bool{}
 	for _, v := range verdicts {
-		for channel, state := range map[string]string{db.SMS: v.SMS, db.Email: v.Email} {
-			if state != "" {
+		fits[v.ID] = len(v.Failed) == 0
+	}
+	plainly := reachedPlainly(db.People(), fits, "")
+	for i, v := range verdicts {
+		if v.WhySMS != plainly[db.SMS][v.ID] || v.WhyEmail != plainly[db.Email][v.ID] {
+			t.Fatalf("person %d: no message because %q and %q, a plain look says %q and %q", v.ID, v.WhySMS, v.WhyEmail, plainly[db.SMS][v.ID], plainly[db.Email][v.ID])
+		}
+		for channel, state := range map[string][2]string{db.SMS: {v.SMS, v.WhySMS}, db.Email: {v.Email, v.WhyEmail}} {
+			if state[0] != "" {
 				queued[channel]++
 			}
+			if (state[0] != "") != (fits[v.ID] && state[1] == "") {
+				t.Fatalf("person %d, %s: a message %q, and the reason for none is %q", v.ID, channel, state[0], state[1])
+			}
 		}
+		verdicts[i].WhySMS, verdicts[i].WhyEmail = "", ""
 	}
 	// Witness 1 got the SMS, 2 refused SMS, 3 has no consent record, 8 is not in the audience.
 	// Person 11 has a cart but bought since, and lives in Ankara: two rules.
@@ -669,15 +750,15 @@ func TestTheTextsOfOnePerson(t *testing.T) {
 		// No name on record.
 		4: {ID: 4, SMS: campaign.ChannelText{Body: nameless}, Email: campaign.ChannelText{Subject: "Sepetin seni bekliyor", Body: nameless}},
 	} {
-		if got, err := campaign.TextsFor(ctx, pool, id, person); err != nil || got != want {
+		if got, err := campaign.TextsFor(ctx, pool, id, person, noon); err != nil || got != want {
 			t.Errorf("person %d: %+v (%v), want %+v", person, got, err, want)
 		}
 	}
 	// No consent record at all, and a consent without an address.
-	if got, _ := campaign.TextsFor(ctx, pool, id, 3); got.SMS.Blocked != "no_consent" || got.Email.Blocked != "no_consent" {
+	if got, _ := campaign.TextsFor(ctx, pool, id, 3, noon); got.SMS.Blocked != "no_consent" || got.Email.Blocked != "no_consent" {
 		t.Errorf("no consent record: %+v", got)
 	}
-	if got, _ := campaign.TextsFor(ctx, pool, id, 5); got.SMS.Blocked != "no_address" || got.Email.Blocked != "" {
+	if got, _ := campaign.TextsFor(ctx, pool, id, 5, noon); got.SMS.Blocked != "no_address" || got.Email.Blocked != "" {
 		t.Errorf("a consent without a phone: %+v", got)
 	}
 
@@ -688,7 +769,7 @@ func TestTheTextsOfOnePerson(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, p := range people.People {
-		got, err := campaign.TextsFor(ctx, pool, id, p.ID)
+		got, err := campaign.TextsFor(ctx, pool, id, p.ID, noon)
 		sent, _ := json.Marshal(got)
 		if err != nil || (got.SMS.Blocked == "") != p.SMS || (got.Email.Blocked == "") != p.Email {
 			t.Errorf("person %d: %+v (%v), but the dots say SMS %v, e-mail %v", p.ID, got, err, p.SMS, p.Email)
@@ -698,7 +779,7 @@ func TestTheTextsOfOnePerson(t *testing.T) {
 		}
 	}
 	for name, ids := range map[string][2]int64{"no such person": {id, 999}, "no such campaign": {999, 1}} {
-		if _, err := campaign.TextsFor(ctx, pool, ids[0], ids[1]); !errors.Is(err, campaign.ErrNotFound) {
+		if _, err := campaign.TextsFor(ctx, pool, ids[0], ids[1], noon); !errors.Is(err, campaign.ErrNotFound) {
 			t.Errorf("%s: err %v, want ErrNotFound", name, err)
 		}
 	}
@@ -791,7 +872,7 @@ func messages(t *testing.T, pool *pgxpool.Pool, where string) (count int) {
 	return count
 }
 
-var seen = campaign.Approval{Version: 1, SMS: 5, Email: 6}
+var seen = campaign.Approval{Version: 1, SMS: 4, Email: 6}
 
 func TestApprovingWritesOneMessageForEveryoneWhoMayGetOne(t *testing.T) {
 	ctx := context.Background()
@@ -801,7 +882,7 @@ func TestApprovingWritesOneMessageForEveryoneWhoMayGetOne(t *testing.T) {
 	}
 	view, _ := campaign.Load(ctx, pool, id, noon)
 	if view.Status != campaign.Sending || view.Sending == nil ||
-		view.Sending.SMS != (campaign.Counts{Queued: 5, Total: 5}) || view.Sending.Email != (campaign.Counts{Queued: 6, Total: 6}) {
+		view.Sending.SMS != (campaign.Counts{Queued: 4, Total: 4}) || view.Sending.Email != (campaign.Counts{Queued: 6, Total: 6}) {
 		t.Fatalf("status %q, sending %+v", view.Status, view.Sending)
 	}
 	// Nobody without a granted consent on that channel got a message.
@@ -825,9 +906,9 @@ func TestApprovingWritesOneMessageForEveryoneWhoMayGetOne(t *testing.T) {
 func TestApprovingWritesNothingWhenWhatWasSeenIsNoLongerTrue(t *testing.T) {
 	ctx := context.Background()
 	for name, stale := range map[string]campaign.Approval{
-		"another version":      {Version: 2, SMS: 5, Email: 6},
-		"another SMS count":    {Version: 1, SMS: 4, Email: 6},
-		"another e-mail count": {Version: 1, SMS: 5, Email: 7},
+		"another version":      {Version: 2, SMS: 4, Email: 6},
+		"another SMS count":    {Version: 1, SMS: 5, Email: 6},
+		"another e-mail count": {Version: 1, SMS: 4, Email: 7},
 	} {
 		pool, id := ready(t)
 		if err := campaign.Approve(ctx, pool, id, stale, noon); !errors.Is(err, campaign.ErrChanged) {
@@ -891,8 +972,8 @@ func TestTheSameApprovalManyTimesWritesTheMessagesOnce(t *testing.T) {
 			t.Errorf("an approval failed: %v", err)
 		}
 	}
-	if n := messages(t, pool, "true"); n != 11 {
-		t.Errorf("%d messages after 20 approvals at once, want 11", n)
+	if n := messages(t, pool, "true"); n != 10 {
+		t.Errorf("%d messages after 20 approvals at once, want 10", n)
 	}
 	// The database itself refuses a second message to the same person.
 	_, err := pool.Exec(ctx, `INSERT INTO messages (campaign_id, campaign_version, customer_id, channel, text_id, address)

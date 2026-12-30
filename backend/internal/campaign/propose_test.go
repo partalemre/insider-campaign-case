@@ -235,8 +235,12 @@ func TestTheOwnersBriefsEndInAProposalOrOneRoundOfReadyAnswers(t *testing.T) {
 	mock := httptest.NewServer(mockllm.Handler{})
 	defer mock.Close()
 	writer := llm.New(mock.URL, "no-key", "mock-llm")
-	pool := witnessed(t)
+	// The whole seed, so that every brief has somebody to write to.
+	pool := dbtest.New(t)
 	ctx := context.Background()
+	if err := db.Seed(ctx, pool, noon); err != nil {
+		t.Fatal(err)
+	}
 	proposed, asked := 0, 0
 	for _, brief := range briefs {
 		var id int64
@@ -277,6 +281,30 @@ func TestTheOwnersBriefsEndInAProposalOrOneRoundOfReadyAnswers(t *testing.T) {
 		}
 		if view.Status != campaign.Chosen || len(view.Questions) != 0 || who == 0 || view.Audience == nil {
 			t.Errorf("%q ends as %q (%s) with the questions %+v and %d rules about who; want a proposal with no question", brief, view.Status, view.Error, view.Questions, who)
+			continue
+		}
+		// And its texts are not held up for nothing: what the mock writes
+		// for a brief that is right passes every rule of the check.
+		for n := 0; n < len(view.Rules); n++ {
+			if view.Rules[n].Unconfirmed {
+				if err := campaign.Say(ctx, pool, id, campaign.Said{Version: view.Version, Rule: n + 1}); err != nil {
+					t.Fatalf("%q: %v", brief, err)
+				}
+				view = prepared(t, pool, writer, id)
+			}
+		}
+		if err := campaign.StartWriting(ctx, pool, id, noon); err != nil {
+			t.Errorf("%q: the texts cannot be asked for: %v", brief, err)
+			continue
+		}
+		view = prepared(t, pool, writer, id)
+		for _, text := range view.Texts {
+			if view.Status != campaign.Ready || len(text.Findings) != 0 {
+				t.Errorf("%q, %s: status %q, %q is held up by %+v", brief, text.Channel, view.Status, text.Body, text.Findings)
+			}
+		}
+		if err := campaign.Approve(ctx, pool, id, campaign.Approval{Version: view.Version, SMS: view.Audience.SMS, Email: view.Audience.Email}, noon); err != nil {
+			t.Errorf("%q: the approval: %v", brief, err)
 		}
 	}
 	t.Logf("of the %d briefs %d were a proposal at once and %d after one round of ready answers", len(briefs), proposed, asked)

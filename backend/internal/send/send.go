@@ -47,6 +47,13 @@ func New(pool *pgxpool.Pool, provider string) *Worker {
 type message struct {
 	id, channel, address, firstName, subject, body string
 	campaign                                       int64
+	// What the check needs: the campaign's brief, answers and plan, and
+	// what the marketer did to the text.
+	brief    string
+	answers  []campaign.Answer
+	plan     campaign.Plan
+	edited   bool
+	accepted []string
 }
 
 // Run works until ctx ends.
@@ -82,17 +89,19 @@ func (w *Worker) Once(ctx context.Context) (int, error) {
 	}
 
 	rows, err := w.DB.Query(ctx, `UPDATE messages m SET locked_by = $1::uuid, locked_until = now() + $2::interval
-		FROM texts t
-		WHERE t.id = m.text_id AND m.id IN (SELECT id FROM messages
+		FROM texts t, campaigns c
+		WHERE t.id = m.text_id AND c.id = m.campaign_id AND m.id IN (SELECT id FROM messages
 			WHERE status = 'queued' AND locked_until IS NULL
 			ORDER BY created_at, id LIMIT $3 FOR UPDATE SKIP LOCKED)
-		RETURNING m.id::text, m.campaign_id, m.channel, m.address, coalesce(m.first_name, ''), t.subject, t.body`,
+		RETURNING m.id::text, m.campaign_id, m.channel, m.address, coalesce(m.first_name, ''), t.subject, t.body,
+			c.brief, c.answers, c.plan, t.edited, t.accepted`,
 		w.name, w.Hold, w.Batch)
 	if err != nil {
 		return 0, err
 	}
 	batch, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (m message, err error) {
-		return m, row.Scan(&m.id, &m.campaign, &m.channel, &m.address, &m.firstName, &m.subject, &m.body)
+		return m, row.Scan(&m.id, &m.campaign, &m.channel, &m.address, &m.firstName, &m.subject, &m.body,
+			&m.brief, &m.answers, &m.plan, &m.edited, &m.accepted)
 	})
 	if err != nil {
 		return 0, err
@@ -138,8 +147,15 @@ func (w *Worker) Once(ctx context.Context) (int, error) {
 //   - no answer arrived (a timeout, a dropped connection): unknown, because
 //     the provider may have accepted it all the same
 func (w *Worker) deliver(ctx context.Context, client *http.Client, m message) (status, problem string) {
+	// The same check as at the approval, right before the message goes out,
+	// on the text and on what this recipient would get. A message that does
+	// not pass is not handed to the provider.
+	subject, text, err := campaign.Sendable(m.plan, campaign.Theirs(m.brief, m.answers), m.channel, m.subject, m.body, m.edited, m.accepted, m.firstName)
+	if err != nil {
+		return "failed", err.Error()
+	}
 	body, _ := json.Marshal(map[string]string{
-		"channel": m.channel, "to": m.address, "subject": campaign.Render(m.subject, m.firstName), "body": campaign.Render(m.body, m.firstName),
+		"channel": m.channel, "to": m.address, "subject": subject, "body": text,
 		"tag": fmt.Sprint(m.campaign),
 	})
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, w.Provider+"/messages", bytes.NewReader(body))

@@ -31,7 +31,7 @@ export interface Part {
 // "audience" decides who gets the message, "offer" is what the message
 // promises, "message" shapes the text.
 export interface Rule {
-  scope: 'audience' | 'offer' | 'message'
+  scope: 'audience' | 'offer' | 'channel' | 'message'
   reading: string
   // What the rule looks at in a customer's record; "" for a rule that
   // shapes the text.
@@ -100,6 +100,9 @@ export interface Audience {
   // Of the matching people, those who will get a message on each channel.
   sms: number
   email: number
+  // Of the matching people who said yes to a channel, those who get no
+  // message of their own on it because they share the number or address.
+  shared: { sms: number; email: number }
 }
 
 // How many people are left after one rule and the rules before it. `rule` is
@@ -160,12 +163,23 @@ export interface Verdict {
   values: number[]
   sms: MessageState
   email: MessageState
+  // Why no message of this campaign goes to them on each channel, were they
+  // to fit its rules; "" when one does.
+  why_sms: Blocked
+  why_email: Blocked
 }
+
+// Why no message goes to a person on a channel, as the server says it:
+// their own refusal, no consent record, no address, somebody else with the
+// same number or address who refused, somebody else in the audience who
+// gets the one message that goes to it, or a campaign that does not send on
+// this channel.
+export type Blocked = '' | 'refused' | 'no_consent' | 'no_address' | 'shared_refused' | 'shared' | 'off'
 
 // One text as one person would get it, with their name put in by the server.
 // `blocked` says why no message can go to them on the channel; "" when one can.
 export interface ChannelText {
-  blocked: '' | 'refused' | 'no_consent' | 'no_address'
+  blocked: Blocked
   subject: string
   body: string
 }
@@ -192,6 +206,35 @@ export interface MessageText {
   // The subject the same way; a name in it is filled in by the server too.
   subject_named: string
   subject_nameless: string
+  // The way out that the server adds to the end of every message of this
+  // channel. It is not in the body, and nobody writes it.
+  footer: string
+  // The marketer wrote this text, or changed it.
+  edited: boolean
+  // What the server's check found in the text.
+  findings: Finding[]
+}
+
+// One thing the check found in a text. A hard one never passes; another one
+// stops the approval of a text the model wrote until it is accepted, and is
+// only shown under a text the marketer wrote. Whether it stops is said by
+// the server.
+export interface Finding {
+  code: string
+  // The words of the text it is about; "" for the whole text.
+  phrase: string
+  text: string // in Turkish, for the marketer
+  hard: boolean
+  accepted: boolean
+  stops: boolean
+}
+
+// What the marketer does to a text: write it anew, or accept a finding.
+export interface Edit {
+  version: number
+  subject: string
+  body: string
+  accept: { code: string; phrase: string } | null
 }
 
 // One number for each state a message can be in. `total` is their sum.
@@ -284,6 +327,8 @@ export const createCampaign = (campaign: NewCampaign) => ask<Created>('/api/camp
 export const approveCampaign = (id: number, approval: Approval) =>
   ask<Campaign>(`/api/campaigns/${id}/approve`, approval)
 export const say = (id: number, said: Said) => ask<Campaign>(`/api/campaigns/${id}/say`, said)
+// Stores a text the marketer wrote, or their acceptance of a finding.
+export const changeText = (id: number, channel: Channel, edit: Edit) => ask<Campaign>(`/api/campaigns/${id}/texts/${channel}`, edit)
 export const getPeople = () => ask<People>('/api/people')
 export const getPersonTexts = (id: number, person: number) => ask<PersonTexts>(`/api/campaigns/${id}/people/${person}`)
 // Asks for the texts of a campaign whose audience is known. Asking again changes nothing.

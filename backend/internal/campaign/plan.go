@@ -113,6 +113,8 @@ type Rule struct {
 	// An offer: what is promised, in the model's words, and its discount.
 	Text    string `json:"text,omitempty"`
 	Percent int    `json:"percent,omitempty"`
+	// The one channel the message goes on: "sms" or "email".
+	Channel string `json:"channel,omitempty"`
 
 	// What the model chose because the brief did not say, and what may be
 	// chosen instead.
@@ -163,6 +165,8 @@ const (
 	KindOffer    = "offer"  // what the message promises
 	// The brief forbids a discount in the message. It is not a promise.
 	KindNoOffer = "no_offer"
+	// The message goes on one channel only ("sadece SMS").
+	KindChannel = "channel"
 	KindTopic   = "topic" // what the message is about
 	KindTone    = "tone"  // how it should sound
 )
@@ -329,6 +333,11 @@ func (r Rule) Reading() string {
 		return "Mesajda verilecek söz: " + r.Text
 	case KindNoOffer:
 		return "Mesajda indirim geçmeyecek"
+	case KindChannel:
+		if r.Channel == db.SMS {
+			return "Yalnız SMS gönderilecek, e-posta hazırlanmayacak"
+		}
+		return "Yalnız e-posta gönderilecek, SMS hazırlanmayacak"
 	case KindTopic:
 		return "Mesajın konusu. Başka indirim, süre ya da söz eklenmez."
 	default:
@@ -418,6 +427,7 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 
 	var top *Rule
 	var topSpans []*span
+	oneChannel := ""
 	for _, r := range raw.Rules {
 		rule := Rule{Kind: r.Kind}
 		switch r.Kind {
@@ -523,9 +533,21 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 					rule.Text = fmt.Sprintf("%%%d indirim", rule.Percent)
 				}
 			}
+		case KindChannel:
+			// One channel, and only when the marketer's own words chose it.
+			if r.Channel != db.SMS && r.Channel != db.Email {
+				return Plan{}, fmt.Errorf("unknown channel %q", r.Channel)
+			}
+			if len(r.Phrases) == 0 || oneChannel != "" {
+				continue
+			}
+			rule.Channel, oneChannel = r.Channel, r.Channel
 		case KindTopic, KindTone:
 		default:
 			return Plan{}, fmt.Errorf("unknown rule kind %q", r.Kind)
+		}
+		if err := saysTheOpposite(rule, r.Phrases); err != nil {
+			return Plan{}, err
 		}
 
 		var placed []*span
@@ -663,6 +685,78 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 		}
 	}
 
+	// What a wrong answer could leave out without anyone noticing: a city of
+	// the brief, or one of two conditions. A plan that claims the words for
+	// another rule is refused; words that no phrase covers are said to be
+	// unused, so that the screen shows them struck through.
+	// Without an audience rule the plan claims nobody: who is asked instead.
+	mentioned := words(brief)
+	if !hasAudience {
+		mentioned = nil
+	}
+	for city := range cities {
+		used, name := false, words(city)
+		for _, r := range raw.Rules {
+			used = used || (r.Kind == KindCity && slices.Contains(r.Cities, city))
+			if !(Rule{Kind: r.Kind}).Audience() {
+				used = used || holds(words(strings.Join(r.Phrases, " ")), name)
+			}
+		}
+		for _, u := range raw.Unused {
+			used = used || holds(words(u.Phrase), name)
+		}
+		for _, q := range raw.Questions {
+			used = used || holds(words(q.Phrase), name)
+		}
+		if holds(mentioned, name) && !used {
+			return Plan{}, Mismatch{
+				Why:      "İstekte " + city + " geçiyor, ama hiçbir kural onu kullanmıyor.",
+				ForModel: fmt.Sprintf("The brief names the city %q and no rule uses it. Add a city rule for it, or list its words under unused with the reason.", city),
+			}
+		}
+	}
+	for _, needs := range []struct {
+		words *regexp.Regexp
+		has   func(Rule) bool
+		what  string
+	}{
+		{bought, func(r Rule) bool {
+			return (r.Kind == KindEvent && r.Event == db.Purchase) || r.Kind == KindSpend || r.Kind == KindTop
+		}, "a purchase"},
+		{carted, func(r Rule) bool { return r.Kind == KindEvent && r.Event == db.CartAdd }, "the cart"},
+	} {
+		if !hasAudience || slices.ContainsFunc(plan.Rules, needs.has) {
+			continue
+		}
+		for _, at := range needs.words.FindAllStringIndex(brief, -1) {
+			claimed, onPurpose := false, false
+			for _, s := range spans {
+				if s.end <= at[0] || at[1] <= s.start {
+					continue
+				}
+				claimed = true
+				onPurpose = onPurpose || s.question > 0 || s.unused > 0
+				for _, n := range s.rules {
+					onPurpose = onPurpose || !plan.Rules[n-1].Audience()
+				}
+			}
+			said := brief[at[0]:at[1]]
+			switch {
+			case claimed && !onPurpose:
+				return Plan{}, Mismatch{
+					Why:      "İstekte “" + said + "” geçiyor, ama bunu sayan bir kural yok.",
+					ForModel: fmt.Sprintf("The brief says %q and the plan has no rule about %s, although a rule claims those words. Add the rule that is missing.", said, needs.what),
+				}
+			case !claimed && len(plan.Unused) < 6:
+				if s, err := find(said); err == nil && s != nil {
+					plan.Unused = append(plan.Unused, Unused{Phrase: said, Why: "Bu söz için bir kural kurulmadı; kitleyi değiştirmedi."})
+					s.unused = len(plan.Unused)
+				}
+			}
+			break
+		}
+	}
+
 	// The brief is cut wherever a phrase begins or ends. A piece belongs to
 	// every rule whose phrase covers it, so words that two phrases share are
 	// a piece of their own with both numbers.
@@ -695,6 +789,16 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 		plan.Parts = append(plan.Parts, part)
 	}
 	return plan, nil
+}
+
+// Only is the one channel the plan sends on; "" when it sends on both.
+func (p Plan) Only() string {
+	for _, r := range p.Rules {
+		if r.Kind == KindChannel {
+			return r.Channel
+		}
+	}
+	return ""
 }
 
 // Open says whether the audience is still open: a question waits that is
@@ -776,6 +880,57 @@ var (
 	ones = map[string]int{"bir": 1, "iki": 2, "üç": 3, "dört": 4, "beş": 5, "altı": 6, "yedi": 7, "sekiz": 8, "dokuz": 9}
 	tens = map[string]int{"on": 10, "yirmi": 20, "otuz": 30, "kırk": 40, "elli": 50, "altmış": 60, "yetmiş": 70, "seksen": 80, "doksan": 90}
 )
+
+// Mismatch is a plan that does not say what the brief says. Why is the
+// sentence the marketer reads; ForModel goes back to the model, once.
+type Mismatch struct{ Why, ForModel string }
+
+func (m Mismatch) Error() string { return m.ForModel }
+
+var (
+	// Words of a brief that speak of buying, and of the cart.
+	bought = regexp.MustCompile(`(?i)al[ıi]şveriş\p{L}*|sat[ıi]n\s+al\p{L}*|sipari[şs]\p{L}*`)
+	carted = regexp.MustCompile(`(?i)sepet\p{L}*`)
+	// "did not buy", "did not add to the cart": the verb, negated.
+	notBought = regexp.MustCompile(`(alışveriş|sipariş|satın|ürün|bir şey)\p{L}* (\p{L}+ )?(yap|al|ver|et)\p{L}*m[ae](y[ae]n|m[ıi]ş|d[ıi])\p{L}*|^(al|satın al)m[ae](y[ae]n|m[ıi]ş)\p{L}*`)
+	notCarted = regexp.MustCompile(`sepet\p{L}* (\p{L}+ )?(ekle|at|koy)\p{L}*m[ae](y[ae]n|m[ıi]ş|d[ıi])\p{L}*`)
+)
+
+// saysTheOpposite refuses a rule that selects those who did something when
+// its own words say "who did not": the buyers instead of the non-buyers.
+func saysTheOpposite(rule Rule, phrases []string) error {
+	if rule.Kind != KindEvent || rule.Negated || rule.MaxCount > 0 {
+		return nil
+	}
+	not, what := notBought, "alışveriş yapmayanları"
+	if rule.Event == db.CartAdd {
+		not, what = notCarted, "sepete eklemeyenleri"
+	}
+	for _, phrase := range phrases {
+		if said := not.FindString(strings.Join(words(phrase), " ")); said != "" {
+			return Mismatch{
+				Why:      "İstek “" + phrase + "” diyor, ama kural " + strings.TrimSuffix(what, "mayanları") + " seçiyordu: tersi.",
+				ForModel: fmt.Sprintf("The phrase %q says who did NOT do it, and the rule selects those who did. Set negated to true.", phrase),
+			}
+		}
+	}
+	return nil
+}
+
+// holds says whether the words have the name in them, one word after the
+// other. A word of five letters or more may carry an ending ("Ankaralı").
+func holds(all, name []string) bool {
+	for at := 0; len(name) > 0 && at+len(name) <= len(all); at++ {
+		fits := true
+		for i, word := range name {
+			fits = fits && (all[at+i] == word || (len(word) >= 5 && strings.HasPrefix(all[at+i], word)))
+		}
+		if fits {
+			return true
+		}
+	}
+	return false
+}
 
 // bansDiscount says whether the words forbid a discount in the message:
 // "İndirim yok", "indirim yazma", "indirimsiz".

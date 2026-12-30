@@ -91,6 +91,7 @@ func Handler(app App) http.Handler {
 	api.HandleFunc("GET /api/campaigns/{id}/people/{person}", app.textsFor)
 	api.HandleFunc("POST /api/campaigns/{id}/say", app.say)
 	api.HandleFunc("POST /api/campaigns/{id}/write", app.write)
+	api.HandleFunc("POST /api/campaigns/{id}/texts/{channel}", app.changeText)
 	api.HandleFunc("POST /api/campaigns/{id}/approve", app.approve)
 	mux.Handle("/api/", app.whenPrepared(ownSiteOnly(api)))
 
@@ -217,7 +218,7 @@ func (app App) textsFor(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "Kampanya ya da kişi bulunamadı.")
 		return
 	}
-	switch texts, err := campaign.TextsFor(r.Context(), app.DB, id, person); {
+	switch texts, err := campaign.TextsFor(r.Context(), app.DB, id, person, app.Now()); {
 	case errors.Is(err, campaign.ErrNotFound):
 		fail(w, http.StatusNotFound, "Kampanya ya da kişi bulunamadı.")
 	case err != nil:
@@ -244,6 +245,8 @@ func (app App) write(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, "Kitle belli olmadan mesaj yazılmaz.")
 	case errors.Is(err, campaign.ErrUnconfirmed):
 		fail(w, http.StatusConflict, "İstekte yazmayan bir öneri var. Sen kabul etmeden mesaj yazılmaz.")
+	case errors.Is(err, campaign.ErrUnreachable):
+		fail(w, http.StatusUnprocessableEntity, "Kurallara uyanlar var, ama hiçbirine mesaj gidemiyor. Mesaj yazılmadı.")
 	case err != nil:
 		unexpected(w, err)
 	default:
@@ -279,6 +282,42 @@ func (app App) say(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// changeText stores a text the marketer wrote, or their acceptance of
+// something the check found. A text with a hard finding is not stored: the
+// answer lists what was found.
+func (app App) changeText(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	var edit campaign.Edit
+	if err != nil {
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+		return
+	}
+	if !readJSON(w, r, &edit) {
+		return
+	}
+	var rejected campaign.Rejected
+	switch err := campaign.ChangeText(r.Context(), app.DB, id, r.PathValue("channel"), edit); {
+	case errors.Is(err, campaign.ErrNotFound):
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+	case errors.Is(err, campaign.ErrSettled):
+		fail(w, http.StatusConflict, "Gönderim başladıktan sonra mesajlar değişmez.")
+	case errors.Is(err, campaign.ErrChanged):
+		fail(w, http.StatusConflict, "Kampanya bu arada değişti. Ekrandaki yeni hâline bakıp yeniden dene.")
+	case errors.Is(err, campaign.ErrNoSuch):
+		fail(w, http.StatusBadRequest, "Böyle bir mesaj ya da bulgu yok, ya da metin boş.")
+	case errors.As(err, &rejected):
+		why := ""
+		for _, finding := range rejected.Findings {
+			why += " " + finding.Text
+		}
+		fail(w, http.StatusUnprocessableEntity, "Bu metin kaydedilmedi."+why)
+	case err != nil:
+		unexpected(w, err)
+	default:
+		app.show(w, r)
+	}
+}
+
 func (app App) approve(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	var seen campaign.Approval
@@ -296,6 +335,8 @@ func (app App) approve(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusUnprocessableEntity, "Bu kampanyanın alıcısı yok: kurallara uyan ve izni olan kimse bulunmadı. Hiçbir şey gönderilmedi.")
 	case errors.Is(err, campaign.ErrChanged):
 		fail(w, http.StatusConflict, "Onayladığın sayılar artık geçerli değil. Hiçbir şey gönderilmedi; yeni sayılara bakıp yeniden onayla.")
+	case errors.As(err, &campaign.Rejected{}):
+		fail(w, http.StatusUnprocessableEntity, "Mesajlarda düzeltilmesi ya da kabul edilmesi gereken bir şey var. Hiçbir şey gönderilmedi.")
 	case err != nil:
 		unexpected(w, err)
 	default:

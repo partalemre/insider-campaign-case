@@ -2,6 +2,7 @@ package campaign_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -102,5 +103,126 @@ func TestHalfAPlaceholderIsNotShown(t *testing.T) {
 	written(t, pool, writer, id)
 	if len(seen) != 2 || seen[0].Body != "Merhaba " || seen[0].BodyNamed != "Merhaba " || seen[0].BodyNameless != "Merhaba " {
 		t.Errorf("in the middle of the placeholder the view has %+v", seen)
+	}
+}
+
+// A text the model wrote that says what the brief did not ("bugüne özel")
+// goes back once with the reason. If it comes back the same it is shown
+// with what was found, and the campaign cannot be approved until the
+// marketer accepts it: the last word is theirs, and code holds the door.
+func TestWhatTheModelAddedStopsTheApprovalUntilItIsAccepted(t *testing.T) {
+	ctx := context.Background()
+	pool := witnessed(t)
+	id, err := campaign.Create(ctx, pool, "Bugün kadınlar günü. İstanbul'daki müşterilere %10 indirim.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var told []llm.Asked
+	writer := fakeWriter{
+		plan: llm.Plan{Rules: []llm.Rule{
+			{Kind: "city", Cities: []string{"İstanbul"}, Phrases: []string{"İstanbul'daki müşterilere"}},
+			{Kind: "offer", Percent: 10, Text: "%10 indirim", Phrases: []string{"%10 indirim"}},
+		}},
+		texts: func(channel string, asked llm.Asked, _ func(llm.Text)) llm.Text {
+			if channel == db.Email {
+				return llm.Text{Subject: "Kadınlar Günü'n kutlu olsun", Body: "Merhaba {{first_name}},\n\nSana özel %10 indirim seni bekliyor."}
+			}
+			told = append(told, asked)
+			return llm.Text{Body: "Merhaba {{first_name}}, Kadınlar Günü'n kutlu olsun! Bugüne özel %10 indirim seni bekliyor."}
+		},
+	}
+	view := written(t, pool, writer, id)
+	if len(told) != 2 || told[0].Feedback != "" || !strings.Contains(told[1].Feedback, "bugüne özel") || told[0].Address != "sen" || told[0].SMSRoom < 100 {
+		t.Fatalf("the writer of the SMS was told %+v", told)
+	}
+	sms, email := view.Texts[0], view.Texts[1]
+	if view.Status != campaign.Ready || len(sms.Findings) != 1 || sms.Findings[0].Code != "time" || sms.Findings[0].Hard || !sms.Findings[0].Stops || len(email.Findings) != 0 {
+		t.Fatalf("status %q, findings %+v and %+v", view.Status, sms.Findings, email.Findings)
+	}
+	// The way out is beside the text, added by code, and is not in the body.
+	if sms.Footer != campaign.Footer(db.SMS) || strings.Contains(sms.Body, "RET") || email.Footer != campaign.Footer(db.Email) {
+		t.Errorf("the footers are %q and %q", sms.Footer, email.Footer)
+	}
+	approval := campaign.Approval{Version: view.Version, SMS: view.Audience.SMS, Email: view.Audience.Email}
+	var rejected campaign.Rejected
+	if err := campaign.Approve(ctx, pool, id, approval, noon); !errors.As(err, &rejected) || messages(t, pool, "true") != 0 {
+		t.Fatalf("an approval with an open finding: %v, %d messages", err, messages(t, pool, "true"))
+	}
+	// Accepting something that was not found, or a version that is not on
+	// the screen, changes nothing.
+	accept := func(version int, code, phrase string) error {
+		return campaign.ChangeText(ctx, pool, id, db.SMS, campaign.Edit{Version: version, Accept: &campaign.Accepted{Code: code, Phrase: phrase}})
+	}
+	if err := accept(view.Version, "time", "yarına kadar"); !errors.Is(err, campaign.ErrNoSuch) {
+		t.Errorf("accepting what was not found: %v", err)
+	}
+	if err := accept(view.Version+1, "time", "bugüne özel"); !errors.Is(err, campaign.ErrChanged) {
+		t.Errorf("accepting on another version: %v", err)
+	}
+	if err := accept(view.Version, "time", "bugüne özel"); err != nil {
+		t.Fatal(err)
+	}
+	view, _ = campaign.Load(ctx, pool, id, noon)
+	if f := view.Texts[0].Findings[0]; !f.Accepted || f.Stops || view.Version != approval.Version+1 {
+		t.Fatalf("after the acceptance: %+v, version %d", f, view.Version)
+	}
+	approval.Version = view.Version
+	if err := campaign.Approve(ctx, pool, id, approval, noon); err != nil || messages(t, pool, "true") != approval.SMS+approval.Email {
+		t.Errorf("the approval after the acceptance: %v, %d messages", err, messages(t, pool, "true"))
+	}
+	// Once the sending has begun a text does not change.
+	if err := campaign.ChangeText(ctx, pool, id, db.SMS, campaign.Edit{Version: view.Version, Body: "Merhaba"}); !errors.Is(err, campaign.ErrSettled) {
+		t.Errorf("a change after the approval: %v", err)
+	}
+}
+
+// A text the marketer writes goes through the same check. What must never
+// be in a text refuses it, and nothing is stored. What only the marketer
+// can know (a date) is shown and stops nothing: they wrote it.
+func TestTheMarketersOwnTextIsCheckedAndTheirDatesOnlyWarn(t *testing.T) {
+	ctx := context.Background()
+	pool, id := ready(t)
+	view, _ := campaign.Load(ctx, pool, id, noon)
+	before := view.Texts[0].Body
+	change := func(channel, subject, body string) error {
+		view, _ = campaign.Load(ctx, pool, id, noon)
+		return campaign.ChangeText(ctx, pool, id, channel, campaign.Edit{Version: view.Version, Subject: subject, Body: body})
+	}
+	var rejected campaign.Rejected
+	for name, body := range map[string]string{
+		"a link":             "Merhaba {{first_name}}, sepetin seni bekliyor: 24.co/k",
+		"a phone number":     "Merhaba {{first_name}}, sepetin için 0850 123 45 67'yi ara.",
+		"another percentage": "Merhaba {{first_name}}, sepetinde %50 indirim seni bekliyor.",
+		"161 characters":     "Merhaba {{first_name}}, " + strings.Repeat("sepetin seni bekliyor ", 6),
+	} {
+		if err := change(db.SMS, "", body); !errors.As(err, &rejected) || !rejected.Findings[0].Hard {
+			t.Errorf("%s: %v, want it refused", name, err)
+		}
+	}
+	if view, _ = campaign.Load(ctx, pool, id, noon); view.Texts[0].Body != before || view.Texts[0].Edited {
+		t.Fatalf("a refused text was stored: %+v", view.Texts[0])
+	}
+	if err := change(db.SMS, "ignored for an SMS", "  Merhaba {{first_name}}, sepetin seni bekliyor.\r\nYarına kadar %30 indirim senin.  "); err != nil {
+		t.Fatal(err)
+	}
+	if err := change(db.Email, "Sepetin için son gün", "Merhaba {{first_name}},\n\nSepetin seni bekliyor."); err != nil {
+		t.Fatal(err)
+	}
+	view, _ = campaign.Load(ctx, pool, id, noon)
+	sms, email := view.Texts[0], view.Texts[1]
+	if sms.Body != "Merhaba {{first_name}}, sepetin seni bekliyor.\nYarına kadar %30 indirim senin." || sms.Subject != "" || !sms.Edited ||
+		len(sms.Findings) != 1 || sms.Findings[0].Code != "time" || sms.Findings[0].Stops ||
+		email.Subject != "Sepetin için son gün" || len(email.Findings) != 1 || email.Findings[0].Stops {
+		t.Fatalf("the marketer's texts are stored as %+v and %+v", sms, email)
+	}
+	// An empty text, and a text for a channel the campaign has not, are nothing.
+	if err := change(db.SMS, "", "  "); !errors.Is(err, campaign.ErrNoSuch) {
+		t.Errorf("an empty text: %v", err)
+	}
+	if err := change("fax", "", "Merhaba"); !errors.Is(err, campaign.ErrNoSuch) {
+		t.Errorf("a channel that is none: %v", err)
+	}
+	if err := campaign.Approve(ctx, pool, id, campaign.Approval{Version: view.Version, SMS: seen.SMS, Email: seen.Email}, noon); err != nil {
+		t.Errorf("the approval of the marketer's own texts: %v", err)
 	}
 }

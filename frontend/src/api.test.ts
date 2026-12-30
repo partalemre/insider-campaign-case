@@ -8,6 +8,7 @@ import {
   type Campaign,
   type CampaignStatus,
   type Created,
+  type Edit,
   type Failure,
   type NewCampaign,
   type People,
@@ -29,6 +30,8 @@ const app: AppInfo = { writer: 'mock-llm' }
 const new_campaign: NewCampaign = { brief: BRIEF }
 const created: Created = { id: 12 }
 const approval: Approval = { version: 1, sms: 262, email: 259 }
+const edit: Edit = { version: 4, subject: '', body: 'Merhaba {{first_name}}, sepetindeki ürünler seni bekliyor.', accept: null }
+const accept: Edit = { version: 4, subject: '', body: '', accept: { code: 'time', phrase: 'bugüne özel' } }
 const failure: Failure = { error: 'Kampanya bulunamadı.' }
 const list: Summary[] = [{ id: 12, brief: BRIEF, status: 'sending', created_at: '2026-12-30T06:15:00Z', sent: 419 }]
 const people: People = {
@@ -40,8 +43,8 @@ const people: People = {
   ],
 }
 const verdicts: Verdict[] = [
-  { id: 1, failed: [], values: [1, 0, 0], sms: 'sent', email: 'queued' },
-  { id: 11, failed: [2, 3], values: [1, 1, 0], sms: '', email: '' },
+  { id: 1, failed: [], values: [1, 0, 0], sms: 'sent', email: 'queued', why_sms: '', why_email: '' },
+  { id: 11, failed: [2, 3], values: [1, 1, 0], sms: '', email: '', why_sms: 'shared_refused', why_email: 'no_consent' },
 ]
 const person_texts: PersonTexts = {
   id: 2,
@@ -98,6 +101,7 @@ const campaign: Campaign = {
     groups: { both: 190, sms_only: 72, email_only: 69, neither: 40 },
     sms: 262,
     email: 259,
+    shared: { sms: 3, email: 0 },
   },
   texts: [
     {
@@ -113,6 +117,18 @@ const campaign: Campaign = {
       body_nameless: 'Merhaba, sepetindeki ürünler seni bekliyor. Alışverişini tamamlarsan %30 indirim senin.',
       subject_named: '',
       subject_nameless: '',
+      footer: "\nRet için RET yaz 0000'a gönder.",
+      edited: false,
+      findings: [
+        {
+          code: 'time',
+          phrase: 'bugüne özel',
+          text: '“bugüne özel” istekte de cevaplarında da yok: bir tarih, süre, adet ya da aciliyet.',
+          hard: false,
+          accepted: false,
+          stops: true,
+        },
+      ],
     },
     {
       id: 32,
@@ -127,6 +143,9 @@ const campaign: Campaign = {
       body_nameless: 'Merhaba,\n\nSepetine eklediğin ürünler seni bekliyor. Alışverişini tamamlarsan %30 indirim uygulanacak.',
       subject_named: 'Sepetindeki ürünler için %30 indirim',
       subject_nameless: 'Sepetindeki ürünler için %30 indirim',
+      footer: '\n\nBu mesajları almak istemiyorum: https://magaza.example/ayril',
+      edited: true,
+      findings: [],
     },
   ],
   sending: {
@@ -206,6 +225,8 @@ test('the TypeScript types say what contract/api.json says, key for key', () => 
     approval,
     failure,
     said,
+    edit,
+    accept,
     proposal,
     list,
     people,

@@ -68,7 +68,8 @@ func (p *provider) body(to string) string {
 }
 
 // sending is a campaign over the ten witnesses with its 15 messages queued:
-// nine of them live in İstanbul, 7 may get the SMS and 8 the e-mail.
+// nine of them live in İstanbul, 6 get the SMS and 8 the e-mail. (A seventh
+// said yes to the SMS and shares a phone with a witness who said no.)
 func sending(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	ctx := context.Background()
@@ -86,7 +87,7 @@ func sending(t *testing.T) *pgxpool.Pool {
 			t.Fatal(err)
 		}
 	}
-	if err := campaign.Approve(ctx, pool, 1, campaign.Approval{Version: 1, SMS: 7, Email: 8}, now); err != nil {
+	if err := campaign.Approve(ctx, pool, 1, campaign.Approval{Version: 1, SMS: 6, Email: 8}, now); err != nil {
 		t.Fatal(err)
 	}
 	return pool
@@ -120,17 +121,18 @@ func TestEveryQueuedMessageIsSentOnceAndTheCampaignIsDone(t *testing.T) {
 	drain(t, send.New(pool, p.URL))
 
 	status, got := progress(t, pool)
-	if status != campaign.Done || got.SMS != (campaign.Counts{Sent: 7, Total: 7}) || got.Email != (campaign.Counts{Sent: 8, Total: 8}) {
+	if status != campaign.Done || got.SMS != (campaign.Counts{Sent: 6, Total: 6}) || got.Email != (campaign.Counts{Sent: 8, Total: 8}) {
 		t.Errorf("status %q, %+v", status, got)
 	}
-	if len(p.keys()) != 15 {
-		t.Errorf("the provider got %d different keys, want 15", len(p.keys()))
+	if len(p.keys()) != 14 {
+		t.Errorf("the provider got %d different keys, want 14", len(p.keys()))
 	}
 	// The name is filled in; the witness with no name gets the bare greeting.
-	if got := p.body("sms +905550000001"); got != "Merhaba Ece, sepetin seni bekliyor." {
+	// The name is put in, and the way out is added by code to every message.
+	if got := p.body("sms +905550000001"); got != "Merhaba Ece, sepetin seni bekliyor.\nRet için RET yaz 0000'a gönder." {
 		t.Errorf("Ece got %q", got)
 	}
-	if got := p.body("sms +905550000004"); got != "Merhaba, sepetin seni bekliyor." {
+	if got := p.body("sms +905550000004"); got != "Merhaba, sepetin seni bekliyor.\nRet için RET yaz 0000'a gönder." {
 		t.Errorf("the witness with no name got %q", got)
 	}
 }
@@ -151,7 +153,7 @@ func TestTwoWorkersAtOnceSendEachMessageOnceAndFinishTheCampaign(t *testing.T) {
 			t.Errorf("the key %s reached the provider %d times", key, times)
 		}
 	}
-	if status, got := progress(t, pool); status != campaign.Done || len(p.keys()) != 15 || got.SMS.Sent+got.Email.Sent != 15 {
+	if status, got := progress(t, pool); status != campaign.Done || len(p.keys()) != 14 || got.SMS.Sent+got.Email.Sent != 14 {
 		t.Errorf("status %q, %d keys at the provider, %+v", status, len(p.keys()), got)
 	}
 }
@@ -173,7 +175,7 @@ func TestWhatTheProviderSaysDecidesTheState(t *testing.T) {
 	drain(t, w)
 
 	status, got := progress(t, pool)
-	want := campaign.Counts{Sent: 5, Failed: 1, Unknown: 1, Total: 7}
+	want := campaign.Counts{Sent: 4, Failed: 1, Unknown: 1, Total: 6}
 	if status != campaign.Done || got.SMS != want {
 		t.Errorf("status %q, SMS %+v, want done with %+v", status, got.SMS, want)
 	}
@@ -212,8 +214,8 @@ func TestAMessageWhoseWorkerStoppedBecomesUnknownAndOnlyItsHolderMayWrite(t *tes
 	p.answer = nil
 	drain(t, send.New(pool, p.URL))
 	_, got := progress(t, pool)
-	if got.SMS.Unknown+got.Email.Unknown != 1 || got.SMS.Sent+got.Email.Sent != 14 {
-		t.Errorf("%+v, want one unknown and 14 sent", got)
+	if got.SMS.Unknown+got.Email.Unknown != 1 || got.SMS.Sent+got.Email.Sent != 13 {
+		t.Errorf("%+v, want one unknown and 13 sent", got)
 	}
 	for key, times := range p.keys() {
 		if times != 1 {
@@ -288,7 +290,7 @@ func TestNoPlaceholderReachesTheProviderInASubject(t *testing.T) {
 		}
 	}
 
-	if err := campaign.Approve(ctx, pool, id, campaign.Approval{Version: view.Version, SMS: 7, Email: 8}, now); err != nil {
+	if err := campaign.Approve(ctx, pool, id, campaign.Approval{Version: view.Version, SMS: 6, Email: 8}, now); err != nil {
 		t.Fatal(err)
 	}
 	p := startProvider(t)
@@ -310,25 +312,32 @@ func TestNoPlaceholderReachesTheProviderInASubject(t *testing.T) {
 	}
 }
 
-// A subject that has a placeholder all the same (one stored before the
-// rule) is filled in by the worker like a body.
-func TestTheWorkerFillsInASubjectToo(t *testing.T) {
+// The check runs once more right before a message is handed over. A text
+// that would not pass any more (here: changed behind the approval, to one
+// with a placeholder in the subject and a link in the SMS) is not sent to
+// anybody: its messages fail, with the reason, and the provider gets none.
+func TestTheWorkerChecksTheTextOnceMoreBeforeItSends(t *testing.T) {
 	pool, p := sending(t), startProvider(t)
-	if _, err := pool.Exec(context.Background(), "UPDATE texts SET subject = 'Seni özledik, {{first_name}}' WHERE channel = 'email'"); err != nil {
-		t.Fatal(err)
-	}
-	drain(t, send.New(pool, p.URL))
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	got := map[string]int{}
-	for to, subject := range p.subjects {
-		if strings.HasPrefix(to, "email ") {
-			got[subject]++
+	for _, change := range []string{
+		"UPDATE texts SET subject = 'Seni özledik, {{first_name}}' WHERE channel = 'email'",
+		"UPDATE texts SET body = body || ' 24.co/k' WHERE channel = 'sms'",
+	} {
+		if _, err := pool.Exec(context.Background(), change); err != nil {
+			t.Fatal(err)
 		}
 	}
-	// Seven of the eight have a name; the witness without one gets no comma.
-	if len(got) != 8 || got["Seni özledik, Ece"] != 1 || got["Seni özledik"] != 1 {
-		t.Errorf("the subjects that arrived: %v", got)
+	drain(t, send.New(pool, p.URL))
+	if arrived := len(p.keys()); arrived != 0 {
+		t.Errorf("%d messages reached the provider, want none", arrived)
+	}
+	status, got := progress(t, pool)
+	if status != campaign.Done || got.SMS != (campaign.Counts{Failed: 6, Total: 6}) || got.Email != (campaign.Counts{Failed: 8, Total: 8}) {
+		t.Errorf("status %q, %+v", status, got)
+	}
+	var problem string
+	pool.QueryRow(context.Background(), "SELECT error FROM messages WHERE channel = 'sms' LIMIT 1").Scan(&problem)
+	if !strings.Contains(problem, "link") {
+		t.Errorf("the reason written on a message is %q", problem)
 	}
 }
 

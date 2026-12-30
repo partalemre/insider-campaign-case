@@ -34,7 +34,16 @@ var (
 	ErrSettled = errors.New("the texts have been asked for")
 	// ErrNoSuch means that what was said is about nothing on the campaign.
 	ErrNoSuch = errors.New("no such question, rule or answer")
+	// ErrUnreachable means that the rules match people and none of them can
+	// be sent a message: no consent, no address, or a shared one.
+	ErrUnreachable = errors.New("nobody in the audience can be sent a message")
 )
+
+// Rejected is a text that cannot be approved, or cannot be stored: what the
+// check found is in it.
+type Rejected struct{ Findings []Finding }
+
+func (r Rejected) Error() string { return "the text did not pass the check: " + r.Findings[0].Code }
 
 // MaxAnswers is the most answers one campaign keeps, and MaxAnswerLength the
 // longest one, in characters.
@@ -95,6 +104,8 @@ func Load(ctx context.Context, pool *pgxpool.Pool, id int64, now time.Time) (Vie
 				scope = "audience"
 			} else if r.Kind == KindOffer || r.Kind == KindNoOffer {
 				scope = "offer"
+			} else if r.Kind == KindChannel {
+				scope = "channel"
 			}
 			alternatives := r.Alternatives
 			if alternatives == nil {
@@ -113,17 +124,24 @@ func Load(ctx context.Context, pool *pgxpool.Pool, id int64, now time.Time) (Vie
 		}
 	}
 
-	rows, err := pool.Query(ctx, `SELECT id, channel, language, variant, subject, body, status, written_by
+	rows, err := pool.Query(ctx, `SELECT id, channel, language, variant, subject, body, status, written_by, edited, accepted
 		FROM texts WHERE campaign_id = $1 ORDER BY id`, id)
 	if err != nil {
 		return View{}, err
 	}
+	theirs := Theirs(view.Brief, view.Answers)
 	texts, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (t TextView, err error) {
-		err = row.Scan(&t.ID, &t.Channel, &t.Language, &t.Variant, &t.Subject, &t.Body, &t.Status, &t.WrittenBy)
+		var accepted []string
+		err = row.Scan(&t.ID, &t.Channel, &t.Language, &t.Variant, &t.Subject, &t.Body, &t.Status, &t.WrittenBy, &t.Edited, &accepted)
 		// A placeholder that has only half arrived is not shown.
 		t.Subject, t.Body = halfPlaceholder.ReplaceAllString(t.Subject, ""), halfPlaceholder.ReplaceAllString(t.Body, "")
-		t.BodyNamed, t.BodyNameless = Render(t.Body, SampleName), Render(t.Body, "")
+		t.BodyNamed, t.BodyNameless = Fit(t.Channel, t.Body, SampleName), Fit(t.Channel, t.Body, "")
 		t.SubjectNamed, t.SubjectNameless = Render(t.Subject, SampleName), Render(t.Subject, "")
+		t.Footer, t.Findings = Footer(t.Channel), []Finding{}
+		// A text is checked when it is whole.
+		if t.Status == "ready" && plan != nil {
+			t.Findings = judged(*plan, theirs, t.Channel, t.Subject, t.Body, t.Edited, accepted)
+		}
 		return t, err
 	})
 	if err != nil {
@@ -213,13 +231,25 @@ func StartWriting(ctx context.Context, pool *pgxpool.Pool, id int64, now time.Ti
 		if audience.Matching == 0 {
 			return ErrNobody
 		}
+		// Nothing is written for people none of whom can be sent a message.
+		if audience.SMS+audience.Email == 0 {
+			return ErrUnreachable
+		}
 		// Nobody holds the campaign now: a hold left over from the reading of
 		// the brief would make the texts wait until it ran out.
 		if _, err := tx.Exec(ctx, "UPDATE campaigns SET status = 'writing', locked_until = NULL WHERE id = $1", id); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, "INSERT INTO texts (campaign_id, channel) VALUES ($1, $2), ($1, $3)", id, db.SMS, db.Email)
-		return err
+		// A plan that sends on one channel gets one text: the other is not prepared.
+		for _, channel := range []string{db.SMS, db.Email} {
+			if only := plan.Only(); only != "" && only != channel {
+				continue
+			}
+			if _, err := tx.Exec(ctx, "INSERT INTO texts (campaign_id, channel) VALUES ($1, $2)", id, channel); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 
@@ -317,6 +347,10 @@ func Approve(ctx context.Context, pool *pgxpool.Pool, id int64, seen Approval, n
 			}
 			return ErrChanged
 		}
+		// The texts are checked once more, in the transaction that queues them.
+		if err := checked(ctx, tx, id); err != nil {
+			return err // rolls the approval back too
+		}
 		sms, email, err := Enqueue(ctx, tx, id, now)
 		if err != nil {
 			return err
@@ -328,6 +362,125 @@ func Approve(ctx context.Context, pool *pgxpool.Pool, id int64, seen Approval, n
 			return ErrChanged // rolls the approval back too
 		}
 		return nil
+	})
+}
+
+// checked returns Rejected when a text of the campaign has a finding that
+// stops it.
+func checked(ctx context.Context, tx pgx.Tx, id int64) error {
+	var brief string
+	var plan Plan
+	var answers []Answer
+	if err := tx.QueryRow(ctx, "SELECT brief, plan, answers FROM campaigns WHERE id = $1", id).Scan(&brief, &plan, &answers); err != nil {
+		return err
+	}
+	rows, err := tx.Query(ctx, "SELECT channel, subject, body, edited, accepted FROM texts WHERE campaign_id = $1 ORDER BY id", id)
+	if err != nil {
+		return err
+	}
+	var stopped []Finding
+	var channel, subject, body string
+	var edited bool
+	var accepted []string
+	_, err = pgx.ForEachRow(rows, []any{&channel, &subject, &body, &edited, &accepted}, func() error {
+		if f := stops(judged(plan, Theirs(brief, answers), channel, subject, body, edited, accepted)); f != nil {
+			stopped = append(stopped, *f)
+		}
+		return nil
+	})
+	if err == nil && len(stopped) > 0 {
+		return Rejected{Findings: stopped}
+	}
+	return err
+}
+
+// Edit is what the marketer does to a text on the messages step: write it
+// anew (Subject, Body), or accept a finding of the check (Accept, its code
+// and phrase) for the text as it stands.
+type Edit struct {
+	// The version of the campaign the marketer is looking at.
+	Version int       `json:"version"`
+	Subject string    `json:"subject"`
+	Body    string    `json:"body"`
+	Accept  *Accepted `json:"accept"`
+}
+
+// Accepted names the finding the marketer accepts: its code and its words.
+type Accepted struct {
+	Code   string `json:"code"`
+	Phrase string `json:"phrase"`
+}
+
+// ChangeText stores a text the marketer wrote, or their acceptance of a
+// finding. A text of the marketer goes through the same check as one of the
+// model: a hard finding refuses it (Rejected) and nothing is stored; any
+// other finding is only shown afterwards, because the marketer may know
+// what the brief did not say. Whatever was accepted for the old text is
+// gone with it. Texts change only while the campaign waits for approval.
+func ChangeText(ctx context.Context, pool *pgxpool.Pool, id int64, channel string, edit Edit) error {
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		var brief, status string
+		var version int
+		var plan *Plan
+		var answers []Answer
+		err := tx.QueryRow(ctx, "SELECT brief, status, version, plan, answers FROM campaigns WHERE id = $1 FOR UPDATE", id).
+			Scan(&brief, &status, &version, &plan, &answers)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			return ErrNotFound
+		case err != nil:
+			return err
+		case status == Sending || status == Done:
+			return ErrSettled
+		case status != Ready || plan == nil || version != edit.Version:
+			return ErrChanged
+		}
+		var subject, body string
+		var edited bool
+		var accepted []string
+		err = tx.QueryRow(ctx, "SELECT subject, body, edited, accepted FROM texts WHERE campaign_id = $1 AND channel = $2", id, channel).
+			Scan(&subject, &body, &edited, &accepted)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNoSuch
+		} else if err != nil {
+			return err
+		}
+		theirs := Theirs(brief, answers)
+		if edit.Accept != nil {
+			found := judged(*plan, theirs, channel, subject, body, edited, accepted)
+			at := slices.IndexFunc(found, func(f Finding) bool { return f.Code == edit.Accept.Code && f.Phrase == edit.Accept.Phrase && !f.Hard })
+			if at < 0 {
+				return ErrNoSuch
+			}
+			if !found[at].Accepted {
+				accepted = append(accepted, found[at].key())
+			}
+		} else {
+			unix := strings.NewReplacer("\r\n", "\n", "\r", "\n")
+			subject, body = strings.Join(strings.Fields(edit.Subject), " "), strings.TrimSpace(unix.Replace(edit.Body))
+			if channel == db.SMS {
+				subject = ""
+			}
+			if body == "" || (channel == db.Email && subject == "") {
+				return ErrNoSuch
+			}
+			var hard []Finding
+			for _, f := range judged(*plan, theirs, channel, subject, body, true, nil) {
+				if f.Hard {
+					hard = append(hard, f)
+				}
+			}
+			if len(hard) > 0 {
+				return Rejected{Findings: hard}
+			}
+			edited, accepted = true, []string{}
+		}
+		if _, err := tx.Exec(ctx, "UPDATE texts SET subject = $3, body = $4, edited = $5, accepted = $6 WHERE campaign_id = $1 AND channel = $2",
+			id, channel, subject, body, edited, accepted); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, "UPDATE campaigns SET version = version + 1 WHERE id = $1", id)
+		return err
 	})
 }
 
