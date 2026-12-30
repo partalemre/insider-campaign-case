@@ -154,15 +154,16 @@ Gösterim karar 13 ile birlikte değişti; bağın kendisi ve backend'e getirdi�
 
 - **Seçilen:**
   - Kitle adımında istek, altında kitleyi belirleyen her kural için bir satır durur: sistemin o sözü nasıl okuduğu, tırnak içinde isteğin o sözü ve o kuraldan sonra kalan kişi sayısı.
-  - İstekte üç işaret var: kuralı okunan kitle sözü yeşille dolar; mesajı biçimlendiren sözün altı noktalıdır; sorulan söz ve ardından kimse kalmayan söz turuncuyla dolar.
-  - Fareyle ya da Tab ile bir söze gelince söz ve satırı birlikte koyulaşır; satıra gelince de sözü.
+  - İstekte dört işaret var: kuralı okunan kitle sözü yeşille dolar; mesajı biçimlendiren sözün altı noktalıdır; sorulan söz ve ardından kimse kalmayan söz turuncuyla dolar; kullanılmayan sözün üstü çizilir.
+  - Fareyle ya da Tab ile bir söze ya da satırına gelince o söz koyu yeşil olur ve yazısı beyazlaşır, satırı çerçevelenir, kalan sözler ve satırlar solar; sağda o sözün kaç kişiyi elediği yazar. Hiçbir şeyin boyu değişmediği için sayfa kaymaz. (İlk hali açık yeşilden biraz daha koyu bir dolguydu; sahibi "belli belirsiz" buldu.)
+  - Vaadin de bir satırı var; sayısı yok, çünkü kimseyi elemez. Bir kuralın sözü istekte değil de bir cevaptaysa satırında o cevap yazar.
 - **Elenen:**
   - Kuralı yalnız bir liste olarak göstermek. Hangi sözün nasıl okunduğu görünmez; biçimi doğru ama anlamı yanlış bir kural gözden kaçar.
   - İlk çizimdeki numaralar ve üç ayrı alt çizgi (düz, noktalı, dalgalı). Söz artık satırında tırnak içinde yazıyor; numara aynı bağı ikinci kez söylüyordu.
 - **Neden:** Pazarlamacı onaylamadan önce sistemin onu doğru anladığını tek bakışta görmeli.
 - **Bedeli:** Sistem her kural için hangi sözden çıktığını da söylemek zorunda. Bu, Claude'un çıktısına bir alan ve backend'e bir doğrulama ekler. Dolgunun zemine oranı ilk çizimde ölçülmüştü; yeni renklerle yeniden ölçülmedi.
 - **Ne olursa değiştiririz:** Bir kural hiçbir söze bağlanamıyorsa gösterimi yeniden düşünürüz.
-- **Koruyan:** `frontend/src/campaign.test.ts`: satırın sözleri, hangi sözün hangi satırı yaktığı, satırdaki sayı. `e2e/tests/campaign.spec.ts`: kuralın okunuşu ile isteğin sözü aynı satırda; sorulan ve kitleyi boşaltan söz istekte işaretli. Üzerine gelince koyulaşma browser testinde ölçülmüyor.
+- **Koruyan:** `frontend/src/campaign.test.ts`: satırın sözleri, hangi sözün hangi satırı yaktığı, satırdaki sayı. `e2e/tests/campaign.spec.ts`: kuralın okunuşu ile isteğin sözü aynı satırda; sorulan ve kitleyi boşaltan söz istekte işaretli. Üzerine gelince: birinci browser testi sözün rengini, solan satırı, elenen kişi sayısını, sayfanın ve noktaların yerinden oynamadığını ve klavyeyle aynısını ölçer.
 
 ## 15. Renkler
 
@@ -248,14 +249,14 @@ Bu karar 30 Aralık'ta yeniden yazıldı: ilk halindeki "yeşil yalnız söz ile
 
 ## 21. Plan tek sütun, istek ekrana parçalara bölünmüş gider
 
-- **Seçilen:** Modelin cevabı backend'de doğrulandıktan sonra kampanyanın `plan` sütununa JSON olarak yazılır; yalnız doğrulanmış plan yazılır. Plan, isteği parçalara bölünmüş tutar: her parça bir yazı ve bağlı olduğu kuralların numaraları. Bir parça iki kurala bağlanabilir ("Son 30 günde" hem sepete hem alışverişe ait). Ekrana da bu parçalar gider.
+- **Seçilen:** Modelin cevabı backend'de doğrulandıktan sonra kampanyanın `plan` sütununa JSON olarak yazılır; yalnız doğrulanmış plan yazılır. Plan, isteği parçalara bölünmüş tutar: her parça bir yazı, bağlı olduğu kuralların numaraları ve varsa sorusunun ya da "kullanılmadı" notunun numarası. Pazarlamacının cevapları ayrı bir sütundadır (`answers`); plan onlardan ve istekten yeniden kurulur, yerinde değiştirilmez (karar 32). Eski biçimde saklanmış plan (tek şehir, "son N gün", yalnız metinden ibaret soru) okunurken yeni biçime çevrilir. Bir parça iki kurala bağlanabilir ("Son 30 günde" hem sepete hem alışverişe ait). Ekrana da bu parçalar gider.
 - **Elenen:**
   - Dört tablo (`phrases`, `rules`, `rule_phrases`, `questions`). İlk planım buydu; bu dilim için gereğinden ağırdı.
   - Sözün yerini sayı olarak yollamak. Go bayt sayar, tarayıcı UTF-16 birimi; "İstanbul'daki" gibi sözlerde kayardı.
 - **Neden:** Mail "gereksiz karmaşıklık yaratmadan" diyor. Plan hep bütün olarak okunup yazılıyor; ayrı tablolar bir işe yaramıyordu.
 - **Bedeli:** Database planın içini denetleyemez; denetim Go'da (`campaign.Build`). Kurallar üzerinden sorgu yazmak zor.
 - **Ne olursa değiştiririz:** Kurallar kampanyalar arasında aranacak ya da raporlanacaksa tabloya alınır.
-- **Koruyan:** `campaign_test.go`: `TestThePlanIsTheBriefInPiecesTiedToTheirRules`, `TestAPlanThatDoesNotFitTheBriefIsRefusedOrAsked`, `TestAPhraseIsPlacedWhereItIsFree`.
+- **Koruyan:** `campaign_test.go`: `TestThePlanIsTheBriefInPiecesTiedToTheirRules`, `TestAPlanThatDoesNotFitTheBriefIsRefusedOrAsked`, `TestAPhraseIsPlacedWhereItIsFree`; `propose_test.go`: `TestAPlanStoredBeforeTheNewRulesStillLoads`.
 
 ## 22. Kuralı model önerir, sorguyu kod kurar; izni kod ekler
 
@@ -268,7 +269,7 @@ Bu karar 30 Aralık'ta yeniden yazıldı: ilk halindeki "yeşil yalnız söz ile
 
 ## 23. Plan API'nin şemasıyla, iki metin talimatla istenen JSON ile gelir
 
-- **Seçilen:** Üç ayrı çağrı. Plan, API'nin JSON şemasıyla (`output_config.format`) gelir. SMS ve e-posta da JSON'dur, ama biçim talimatta istenir, şema API'ye gönderilmez. Metin gelirken yarım JSON'dan okunup ekrana akar; bitince kod JSON'u sıkıca denetler: tek nesne, yalnız bilinen alanlar, önünde ve arkasında hiçbir şey.
+- **Seçilen:** Üç ayrı çağrı. Plan, API'nin JSON şemasıyla (`output_config.format`) gelir; şemada her kural türü kendi alanlarıyla ayrı bir nesnedir (`anyOf`), sayı sınırı yoktur, çünkü API `minimum` ve `maximum` kabul etmez: aralıkları `Build` denetler. SMS ve e-posta da JSON'dur, ama biçim talimatta istenir, şema API'ye gönderilmez. Metin gelirken yarım JSON'dan okunup ekrana akar; bitince kod JSON'u sıkıca denetler: tek nesne, yalnız bilinen alanlar, önünde ve arkasında hiçbir şey.
 - **Elenen:**
   - Üç çağrıda da şema. Doküman, şemalı çıktıda bir metnin ancak ilk 200 baytından sonra parça parça geldiğini söylüyor; SMS hiç akmazdı. Hazırlık denemesinde gerçek Claude ile ölçülmüştü: şemayla SMS hep tek parça geldi.
   - İki metni düz metin istemek. Case çıktının JSON olmasını istiyor.
@@ -421,9 +422,10 @@ Bu karar 30 Aralık'ta yeniden yazıldı: ilk halindeki "yeşil yalnız söz ile
 - **Seçilen:**
   - Belirsiz ama sıradan sözde ("sadık", "uzun zamandır", "sepetinde bekleyen") model, deneyimli bir pazarlamacının seçeceğini seçer ve söyler: "Dönemi yazmadın, son 7 günü aldım." Yanında en çok üç hazır seçenek durur; dokununca kitle yeniden hesaplanır. Varsayım yalnız kitle ve vaat için yazılır; konu ve üslup için yazılanı `Build` siler.
   - Model yalnız üç durumda sorar: kime gideceği hiç yazmıyorsa; indirim istenip oranı yazılmamış ve modele bırakılmamışsa; mağazanın tutmadığı bir bilgi isteniyorsa (ilçe, hamilelik). En çok iki soru; her birinde hazır cevaplar ve bir yazı kutusu.
+  - İndirimin ne kadar olduğu kitleyle ilgili değildir: o soru açıkken kişiler sayılır ve gösterilir. Kime gideceği ya da mağazada olmayan bir bilgi sorulurken kitle belli değildir, kimse seçilmez.
   - Cevap aynı ekrandan, aynı kampanyaya verilir. Soruya cevap, başka bir seçeneğe dokunmak, öneriyi kabul etmek ve bir cevabı değiştirmek ya da geri almak tek şeydir: kampanyanın cevap listesi değişir, plan istek ve liste ile yeniden kurulur (`campaign.Say`). İstek olduğu gibi kalır.
   - **Koda bırakılanlar, talimata değil:**
-    - "Herkese" ve vaat, ya istekte ya bir cevapta yazmalı. `Build` kuralın kendi sözlerinde ve cevaplarda "herkes", "tüm müşteriler" gibi sözü ya da yüzdenin sayısını ("%15", "yüzde on beş") arar; bulamazsa kuralı "kabul edilmedi" diye işaretler. `StartWriting` böyle bir kuralı olan kampanyanın metnini yazmaz; ekran ne yaparsa yapsın sunucu 409 döner. Kabul de bir cevaptır.
+    - "Herkese" ve vaat, ya istekte ya bir cevapta yazmalı. `Build` kuralın kendi sözlerinde ve cevaplarda "herkes", "tüm müşteriler" gibi sözü ya da yüzdeyi ("%15", "yüzde on beş") arar; bulamazsa kuralı "kabul edilmedi" diye işaretler. Tek başına bir sayı yüzde sayılmaz ("Son 30 gün" %30 demek değildir); yalnız "indirim ne kadar" sorusunun cevabında sayılır. Yüzdeli vaadin ekranda ve metin yazarına giden yazısını kod yazar ("%15 indirim"), model yazmaz: sayı 15 iken yazı "%50" olamaz. Yüzdesiz bir vaadin yazısındaki her sayı da pazarlamacının sözlerinde geçmelidir. `StartWriting` böyle bir kuralı olan kampanyanın metnini yazmaz; ekran ne yaparsa yapsın sunucu 409 döner. Kabul de bir cevaptır.
     - Cevaplanmış bir soru yeniden sorulmaz: model sorsa da `Build` geçirmez.
     - En çok üç seçenek, en çok iki soru.
     - Kayıtlarda müşterisi olmayan şehir sayılmaz ve bu yazılır.
@@ -441,6 +443,7 @@ Bu karar 30 Aralık'ta yeniden yazıldı: ilk halindeki "yeşil yalnız söz ile
   - Her dokunuş bir model çağrısıdır (mock'ta anında, gerçek Claude'da birkaç saniye).
   - "Herkes" ve yüzde, sözcük aranarak tanınır: "tüm ürünlerde" herkes sayılmaz, ama listede olmayan bir söyleyiş ("istisnasız her müşteriye") kabul düğmesine düşer. Yanlış yöne hata yapmaz: fazladan bir dokunuş ister.
   - Kanal seçimi ("sadece SMS") henüz bir kural değil; "kullanılmadı" diye yazılır, mesaj iki kanaldan da gider.
+  - Bir dokunuştan sonra modelin yeni cevabı `Build`'den geçmezse kampanya "hazırlanamadı" olur; cevaplar saklı kalır ama ekrandan yeniden denenemez, istek yeniden hazırlanır.
   - **Gerçek Claude ile denenmedi.** Ücretli API bu oturumda çağrılmadı; aşağıdaki farklar ölçülen talimattan sonra geldi ve 40 cümle yeniden koşulmalı:
     - dönemde "bugüne kadar" artık 0–0 değil, ayrı bir alan (`all_time`); 0–0 "bugün" demek;
     - sorunun bir türü var (`who`, `discount`, `missing`), kod cevaplanmışı düşürebilsin diye;

@@ -424,9 +424,13 @@ test('what the brief leaves open is asked on the same screen with ready answers,
   await said.getByRole('button', { name: 'Son 90 günde alışveriş yapanlara' }).click()
   await expect(page.locator('.funnel b').first()).toHaveText('Son 90 günde en az bir sipariş verdi', { timeout: 20_000 })
   await expect(stage).toHaveAttribute('data-status', 'chosen')
-  const buyers = await numberIn(page, 'headline')
+  const buyers = await numberOf(page.locator('[data-test="left"]').first())
   expect(buyers).toBeGreaterThan(0)
   expect(buyers).toBeLessThan(5000)
+  // The big number and the dots are these people: who is behind the dots
+  // was asked again too.
+  await expect(page.locator('[data-test="headline"]')).toHaveText(buyers.toLocaleString('tr-TR'))
+  await expect(page.locator('[data-test="dots"]')).toHaveAttribute('data-dots', String(buyers))
   await expect(question).toHaveCount(0)
   await expect(goOn).toBeDisabled()
 
@@ -449,6 +453,13 @@ test('what the brief leaves open is asked on the same screen with ready answers,
   await writeBrief(page, 'Kadın müşterilere güzel bir indirim yapalım.')
   await expect(question.locator('p')).toHaveText('İndirim ne kadar olsun?', { timeout: 20_000 })
   await expect(page.locator('.brief mark.ask')).toHaveText('güzel bir indirim')
+  // How large the discount is, is not about who: the women are already
+  // counted and drawn while it is asked.
+  const women = await numberOf(page.locator('[data-test="left"]').first())
+  expect(women).toBeLessThan(5000)
+  await expect(page.locator('[data-test="headline"]')).toHaveText(women.toLocaleString('tr-TR'))
+  await expect(page.locator('[data-test="dots"]')).toHaveAttribute('data-dots', String(women))
+  await expect(goOn).toBeDisabled()
   await question.getByRole('textbox').fill('yüzde on beş')
   await question.getByRole('textbox').press('Enter')
   await expect(page.locator('.funnel b').last()).toHaveText('Mesajda verilecek söz: %15 indirim', { timeout: 20_000 })

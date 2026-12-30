@@ -103,8 +103,8 @@ func Load(ctx context.Context, pool *pgxpool.Pool, id int64, now time.Time) (Vie
 			view.Rules = append(view.Rules, RuleView{Scope: scope, Reading: r.Reading(), About: r.About(), Span: r.Span(),
 				Assumed: r.Assumed, Alternatives: alternatives, Answer: r.Answer, Unconfirmed: r.Unconfirmed})
 		}
-		// While a question is open nobody knows who the campaign is for.
-		if len(plan.Questions) == 0 {
+		// While a question about who is open nobody knows who the campaign is for.
+		if !plan.Open() {
 			audience, err := Count(ctx, pool, plan.Rules, now)
 			if err != nil {
 				return View{}, err

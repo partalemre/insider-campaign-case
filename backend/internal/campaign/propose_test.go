@@ -177,6 +177,10 @@ func TestWhatTheModelAddedByItselfIsMarked(t *testing.T) {
 		for _, answer := range answers {
 			said = append(said, campaign.Answer{Kind: "accept", Answer: answer})
 		}
+		// A number alone names a discount only as the answer to "how much".
+		if len(answers) == 1 && answers[0] == "20" {
+			said[0] = campaign.Answer{Kind: "question", About: "discount", Answer: "20"}
+		}
 		plan, err := campaign.Build(brief, llm.Plan{Rules: []llm.Rule{rule}}, said, cities)
 		if err != nil || len(plan.Rules) != 1 {
 			t.Fatalf("%+v: %v, rules %+v", rule, err, plan.Rules)
@@ -192,14 +196,21 @@ func TestWhatTheModelAddedByItselfIsMarked(t *testing.T) {
 	for name, test := range map[string]struct {
 		got, want bool
 	}{
-		"everyone, from words that say half":         {unconfirmed(everyone("Müşterilerin yarısına")), true},
-		"everyone, from 'all products'":              {unconfirmed(everyone("İndirim tüm ürünlerde geçerli")), true},
-		"everyone, as a pure assumption":             {unconfirmed(everyone()), true},
-		"everyone, after the marketer accepted it":   {unconfirmed(everyone("Müşterilerin yarısına"), "Herkese gönder"), false},
-		"everyone, cited from an answer":             {unconfirmed(everyone("Tüm müşterilerimize"), "Tüm müşterilerimize"), false},
-		"15 per cent, from words that name it":       {unconfirmed(offer(15, "%15 indirim", "yüzde on beş")), false},
-		"10 per cent, from words that say 15":        {unconfirmed(offer(10, "%10 indirim", "yüzde on beş")), true},
-		"20 per cent, from words with no number":     {unconfirmed(offer(20, "%20 indirim", "İndirim tüm ürünlerde geçerli")), true},
+		"everyone, from words that say half":       {unconfirmed(everyone("Müşterilerin yarısına")), true},
+		"everyone, from 'all products'":            {unconfirmed(everyone("İndirim tüm ürünlerde geçerli")), true},
+		"everyone, as a pure assumption":           {unconfirmed(everyone()), true},
+		"everyone, after the marketer accepted it": {unconfirmed(everyone("Müşterilerin yarısına"), "Herkese gönder"), false},
+		"everyone, cited from an answer":           {unconfirmed(everyone("Tüm müşterilerimize"), "Tüm müşterilerimize"), false},
+		"15 per cent, from words that name it":     {unconfirmed(offer(15, "%15 indirim", "yüzde on beş")), false},
+		"10 per cent, from words that say 15":      {unconfirmed(offer(10, "%10 indirim", "yüzde on beş")), true},
+		"20 per cent, from words with no number":   {unconfirmed(offer(20, "%20 indirim", "İndirim tüm ürünlerde geçerli")), true},
+		// "Son 30 gün" is a period: its 30 is not a discount of 30 per cent.
+		"30 per cent, after choosing a period of 30":  {unconfirmed(offer(30, "%30 indirim", "İndirim tüm ürünlerde geçerli"), "Son 30 gün"), true},
+		"20 per cent, as the bare answer to how much": {unconfirmed(offer(20, "%20 indirim", "İndirim tüm ürünlerde geçerli"), "20"), false},
+		"30 per cent, after saying it with the sign":  {unconfirmed(offer(30, "%30 indirim", "İndirim tüm ürünlerde geçerli"), "%30 olsun"), false},
+		// The text of a promise cannot name a number its words do not.
+		"a number hidden in the text of a promise":   {unconfirmed(offer(0, "%20 indirim", "İndirim tüm ürünlerde geçerli")), true},
+		"a free delivery above an amount nobody set": {unconfirmed(offer(0, "500 TL üzeri ücretsiz kargo", "Kargo bedava")), true},
 		"20 per cent, after the marketer chose it":   {unconfirmed(offer(20, "%20 indirim", "İndirim tüm ürünlerde geçerli"), "%20 indirim"), false},
 		"a promise with no number, from the brief":   {unconfirmed(offer(0, "Ücretsiz kargo", "Kargo bedava")), false},
 		"a promise with no number, as an assumption": {unconfirmed(assumed), true},
@@ -324,6 +335,11 @@ func TestAnAnswerMakesThePlanAgainAndIsNotAskedTwice(t *testing.T) {
 	if view.Status != campaign.Chosen || len(view.Questions) != 0 || !reflect.DeepEqual(view.Answers, want) ||
 		view.Audience == nil || view.Audience.Matching != 10 || view.Rules[1].Reading != "Mesajda verilecek söz: %15 indirim" || view.Rules[1].Unconfirmed {
 		t.Fatalf("after both answers: %q, questions %q, answers %+v, rules %+v", view.Status, questions(view), view.Answers, view.Rules)
+	}
+	// A percentage's text is written by code from the number: a model that
+	// says 15 and writes "%50" cannot get the 50 on the screen or into a text.
+	if plan, err := campaign.Build("yüzde on beş", llm.Plan{Rules: []llm.Rule{{Kind: "everyone"}, {Kind: "offer", Percent: 15, Text: "%50 indirim", Phrases: []string{"yüzde on beş"}}}}, nil, cities); err != nil || plan.Rules[1].Text != "%15 indirim" {
+		t.Errorf("a promise of 15 per cent with another text: %+v, %v", plan.Rules, err)
 	}
 	// An answer is changed later, and another taken back: its question returns.
 	view = say(campaign.Said{Version: view.Version, Answer: 1, Text: "Sepetinde ürün bekleyenlere"})

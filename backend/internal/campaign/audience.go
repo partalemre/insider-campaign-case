@@ -276,7 +276,7 @@ func Verdicts(ctx context.Context, conn querier, campaignID int64, now time.Time
 	} else if err != nil {
 		return nil, err
 	}
-	if plan == nil || len(plan.Questions) > 0 {
+	if plan == nil || plan.Open() {
 		return []Verdict{}, nil
 	}
 	from, where, _, _, err := dots(ctx, conn, maxDots)

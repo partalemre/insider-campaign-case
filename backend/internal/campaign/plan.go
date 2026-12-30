@@ -5,6 +5,7 @@ package campaign
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -21,7 +22,7 @@ type Plan struct {
 	// The brief cut into pieces, in order. Joined, the texts are the brief.
 	Parts []Part `json:"parts"`
 	Rules []Rule `json:"rules"`
-	// What must be answered before the audience is known.
+	// What must be answered before the texts can be asked for.
 	Questions []Question `json:"questions"`
 	// Words of the brief that no rule uses, and why.
 	Unused []Unused `json:"unused"`
@@ -330,8 +331,17 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 		spans[phrase] = first
 		return first, nil
 	}
-	// What the marketer said after the brief, as evidence for the gate.
+	// What the marketer said after the brief, as evidence for the gate. A
+	// bare number is a percentage only as the answer to "how much".
 	answered := ""
+	saidPercent := func(n int) bool {
+		for _, answer := range answers {
+			if saysPercent(answer.Answer, n, answer.About == "discount") {
+				return true
+			}
+		}
+		return false
+	}
 	for _, answer := range answers {
 		answered += answer.Answer + "\n"
 	}
@@ -392,6 +402,12 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 			if rule.Text == "" || r.Percent < 0 || r.Percent > 100 {
 				return Plan{}, fmt.Errorf("an offer out of range: %q, %d", r.Text, r.Percent)
 			}
+			// The gate below looks at the percentage, and the screen and the
+			// writer of the texts get the text: for a percentage the text is
+			// written here from the number, so the two cannot say different things.
+			if rule.Percent > 0 {
+				rule.Text = fmt.Sprintf("%%%d indirim", rule.Percent)
+			}
 		case KindTopic, KindTone:
 		default:
 			return Plan{}, fmt.Errorf("unknown rule kind %q", r.Kind)
@@ -436,9 +452,18 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 			rule.Unconfirmed = !saysEveryone(said) && !saysEveryone(answered)
 		case KindOffer:
 			if rule.Percent > 0 {
-				rule.Unconfirmed = !saysNumber(said, rule.Percent) && !saysNumber(answered, rule.Percent)
-			} else {
-				rule.Unconfirmed = (len(r.Phrases) == 0 || rule.Assumed != "") && !strings.Contains(answered, rule.Text+"\n")
+				rule.Unconfirmed = !saysPercent(said, rule.Percent, false) && !saidPercent(rule.Percent)
+			} else if !strings.Contains(answered, rule.Text+"\n") {
+				// A promise without a percentage is the marketer's when it has
+				// words of theirs, is no assumption, and names no number that
+				// their words do not name.
+				rule.Unconfirmed = len(r.Phrases) == 0 || rule.Assumed != ""
+				theirs := words(said + answered)
+				for _, word := range words(rule.Text) {
+					if _, err := strconv.Atoi(word); err == nil && !slices.Contains(theirs, word) {
+						rule.Unconfirmed = true
+					}
+				}
 			}
 		}
 		plan.Rules = append(plan.Rules, rule)
@@ -531,6 +556,18 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 	return plan, nil
 }
 
+// Open says whether the audience is still open: a question waits that is
+// about who gets the message. How large a discount is, is about the message
+// only, and the people can be shown while it is asked.
+func (p Plan) Open() bool {
+	for _, q := range p.Questions {
+		if q.Kind != "discount" {
+			return true
+		}
+	}
+	return false
+}
+
 // WhoQuestion is asked by code when a plan says nothing about who.
 var WhoQuestion = Question{Kind: "who", Text: "Bu mesaj kime gitsin? İstekte yazmıyor.",
 	Answers: []string{"Herkese", "Son 90 günde alışveriş yapanlara", "Sepetinde ürün bekleyenlere"}}
@@ -575,12 +612,20 @@ var (
 	tens = map[string]int{"on": 10, "yirmi": 20, "otuz": 30, "kırk": 40, "elli": 50, "altmış": 60, "yetmiş": 70, "seksen": 80, "doksan": 90}
 )
 
-// saysNumber says whether the words name the number: in digits ("%15",
-// "15"), or in words after "yüzde" ("yüzde on beş").
-func saysNumber(text string, n int) bool {
+var percentSign = regexp.MustCompile(`%\s?(\d{1,3})`)
+
+// saysPercent says whether the words name the percentage: with the sign
+// ("%15"), or after "yüzde" in digits or in words ("yüzde on beş"). A number
+// alone ("15") counts only when bare is set: "Son 30 gün" names no discount.
+func saysPercent(text string, n int, bare bool) bool {
+	for _, match := range percentSign.FindAllStringSubmatch(text, -1) {
+		if match[1] == strconv.Itoa(n) {
+			return true
+		}
+	}
 	all := words(text)
 	for i, word := range all {
-		if word == strconv.Itoa(n) {
+		if bare && word == strconv.Itoa(n) {
 			return true
 		}
 		if word != "yüzde" || i+1 == len(all) {
@@ -593,7 +638,7 @@ func saysNumber(text string, n int) bool {
 				said += ones[all[i+2]]
 			}
 		}
-		if said == n {
+		if said == n || all[i+1] == strconv.Itoa(n) {
 			return true
 		}
 	}

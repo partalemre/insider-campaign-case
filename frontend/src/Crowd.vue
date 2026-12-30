@@ -265,8 +265,10 @@ onMounted(() => {
     height = edge.height
     // The canvas is larger than the box by the bleed on every side, and its
     // origin is the corner of the box: a dot on the edge has room to grow.
+    // The stylesheet has the same two sizes under the same width (--bleed),
+    // so the canvas is never wider than its pane, not even for one frame
+    // while the window is being resized.
     bleed = bleedFor(window.innerWidth)
-    box.value!.style.setProperty('--bleed', `${bleed}px`)
     const ratio = window.devicePixelRatio || 1
     canvas.value!.width = (width + 2 * bleed) * ratio
     canvas.value!.height = (height + 2 * bleed) * ratio

@@ -43,7 +43,7 @@ type View struct {
 	Unused []Unused `json:"unused"`
 	// What the marketer has answered, chosen or accepted so far, in order.
 	Answers []Answer `json:"answers"`
-	// Null while a question is open: the audience is not known yet.
+	// Null while a question about who is open: the audience is not known yet.
 	Audience *Audience  `json:"audience"`
 	Texts    []TextView `json:"texts"`
 	// Null before the approval.

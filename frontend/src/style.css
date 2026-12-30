@@ -282,3 +282,9 @@ i.hollow{border:1.5px solid var(--ring)}
 @media (max-width:860px){
   .funnel li{margin:0;padding:14px 10px}
 }
+/* How far the canvas of the dots reaches past its box: crowd.ts has the same
+   two sizes (bleedFor). */
+.dots{--bleed:30px}
+@media (max-width:479px){
+  .dots{--bleed:16px}
+}
