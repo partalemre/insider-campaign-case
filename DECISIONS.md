@@ -649,7 +649,7 @@ Case "Aynı kişiye aynı mesaj iki kez gitmez" diyor. `94e52d1` sürümünde ö
   - Telefonu ya da e-postası değişen müşteri aynı kişidir; aynı numarayı sonradan alan başka bir müşteri "almış" sayılmaz.
   - Sayım, onay bekleyen kampanyanın her görünümünde yeniden yapılır: listedeki her kişi için aynı metni taşıyan öbür kampanyalarda bir index araması.
 - **Ne olursa değiştiririz:** Pazarlamacılar aynı metni belli bir süreden sonra yeniden göndermeyi olağan buluyorsa uyarıya bir süre sınırı konur.
-- **Koruyan:** `campaign/approve_test.go`: `TestTheSameTextFromAnotherCampaignIsSaidAndTheMarketerChooses`; `web/approve_test.go`: `TestTheSameMessageASecondTimeNeedsAChoiceThroughTheAPI`; `frontend/src/approval.test.ts`; `e2e/tests/campaign.spec.ts`: "the same brief sent twice" (örnek istek ikinci kez, baştan sona).
+- **Koruyan:** `campaign/approve_test.go`: `TestTheSameTextFromAnotherCampaignIsSaidAndTheMarketerChooses`; `web/approve_test.go`: `TestTheSameMessageASecondTimeNeedsAChoiceThroughTheAPI`; `frontend/src/approval.test.ts`; `e2e/screen/approval.spec.ts`: "the same brief sent twice" (örnek istek ikinci kez, baştan sona).
 
 ## 41. Onaylanan şey donmuş bir listedir; onay o listeden hâlâ gönderilebilenlere gider, kimse eklenmez
 
@@ -674,7 +674,7 @@ Case "Aynı kişiye aynı mesaj iki kez gitmez" diyor. `94e52d1` sürümünde ö
   - Onay adımı açıkken her görünümde liste sayılır (iki küçük sorgu daha).
   - Onay adımında büyük sayı ve düğme listeyi gösterir; yanındaki dört grup ve noktalar ise o günün kaydını ("193 kişi ikisini de alacak"). Liste donduktan sonra biri iznini geri çekerse ikisi bir kişi ayrışır; onay anında giden, listeden o an gönderilebilenlerdir ve düşenler nedeniyle yazılır.
 - **Ne olursa değiştiririz:** Zamanlanmış gönderim gelince liste gönderim anında aynı fonksiyonla (`enqueue`) yeniden süzülür; bir gün sınırı o zaman onay ile gönderim arasındaki süreye göre yeniden düşünülür.
-- **Koruyan:** `campaign/approve_test.go`: `TestOnlyPeopleOfTheFrozenListGetAMessageAndTheOthersAreNotHeldBack`, `TestSomebodyWhoLeftTheAudienceSinceTheListGetsNothing`, `TestAListOlderThanADayOrOfAnotherVersionIsNotApproved`, `TestACampaignFromBeforeTheListsIsApprovedByItsNumbers`, `TestAnAnswerAfterTheTextsThrowsThemAwayAndTheyAreWrittenAgain`, `TestATextStillBeingWrittenForAnOlderPlanIsNotStored`; `web/approve_test.go`; `e2e/tests/approval.spec.ts`.
+- **Koruyan:** `campaign/approve_test.go`: `TestOnlyPeopleOfTheFrozenListGetAMessageAndTheOthersAreNotHeldBack`, `TestSomebodyWhoLeftTheAudienceSinceTheListGetsNothing`, `TestAListOlderThanADayOrOfAnotherVersionIsNotApproved`, `TestACampaignFromBeforeTheListsIsApprovedByItsNumbers`, `TestAnAnswerAfterTheTextsThrowsThemAwayAndTheyAreWrittenAgain`, `TestATextStillBeingWrittenForAnOlderPlanIsNotStored`; `web/approve_test.go`; `e2e/screen/approval.spec.ts`.
 
 
 ## 42. Ekran eski görünümü yenisinin üstüne koymaz: görünümün bir sıra numarası var
@@ -716,7 +716,7 @@ CI hatası aranırken görülen ayrı bir şey: 32 koşunun 1'inde `/write` ceva
   - İstek adımındaki kutuda her zaman yazı olduğu için o adımdaki sekme, adımdan çıkılana kadar yenilenmez.
   - Eski `ownSiteOnly` denetiminin kaynak kısmı artık gereksiz, ama duruyor: `web.Handler` tek başına da (testlerde) güvenli kalsın; JSON şartı (415) yalnız orada.
 - **Ne olursa değiştiririz:** Uygulama bu bilgisayarın dışına açılırsa ad listesi ayardan gelmeye devam eder, ama o zaman kimlik doğrulama da gerekir; bu karar onun yerini tutmaz.
-- **Koruyan:** `web/guard_test.go` (beş test; ilki guard yokken düşüyordu), `e2e/tests/guard.spec.ts` (üç test), `frontend/src/version.test.ts`, CI'ın `start` işi.
+- **Koruyan:** `web/guard_test.go` (beş test; ilki guard yokken düşüyordu), `e2e/tests/guard.spec.ts` (iki test), `e2e/screen/policy.spec.ts`, `frontend/src/version.test.ts`, CI'ın `start` işi.
 
 ## 44. Planın kaybettiği sözü kod bulur: "Bunu kullanmadım", ve pazarlamacı "Böyle devam et" diyene kadar metin yazılmaz
 
@@ -739,4 +739,4 @@ CI hatası aranırken görülen ayrı bir şey: 32 koşunun 1'inde `/write` ceva
   - Kaçırdıkları: bir kitle kuralının yanlışlıkla sahiplendiği söz; modelin kendisinin "kullanılmadı" dediği söz (gösterilir ama bekletmez); konunun içindeki, listelerin hiçbirinde olmayan daraltıcı söz.
   - Mock artık 20 örnek isteğin dördünde bu yüzden bekliyor (07, 08, 14, 17): o sözleri gerçekten kaybediyor. `TestOrdinaryBriefsDoNotStop` hangilerinin neden beklediğini adıyla sayar.
 - **Ne olursa değiştiririz:** Gereksiz durak ölçümde ya da kullanımda sıklaşırsa liste büyür; başka bir dil gelirse liste o dil için yeniden yazılır, kural aynı kalır.
-- **Koruyan:** `campaign/leftover_test.go` (sekiz test; sahibinin dört bulgusu `TestWhatTheOwnerWroteToTheMockIsUnderstoodOrShown` ve `TestLostWordsAreFoundWithoutTurkishLettersToo` içinde), `mockllm/mockllm_test.go`: `TestATopicOfThePlanIsNamedInBothTexts`, `e2e/tests/leftover.spec.ts`, `frontend/src/campaign.test.ts`, ölçümün `needless_stop` sayacı.
+- **Koruyan:** `campaign/leftover_test.go` (sekiz test; sahibinin dört bulgusu `TestWhatTheOwnerWroteToTheMockIsUnderstoodOrShown` ve `TestLostWordsAreFoundWithoutTurkishLettersToo` içinde), `mockllm/mockllm_test.go`: `TestATopicOfThePlanIsNamedInBothTexts`, `e2e/screen/leftover.spec.ts`, `frontend/src/campaign.test.ts`, ölçümün `needless_stop` sayacı.

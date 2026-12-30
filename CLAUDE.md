@@ -25,10 +25,11 @@ of the architecture is added to this file in the same commit that makes it real.
   too after a change to code that runs concurrently (the worker, the
   preparation loop, the live view).
 - `make screen`: the browser tests of `e2e/screen` (how a plan and a text
-  come onto the screen, and what the check does to a text), in a Compose
-  project of its own. They watch the page at every change and are too slow
-  for `make test`; run it after a change to `arrive.ts`, the messages step
-  or `check.go`.
+  come onto the screen, what the check does to a text, the approval, the
+  unused words, the policy of the page), in a Compose project of its own.
+  They watch the page at every change or send whole campaigns and are too
+  slow for `make test`; run it after a change to `arrive.ts`, the audience,
+  messages or approval step, `check.go`, `approve.go` or `guard.go`.
 - `make eval-mock`: the 20 example briefs of `backend/internal/eval`
   through the real flow, against the mock. `make eval`: the same against
   real Claude with the key of `.env`; it costs money (about 1.4 dollars)

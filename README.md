@@ -98,7 +98,7 @@ Yalnız `make test` çalıştırırsanız race dedektörü koşmamış olur. CI 
 make screen
 ```
 
-`e2e/screen` altındaki testleri koşar: planın söz söz, metnin harf harf gelmesi (sayfadaki her değişiklikte ölçülür), "hareketi azalt", tek kanallı kampanya, denetçinin bulduğunun kabulü ve pazarlamacının kendi yazdığı metin. Bu testler sayfayı baştan sona izlediği için uzun sürer; `make test` kısa kalsın diye ayrı bir komuttur ve CI onu da koşar. Yavaş bir makinede `make test` ile birlikte koşunca birbirlerini bozuyorlardı: CI'da bir karede 26 harf geldi ve bir metin 20 saniyede bitmedi.
+`e2e/screen` altındaki testleri koşar: planın söz söz, metnin harf harf gelmesi (sayfadaki her değişiklikte ölçülür), "hareketi azalt", tek kanallı kampanya, denetçinin bulduğunun kabulü ve pazarlamacının kendi yazdığı metin; onay (eski sekme, kaydedilmemiş taslak ve önizlemesi, aynı mesajın ikinci gönderiminde seçim, seçimin ve isteğin metinlerden sonra değişmesi), kullanılmayan söz ve sayfa politikası. Bu testler sayfayı baştan sona izlediği ya da birkaç kampanyayı sonuna kadar gönderdiği için uzun sürer; `make test` kısa kalsın diye ayrı bir komuttur ve CI onu da koşar. Yavaş bir makinede `make test` ile birlikte koşunca birbirlerini bozuyorlardı: CI'da bir karede 26 harf geldi ve bir metin 20 saniyede bitmedi.
 
 ## CI
 
@@ -106,7 +106,7 @@ Her branch'e yapılan her push'ta GitHub Actions dört ayrı iş koşar (`.githu
 
 - **`make test`**: yukarıdaki yedi adımın tamamı.
 - **`make race`**: backend testleri, race dedektörü açıkken.
-- **`make screen`**: ekrana gelişlerin ve metin denetiminin browser testleri.
+- **`make screen`**: ekrana gelişlerin, metin denetiminin, onayın (iki sekme, taslak, aynı mesajın ikinci gönderimi, isteğin değişmesi), kullanılmayan sözün ve sayfa politikasının browser testleri. Baştan sona birkaç kampanya gönderirler; `make test`'in 3 dakikasına sığmazlar.
 - **`.env` olmadan `docker compose up`**: `.env` dosyası ve API key yokken uygulamayı açar, servisler sağlıklı olana kadar bekler, sonra 8080 portundan `/healthz`, `/readyz` ve sayfayı ister.
 
 İşler birbirine bağlı değildir; biri düşse de öbürleri koşar. Hiçbir secret kullanılmaz ve işlerin repo'ya yalnız okuma izni vardır. Bilerek cache kullanılmaz: her koşu imajları baştan indirir ve derler, yani temiz bir makinedeki ilk koşudur. `make test`'in süresi orada ölçülür: imajların indirilmesi ve derlenmesi ayrı yazılır, kalan süre (servislerin açılması ve bütün testler) 180 saniyeyi geçerse `make test` işi düşer. İndirme ve derleme ağa ve makineye bağlı olduğu için sınırın dışındadır; toplam süre yine yazılır.
