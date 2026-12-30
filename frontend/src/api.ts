@@ -189,6 +189,9 @@ export interface MessageText {
   // on record. The server fills them in, with the function the worker uses.
   body_named: string
   body_nameless: string
+  // The subject the same way; a name in it is filled in by the server too.
+  subject_named: string
+  subject_nameless: string
 }
 
 // One number for each state a message can be in. `total` is their sum.

@@ -327,7 +327,10 @@ func TestTheReadingOfARuleIsWrittenByCode(t *testing.T) {
 		"Son 90 günde en az 3 sipariş verdi":                                      {Kind: "event", Event: db.Purchase, Period: period(90, 0), MinCount: 3},
 		"Son 90 günde 2–4 sipariş verdi":                                          {Kind: "event", Event: db.Purchase, Period: period(90, 0), MinCount: 2, MaxCount: 4},
 		"Son 90 günde 2 siparişten az verdi":                                      {Kind: "event", Event: db.Purchase, Period: period(90, 0), MinCount: 2, Negated: true},
-		"60 ile 31 gün önce arasında en az bir sipariş verdi":                     {Kind: "event", Event: db.Purchase, Period: period(60, 31)},
+		"31 ile 60 gün önce arasında en az bir sipariş verdi":                     {Kind: "event", Event: db.Purchase, Period: period(60, 31)},
+		"Son 30 günde, bugün hariç, en az bir sipariş verdi":                      {Kind: "event", Event: db.Purchase, Period: period(30, 1)},
+		"Son 30 günde, bugün hariç, hiç sipariş vermedi":                          {Kind: "event", Event: db.Purchase, Period: period(30, 1), Negated: true},
+		"Mesajda indirim geçmeyecek":                                              {Kind: "no_offer"},
 		"Dün sepetine en az 2 kez ürün ekledi":                                    {Kind: "event", Event: db.CartAdd, Period: period(1, 1), MinCount: 2},
 		"Bugün en az bir sipariş verdi":                                           {Kind: "event", Event: db.Purchase, Period: period(0, 0)},
 		"Şehri İzmir ya da Ankara":                                                {Kind: "city", Cities: []string{"İzmir", "Ankara"}},
@@ -373,6 +376,8 @@ func TestWhatTheModelAddedByItselfIsMarked(t *testing.T) {
 	}
 	assumed := offer(0, "Ücretsiz kargo", "Kargo bedava")
 	assumed.Assumed = "Kargoyu ben ekledim."
+	widened := offer(0, "Tüm siparişlerde kargo bedava", "Kargo bedava")
+	widened.Assumed = "Hangi siparişlerde olduğunu yazmadın, hepsinde dedim."
 	for name, test := range map[string]struct {
 		got, want bool
 	}{
@@ -392,9 +397,15 @@ func TestWhatTheModelAddedByItselfIsMarked(t *testing.T) {
 		"a number hidden in the text of a promise":   {unconfirmed(offer(0, "%20 indirim", "İndirim tüm ürünlerde geçerli")), true},
 		"a free delivery above an amount nobody set": {unconfirmed(offer(0, "500 TL üzeri ücretsiz kargo", "Kargo bedava")), true},
 		"20 per cent, after the marketer chose it":   {unconfirmed(offer(20, "%20 indirim", "İndirim tüm ürünlerde geçerli"), "%20 indirim"), false},
-		"a promise with no number, from the brief":   {unconfirmed(offer(0, "Ücretsiz kargo", "Kargo bedava")), false},
-		"a promise with no number, as an assumption": {unconfirmed(assumed), true},
-		"that promise, after it was accepted":        {unconfirmed(assumed, "Ücretsiz kargo"), false},
+		// A promise with no number is the marketer's when their words name it.
+		// An assumption the model adds beside them does not take it away, and
+		// words that only stand near it do not make it theirs.
+		"a promise in the marketer's words":           {unconfirmed(offer(0, "Kargo bedava", "Kargo bedava")), false},
+		"their promise, with an assumption beside it": {unconfirmed(widened), false},
+		"a promise the model pinned on other words":   {unconfirmed(offer(0, "Ücretsiz kargo", "kampanya yapalım")), true},
+		"their promise in other words needs one tap":  {unconfirmed(offer(0, "Ücretsiz kargo", "Kargo bedava")), true},
+		"a promise with no number, as an assumption":  {unconfirmed(assumed), true},
+		"that promise, after it was accepted":         {unconfirmed(assumed, "Ücretsiz kargo"), false},
 	} {
 		if test.got != test.want {
 			t.Errorf("%s: unconfirmed is %v, want %v", name, test.got, test.want)

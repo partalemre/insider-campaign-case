@@ -461,6 +461,8 @@ type fakeWriter struct {
 	pause func()
 	// written counts the texts that were asked of the model, when it is set.
 	written *atomic.Int32
+	// texts, when set, writes the text instead of the fixed sentences.
+	texts func(channel string, asked llm.Asked, onText func(llm.Text)) llm.Text
 }
 
 func (f fakeWriter) Plan(ctx context.Context, asked llm.Asked) (llm.Plan, string, error) {
@@ -476,6 +478,9 @@ func (f fakeWriter) Write(ctx context.Context, channel string, asked llm.Asked, 
 	}
 	if f.sees != nil {
 		f.sees(asked)
+	}
+	if f.texts != nil {
+		return f.texts(channel, asked, onText), "fake-model", nil
 	}
 	text := llm.Text{Body: "Merhaba {{first_name}}, sepetindeki ürünler seni bekliyor."}
 	if channel == db.Email {

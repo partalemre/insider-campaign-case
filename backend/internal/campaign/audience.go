@@ -461,7 +461,7 @@ func TextsFor(ctx context.Context, conn querier, campaignID, personID int64) (Pe
 		if channel == db.Email {
 			into = &texts.Email
 		}
-		into.Subject, into.Body = subject, Render(body, firstName)
+		into.Subject, into.Body = Render(subject, firstName), Render(body, firstName)
 		return nil
 	})
 	return texts, err

@@ -63,15 +63,16 @@ func PrepareLoop(ctx context.Context, pool *pgxpool.Pool, writer Writer, now fun
 				if r.Kind == KindOffer {
 					asked.Offer = r.Text
 				}
+				asked.NoDiscount = asked.NoDiscount || r.Kind == KindNoOffer
 			}
 		}
-		go prepare(ctx, pool, writer, id, version, status, asked, answers)
+		go prepare(ctx, pool, writer, id, version, status, asked, answers, plan)
 	}
 }
 
 // prepare does one step for one campaign and lets the hold go. The next step
 // is found by the loop again.
-func prepare(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64, version int, status string, asked llm.Asked, answers []Answer) {
+func prepare(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64, version int, status string, asked llm.Asked, answers []Answer, plan *Plan) {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	go func() {
@@ -80,7 +81,10 @@ func prepare(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64, v
 			case <-ctx.Done():
 				return
 			case <-time.After(holdRenew):
-				pool.Exec(ctx, "UPDATE campaigns SET locked_until = now() + $2::interval WHERE id = $1", id, hold)
+				// Only while the campaign is still being prepared: a renewal that
+				// comes a moment after the work is done must not hold it again.
+				pool.Exec(ctx, `UPDATE campaigns SET locked_until = now() + $2::interval
+					WHERE id = $1 AND status IN ('understanding', 'writing') AND locked_until IS NOT NULL`, id, hold)
 			}
 		}
 	}()
@@ -90,7 +94,7 @@ func prepare(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64, v
 	if status == Understanding {
 		reason, err = understand(ctx, pool, writer, id, version, asked, answers)
 	} else {
-		reason, err = write(ctx, pool, writer, id, asked)
+		reason, err = write(ctx, pool, writer, id, asked, *plan)
 	}
 	if err != nil {
 		if ctx.Err() != nil {
@@ -132,7 +136,7 @@ func understand(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64
 
 // write writes the texts that are not ready yet, one after the other. What
 // has arrived so far is stored as it arrives, so the screen sees it grow.
-func write(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64, asked llm.Asked) (string, error) {
+func write(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64, asked llm.Asked, plan Plan) (string, error) {
 	const failed = "Mesajlar yazılamadı: modelin cevabı beklenen biçimde değil."
 	rows, err := pool.Query(ctx, "SELECT id, channel FROM texts WHERE campaign_id = $1 AND status = 'writing' ORDER BY id", id)
 	if err != nil {
@@ -150,16 +154,28 @@ func write(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64, ask
 	}
 	for _, t := range texts {
 		var stored time.Time
-		final, model, err := writer.Write(ctx, t.channel, asked, func(soFar llm.Text) {
+		show := func(soFar llm.Text) {
 			// Not on every piece: a few times a second is enough for the eye.
 			if time.Since(stored) < 80*time.Millisecond {
 				return
 			}
 			stored = time.Now()
 			pool.Exec(ctx, "UPDATE texts SET subject = $2, body = $3 WHERE id = $1 AND status = 'writing'", t.id, soFar.Subject, soFar.Body)
-		})
+		}
+		final, model, err := writer.Write(ctx, t.channel, asked, show)
 		if err != nil {
 			return failed, err
+		}
+		// A text that breaks a rule goes back to the model once, with the
+		// reason. A name that is still in the subject then is taken out by
+		// code: the name stands only at the start of the message.
+		if why := Refused(plan, t.channel, final); why != "" {
+			again := asked
+			again.Feedback = why
+			if final, model, err = writer.Write(ctx, t.channel, again, show); err != nil {
+				return failed, err
+			}
+			final.Subject = withoutName(final.Subject)
 		}
 		if _, err := pool.Exec(ctx, `UPDATE texts SET subject = $2, body = $3, written_by = $4, status = 'ready'
 			WHERE id = $1 AND status = 'writing'`, t.id, final.Subject, final.Body, model); err != nil {

@@ -445,12 +445,9 @@ Bu karar 30 Aralık'ta yeniden yazıldı: ilk halindeki "yeşil yalnız söz ile
   - Kanal seçimi ("sadece SMS") henüz bir kural değil; "kullanılmadı" diye yazılır, mesaj iki kanaldan da gider.
   - Kategori, harcama ve üyelik kurallarını mock üretmez; anahtar olmadan ekranda görülemezler. Sorguları ve okunuşları testlerde sınanır.
   - Bir dokunuştan sonra modelin yeni cevabı `Build`'den geçmezse kampanya "hazırlanamadı" olur; cevaplar saklı kalır ama ekrandan yeniden denenemez, istek yeniden hazırlanır.
-  - **Gerçek Claude ile denenmedi.** Ücretli API bu oturumda çağrılmadı; aşağıdaki farklar ölçülen talimattan sonra geldi ve 40 cümle yeniden koşulmalı:
-    - dönemde "bugüne kadar" artık 0–0 değil, ayrı bir alan (`all_time`); 0–0 "bugün" demek;
-    - sorunun bir türü var (`who`, `discount`, `missing`), kod cevaplanmışı düşürebilsin diye;
-    - bugünün tarihi talimatta sabit değil, uygulamanın saatinden gelir; iller de verilir;
-    - hiçbir kurala girmeyen söz de "kullanılmadı"ya yazılır;
-    - kanal kuralı yok ("kullanılmadı" olur); "ilk N" için tek sıralama ve "en son sorulur" kuralı kodda.
+  - **Gerçek Claude ile ölçüldü, son hali ölçülmedi.** Sahibi `5f607f0` sürümünü hazırlık oturumunda gerçek Claude ile (Opus 5.6, orta efor) ölçtü: 75 istekte 17 soru, 0 hata. Sahibinin yazdığı 11 cümlenin 3'ü tek soru sordu, 8'i doğrudan öneri verdi; 40 mağaza cümlesinin 8'i, talimat yazılırken kullanılmayan 24 cümlenin 6'sı sordu. Cevaplar gözle okundu; bu bir eval değil. Bu oturumda ücretli API çağrılmadı. O ölçümden sonra gelenler ölçülmedi: plandaki `no_offer` türü, metin talimatındaki "ad konuda geçmez", `<forbidden>` ve `<refused>` kuralları.
+  - Yüzdesiz bir vaat (ücretsiz kargo), pazarlamacının sözleri vaadin içinde ya da vaat onların içinde geçiyorsa onundur ve kabul istemez; modelin yanına eklediği ("tüm siparişlerde") varsayım olarak gösterilir, model varsayım yazmadıysa kod yazar. Model aynı vaadi başka sözlerle yazarsa ("Kargo bedava" yerine "Ücretsiz kargo") bir dokunuş ister: kod eşanlamlı bilmez, yanlış tarafa düşmektense sorar.
+  - "İndirim yok" bir vaat değil yasaktır (`no_offer`); model onu vaat diye verse de kod yasağa çevirir, yazara söyler, metinde "indirim" ya da yüzde geçerse metni bir kez geri gönderir.
 - **Ne olursa değiştiririz:** Gerçek Claude'da soru oranı ölçümdekinden (40'ta 8) belirgin kötü çıkarsa talimat düzeltilir; kod denetimleri aynı kalır.
 - **Koruyan:**
   - `backend/internal/campaign/propose_test.go`: `TestWhatTheModelAddedByItselfIsMarked` (hangi söz "herkes" ve hangi sayı sayılır; varsayım, seçenek ve soru sınırları), `TestAProposalOfTheModelDoesNotPassUntilItIsAccepted` (kabul edilmeden metin yazılmaz), `TestAnAnswerMakesThePlanAgainAndIsNotAskedTwice` (cevap, değiştirme, geri alma; aynı anda gelen sekiz dokunuştan biri sayılır; metinlerden sonra değişmez).
@@ -497,3 +494,22 @@ Tutmadıklarımız: **sağlık, hamilelik, din, siyasi görüş, etnik köken, g
   - `db/seed_test.go`: `TestThePeopleAreTheSameOnEveryInstallation` (ilk sürümün parmak izi, bugünkü kişilerin o günkü alanlarından yeniden hesaplanır ve aynı çıkar), `TestTheHistoryIsThatOfAShop` (dağılım; kimse üye olmadan alışveriş yapmamış), `TestAnOlderSeedIsBroughtUpToDate` (güncellenen eski kopya, sıfırdan kurulanla aynı; kampanyası duruyor).
   - `campaign/propose_test.go`: `TestEveryKindOfRuleChoosesWhomAPlainLookChooses` (yeni kurallar ve dört ayrı sıralama, düz bir sayımla ve aynı eşitlik kuralıyla).
   - `campaign/campaign_test.go`: örnek isteğin sayıları (`TestTheQueryAgreesWithAPlainCountOverTheWholeSeed`).
+
+## 34. Plan söz söz, metin harf harf gelir; en çok 3 saniye, en çok 2 saniye geriden
+
+- **Seçilen:**
+  - Yeni hazırlanan kampanyanın planı ekrana söz söz gelir: söz renklenir, altında yalnız onun satırı açılır, sayı ve noktalar onunla iner, sonra sıradaki söz. Sırası gelmeyen satır ekranda yoktur, soluk da değil. Satır olmayanlar (soru, kullanılmayan sözler) en son gelir. Kaç satır olursa olsun toplam en çok 3 saniyedir; bir tıklama ya da tuş hemen tamamlar. Beklerken istek yerinde durur, üzerinden bir ışık geçer.
+  - Hazır cevaba dokununca yalnız değişen satırlar çıkar ve girer: bir satır, okunuşu ve geldiği söz aynı kaldıkça aynı satırdır.
+  - Mesajlar adımı açıkken yazılan metin ekrana harf harf yazılır. Sunucu metni istediği boyda parçalarla yollar (bugün 250 ms'de bir, bazen 140 harf birden); ekran geleni sıraya alır, saniyede 45 harfle yazar, biriktikçe hızlanır ve gelen bir harfi en geç 2 saniye sonra yazmış olur. İmleç yazılan yerdedir: SMS, sonra konu, sonra gövde. Gelmemiş harf gösterilmez; "Son kontrole geç" yazı ekranda bitince açılır.
+  - Önceden yazılmış metin, alıcı seçimini değiştirmek ve sayfayı yenilemek hiçbir şeyi yeniden yazdırmaz. "Hareketi azalt" açıksa plan da metin de olduğu gibi gelir.
+- **Elenen:**
+  - Sırası gelmeyen satırı soluk göstermek (önceki hali). Bütün plan tek karede görünüyordu; sahibi "bir anda doluyor" dedi.
+  - Sunucunun metni harf harf yollaması. Ağın ve database'in işi olurdu; modelin parçaları zaten düzensiz gelir. Yazım hızı ekranın işidir.
+  - Sabit yazım hızı. Uzun bir e-postada ekran gerçeğin çok gerisinde kalırdı ve onay düğmesi boşuna beklerdi.
+- **Bedeli:**
+  - Satır sayısı arttıkça satır başına süre kısalır (7 satırda 280 ms).
+  - Model bir metni geri gönderilip yeniden yazarsa ekrandaki yazı, eskiyle yeninin ortak başına kadar geri çekilir ve oradan sürer.
+  - Telefonda SMS ve e-posta kutularının en az yüksekliği var; kısa metinde kutunun altı boş kalır. Uzun bir e-posta kutusunu satır satır uzatır; altındaki seçim o kadar aşağı iner.
+  - Beklerkenki ışık mock duraklatılarak gözle bakıldı; testi yok, çünkü mock ile bekleme bir karenin altında kalabiliyor.
+- **Ne olursa değiştiririz:** Kullanıcılar bekleyişi uzun bulursa süreler `arrive.ts`'teki üç sayıdan kısalır.
+- **Koruyan:** `frontend/src/arrive.test.ts`; `e2e/tests/arrival.spec.ts` (sayfadaki her değişiklikte, 1440 ve 390'da: satırların ve harflerin sırası, süre, imleç, düğme, kutuların yerinde durması; "hareketi azalt" ile hepsinin tek seferde gelmesi).

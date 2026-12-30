@@ -161,8 +161,10 @@ const (
 	KindTop      = "top"    // the first N, by orders or by what they spent
 	KindJoined   = "joined" // became a member in a period
 	KindOffer    = "offer"  // what the message promises
-	KindTopic    = "topic"  // what the message is about
-	KindTone     = "tone"   // how it should sound
+	// The brief forbids a discount in the message. It is not a promise.
+	KindNoOffer = "no_offer"
+	KindTopic   = "topic" // what the message is about
+	KindTone    = "tone"  // how it should sound
 )
 
 // Audience says whether the rule decides who gets the message. The other
@@ -210,8 +212,10 @@ func (r Rule) Span() string {
 		return "Dün"
 	case p.ToDaysAgo == p.FromDaysAgo:
 		return fmt.Sprintf("%d gün önce", p.FromDaysAgo)
+	case p.ToDaysAgo == 1:
+		return fmt.Sprintf("Son %d günde, bugün hariç,", p.FromDaysAgo)
 	}
-	return fmt.Sprintf("%d ile %d gün önce arasında", p.FromDaysAgo, p.ToDaysAgo)
+	return fmt.Sprintf("%d ile %d gün önce arasında", p.ToDaysAgo, p.FromDaysAgo)
 }
 
 // Counted is what a rule counts, as a sentence about one person begins with
@@ -323,6 +327,8 @@ func (r Rule) Reading() string {
 		return "Doğum günü " + map[string]string{"today": "bugün", "this_week": "bu hafta", "this_month": "bu ay"}[r.When]
 	case KindOffer:
 		return "Mesajda verilecek söz: " + r.Text
+	case KindNoOffer:
+		return "Mesajda indirim geçmeyecek"
 	case KindTopic:
 		return "Mesajın konusu. Başka indirim, süre ya da söz eklenmez."
 	default:
@@ -489,7 +495,13 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 				return Plan{}, fmt.Errorf("unknown birthday %q", r.When)
 			}
 			rule.When = r.When
+		case KindNoOffer:
 		case KindOffer:
+			// "No discount" is a ban, whatever kind the model gave it.
+			if r.Percent == 0 && bansDiscount(r.Text) {
+				rule.Kind = KindNoOffer
+				break
+			}
 			rule.Text, rule.Percent = strings.TrimSpace(r.Text), r.Percent
 			if rule.Text == "" || r.Percent < 0 || r.Percent > 100 {
 				return Plan{}, fmt.Errorf("an offer out of range: %q, %d", r.Text, r.Percent)
@@ -550,22 +562,32 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 		}
 		// The gate: what goes to everyone, and what is promised, must be the
 		// marketer's own word, in the rule's phrases or in an answer.
-		switch r.Kind {
+		switch rule.Kind {
 		case KindEveryone:
 			rule.Unconfirmed = !saysEveryone(said) && !saysEveryone(answered)
 		case KindOffer:
 			if rule.Percent > 0 {
 				rule.Unconfirmed = !saysPercent(said, rule.Percent, false) && !saidPercent(rule.Percent)
 			} else if !strings.Contains(answered, rule.Text+"\n") {
-				// A promise without a percentage is the marketer's when it has
-				// words of theirs, is no assumption, and names no number that
-				// their words do not name.
-				rule.Unconfirmed = len(r.Phrases) == 0 || rule.Assumed != ""
+				// A promise without a percentage is the marketer's when words of
+				// theirs name it: a phrase of the rule stands in the promise, or
+				// the promise in the phrase ("ücretsiz kargo" in "Tüm
+				// siparişlerde ücretsiz kargo"), and it names no number that
+				// their words do not name. That the model pointed at some words
+				// of the brief ("güzel bir sürpriz") does not make a promise theirs.
 				theirs := words(said + answered)
+				rule.Unconfirmed = !named(r.Phrases, rule.Text)
+				added := false
 				for _, word := range words(rule.Text) {
 					if _, err := strconv.Atoi(word); err == nil && !slices.Contains(theirs, word) {
 						rule.Unconfirmed = true
 					}
+					added = added || !slices.Contains(theirs, word)
+				}
+				// What the model put beside their words ("on every order") is
+				// shown as an assumption, also when the model gave none.
+				if !rule.Unconfirmed && added && rule.Assumed == "" {
+					rule.Assumed = "İstekte “" + strings.TrimSpace(strings.Join(r.Phrases, " … ")) + "” yazıyordu, bunu ben böyle yazdım."
 				}
 			}
 		}
@@ -754,6 +776,53 @@ var (
 	ones = map[string]int{"bir": 1, "iki": 2, "üç": 3, "dört": 4, "beş": 5, "altı": 6, "yedi": 7, "sekiz": 8, "dokuz": 9}
 	tens = map[string]int{"on": 10, "yirmi": 20, "otuz": 30, "kırk": 40, "elli": 50, "altmış": 60, "yetmiş": 70, "seksen": 80, "doksan": 90}
 )
+
+// bansDiscount says whether the words forbid a discount in the message:
+// "İndirim yok", "indirim yazma", "indirimsiz".
+func bansDiscount(text string) bool {
+	all := words(text)
+	for i, word := range all {
+		if word == "indirimsiz" {
+			return true
+		}
+		if strings.HasPrefix(word, "indirim") && i+1 < len(all) {
+			for _, no := range []string{"yok", "yazma", "olmasın", "geçmesin", "verme", "yapma", "olmayacak"} {
+				if strings.HasPrefix(all[i+1], no) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// named says whether one of the phrases names the promise: its words stand
+// in the text one after the other, or the text's in the phrase. A word may
+// carry an ending ("kargoyla" is "kargo").
+func named(phrases []string, text string) bool {
+	same := func(a, b string) bool {
+		return a == b || (len(a) >= 4 && strings.HasPrefix(b, a)) || (len(b) >= 4 && strings.HasPrefix(a, b))
+	}
+	within := func(short, long []string) bool {
+		for at := 0; len(short) > 0 && at+len(short) <= len(long); at++ {
+			fits := true
+			for i, word := range short {
+				fits = fits && same(word, long[at+i])
+			}
+			if fits {
+				return true
+			}
+		}
+		return false
+	}
+	promise := words(text)
+	for _, phrase := range phrases {
+		if theirs := words(phrase); within(theirs, promise) || within(promise, theirs) {
+			return true
+		}
+	}
+	return false
+}
 
 var percentSign = regexp.MustCompile(`%\s?(\d{1,3})`)
 

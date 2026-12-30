@@ -1,6 +1,7 @@
 package campaign
 
 import (
+	"regexp"
 	"strings"
 	"time"
 )
@@ -183,6 +184,11 @@ type TextView struct {
 	// with, so the screen never fills in a name itself.
 	BodyNamed    string `json:"body_named"`
 	BodyNameless string `json:"body_nameless"`
+	// The subject the same way. A name does not belong in a subject, and a
+	// text with one is asked for again; if it still has one, it is filled
+	// in here as the worker fills it in, never shown as a placeholder.
+	SubjectNamed    string `json:"subject_named"`
+	SubjectNameless string `json:"subject_nameless"`
 }
 
 // PersonTexts is the texts of a campaign as one person would get them.
@@ -201,6 +207,8 @@ type ChannelText struct {
 	Body    string `json:"body"`
 }
 
+var lastName = regexp.MustCompile(`, \{\{first_name\}\}($|[.!?])`)
+
 // SampleName is the recipient the screen shows the texts for.
 const SampleName = "Ece"
 
@@ -208,6 +216,8 @@ const SampleName = "Ece"
 // alone: "Merhaba {{first_name}}," becomes "Merhaba,".
 func Render(text, firstName string) string {
 	if firstName == "" {
+		// A name at the end of a sentence takes its comma with it.
+		text = lastName.ReplaceAllString(text, "$1")
 		text = strings.ReplaceAll(text, " {{first_name}}", "")
 	}
 	return strings.ReplaceAll(text, "{{first_name}}", firstName)

@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"campaign/internal/campaign"
 	"campaign/internal/db"
 	"campaign/internal/db/dbtest"
+	"campaign/internal/llm"
 	"campaign/internal/send"
 )
 
@@ -25,18 +27,20 @@ type provider struct {
 	mu       sync.Mutex
 	accepted map[string]int    // key -> how many times it arrived
 	bodies   map[string]string // recipient -> the text it got
+	subjects map[string]string // recipient -> the subject it got
 	answer   func(w http.ResponseWriter, to string)
 }
 
 func startProvider(t *testing.T) *provider {
 	t.Helper()
-	p := &provider{accepted: map[string]int{}, bodies: map[string]string{}}
+	p := &provider{accepted: map[string]int{}, bodies: map[string]string{}, subjects: map[string]string{}}
 	p.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var message struct{ Channel, To, Subject, Body, Tag string }
 		json.NewDecoder(r.Body).Decode(&message)
 		p.mu.Lock()
 		p.accepted[r.Header.Get("Idempotency-Key")]++
 		p.bodies[message.Channel+" "+message.To] = message.Body
+		p.subjects[message.Channel+" "+message.To] = message.Subject
 		answer := p.answer
 		p.mu.Unlock()
 		if answer != nil {
@@ -218,11 +222,125 @@ func TestAMessageWhoseWorkerStoppedBecomesUnknownAndOnlyItsHolderMayWrite(t *tes
 	}
 }
 
+// A model that puts the name into the subject of the e-mail, however often
+// it is asked.
+type nameInSubject struct{ asked chan llm.Asked }
+
+func (nameInSubject) Plan(context.Context, llm.Asked) (llm.Plan, string, error) {
+	return llm.Plan{Rules: []llm.Rule{{Kind: "city", Cities: []string{"İstanbul"}, Phrases: []string{"İstanbul"}}}}, "fake-model", nil
+}
+
+func (w nameInSubject) Write(_ context.Context, channel string, asked llm.Asked, _ func(llm.Text)) (llm.Text, string, error) {
+	if channel == db.Email {
+		w.asked <- asked
+		return llm.Text{Subject: "İyi ki bizimlesiniz, {{first_name}}", Body: "Merhaba {{first_name}},\n\nİyi ki varsın."}, "fake-model", nil
+	}
+	return llm.Text{Body: "Merhaba {{first_name}}, iyi ki varsın."}, "fake-model", nil
+}
+
+// The owner's own trial: the subject of the e-mail was "İyi ki bizimlesiniz,
+// {{first_name}}", and the worker filled the name in only in the body. The
+// whole way is gone here, from the brief to what the provider is handed.
+func TestNoPlaceholderReachesTheProviderInASubject(t *testing.T) {
+	ctx := context.Background()
+	pool := dbtest.New(t)
+	now := time.Now()
+	if err := db.SeedPeople(ctx, pool, now, db.People()[:10]); err != nil {
+		t.Fatal(err)
+	}
+	id, err := campaign.Create(ctx, pool, "İstanbul'daki müşterilere teşekkür et.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer := nameInSubject{asked: make(chan llm.Asked, 4)}
+	looping, stop := context.WithCancel(ctx)
+	defer stop()
+	go campaign.PrepareLoop(looping, pool, writer, time.Now)
+	until := func(status string) campaign.View {
+		t.Helper()
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			view, err := campaign.Load(ctx, pool, id, now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if view.Status == status {
+				return view
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("the campaign is %q (%s), want %q", view.Status, view.Error, status)
+			}
+		}
+	}
+	until(campaign.Chosen)
+	if err := campaign.StartWriting(ctx, pool, id, now); err != nil {
+		t.Fatal(err)
+	}
+	view := until(campaign.Ready)
+
+	// The text went back to the model once, with the reason; the name that
+	// was still there was taken out by code.
+	if first, second := <-writer.asked, <-writer.asked; first.Feedback != "" || !strings.Contains(second.Feedback, "subject") || len(writer.asked) != 0 {
+		t.Errorf("the model was told %q and then %q, and asked %d more times", first.Feedback, second.Feedback, len(writer.asked))
+	}
+	for _, text := range view.Texts {
+		if strings.Contains(text.Subject+text.SubjectNamed+text.SubjectNameless, "{{") || (text.Channel == db.Email && text.Subject != "İyi ki bizimlesiniz") {
+			t.Errorf("the stored subject is %q (%q, %q)", text.Subject, text.SubjectNamed, text.SubjectNameless)
+		}
+	}
+
+	if err := campaign.Approve(ctx, pool, id, campaign.Approval{Version: view.Version, SMS: 7, Email: 8}, now); err != nil {
+		t.Fatal(err)
+	}
+	p := startProvider(t)
+	drain(t, send.New(pool, p.URL))
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	mails := 0
+	for to, subject := range p.subjects {
+		if !strings.HasPrefix(to, "email ") {
+			continue
+		}
+		mails++
+		if subject != "İyi ki bizimlesiniz" {
+			t.Errorf("%s got the subject %q", to, subject)
+		}
+	}
+	if mails != 8 {
+		t.Errorf("%d e-mails reached the provider, want 8", mails)
+	}
+}
+
+// A subject that has a placeholder all the same (one stored before the
+// rule) is filled in by the worker like a body.
+func TestTheWorkerFillsInASubjectToo(t *testing.T) {
+	pool, p := sending(t), startProvider(t)
+	if _, err := pool.Exec(context.Background(), "UPDATE texts SET subject = 'Seni özledik, {{first_name}}' WHERE channel = 'email'"); err != nil {
+		t.Fatal(err)
+	}
+	drain(t, send.New(pool, p.URL))
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	got := map[string]int{}
+	for to, subject := range p.subjects {
+		if strings.HasPrefix(to, "email ") {
+			got[subject]++
+		}
+	}
+	// Seven of the eight have a name; the witness without one gets no comma.
+	if len(got) != 8 || got["Seni özledik, Ece"] != 1 || got["Seni özledik"] != 1 {
+		t.Errorf("the subjects that arrived: %v", got)
+	}
+}
+
 func TestRender(t *testing.T) {
 	for _, c := range []struct{ text, name, want string }{
 		{"Merhaba {{first_name}}, sepetin bekliyor.", "Ece", "Merhaba Ece, sepetin bekliyor."},
 		{"Merhaba {{first_name}}, sepetin bekliyor.", "", "Merhaba, sepetin bekliyor."},
 		{"{{first_name}}, sepetin bekliyor.", "Nur Banu", "Nur Banu, sepetin bekliyor."},
+		// A name at the end leaves no comma behind when there is none.
+		{"Seni özledik, {{first_name}}", "", "Seni özledik"},
+		{"Seni özledik, {{first_name}}!", "", "Seni özledik!"},
+		{"Seni özledik, {{first_name}}!", "Ece", "Seni özledik, Ece!"},
 	} {
 		if got := campaign.Render(c.text, c.name); got != c.want {
 			t.Errorf("Render(%q, %q) = %q, want %q", c.text, c.name, got, c.want)

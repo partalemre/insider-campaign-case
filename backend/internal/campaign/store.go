@@ -93,7 +93,7 @@ func Load(ctx context.Context, pool *pgxpool.Pool, id int64, now time.Time) (Vie
 			scope := "message"
 			if r.Audience() {
 				scope = "audience"
-			} else if r.Kind == KindOffer {
+			} else if r.Kind == KindOffer || r.Kind == KindNoOffer {
 				scope = "offer"
 			}
 			alternatives := r.Alternatives
@@ -120,7 +120,10 @@ func Load(ctx context.Context, pool *pgxpool.Pool, id int64, now time.Time) (Vie
 	}
 	texts, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (t TextView, err error) {
 		err = row.Scan(&t.ID, &t.Channel, &t.Language, &t.Variant, &t.Subject, &t.Body, &t.Status, &t.WrittenBy)
+		// A placeholder that has only half arrived is not shown.
+		t.Subject, t.Body = halfPlaceholder.ReplaceAllString(t.Subject, ""), halfPlaceholder.ReplaceAllString(t.Body, "")
 		t.BodyNamed, t.BodyNameless = Render(t.Body, SampleName), Render(t.Body, "")
+		t.SubjectNamed, t.SubjectNameless = Render(t.Subject, SampleName), Render(t.Subject, "")
 		return t, err
 	})
 	if err != nil {
@@ -210,7 +213,9 @@ func StartWriting(ctx context.Context, pool *pgxpool.Pool, id int64, now time.Ti
 		if audience.Matching == 0 {
 			return ErrNobody
 		}
-		if _, err := tx.Exec(ctx, "UPDATE campaigns SET status = 'writing' WHERE id = $1", id); err != nil {
+		// Nobody holds the campaign now: a hold left over from the reading of
+		// the brief would make the texts wait until it ran out.
+		if _, err := tx.Exec(ctx, "UPDATE campaigns SET status = 'writing', locked_until = NULL WHERE id = $1", id); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, "INSERT INTO texts (campaign_id, channel) VALUES ($1, $2), ($1, $3)", id, db.SMS, db.Email)

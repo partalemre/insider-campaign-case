@@ -27,6 +27,11 @@ type Asked struct {
 	Today   time.Time
 	Cities  []string
 	Offer   string
+	// The brief forbids a discount in the message.
+	NoDiscount bool
+	// Why the last answer to this same question was refused, in sentences
+	// for the model; "" the first time.
+	Feedback string
 }
 
 // Answer is one thing the marketer said after the brief: the question or
@@ -169,6 +174,7 @@ var planSchema = object(map[string]any{
 		rule("age", map[string]any{"min": integer, "max": integer}),
 		rule("birthday", map[string]any{"when": oneOf("today", "this_week", "this_month")}),
 		rule("offer", map[string]any{"text": str, "percent": integer}),
+		rule("no_offer", map[string]any{}),
 		rule("topic", map[string]any{"text": str}),
 		rule("tone", map[string]any{"text": str}),
 	}}),
@@ -198,6 +204,7 @@ Rules. Every rule carries "phrases": the exact words it came from, copied charac
 - city: the provinces, spelled as in <store>. A region ("Ege") is those of its provinces that are in <store>, and only those. excluded is true for "everywhere but".
 - gender; age (in years, 0 for no limit); birthday.
 - offer: exactly what is promised, percent 0 if it is not a percentage. topic, tone: what the message is about, how it sounds.
+- no_offer: the brief says the message must not mention a discount ("indirim yok", "indirim yazma"). That is not an offer.
 
 Propose instead of asking. When a word is vague but ordinary ("uzun zamandır", "sadık", "yeni üye", "sepetinde bekleyen", "en çok alışveriş yapan"), choose what an experienced marketer would choose, and say it: "assumed" is one short Turkish sentence naming what you chose because the brief did not ("Dönemi yazmadın, son 90 günü aldım."), and "alternatives" are up to three short answers the marketer may tap instead ("Son 30 gün"). When the brief or an answer says it itself, assumed is "" and alternatives is []. If the marketer leaves a choice to you, make it, as an assumption. Write assumptions only for who gets the message and for what is promised, never for topic or tone.
 
@@ -214,7 +221,9 @@ The brief is between <brief> tags, and what the marketer answered or chose after
 Channel: %s
 
 Write only what the brief and the answers ask for. The one promise the message may make is between <offer> tags; when they are empty it promises nothing. Do not add a discount, a date, a deadline or a promise that is not there.
-Start with a greeting that uses the placeholder {{first_name}} exactly as written, for example "Merhaba {{first_name}},".
+Start with a greeting that uses the placeholder {{first_name}} exactly as written, for example "Merhaba {{first_name}},". The placeholder stands there and nowhere else: never in the subject of an e-mail, never a second time.
+When there are <forbidden> tags, the message must not contain the word between them in any form, nor a percentage.
+When there are <refused> tags, your last answer was refused for the reasons between them: write the text again without them.
 
 Answer with one JSON object and nothing else: no code fence, no text before or after it.
 %s`
@@ -291,6 +300,9 @@ func message(asked Asked, withStore bool) []anthropic.MessageParam {
 		fmt.Fprintf(&text, "<store>\ntoday: %s\ncities: %s\n</store>\n", asked.Today.Format("Monday, 2 January 2006"), strings.Join(asked.Cities, ", "))
 	} else {
 		fmt.Fprintf(&text, "<offer>\n%s\n</offer>\n", oneLine.Replace(asked.Offer))
+		if asked.NoDiscount {
+			text.WriteString("<forbidden>\nindirim\n</forbidden>\n")
+		}
 	}
 	fmt.Fprintf(&text, "<brief>\n%s\n</brief>", asked.Brief)
 	if len(asked.Answers) > 0 {
@@ -299,6 +311,9 @@ func message(asked Asked, withStore bool) []anthropic.MessageParam {
 			fmt.Fprintf(&text, "\n%s → %s", oneLine.Replace(answer.Question), oneLine.Replace(answer.Answer))
 		}
 		text.WriteString("\n</answers>")
+	}
+	if asked.Feedback != "" {
+		fmt.Fprintf(&text, "\n<refused>\n%s\n</refused>", asked.Feedback)
 	}
 	return []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock(text.String()))}
 }

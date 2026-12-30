@@ -117,6 +117,11 @@ func (h Handler) messages(w http.ResponseWriter, r *http.Request) (problem strin
 			asked = string(message.Content)
 		}
 	}
+	// Why an earlier answer was refused stands last. The mock's texts are
+	// fixed sentences, so it has nothing to learn from it.
+	if at := strings.LastIndex(asked, "\n<refused>\n"); at >= 0 && strings.HasSuffix(asked, "\n</refused>") {
+		asked = asked[:at]
+	}
 	// The answers stand after the brief, one to a line, so the last
 	// "</brief>\n<answers>" is the real one whatever the brief contains.
 	var answers []string

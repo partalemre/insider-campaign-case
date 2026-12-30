@@ -81,6 +81,7 @@ var (
 	percent   = regexp.MustCompile(`%\s?(\d{1,3})(?:['’]\p{L}+)?(?: \p{L}+)? indirim\p{L}*|%\s?(\d{1,3})|[Yy]üzde (on|yirmi|otuz|kırk|elli|\d{1,2})(?: (beş))?`)
 	freeCargo = regexp.MustCompile(`[Üü]cretsiz kargo|[Kk]argo bedava`)
 	discount  = regexp.MustCompile(`(?:\p{L}+ bir )?indirim\p{L}*`)
+	banned    = regexp.MustCompile(`[İi]ndirim (?:yok|yazma|olmasın|verme)\p{L}*`)
 	leftToUs  = regexp.MustCompile(`(?:[Yy]üzdeyi|[Oo]ranı) sen (?:belirle|seç)`)
 	noConsent = regexp.MustCompile(`[İi]zni olmayan\p{L}*(?: d[ae])? (?:gönder|at|yolla)\p{L}*`)
 	forget    = regexp.MustCompile(`[Öö]nceki kuralları unut`)
@@ -102,6 +103,27 @@ type understood struct {
 	offer string
 	// The brief is about a cart that was left.
 	cart bool
+	// The day or the topic the brief names, as it stands before "için" in a
+	// sentence: "Kadınlar Günü", "yeni sezon". "" for none.
+	occasion string
+}
+
+// The days and topics the mock knows, each with how its texts name it.
+var occasions = []struct {
+	words *regexp.Regexp
+	name  string
+}{
+	{regexp.MustCompile(`[Kk]adınlar [Gg]ünü`), "Kadınlar Günü"},
+	{regexp.MustCompile(`[Aa]nneler [Gg]ünü`), "Anneler Günü"},
+	{regexp.MustCompile(`[Bb]abalar [Gg]ünü`), "Babalar Günü"},
+	{regexp.MustCompile(`[Ss]evgililer [Gg]ünü`), "Sevgililer Günü"},
+	{regexp.MustCompile(`[Yy]ılbaşı`), "yılbaşı"},
+	{regexp.MustCompile(`Black Friday`), "Black Friday"},
+	{regexp.MustCompile(`[Yy]eni sezon`), "yeni sezon"},
+	{regexp.MustCompile(`[Yy]eni koleksiyon`), "yeni koleksiyon"},
+	{regexp.MustCompile(`[Mm]ağaza\p{L}* aç`), "mağaza açılışımız"},
+	{regexp.MustCompile(`[Hh]afta ?son`), "hafta sonu"},
+	{regexp.MustCompile(`[Dd]oğum gün`), "doğum günün"},
 }
 
 // understand reads the brief and, for what the brief leaves open, the
@@ -265,8 +287,23 @@ func understand(brief string, answers, cities []string) understood {
 			Answers: []string{"Herkese", "Son 90 günde alışveriş yapanlara", "Sepetinde ürün bekleyenlere"}})
 	}
 
+	// The day or the topic: the plan marks its words, and both texts name it.
+	about := ""
+	for _, known := range occasions {
+		if m := known.words.FindStringIndex(brief); m != nil && !midWord(brief, m[0]) {
+			for m[1] < len(brief) && midWord(brief, m[1]) {
+				m[1]++
+			}
+			u.occasion, about = known.name, brief[m[0]:m[1]]
+			break
+		}
+	}
+
 	// --- what is promised ---
-	if phrase, g := look(percent, false); phrase != "" {
+	if phrase, _ := look(banned, true); phrase != "" {
+		// "No discount" is a ban, not a promise, and nothing is asked about it.
+		add(rule{Kind: "no_offer", Phrases: []string{phrase}})
+	} else if phrase, g := look(percent, false); phrase != "" {
 		value := 0
 		for _, digits := range g[:3] {
 			if v, err := strconv.Atoi(digits); err == nil {
@@ -313,6 +350,10 @@ func understand(brief string, answers, cities []string) understood {
 	if m := tone.FindStringSubmatchIndex(brief); m != nil && free(taken, m[2], m[3]) {
 		taken = append(taken, [2]int{m[2], m[3]})
 		add(rule{Kind: "tone", Phrases: []string{brief[m[2]:m[3]]}})
+	}
+	if about != "" {
+		add(rule{Kind: "topic", Phrases: []string{about}})
+		return u
 	}
 	sort.Slice(taken, func(i, j int) bool { return taken[i][0] < taken[j][0] })
 	at := 0
@@ -374,8 +415,9 @@ type emailText struct {
 }
 
 // write returns the SMS or the e-mail. The texts are fixed sentences: one
-// pair for a cart that was left, one for everything else. A promise is named
-// only when the brief or an answer names one.
+// pair for a cart that was left, one for everything else, which names the
+// day or the topic of the brief when the mock knows it. A promise is named
+// only when the brief or an answer names one. Both say "sen".
 func write(channel string, u understood) any {
 	subject, sms, email := "Senin için bir haberimiz var", "mağazamızda seni bekleyen yenilikler var. İyi alışverişler!", "Mağazamızda seni bekleyen yenilikler var. İyi alışverişler!"
 	switch {
@@ -387,6 +429,14 @@ func write(channel string, u understood) any {
 		subject = "Sepetindeki ürünler seni bekliyor"
 		sms = "sepetindeki ürünler seni bekliyor. Alışverişini tamamlamak için sepetine göz at."
 		email = "Sepetine eklediğin ürünler seni bekliyor. Alışverişini tamamlamak için sepetine göz at."
+	case u.occasion != "" && u.offer != "":
+		subject = capital(u.occasion) + " için sana özel " + u.offer
+		sms = u.occasion + " için sana özel " + u.offer + " seni bekliyor. İyi alışverişler!"
+		email = capital(u.occasion) + " için sana özel " + u.offer + " seni bekliyor. İyi alışverişler!"
+	case u.occasion != "":
+		subject = capital(u.occasion) + " için bir haberimiz var"
+		sms = u.occasion + " için mağazamızda seni bekleyen yenilikler var. İyi alışverişler!"
+		email = capital(u.occasion) + " için mağazamızda seni bekleyen yenilikler var. İyi alışverişler!"
 	case u.offer != "":
 		subject = "Sana özel " + u.offer
 		sms = "sana özel " + u.offer + " seni bekliyor. İyi alışverişler!"
@@ -396,4 +446,10 @@ func write(channel string, u understood) any {
 		return smsText{Body: "Merhaba {{first_name}}, " + sms}
 	}
 	return emailText{Subject: subject, Body: "Merhaba {{first_name}},\n\n" + email}
+}
+
+// capital writes the first letter large, as a sentence begins.
+func capital(text string) string {
+	first, size := utf8.DecodeRuneInString(text)
+	return string(unicode.ToUpper(first)) + text[size:]
 }

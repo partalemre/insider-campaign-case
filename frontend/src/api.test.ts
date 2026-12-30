@@ -111,6 +111,8 @@ const campaign: Campaign = {
       written_by: 'mock-llm',
       body_named: 'Merhaba Ece, sepetindeki ürünler seni bekliyor. Alışverişini tamamlarsan %30 indirim senin.',
       body_nameless: 'Merhaba, sepetindeki ürünler seni bekliyor. Alışverişini tamamlarsan %30 indirim senin.',
+      subject_named: '',
+      subject_nameless: '',
     },
     {
       id: 32,
@@ -123,6 +125,8 @@ const campaign: Campaign = {
       written_by: 'mock-llm',
       body_named: 'Merhaba Ece,\n\nSepetine eklediğin ürünler seni bekliyor. Alışverişini tamamlarsan %30 indirim uygulanacak.',
       body_nameless: 'Merhaba,\n\nSepetine eklediğin ürünler seni bekliyor. Alışverişini tamamlarsan %30 indirim uygulanacak.',
+      subject_named: 'Sepetindeki ürünler için %30 indirim',
+      subject_nameless: 'Sepetindeki ürünler için %30 indirim',
     },
   ],
   sending: {

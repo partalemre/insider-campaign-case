@@ -235,9 +235,13 @@ func TestTextsPassTheClientsCheckAndPromiseOnlyWhatTheBriefDoes(t *testing.T) {
 			Body:    "Merhaba {{first_name}},\n\nSepetine eklediğin ürünler seni bekliyor. Alışverişini tamamlarsan %30 indirim uygulanacak.",
 		}},
 		{"sms about something else than a cart, with a promise", "sms", "Bugün kadınlar günü. Kadın müşterilere %10 indirim.", llm.Text{
-			Body: "Merhaba {{first_name}}, sana özel %10 indirim seni bekliyor. İyi alışverişler!",
+			Body: "Merhaba {{first_name}}, Kadınlar Günü için sana özel %10 indirim seni bekliyor. İyi alışverişler!",
 		}},
 		{"email about something else than a cart, with no promise", "email", "Kadın müşterilere yeni sezonu duyur.", llm.Text{
+			Subject: "Yeni sezon için bir haberimiz var",
+			Body:    "Merhaba {{first_name}},\n\nYeni sezon için mağazamızda seni bekleyen yenilikler var. İyi alışverişler!",
+		}},
+		{"email about nothing the mock knows", "email", "Kadın müşterilere güzel bir mesaj at.", llm.Text{
 			Subject: "Senin için bir haberimiz var",
 			Body:    "Merhaba {{first_name}},\n\nMağazamızda seni bekleyen yenilikler var. İyi alışverişler!",
 		}},
@@ -554,6 +558,49 @@ func TestHealthRoutesSayReady(t *testing.T) {
 		response.Body.Close()
 		if response.StatusCode != http.StatusOK || strings.TrimSpace(string(body)) != `{"status":"ready"}` {
 			t.Errorf("%s: status %d, body %s", path, response.StatusCode, body)
+		}
+	}
+}
+
+// The owner's own trial: "Kadınlar günü" was in the brief and in neither
+// text. A day or a topic the mock knows is marked in the plan as the topic,
+// and the SMS, the e-mail and its subject all name it; with "no discount"
+// none of them mentions one.
+func TestTheDayOrTopicOfTheBriefIsInBothTexts(t *testing.T) {
+	client := llm.New(serve(t), "no-key", model)
+	for brief, name := range map[string]string{
+		"Kadınlar günü. Kadınlara özel güzel bir indirim planla.":        "Kadınlar Günü",
+		"Yılbaşına özel herkese %20 indirim.":                            "yılbaşı",
+		"Yeni sezon geldi, kadın müşterilere duyur. İndirim yok.":        "yeni sezon",
+		"Ankara'da mağazamız açıldı, Ankara'daki müşterilere haber ver.": "mağaza açılışımız",
+		"Anneler Günü için erkek müşterilere %15 indirim.":               "Anneler Günü",
+	} {
+		plan, _, err := client.Plan(context.Background(), asked(brief, "%10"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		topic, banned := "", false
+		for _, rule := range plan.Rules {
+			if rule.Kind == "topic" {
+				topic = rule.Phrases[0]
+			}
+			banned = banned || rule.Kind == "no_offer"
+		}
+		if !strings.EqualFold(strings.NewReplacer("ı", "i", "İ", "i").Replace(topic)[:4], strings.NewReplacer("ı", "i", "İ", "i").Replace(name)[:4]) {
+			t.Errorf("%q: the topic of the plan is %q, want the words for %q", brief, topic, name)
+		}
+		for _, channel := range []string{"sms", "email"} {
+			text, _, err := client.Write(context.Background(), channel, asked(brief, "%10"), func(llm.Text) {})
+			if err != nil {
+				t.Fatal(err)
+			}
+			fold := func(s string) string { return strings.ToLower(strings.NewReplacer("I", "ı", "İ", "i").Replace(s)) }
+			if !strings.Contains(fold(text.Body), fold(name)) || (channel == "email" && !strings.Contains(fold(text.Subject), fold(name))) {
+				t.Errorf("%q: the %s does not name %q: %+v", brief, channel, name, text)
+			}
+			if banned && strings.Contains(fold(text.Subject+text.Body), "indirim") {
+				t.Errorf("%q forbids a discount, and the %s has one: %+v", brief, channel, text)
+			}
 		}
 	}
 }

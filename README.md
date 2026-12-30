@@ -118,7 +118,8 @@ Kararlar ve nedenleri `DECISIONS.md` dosyasında.
 
 ## Bilinen eksikler
 
-- **Mock her cümleyi anlamaz.** Tanımadığı bir söyleyişte (örneğin "Toplamda sadece 1 kere alışveriş yapmış kişilere") kitleyi bulamaz ve kime gideceğini hazır cevaplarla sorar; yazdığınız cevabı da aynı kalıplarla okur. Gerçek Claude için yazılan talimat hazırlık oturumunda 40 cümleyle ölçüldü (8'i sordu), ama bu repo'daki son hali gerçek Claude ile denenmedi (karar 32).
+- **Mock her cümleyi anlamaz.** Tanımadığı bir söyleyişte (örneğin "Toplamda sadece 1 kere alışveriş yapmış kişilere") kitleyi bulamaz ve kime gideceğini hazır cevaplarla sorar; yazdığınız cevabı da aynı kalıplarla okur. Gerçek Claude ile `5f607f0` sürümü sahibinin hazırlık oturumunda ölçüldü: 75 istekte 17 soru, 0 hata; sahibinin yazdığı 11 cümlenin 3'ü tek soru sordu, 8'i doğrudan öneri verdi. O ölçümden sonra plana "indirim geçmesin" yasağı, metin talimatına da konu ve geri gönderme kuralları eklendi; bunlarla ölçüm yinelenmedi (karar 32).
+- **Mock yalnız bildiği günü ve konuyu anar.** Kadınlar Günü, Anneler ve Babalar Günü, Sevgililer Günü, yılbaşı, Black Friday, yeni sezon, yeni koleksiyon, mağaza açılışı, hafta sonu ve doğum günü istekte geçiyorsa iki metinde ve e-posta konusunda geçer. Başka bir konuda metinler genel kalır.
 
 ## Bilerek basit bırakılanlar
 

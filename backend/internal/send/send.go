@@ -139,7 +139,7 @@ func (w *Worker) Once(ctx context.Context) (int, error) {
 //     the provider may have accepted it all the same
 func (w *Worker) deliver(ctx context.Context, client *http.Client, m message) (status, problem string) {
 	body, _ := json.Marshal(map[string]string{
-		"channel": m.channel, "to": m.address, "subject": m.subject, "body": campaign.Render(m.body, m.firstName),
+		"channel": m.channel, "to": m.address, "subject": campaign.Render(m.subject, m.firstName), "body": campaign.Render(m.body, m.firstName),
 		"tag": fmt.Sprint(m.campaign),
 	})
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, w.Provider+"/messages", bytes.NewReader(body))
