@@ -7,6 +7,8 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/mail"
+	"regexp"
 	"strconv"
 )
 
@@ -14,7 +16,7 @@ import (
 const maxBody = 64 << 10
 
 // Handler returns the routes of the provider.
-func Handler(l *Ledger) http.Handler {
+func Handler(l *Ledger, f *Faults) http.Handler {
 	mux := http.NewServeMux()
 
 	ready := func(w http.ResponseWriter, r *http.Request) {
@@ -34,32 +36,73 @@ func Handler(l *Ledger) http.Handler {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		fault := f.next(m.To)
+		if fault.refuse(w) {
+			return
+		}
 		// The answer goes out only after the line is in the file, so every
 		// acceptance the app hears about is one the ledger can show.
 		e, err := l.Accept(key, m)
+		if errors.Is(err, ErrCancelled) {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
 		if err != nil {
 			log.Printf("messages: ledger write failed: %v", err)
 			writeError(w, http.StatusInternalServerError, "the message could not be recorded")
 			return
 		}
+		fault.disturb(r)
 		writeJSON(w, http.StatusAccepted, map[string]string{"id": strconv.Itoa(e.N)})
 	})
 
+	// Two questions for an app that does not know what became of a message.
+	// A key that never came is an answer, not a 404: a wrong address must not
+	// read as "not received".
+	mux.HandleFunc("GET /messages/{key}", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, l.State(r.PathValue("key")))
+	})
+	mux.HandleFunc("POST /messages/{key}/cancel", func(w http.ResponseWriter, r *http.Request) {
+		state, err := l.Cancel(r.PathValue("key"))
+		if err != nil {
+			log.Printf("cancel: ledger write failed: %v", err)
+			writeError(w, http.StatusInternalServerError, "the cancellation could not be recorded")
+			return
+		}
+		writeJSON(w, http.StatusOK, state)
+	})
+
+	// Faults on purpose. Only POST /messages has them; the questions above and
+	// the ledger always answer.
+	mux.HandleFunc("POST /faults", func(w http.ResponseWriter, r *http.Request) {
+		var fault Fault
+		err := readJSON(w, r, &fault)
+		if err == nil {
+			err = f.Ask(fault)
+		}
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"status": "lined up"})
+	})
+
 	mux.HandleFunc("GET /ledger.json", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, Count(asked(l, r)))
+		// One tag is answered with the counts only: the browser tests compare
+		// that answer as a whole. The rest is in the full answer, by campaign.
+		if r.URL.Query().Has("tag") {
+			writeJSON(w, http.StatusOK, Count(asked(l, r)))
+			return
+		}
+		writeJSON(w, http.StatusOK, lookAtAll(l))
 	})
 	mux.HandleFunc("GET /ledger/entries.json", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, asked(l, r))
 	})
 	mux.HandleFunc("GET /ledger", func(w http.ResponseWriter, r *http.Request) {
-		entries := l.Entries()
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
-		err := page.Execute(w, struct {
-			Total Counts
-			Tags  []TagCounts
-		}{Count(entries), CountByTag(entries)})
-		if err != nil {
+		if err := page.Execute(w, lookAtAll(l)); err != nil {
 			log.Printf("ledger page: %v", err)
 		}
 	})
@@ -71,22 +114,44 @@ func Handler(l *Ledger) http.Handler {
 	return mux
 }
 
+// overview is the whole ledger in figures: /ledger.json and the page.
+type overview struct {
+	Figures
+	Campaigns []TagFigures  `json:"campaigns"`
+	Repeated  []RepeatedKey `json:"repeated"`
+}
+
+func lookAtAll(l *Ledger) overview {
+	entries := l.Entries()
+	return overview{Look(entries), LookByTag(entries), RepeatedKeys(entries)}
+}
+
+// readJSON reads a body that is one JSON object with known fields only.
+func readJSON(w http.ResponseWriter, r *http.Request, into any) error {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(into); err != nil {
+		return err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return errors.New("the body has something after the JSON object")
+	}
+	return nil
+}
+
 // readMessage reads the body of a request to /messages and checks it.
 func readMessage(w http.ResponseWriter, r *http.Request) (Message, error) {
 	var m Message
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&m); err != nil {
+	if err := readJSON(w, r, &m); err != nil {
 		return m, err
-	}
-	if _, err := dec.Token(); err != io.EOF {
-		return m, errors.New("the body has something after the JSON object")
 	}
 	switch {
 	case m.Channel != "sms" && m.Channel != "email":
 		return m, errors.New(`channel must be "sms" or "email"`)
 	case m.To == "":
 		return m, errors.New("to is empty")
+	case !valid(m.Channel, m.To):
+		return m, errInvalidAddress
 	case m.Body == "":
 		return m, errors.New("body is empty")
 	case m.Channel == "email" && m.Subject == "":
@@ -95,6 +160,21 @@ func readMessage(w http.ResponseWriter, r *http.Request) (Message, error) {
 		return m, errors.New("an SMS has no subject")
 	}
 	return m, nil
+}
+
+// errInvalidAddress is final: the same address is refused every time.
+var errInvalidAddress = errors.New("invalid address: no message can be sent to it")
+
+// phone is a number in the international form, E.164.
+var phone = regexp.MustCompile(`^\+[1-9][0-9]{7,14}$`)
+
+// valid tells whether an address has the form its channel needs.
+func valid(channel, to string) bool {
+	if channel == "sms" {
+		return phone.MatchString(to)
+	}
+	a, err := mail.ParseAddress(to)
+	return err == nil && a.Address == to // a name around the address is not one
 }
 
 // asked returns the entries a request asks for: all of them, or with ?tag=
@@ -139,20 +219,31 @@ thead th { font-weight: bold; }
 </head>
 <body>
 <h1>Gönderim servisinin kayıt defteri</h1>
-<p>Bu defter gönderim servisinin kendi kaydıdır, uygulamanın veritabanı değildir: servisin kabul ettiği her istek buraya bir satır olarak yazılır.</p>
+<p>Bu defter gönderim servisinin kendi kaydıdır, uygulamanın veritabanı değildir: servisin kabul ettiği her mesaj buraya bir satır olarak yazılır. Aynı anahtarla yeniden gelen istek ikinci bir mesaj sayılmaz.</p>
 <table>
-<tr><th scope="row">Kabul edilen mesaj</th><td>{{.Total.Accepted}}</td></tr>
-<tr><th scope="row">SMS</th><td>{{.Total.SMS}}</td></tr>
-<tr><th scope="row">E-posta</th><td>{{.Total.Email}}</td></tr>
-<tr><th scope="row">Farklı anahtar</th><td>{{.Total.Keys}}</td></tr>
-<tr><th scope="row">Birden çok kez kabul edilen anahtar</th><td>{{.Total.RepeatedKeys}}</td></tr>
+<tr><th scope="row">Kabul edilen mesaj</th><td>{{.Accepted}}</td></tr>
+<tr><th scope="row">SMS</th><td>{{.SMS}}</td></tr>
+<tr><th scope="row">E-posta</th><td>{{.Email}}</td></tr>
+<tr><th scope="row">Farklı anahtar</th><td>{{.Keys}}</td></tr>
+<tr><th scope="row">Birden çok kez gelen anahtar</th><td>{{.RepeatedKeys}}</td></tr>
+<tr><th scope="row">Aynı anahtarla yeniden gelen istek</th><td>{{.Repeats}}</td></tr>
+<tr><th scope="row">Aynı kampanyada aynı adrese ikinci mesaj</th><td>{{.SecondMessages}}</td></tr>
+<tr><th scope="row">En yoğun saniyede kabul edilen</th><td>{{.BusiestSecond.All.Accepted}}</td></tr>
+<tr><th scope="row">En yoğun saniyede SMS</th><td>{{.BusiestSecond.SMS.Accepted}}</td></tr>
+<tr><th scope="row">En yoğun saniyede e-posta</th><td>{{.BusiestSecond.Email.Accepted}}</td></tr>
 </table>
-{{if .Tags}}<table>
-<thead><tr><th scope="col">Kampanya</th><th scope="col">Kabul edilen</th><th scope="col">SMS</th><th scope="col">E-posta</th><th scope="col">Birden çok kez kabul edilen anahtar</th></tr></thead>
+{{if .Campaigns}}<table>
+<thead><tr><th scope="col">Kampanya</th><th scope="col">Kabul edilen</th><th scope="col">SMS</th><th scope="col">E-posta</th><th scope="col">Birden çok kez gelen anahtar</th><th scope="col">Aynı adrese ikinci mesaj</th><th scope="col">En yoğun saniye</th></tr></thead>
 <tbody>
-{{range .Tags}}<tr><td>{{if .Tag}}{{.Tag}}{{else}}(etiketsiz){{end}}</td><td>{{.Accepted}}</td><td>{{.SMS}}</td><td>{{.Email}}</td><td>{{.RepeatedKeys}}</td></tr>
+{{range .Campaigns}}<tr><td>{{if .Tag}}{{.Tag}}{{else}}(etiketsiz){{end}}</td><td>{{.Accepted}}</td><td>{{.SMS}}</td><td>{{.Email}}</td><td>{{.RepeatedKeys}}</td><td>{{.SecondMessages}}</td><td>{{.BusiestSecond.All.Accepted}}</td></tr>
 {{end}}</tbody>
 </table>{{else}}<p>Henüz kabul edilen mesaj yok.</p>{{end}}
+{{if .Repeated}}<table>
+<thead><tr><th scope="col">Birden çok kez gelen anahtar</th><th scope="col">Kampanya</th><th scope="col">Kaç kez geldi</th></tr></thead>
+<tbody>
+{{range .Repeated}}<tr><td>{{.Key}}</td><td>{{if .Tag}}{{.Tag}}{{else}}(etiketsiz){{end}}</td><td>{{.Came}}</td></tr>
+{{end}}</tbody>
+</table>{{end}}
 </body>
 </html>
 `))
