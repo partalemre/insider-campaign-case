@@ -1,0 +1,217 @@
+// Package mockllm answers the Messages API without a model, so that the app
+// can run and be tested with no key and no network. The app reaches it
+// through the same client and the same requests as the real API; only the
+// address differs.
+package mockllm
+
+import (
+	"crypto/rand"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// Handler is the mock's HTTP surface.
+type Handler struct {
+	// Delay is the wait before each piece of a streamed answer.
+	Delay time.Duration
+}
+
+var methods = map[string]string{
+	"/healthz":     http.MethodGet,
+	"/readyz":      http.MethodGet,
+	"/v1/messages": http.MethodPost,
+}
+
+func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	requestID := "req_" + rand.Text()
+	w.Header().Set("request-id", requestID)
+	fail := func(status int, kind, message string) {
+		writeJSON(w, status, map[string]any{
+			"type":       "error",
+			"error":      map[string]string{"type": kind, "message": message},
+			"request_id": requestID,
+		})
+	}
+
+	method, found := methods[r.URL.Path]
+	switch {
+	case !found:
+		fail(http.StatusNotFound, "not_found_error", "Not found: "+r.URL.Path)
+	case r.Method != method && !(method == http.MethodGet && r.Method == http.MethodHead):
+		fail(http.StatusMethodNotAllowed, "invalid_request_error", r.Method+" is not allowed on "+r.URL.Path)
+	case method == http.MethodGet:
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
+	default:
+		if problem := h.messages(w, r); problem != "" {
+			fail(http.StatusBadRequest, "invalid_request_error", problem)
+		}
+	}
+}
+
+// request is the part of a Messages API request the mock reads. Every other
+// field is ignored.
+type request struct {
+	Model     string `json:"model"`
+	MaxTokens int    `json:"max_tokens"`
+	Stream    bool   `json:"stream"`
+	System    words  `json:"system"`
+	Messages  []struct {
+		Role    string `json:"role"`
+		Content words  `json:"content"`
+	} `json:"messages"`
+	OutputConfig struct {
+		// Nil when the request has no format, or null for one.
+		Format map[string]any `json:"format"`
+	} `json:"output_config"`
+}
+
+// words is a system prompt or the content of a message: the API takes a
+// string, or a list of blocks of which the text ones are read here.
+type words string
+
+func (w *words) UnmarshalJSON(data []byte) error {
+	var whole string
+	if json.Unmarshal(data, &whole) == nil {
+		*w = words(whole)
+		return nil
+	}
+	var blocks []struct {
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal(data, &blocks); err != nil {
+		return err
+	}
+	for _, block := range blocks {
+		*w += words(block.Text)
+	}
+	return nil
+}
+
+var channelLine = regexp.MustCompile(`(?m)^Channel: (sms|email)$`)
+
+// messages answers one request. It returns what is wrong with the request,
+// or "" when it has answered.
+func (h Handler) messages(w http.ResponseWriter, r *http.Request) (problem string) {
+	var req request
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
+		return "The request body is not the JSON of a Messages API request."
+	}
+	switch {
+	case req.Model == "":
+		return "model: Field required"
+	case req.MaxTokens < 1:
+		return "max_tokens: Field required, and at least 1"
+	case len(req.Messages) == 0:
+		return "messages: at least one message is required"
+	}
+	asked := ""
+	for _, message := range req.Messages {
+		if message.Role == "user" {
+			asked = string(message.Content)
+		}
+	}
+	_, after, opened := strings.Cut(asked, "<brief>\n")
+	// The last closing tag: the brief itself may contain one.
+	end := strings.LastIndex(after, "\n</brief>")
+	if !opened || end < 0 {
+		return "The mock reads a brief between <brief> tags in the last user message, and found none."
+	}
+	understood, discount := understand(after[:end])
+
+	// Which of the app's three calls this is decides the answer and into how
+	// many pieces it is cut: a plan comes in a handful, a text word by word.
+	var answer any = understood
+	most := 5
+	if req.OutputConfig.Format == nil {
+		channel := channelLine.FindStringSubmatch(string(req.System))
+		if channel == nil {
+			return `The mock answers a request with output_config.format, or one whose system prompt has the line "Channel: sms" or "Channel: email".`
+		}
+		answer, most = write(channel[1], discount), 12
+		if channel[1] == "email" {
+			most = 1000
+		}
+	}
+	text, _ := json.Marshal(answer)
+	parts := pieces(string(text), most)
+
+	textBlock := func(text string) map[string]string {
+		return map[string]string{"type": "text", "text": text}
+	}
+	message := func(content []any, stopReason any, outputTokens int) map[string]any {
+		return map[string]any{
+			"id":            "msg_" + rand.Text(),
+			"type":          "message",
+			"role":          "assistant",
+			"model":         req.Model,
+			"content":       content,
+			"stop_reason":   stopReason,
+			"stop_sequence": nil,
+			// Words stand in for tokens; nothing is billed here.
+			"usage": map[string]int{
+				"input_tokens":  len(strings.Fields(string(req.System) + " " + asked)),
+				"output_tokens": outputTokens,
+			},
+		}
+	}
+	if !req.Stream {
+		writeJSON(w, http.StatusOK, message([]any{textBlock(string(text))}, "end_turn", len(parts)))
+		return ""
+	}
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	flusher := http.NewResponseController(w)
+	send := func(event string, fields map[string]any) {
+		fields["type"] = event
+		data, _ := json.Marshal(fields)
+		fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, data)
+		flusher.Flush()
+	}
+	send("message_start", map[string]any{"message": message([]any{}, nil, 1)})
+	send("content_block_start", map[string]any{"index": 0, "content_block": textBlock("")})
+	send("ping", map[string]any{})
+	for _, part := range parts {
+		select {
+		case <-r.Context().Done():
+			return ""
+		case <-time.After(h.Delay):
+		}
+		send("content_block_delta", map[string]any{"index": 0, "delta": map[string]string{"type": "text_delta", "text": part}})
+	}
+	send("content_block_stop", map[string]any{"index": 0})
+	send("message_delta", map[string]any{
+		"delta": map[string]any{"stop_reason": "end_turn", "stop_sequence": nil},
+		"usage": map[string]int{"output_tokens": len(parts)},
+	})
+	send("message_stop", map[string]any{})
+	return ""
+}
+
+// pieces cuts a text before every space, as a model's tokens mostly are, and
+// joins neighbours until no more than most are left. A cut is never inside a
+// character or inside an escape of the JSON.
+func pieces(text string, most int) []string {
+	parts := strings.Split(text, " ")
+	for i := 1; i < len(parts); i++ {
+		parts[i] = " " + parts[i]
+	}
+	if len(parts) <= most {
+		return parts
+	}
+	joined := make([]string, most)
+	for i, part := range parts {
+		joined[i*most/len(parts)] += part
+	}
+	return joined
+}
+
+func writeJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(value)
+}
