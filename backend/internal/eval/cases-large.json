@@ -78,7 +78,7 @@
   },
   {
     "id": "normal-10-elli-ankarali",
-    "brief": "Bugüne kadar en çok harcama yapan elli Ankaralı kadın müşteriye yeni sezonu haber ver",
+    "brief": "Bugüne kadar en çok harcama yapan elli Ankaralı kadın müşteriye yeni sezonu haber ver, bu sefer indirim yapmıyoruz",
     "why": "Sıralama öbür kurallardan sonra yapılır: Ankaralı kadınların ilk ellisi; bütün müşterilerin ilk ellisindeki Ankaralılar değil.",
     "who": ["p.id IN (SELECT e.customer_id FROM orders e JOIN people q ON q.id = e.customer_id WHERE q.city = 'Ankara' AND q.gender = 'female' GROUP BY e.customer_id ORDER BY sum(e.amount) DESC, e.customer_id LIMIT 50)"],
     "channels": ["sms", "email"],
