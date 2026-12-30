@@ -3,7 +3,10 @@ package campaign
 import (
 	"context"
 	"errors"
+	"slices"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -22,6 +25,22 @@ var (
 	// ErrNoAudience means that the campaign's audience is not known: it is
 	// still being read, a question is open, or it could not be prepared.
 	ErrNoAudience = errors.New("the audience of the campaign is not known")
+	// ErrUnconfirmed means that the plan sends to everyone, or promises
+	// something, that the model proposed by itself and the marketer has not
+	// accepted.
+	ErrUnconfirmed = errors.New("a proposal of the model has not been accepted")
+	// ErrSettled means that the texts have been asked for: what was answered
+	// and chosen before them no longer changes.
+	ErrSettled = errors.New("the texts have been asked for")
+	// ErrNoSuch means that what was said is about nothing on the campaign.
+	ErrNoSuch = errors.New("no such question, rule or answer")
+)
+
+// MaxAnswers is the most answers one campaign keeps, and MaxAnswerLength the
+// longest one, in characters.
+const (
+	MaxAnswers      = 12
+	MaxAnswerLength = 200
 )
 
 // Create stores a brief. Preparing it starts by itself: PrepareLoop finds it.
@@ -53,10 +72,10 @@ func List(ctx context.Context, pool *pgxpool.Pool) ([]Summary, error) {
 // Load builds the view of one campaign from the database alone. Whatever the
 // screen shows comes from here, so a reload shows the same thing.
 func Load(ctx context.Context, pool *pgxpool.Pool, id int64, now time.Time) (View, error) {
-	view := View{ID: id, Rules: []RuleView{}, Questions: []string{}, Texts: []TextView{}}
+	view := View{ID: id, Rules: []RuleView{}, Questions: []Question{}, Unused: []Unused{}, Texts: []TextView{}}
 	var plan *Plan
-	err := pool.QueryRow(ctx, "SELECT brief, status, version, error, created_at, written_by, plan FROM campaigns WHERE id = $1", id).
-		Scan(&view.Brief, &view.Status, &view.Version, &view.Error, &view.CreatedAt, &view.WrittenBy, &plan)
+	err := pool.QueryRow(ctx, "SELECT brief, status, version, error, created_at, written_by, plan, answers FROM campaigns WHERE id = $1", id).
+		Scan(&view.Brief, &view.Status, &view.Version, &view.Error, &view.CreatedAt, &view.WrittenBy, &plan, &view.Answers)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return View{}, ErrNotFound
 	} else if err != nil {
@@ -67,12 +86,22 @@ func Load(ctx context.Context, pool *pgxpool.Pool, id int64, now time.Time) (Vie
 
 	if plan != nil {
 		view.Parts, view.Questions = plan.Parts, plan.Questions
+		if plan.Unused != nil {
+			view.Unused = plan.Unused
+		}
 		for _, r := range plan.Rules {
 			scope := "message"
 			if r.Audience() {
 				scope = "audience"
+			} else if r.Kind == KindOffer {
+				scope = "offer"
 			}
-			view.Rules = append(view.Rules, RuleView{Scope: scope, Reading: r.Reading(), About: r.About()})
+			alternatives := r.Alternatives
+			if alternatives == nil {
+				alternatives = []string{}
+			}
+			view.Rules = append(view.Rules, RuleView{Scope: scope, Reading: r.Reading(), About: r.About(), Span: r.Span(),
+				Assumed: r.Assumed, Alternatives: alternatives, Answer: r.Answer, Unconfirmed: r.Unconfirmed})
 		}
 		// While a question is open nobody knows who the campaign is for.
 		if len(plan.Questions) == 0 {
@@ -150,7 +179,10 @@ func progressOf(ctx context.Context, pool *pgxpool.Pool, id int64) (Progress, er
 // clicks, two tabs or coming back later write the texts once: whoever comes
 // second finds the campaign past "chosen" and changes nothing.
 //
-// Nothing is written for an audience that is not known, or for nobody.
+// Nothing is written for an audience that is not known, or for nobody, or
+// while the plan holds something the model proposed by itself and the
+// marketer has not accepted: this is where "everyone" and a promise that
+// nobody decided are stopped, whatever the screen does.
 func StartWriting(ctx context.Context, pool *pgxpool.Pool, id int64, now time.Time) error {
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		var status string
@@ -166,6 +198,11 @@ func StartWriting(ctx context.Context, pool *pgxpool.Pool, id int64, now time.Ti
 		case status != Chosen || plan == nil:
 			return ErrNoAudience
 		}
+		for _, r := range plan.Rules {
+			if r.Unconfirmed {
+				return ErrUnconfirmed
+			}
+		}
 		audience, err := Count(ctx, tx, plan.Rules, now)
 		if err != nil {
 			return err
@@ -177,6 +214,71 @@ func StartWriting(ctx context.Context, pool *pgxpool.Pool, id int64, now time.Ti
 			return err
 		}
 		_, err = tx.Exec(ctx, "INSERT INTO texts (campaign_id, channel) VALUES ($1, $2), ($1, $3)", id, db.SMS, db.Email)
+		return err
+	})
+}
+
+// Say takes what the marketer says on the audience step: an answer to a
+// question, another alternative for an assumption, the acceptance of a
+// proposal, or a change to something said before. They are all the same
+// thing: the list of answers changes, and the plan is made again from the
+// brief and the list (PrepareLoop finds the campaign).
+//
+// The campaign's row is held and the version the marketer saw is compared:
+// a second tap, or a tap in a tab that shows an older plan, changes nothing
+// (ErrChanged). What the answer is about, and the ready answers beside it,
+// are read from the stored plan, never taken from the request. Once the
+// texts have been asked for nothing changes any more (ErrSettled).
+func Say(ctx context.Context, pool *pgxpool.Pool, id int64, said Said) error {
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		var status string
+		var version int
+		var plan *Plan
+		var answers []Answer
+		err := tx.QueryRow(ctx, "SELECT status, version, plan, answers FROM campaigns WHERE id = $1 FOR UPDATE", id).
+			Scan(&status, &version, &plan, &answers)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			return ErrNotFound
+		case err != nil:
+			return err
+		case status == Writing || status == Ready || status == Sending || status == Done:
+			return ErrSettled
+		case (status != Asking && status != Chosen) || plan == nil || version != said.Version:
+			return ErrChanged
+		}
+		text := strings.Join(strings.Fields(said.Text), " ") // one line
+		if utf8.RuneCountInString(text) > MaxAnswerLength {
+			return ErrNoSuch
+		}
+		within := func(n, length int) bool { return n >= 1 && n <= length }
+		switch {
+		case within(said.Question, len(plan.Questions)) && text != "":
+			q := plan.Questions[said.Question-1]
+			answers = append(answers, Answer{Kind: "question", About: q.about(), Question: q.Text, Options: q.Answers, Answer: text})
+		case within(said.Rule, len(plan.Rules)) && text == "" && plan.Rules[said.Rule-1].Unconfirmed:
+			r := plan.Rules[said.Rule-1]
+			accepted := "Herkese gönder"
+			if r.Kind == KindOffer {
+				accepted = r.Text
+			}
+			answers = append(answers, Answer{Kind: "accept", Question: r.Assumed, Options: []string{}, Answer: accepted})
+		case within(said.Rule, len(plan.Rules)) && slices.Contains(plan.Rules[said.Rule-1].Alternatives, text):
+			r := plan.Rules[said.Rule-1]
+			answers = append(answers, Answer{Kind: "choice", Question: r.Assumed, Options: r.Alternatives, Answer: text})
+		case within(said.Answer, len(answers)) && text == "":
+			answers = slices.Delete(answers, said.Answer-1, said.Answer)
+		case within(said.Answer, len(answers)) && answers[said.Answer-1].Kind != "accept" &&
+			(answers[said.Answer-1].Kind == "question" || slices.Contains(answers[said.Answer-1].Options, text)):
+			answers[said.Answer-1].Answer = text
+		default:
+			return ErrNoSuch
+		}
+		if len(answers) > MaxAnswers {
+			return ErrNoSuch
+		}
+		_, err = tx.Exec(ctx, `UPDATE campaigns SET answers = $2, version = version + 1, status = 'understanding', locked_until = NULL
+			WHERE id = $1`, id, answers)
 		return err
 	})
 }

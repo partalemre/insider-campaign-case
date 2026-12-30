@@ -36,7 +36,10 @@ Open http://localhost:8090/ and:
 1. Under the product's name it says who writes the texts: "Claude bağlı
    değil. Metinler hazır kalıplardan yazılıyor." The pane on the right says
    "5.000 müşterin var" over 5,000 dots.
-2. Click the first sentence under "Bir örnekle başla", then "Hazırla".
+2. Click the first sentence under "Bir örnekle başla", then "Hazırla". (The
+   fourth, "Hafta sonuna özel %20 indirim.", does not say who: the audience
+   step then asks "Bu mesaj kime gitsin?" with three answers to tap; a tap
+   on "Herkese" gives 5.000 people on the same campaign.)
 3. The address becomes `#/kampanya/N/kitle`. The rules are read one by one
    and the dots thin out with each; the heading ends on "Bu kişileri mi
    kastettin?". With the seed of the repository the sample brief leaves

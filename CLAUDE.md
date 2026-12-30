@@ -54,11 +54,16 @@ Packages under `backend/internal/`:
 - `db`: numbered migrations (`migrations/NNNN_*.sql`, applied in order at
   start), the seed, and `dbtest`, which gives every test its own database.
   A schema change is a new numbered file; never edit an applied one.
-- `llm`: the three calls to the model. The plan comes through the API's JSON
-  schema; the SMS and the e-mail are JSON asked for in the instruction, so
-  they stream, and are checked strictly when complete.
-- `campaign`: the plan (`Build` checks the model's answer against the brief),
-  the audience query, `PrepareLoop`, `StartWriting`, `Approve` and `Enqueue`, `Load`, which
+- `llm`: the three calls to the model. Each is given the brief and what the
+  marketer answered since (`Asked`); the plan call also gets today's date
+  and the names of the cities, and nothing else about the customers. The
+  plan comes through the API's JSON schema, one object per kind of rule; the
+  SMS and the e-mail are JSON asked for in the instruction, so they stream,
+  and are checked strictly when complete.
+- `campaign`: the plan (`Build` checks the model's answer against the brief
+  and the answers), the audience query, `PrepareLoop`, `Say` (an answer, a
+  choice or an acceptance of the marketer), `StartWriting`, `Approve` and
+  `Enqueue`, `Load`, which
   builds the view the screen gets, and `ListPeople`, `Verdicts` and
   `TextsFor`, the people behind the dots. `api.go` holds the API types.
 - `web`: the routes. `send`: the worker. `provider`, `mockllm`: the two mocks.
@@ -90,7 +95,20 @@ Rules of this code:
   a campaign waits as `chosen` until `StartWriting`, which starts the texts
   once however often it is asked.
 - Two phrases of a plan may share words. `Build` cuts the brief at every
-  phrase boundary and refuses only a phrase that is nowhere in the brief.
+  phrase boundary and refuses only a phrase that is neither in the brief
+  nor in an answer.
+- The model proposes; code decides what passes (decision 32). What the
+  instruction asks of the model and a wrong answer could break is enforced
+  in `Build`, not only asked for: no assumption on topic or tone, at most
+  three alternatives and two questions, no question that was answered, and
+  "everyone" or a promise only when the marketer's own words say it.
+  Otherwise the rule is `Unconfirmed` and `StartWriting` refuses. Do not
+  move one of these checks into the prompt or into the screen.
+- What the marketer says after the brief is a list of answers on the
+  campaign. `Say` changes the list for the version they saw, and the plan is
+  made again from the brief and the list. Never patch a stored plan.
+- A rule's reading, and the number beside a person, are written by code
+  from the rule (`Rule.Reading`, `conditions`), never taken from the model.
 - Approval and enqueue are one transaction; only the worker that holds a
   message writes its result; a message with no known result becomes
   `unknown` and is not sent again.
@@ -103,7 +121,7 @@ Frontend and tests:
 - `frontend/`: the page, Vue and TypeScript, built with Vite. UI text is
   Turkish. The screen is five steps, one at a time with one main button
   (`src/steps/`), beside the customers as dots (`Crowd.vue`); `Composer.vue`
-  holds them together. It follows decisions 13 to 17 and 30 in
+  holds them together. It follows decisions 13 to 17, 30 and 32 in
   `DECISIONS.md`. Which step opens, its heading, which dots are drawn and
   the sentences that depend on the campaign are plain functions (`steps.ts`,
   `crowd.ts`, `campaign.ts`) with their tests beside them. Put new logic
@@ -116,9 +134,10 @@ Frontend and tests:
 - Do not add a control that has nothing behind it.
 - Nothing moves unless something changed, and nothing at all for a person who
   asked for less motion (`motion.ts`, and the media rule in `style.css`).
-- The approved drawings are `mockups/c-adim-adim.html` (the five steps) and
-  `mockups/d-nokta-bilgisi.html` (the lens and the strip) on the owner's
-  machine; `mockups/` is not committed.
+- The approved drawings are `mockups/c-adim-adim.html` (the five steps),
+  `mockups/d-nokta-bilgisi.html` (the lens and the strip) and
+  `mockups/e-oneri.html` (assumptions, ready answers, the lit phrase) on the
+  owner's machine; `mockups/` is not committed.
 - Versions in `package.json` are exact and `typescript` stays on 6.0: the
   official Vue template pins it and `vue-tsc` is not known to work with 7.
 - `e2e/`: browser tests (Playwright, Chromium) against the running stack and

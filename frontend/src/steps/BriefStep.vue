@@ -11,10 +11,14 @@ import { hashOf, titleOf, type StepName } from '../steps'
 const props = defineProps<{ campaign: Campaign | null }>()
 const emit = defineEmits<{ go: [step: StepName]; created: [campaign: number] }>()
 
-// Sentences the mock LLM reads too: the sample of the case and a variation.
+// Four different campaigns, in sentences the mock LLM reads too: the sample
+// of the case, one by gender, one by city and age, and one that leaves open
+// who it is for, so that it is asked.
 const EXAMPLES = [
   "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun.",
-  "Son 7 günde sepetine ürün ekleyip alışveriş yapmayan Ankara'daki kullanıcılara %20 indirim hatırlatması gönder.",
+  'Bugün kadınlar günü. Kadın müşterilere %10 indirim.',
+  "İzmir ve Ankara'daki 25 yaş altı müşterilere yeni sezonu duyur.",
+  'Hafta sonuna özel %20 indirim.',
 ]
 
 const brief = ref(props.campaign?.brief ?? '')

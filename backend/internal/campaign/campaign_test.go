@@ -25,9 +25,9 @@ const sampleBrief = "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan
 // samplePlan is what a model should return for the sample brief.
 func samplePlan() llm.Plan {
 	return llm.Plan{Rules: []llm.Rule{
-		{Kind: "event", Event: "cart_add", Days: 30, Phrases: []string{"Son 30 günde", "sepetine ürün ekleyip"}},
-		{Kind: "event", Event: "purchase", Negated: true, Days: 30, Phrases: []string{"Son 30 günde", "alışveriş yapmayan"}},
-		{Kind: "city", City: "İstanbul", Phrases: []string{"İstanbul'daki kullanıcılara"}},
+		{Kind: "event", Event: "cart_add", Period: last(30), Phrases: []string{"Son 30 günde", "sepetine ürün ekleyip"}},
+		{Kind: "event", Event: "purchase", Negated: true, Period: last(30), Phrases: []string{"Son 30 günde", "alışveriş yapmayan"}},
+		{Kind: "city", Cities: []string{"İstanbul"}, Phrases: []string{"İstanbul'daki kullanıcılara"}},
 		{Kind: "topic", Phrases: []string{"%30 indirim hatırlatması"}},
 		{Kind: "tone", Phrases: []string{"Samimi ama kısa olsun."}},
 	}}
@@ -35,11 +35,16 @@ func samplePlan() llm.Plan {
 
 var cities = map[string]bool{"İstanbul": true, "Ankara": true}
 
+// last is the period "the last N days".
+func last(days int) llm.Period { return llm.Period{FromDaysAgo: days} }
+
 // noon is a fixed "now" for tests: the day the test data is installed.
 var noon = time.Date(2026, 12, 30, 12, 0, 0, 0, db.Istanbul)
 
+func clock() time.Time { return noon }
+
 func TestThePlanIsTheBriefInPiecesTiedToTheirRules(t *testing.T) {
-	plan, err := campaign.Build(sampleBrief, samplePlan(), cities)
+	plan, err := campaign.Build(sampleBrief, samplePlan(), nil, cities)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,43 +78,49 @@ func TestAPlanThatDoesNotFitTheBriefIsRefusedOrAsked(t *testing.T) {
 		"a phrase that is not in the brief": change(func(p *llm.Plan) { p.Rules[0].Phrases = []string{"Son 30 günde", "sepetine urun ekleyip"} }),
 		"an unknown kind":                   change(func(p *llm.Plan) { p.Rules[0].Kind = "sql" }),
 		"an unknown event":                  change(func(p *llm.Plan) { p.Rules[0].Event = "DROP TABLE customers" }),
-		"no days":                           change(func(p *llm.Plan) { p.Rules[0].Days = 0 }),
-		"a rule with no phrase":             change(func(p *llm.Plan) { p.Rules[2].Phrases = nil }),
-		"a question about words not in it":  change(func(p *llm.Plan) { p.Questions = []llm.Question{{Phrase: "VIP", Question: "Kim?"}} }),
+		"a period before the records":       change(func(p *llm.Plan) { p.Rules[0].Period = last(100000) }),
+		"fewer times than none":             change(func(p *llm.Plan) { p.Rules[0].MinCount = -1 }),
+		"an unknown gender": change(func(p *llm.Plan) {
+			p.Rules[2] = llm.Rule{Kind: "gender", Gender: "x' OR 1=1", Phrases: p.Rules[2].Phrases}
+		}),
+		"an age with no limit at all": change(func(p *llm.Plan) { p.Rules[2] = llm.Rule{Kind: "age", Phrases: p.Rules[2].Phrases} }),
+		"an unknown birthday":         change(func(p *llm.Plan) { p.Rules[2] = llm.Rule{Kind: "birthday", When: "soon", Phrases: p.Rules[2].Phrases} }),
+		"a promise of nothing":        change(func(p *llm.Plan) { p.Rules[3] = llm.Rule{Kind: "offer", Phrases: p.Rules[3].Phrases} }),
+		"an unknown kind of question": change(func(p *llm.Plan) { p.Questions = []llm.Question{{Kind: "why", Question: "Neden?"}} }),
 	} {
-		if _, err := campaign.Build(sampleBrief, raw, cities); err == nil {
+		if _, err := campaign.Build(sampleBrief, raw, nil, cities); err == nil {
 			t.Errorf("%s: the plan was accepted", name)
 		}
 	}
 
-	// A city that is not in the data is not guessed at: it is asked.
-	plan, err := campaign.Build(sampleBrief, samplePlan(), map[string]bool{"Ankara": true})
+	// A city nobody lives in is not counted, and the screen is told so: the
+	// rule then matches nobody, which the audience step shows.
+	plan, err := campaign.Build(sampleBrief, samplePlan(), nil, map[string]bool{"Ankara": true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(plan.Questions) != 1 || len(plan.Rules) != 4 {
-		t.Errorf("unknown city: %d questions and %d rules, want 1 question and the 4 other rules", len(plan.Questions), len(plan.Rules))
+	if len(plan.Questions) != 0 || len(plan.Rules) != 5 || len(plan.Rules[2].Cities) != 0 || len(plan.Unused) != 1 ||
+		plan.Unused[0].Why != "Kayıtlarda İstanbul şehrinde müşteri yok; sayılmadı." {
+		t.Errorf("unknown city: %d questions, rules %+v, unused %+v; want the city rule with no city and one note", len(plan.Questions), plan.Rules, plan.Unused)
 	}
 
-	// With no rule that says who, the message would go to everyone: asked.
+	// With no rule that says who, the backend asks, with ready answers.
 	onlyMessage := llm.Plan{Rules: samplePlan().Rules[3:]}
-	plan, err = campaign.Build(sampleBrief, onlyMessage, cities)
-	if err != nil || len(plan.Questions) != 1 {
-		t.Errorf("no audience rule: questions %v, err %v, want one question", plan.Questions, err)
+	plan, err = campaign.Build(sampleBrief, onlyMessage, nil, cities)
+	if err != nil || len(plan.Questions) != 1 || !reflect.DeepEqual(plan.Questions[0], campaign.WhoQuestion) {
+		t.Errorf("no audience rule: questions %v, err %v, want the question who it is for", plan.Questions, err)
 	}
 }
 
-// "ve" also stands inside "alışveriş". The question is about the word that
-// stands alone, not about those two letters of an earlier phrase.
 func TestAPhraseIsPlacedWhereItIsFree(t *testing.T) {
 	brief := "Son 30 günde alışveriş yapmayan ve İstanbul'daki kullanıcılara haber ver."
 	plan, err := campaign.Build(brief, llm.Plan{
 		Rules: []llm.Rule{
-			{Kind: "event", Event: "purchase", Negated: true, Days: 30, Phrases: []string{"Son 30 günde", "alışveriş yapmayan"}},
-			{Kind: "city", City: "İstanbul", Phrases: []string{"İstanbul'daki kullanıcılara"}},
+			{Kind: "event", Event: "purchase", Negated: true, Period: last(30), Phrases: []string{"Son 30 günde", "alışveriş yapmayan"}},
+			{Kind: "city", Cities: []string{"İstanbul"}, Phrases: []string{"İstanbul'daki kullanıcılara"}},
 		},
-		Questions: []llm.Question{{Phrase: "ve", Question: "Ve ne?"}},
-	}, cities)
+		Questions: []llm.Question{{Kind: "missing", Phrase: "ve", Question: "Ve ne?"}},
+	}, nil, cities)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,10 +143,10 @@ func TestAPhraseIsPlacedWhereItIsFree(t *testing.T) {
 func TestPhrasesThatShareWordsAreBothPlaced(t *testing.T) {
 	brief := "Son 1 ayda hiç alışveriş yapmayan ve daha önce de sadece 1 kere alışveriş yapmış olanlara özel bir indirim bir şey yapalım ki gelsinler."
 	plan, err := campaign.Build(brief, llm.Plan{Rules: []llm.Rule{
-		{Kind: "event", Event: "purchase", Negated: true, Days: 30, Phrases: []string{"Son 1 ayda", "hiç alışveriş yapmayan"}},
+		{Kind: "event", Event: "purchase", Negated: true, Period: last(30), Phrases: []string{"Son 1 ayda", "hiç alışveriş yapmayan"}},
 		{Kind: "topic", Phrases: []string{"özel bir indirim"}},
 		{Kind: "tone", Phrases: []string{"indirim bir şey", "yapalım ki gelsinler"}},
-	}}, cities)
+	}}, nil, cities)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +177,7 @@ func witnessed(t *testing.T) *pgxpool.Pool {
 
 func audienceRules(t *testing.T) []campaign.Rule {
 	t.Helper()
-	plan, err := campaign.Build(sampleBrief, samplePlan(), cities)
+	plan, err := campaign.Build(sampleBrief, samplePlan(), nil, cities)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -354,11 +365,12 @@ func TestThePeopleBehindTheDotsAddUpToTheNumbers(t *testing.T) {
 	}
 	// Witness 1 got the SMS, 2 refused SMS, 3 has no consent record, 8 is not in the audience.
 	// Person 11 has a cart but bought since, and lives in Ankara: two rules.
-	none := []int{}
+	// Beside each rule stands the number it counts: one cart, no order.
+	none, cart := []int{}, []int{1, 0, 0}
 	if queued[db.SMS] != want.SMS || queued[db.Email] != want.Email || !reflect.DeepEqual(verdicts[:3], []campaign.Verdict{
-		{ID: 1, Failed: none, SMS: "sent", Email: "queued"}, {ID: 2, Failed: none, Email: "queued"}, {ID: 3, Failed: none},
-	}) || !reflect.DeepEqual(verdicts[7], campaign.Verdict{ID: 8, Failed: []int{1}}) ||
-		!reflect.DeepEqual(verdicts[10], campaign.Verdict{ID: 11, Failed: []int{2, 3}}) {
+		{ID: 1, Failed: none, Values: cart, SMS: "sent", Email: "queued"}, {ID: 2, Failed: none, Values: cart, Email: "queued"}, {ID: 3, Failed: none, Values: cart},
+	}) || !reflect.DeepEqual(verdicts[7], campaign.Verdict{ID: 8, Failed: []int{1}, Values: []int{0, 0, 0}}) ||
+		!reflect.DeepEqual(verdicts[10], campaign.Verdict{ID: 11, Failed: []int{2, 3}, Values: []int{1, 1, 0}}) {
 		t.Errorf("messages by dot %v, want %d and %d; the first verdicts %+v", queued, want.SMS, want.Email, verdicts[:11])
 	}
 	// The list of campaigns says how many messages went out.
@@ -377,8 +389,8 @@ func TestAPersonIsShownWithoutPhoneOrAddress(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Born on 17 May 1990, so 36 on 30 December 2026.
-	ece := campaign.Person{ID: 1, FirstName: "Ece", City: "İstanbul", Age: 36, Gender: "female", CartDays: 3, Orders: 0, OrderDays: -1, SMS: true, Email: true}
-	deniz := campaign.Person{ID: 9, FirstName: "Deniz", City: "İstanbul", Age: 36, Gender: "unspecified", CartDays: 3, Orders: 1, OrderDays: 2, SMS: true, Email: true}
+	ece := campaign.Person{ID: 1, FirstName: "Ece", City: "İstanbul", Age: 36, Gender: "female", CartDays: 3, Orders: 0, OrderDays: -1, SMS: true, Email: true, Birthday: "05-17"}
+	deniz := campaign.Person{ID: 9, FirstName: "Deniz", City: "İstanbul", Age: 36, Gender: "unspecified", CartDays: 3, Orders: 1, OrderDays: 2, SMS: true, Email: true, Birthday: "05-17"}
 	if people.People[0] != ece || people.People[8] != deniz || people.People[3].FirstName != "" ||
 		people.People[1].SMS || !people.People[1].Email || people.People[2].SMS || people.People[2].Email {
 		t.Errorf("the witnesses: %+v", people.People)
@@ -439,19 +451,30 @@ func TestMoreCustomersThanDotsShareADot(t *testing.T) {
 type fakeWriter struct {
 	plan    llm.Plan
 	planErr error
+	// plans, when set, answers instead of plan: a model whose answer depends
+	// on what the marketer has said.
+	plans func(llm.Asked) llm.Plan
+	// sees, when set, is shown what the writer of a text is given.
+	sees func(llm.Asked)
 	// pause is called in the middle of a text, when part of it has arrived.
 	pause func()
 	// written counts the texts that were asked of the model, when it is set.
 	written *atomic.Int32
 }
 
-func (f fakeWriter) Plan(ctx context.Context, brief string) (llm.Plan, string, error) {
+func (f fakeWriter) Plan(ctx context.Context, asked llm.Asked) (llm.Plan, string, error) {
+	if f.plans != nil {
+		return f.plans(asked), "fake-model", nil
+	}
 	return f.plan, "fake-model", f.planErr
 }
 
-func (f fakeWriter) Write(ctx context.Context, channel, brief string, onText func(llm.Text)) (llm.Text, string, error) {
+func (f fakeWriter) Write(ctx context.Context, channel string, asked llm.Asked, onText func(llm.Text)) (llm.Text, string, error) {
 	if f.written != nil {
 		f.written.Add(1)
+	}
+	if f.sees != nil {
+		f.sees(asked)
 	}
 	text := llm.Text{Body: "Merhaba {{first_name}}, sepetindeki ürünler seni bekliyor."}
 	if channel == db.Email {
@@ -470,7 +493,7 @@ func prepared(t *testing.T, pool *pgxpool.Pool, writer campaign.Writer, id int64
 	t.Helper()
 	ctx, stop := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { campaign.PrepareLoop(ctx, pool, writer); close(done) }()
+	go func() { campaign.PrepareLoop(ctx, pool, writer, clock); close(done) }()
 	defer func() { stop(); <-done }()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
@@ -537,7 +560,7 @@ func TestACampaignIsPreparedUpToTheApproval(t *testing.T) {
 		t.Errorf("texts %+v", view.Texts)
 	}
 	// Each rule says what it looks at in a customer's record.
-	if len(view.Rules) != 5 || view.Rules[1] != (campaign.RuleView{Scope: "audience", Reading: "Son 30 günde hiç sipariş vermedi", About: "order"}) ||
+	if len(view.Rules) != 5 || !reflect.DeepEqual(view.Rules[1], campaign.RuleView{Scope: "audience", Reading: "Son 30 günde hiç sipariş vermedi", About: "order", Span: "Son 30 günde", Alternatives: []string{}}) ||
 		view.Rules[0].About != "cart" || view.Rules[2].About != "city" || view.Rules[3].About != "" {
 		t.Errorf("rules %+v", view.Rules)
 	}
@@ -558,7 +581,7 @@ func TestTheTextsAreWrittenOnlyWhenAskedForAndOnlyOnce(t *testing.T) {
 	}
 	// Nobody asked yet: the loop runs on, and nothing is written.
 	stay, stop := context.WithTimeout(ctx, 500*time.Millisecond)
-	campaign.PrepareLoop(stay, pool, writer)
+	campaign.PrepareLoop(stay, pool, writer, clock)
 	stop()
 	if view, _ := campaign.Load(ctx, pool, id, noon); view.Status != campaign.Chosen || len(view.Texts) != 0 || asked.Load() != 0 {
 		t.Fatalf("left alone: status %q, %d texts, the model was asked %d times; want chosen, none, 0", view.Status, len(view.Texts), asked.Load())
@@ -679,9 +702,10 @@ func TestWhatIsNotUnderstoodIsAskedAndNothingIsWritten(t *testing.T) {
 	pool := witnessed(t)
 	plan := samplePlan()
 	plan.Rules = plan.Rules[3:]
-	plan.Questions = []llm.Question{{Phrase: "İstanbul'daki kullanıcılara", Question: "Hangi kullanıcılar?"}}
+	plan.Questions = []llm.Question{{Kind: "who", Phrase: "İstanbul'daki kullanıcılara", Question: "Hangi kullanıcılar?", Answers: []string{"Herkese", "", "İstanbul'dakilere", "A", "B"}}}
 	view := prepared(t, pool, fakeWriter{plan: plan}, newCampaign(t, pool))
-	if view.Status != campaign.Asking || len(view.Texts) != 0 || view.Audience != nil || view.Questions[0] != "Hangi kullanıcılar?" {
+	if view.Status != campaign.Asking || len(view.Texts) != 0 || view.Audience != nil ||
+		!reflect.DeepEqual(view.Questions, []campaign.Question{{Kind: "who", Phrase: "İstanbul'daki kullanıcılara", Text: "Hangi kullanıcılar?", Answers: []string{"Herkese", "İstanbul'dakilere", "A"}}}) {
 		t.Errorf("status %q, %d texts, audience %v, questions %v; want asking with no text and no audience", view.Status, len(view.Texts), view.Audience, view.Questions)
 	}
 }
@@ -722,7 +746,7 @@ func TestACampaignLeftInTheMiddleOfWritingIsFinished(t *testing.T) {
 		default:
 		}
 		<-release
-	}})
+	}}, clock)
 	<-stuck
 	stopFirst()
 	defer close(release)

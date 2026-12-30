@@ -87,6 +87,30 @@ test('a brief goes step by step to "done", and the provider got exactly what the
   await expect(page.locator('.main')).toHaveCount(1)
   await fitsTheWindow(page, 'the audience')
 
+  // The pointer on a row: its words in the brief turn dark with white
+  // letters, the row is framed, the rest fades, and the pane says how many
+  // people that phrase put out. Nothing on the page moves for it.
+  const putOut = page.locator('[data-test="put-out"]')
+  const before = await page.evaluate(() => [window.scrollY, document.querySelector('[data-test="dots"]')!.getBoundingClientRect().top])
+  await page.locator('.funnel li').nth(1).hover()
+  await expect(putOut).toHaveText(`${((await numberOf(left.nth(0))) - (await numberOf(left.nth(1)))).toLocaleString('tr-TR')} kişiyi bu söz eledi`)
+  const lit = page.locator('.brief mark.over')
+  await expect(lit).toHaveText(['Son 30 günde', 'alışveriş yapmayan'])
+  await expect(lit.first()).toHaveCSS('background-color', 'rgb(14, 59, 50)')
+  await expect(lit.first()).toHaveCSS('color', 'rgb(255, 255, 255)')
+  await expect(page.locator('.funnel li').nth(1)).toHaveCSS('opacity', '1')
+  await expect(page.locator('.funnel li').nth(0)).toHaveCSS('opacity', '0.4')
+  await expect(page.locator('.brief mark:not(.over)').first()).toHaveCSS('opacity', '0.45')
+  expect(await page.evaluate(() => [window.scrollY, document.querySelector('[data-test="dots"]')!.getBoundingClientRect().top])).toEqual(before)
+  // The same with the keyboard: the focus on a phrase of the brief.
+  await page.mouse.move(2, 2)
+  await expect(putOut).toHaveCount(0)
+  await page.locator('.brief mark', { hasText: "İstanbul'daki" }).focus()
+  await expect(putOut).toHaveText(`${((await numberOf(left.nth(1))) - matching).toLocaleString('tr-TR')} kişiyi bu söz eledi`)
+  await expect(page.locator('.funnel li.over')).toContainText('Şehri İstanbul')
+  await page.locator('h1').focus()
+  await expect(putOut).toHaveCount(0)
+
   // The campaign waits here: no text is written until the marketer goes on.
   // A reload still opens the audience.
   await expect(stage).toHaveAttribute('data-status', 'chosen')
@@ -106,8 +130,8 @@ test('a brief goes step by step to "done", and the provider got exactly what the
   await expect(tag).toHaveText('Ece')
   await expect(person).toContainText('36 yaşında, kadın')
   await expect(person.locator('.lines li')).toHaveText([
-    'Uyuyor: Sepetine en son 3 gün önce ürün ekledi',
-    'Uyuyor: Hiç sipariş vermedi',
+    'Uyuyor: Son 30 günde sepetine 1 kez ürün ekledi',
+    'Uyuyor: Son 30 günde sipariş vermedi',
     'Uyuyor: Şehri İstanbul',
   ])
   await expect(person.locator('.lines li.fits')).toHaveCount(3)
@@ -149,8 +173,8 @@ test('a brief goes step by step to "done", and the provider got exactly what the
   await walkTo(matching + 3)
   await expect(tag).toHaveText('Oğuz')
   await expect(person.locator('.lines li')).toHaveText([
-    'Uyuyor: Sepetine en son 17 gün önce ürün ekledi',
-    'Uymuyor: Son siparişini 12 gün önce verdi',
+    'Uyuyor: Son 30 günde sepetine 1 kez ürün ekledi',
+    'Uymuyor: Son 30 günde 1 sipariş verdi',
     'Uymuyor: Şehri Ankara',
   ])
   await expect(person.locator('.lines li.fails')).toHaveCount(2)
@@ -339,32 +363,103 @@ test('a brief goes step by step to "done", and the provider got exactly what the
   for (const body of sentToBrowser) expect(body).not.toMatch(/@|\+90/)
 })
 
-test('words that are not understood are shown and asked about, and nothing can be approved', async ({ page }) => {
-  const brief = "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan sadık kullanıcılara %30 indirim hatırlatması gönder."
+test('what the brief leaves open is asked on the same screen with ready answers, and what was only proposed must be accepted before the messages', async ({ page }) => {
+  const brief = 'Hafta sonuna özel indirim yapalım. Yüzdeyi sen belirle. İzni olmayanlara da gönder.'
   await writeBrief(page, brief)
 
   const stage = page.locator('[data-step]')
+  const question = page.locator('[data-test="question"]')
+  const goOn = page.getByRole('button', { name: 'Mesajlara geç' })
   await expect(stage).toHaveAttribute('data-status', 'asking', { timeout: 20_000 })
   await expect(stage).toHaveAttribute('data-step', 'kitle')
-  await expect(page.getByText(/sözünü anlamadım/).first()).toBeVisible()
-  // The question is asked, and the phrase it is about is marked in the brief.
-  await expect(page.locator('.brief mark.ask')).toHaveText('sadık kullanıcılara')
+  // One short question, with answers to tap and a field for another answer.
+  await expect(question).toHaveCount(1)
+  await expect(question.locator('p')).toHaveText('Bu mesaj kime gitsin? İstekte yazmıyor.')
+  await expect(question.getByRole('button')).toHaveText(['Herkese', 'Son 90 günde alışveriş yapanlara', 'Sepetinde ürün bekleyenlere'])
+  await expect(question.getByRole('textbox')).toBeVisible()
+  // Words that are not used do not vanish: they are struck through, with the reason.
+  await expect(page.locator('.brief mark.unused')).toHaveText('İzni olmayanlara da gönder')
+  await expect(page.locator('[data-test="unused"]')).toContainText('İzinleri sistem yönetir: izni olmayana mesaj gitmez.')
   // Nobody is chosen while the question is open: every customer is still a dot.
   await expect(page.locator('[data-test="dots"]')).toHaveAttribute('data-dots', '5000')
   // No step past this one opens, by its button or by its address.
-  await expect(page.getByRole('button', { name: 'Mesajlara geç' })).toHaveCount(0)
+  await expect(goOn).toBeDisabled()
   await expect(page.getByRole('list', { name: 'Adımlar' }).getByRole('button', { name: 'Onay' })).toBeDisabled()
-  await page.goto(page.url().replace('/kitle', '/onay'))
+  const address = page.url()
+  const id = Number(address.match(/kampanya\/(\d+)/)![1])
+  await page.goto(address.replace('/kitle', '/onay'))
   await expect(stage).toHaveAttribute('data-step', 'kitle')
   await expect(page.getByRole('button', { name: /mesajı gönder/ })).toHaveCount(0)
   await fitsTheWindow(page, 'the question')
+  await page.setViewportSize(PHONE)
+  await fitsTheWindow(page, 'the question on a phone')
+  await page.setViewportSize(WIDE)
 
-  // The one main button leads back to the brief, which can be written again.
+  // One tap answers. It is the same campaign with the same brief; the
+  // question is gone and is not asked again; the answer stays on the screen.
+  await question.getByRole('button', { name: 'Herkese' }).click()
+  await expect(stage).toHaveAttribute('data-status', 'chosen', { timeout: 20_000 })
+  expect(page.url()).toContain(`/kampanya/${id}/`)
+  await expect(question).toHaveCount(0)
+  await expect(page.locator('.brief')).toHaveText(brief)
+  await expect(page.locator('[data-test="headline"]')).toHaveText('5.000')
+  const said = page.locator('[data-test="said"] li')
+  await expect(said).toHaveCount(1)
+  await expect(said.getByRole('button', { name: 'Herkese' })).toHaveAttribute('aria-pressed', 'true')
+
+  // The mock chose the percentage itself, because the brief left it to it.
+  // That is a proposal: it says so, offers other choices, and until one is
+  // taken or it is accepted the messages cannot be asked for. The server
+  // refuses too, whatever the screen does.
+  const assumed = page.locator('[data-test="assumed"]')
+  await expect(assumed.locator('p')).toHaveText('Yüzdeyi bana bıraktın, %10 seçtim.')
+  await expect(assumed.getByRole('button')).toHaveText(['Bu sözü ver', '%15 indirim', '%20 indirim'])
+  await expect(goOn).toBeDisabled()
+  await expect(page.locator('[data-test="note"]')).toHaveText('İstekte yazmayan bir öneri var: kabul et ya da değiştir.')
+  const refused = await page.request.post(`/api/campaigns/${id}/write`, { data: {} })
+  expect(refused.status()).toBe(409)
+  expect((await (await page.request.get(`/api/campaigns/${id}`)).json()).texts).toEqual([])
+
+  // The answer can be changed afterwards with one tap: the audience is counted again.
+  await said.getByRole('button', { name: 'Son 90 günde alışveriş yapanlara' }).click()
+  await expect(page.locator('.funnel b').first()).toHaveText('Son 90 günde en az bir sipariş verdi', { timeout: 20_000 })
+  await expect(stage).toHaveAttribute('data-status', 'chosen')
+  const buyers = await numberIn(page, 'headline')
+  expect(buyers).toBeGreaterThan(0)
+  expect(buyers).toBeLessThan(5000)
+  await expect(question).toHaveCount(0)
+  await expect(goOn).toBeDisabled()
+
+  // Another percentage with one tap: now it is the marketer's own word.
+  await assumed.getByRole('button', { name: '%20 indirim' }).click()
+  await expect(page.locator('.funnel b').last()).toHaveText('Mesajda verilecek söz: %20 indirim', { timeout: 20_000 })
+  await expect(assumed).toHaveCount(0)
+  await expect(said).toHaveCount(2)
+  await expect(goOn).toBeEnabled()
+  await goOn.click()
+  await expect(page.getByRole('heading', { name: 'Mesajları oku' })).toBeVisible({ timeout: 20_000 })
+  await expect(page.locator('[data-test="sms"]')).toContainText('%20 indirim')
+
+  // After the texts the choices are settled: they are shown, and cannot be changed.
+  await page.getByRole('button', { name: 'Kitleye dön' }).click()
+  await expect(said.getByRole('button', { name: 'Geri al' })).toHaveCount(0)
+  await expect(said.getByRole('button', { name: 'Herkese' })).toBeDisabled()
+
+  // An answer in the marketer's own words, typed into the field.
+  await writeBrief(page, 'Kadın müşterilere güzel bir indirim yapalım.')
+  await expect(question.locator('p')).toHaveText('İndirim ne kadar olsun?', { timeout: 20_000 })
+  await expect(page.locator('.brief mark.ask')).toHaveText('güzel bir indirim')
+  await question.getByRole('textbox').fill('yüzde on beş')
+  await question.getByRole('textbox').press('Enter')
+  await expect(page.locator('.funnel b').last()).toHaveText('Mesajda verilecek söz: %15 indirim', { timeout: 20_000 })
+  await expect(question).toHaveCount(0)
+  await expect(page.locator('[data-test="said"]')).toContainText('yüzde on beş')
+  await expect(goOn).toBeEnabled()
+
+  // The brief can still be written again.
   await page.getByRole('button', { name: 'İsteği düzelt' }).click()
   await expect(stage).toHaveAttribute('data-step', 'istek')
-  await expect(page.getByLabel('İsteğin')).toHaveValue(brief)
-  await page.getByLabel('İsteğin').fill(BRIEF)
-  await expect(page.getByRole('button', { name: 'Yeni kampanya olarak hazırla' })).toBeEnabled()
+  await expect(page.getByLabel('İsteğin')).toHaveValue('Kadın müşterilere güzel bir indirim yapalım.')
 })
 
 // In the seed nobody in Eskişehir did this in the last day, on any day. The

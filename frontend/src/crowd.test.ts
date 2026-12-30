@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import contract from '../../contract/api.json'
-import type { Campaign, Person, Verdict } from './api'
+import type { Campaign, Person, Rule, Verdict } from './api'
 import {
   bleedFor,
   CHOSEN_RADIUS,
@@ -38,6 +38,7 @@ const person = (id: number, sms: boolean, email: boolean, some: Partial<Person> 
   order_days: -1,
   sms,
   email,
+  birthday: '05-17',
   ...some,
 })
 // Six people: the first four fit the rules, the fifth fails rule 1 and the
@@ -47,6 +48,7 @@ const people = [person(1, false, false), person(2, true, true), person(3, false,
 const verdict = (id: number, failed: number, sms: Verdict['sms'] = '', email: Verdict['email'] = ''): Verdict => ({
   id,
   failed: failed ? [failed] : [],
+  values: [1, 0, 0],
   sms,
   email,
 })
@@ -250,16 +252,32 @@ const ece = contract.people.people[0] as Person
 const nameless = contract.people.people[1] as Person
 // Oğuz has a cart in the last 30 days, bought 12 days ago and lives in Ankara.
 const oguz: Person = { ...ece, id: 11, first_name: 'Oğuz', city: 'Ankara', age: 34, gender: 'male', cart_days: 17, orders: 1, order_days: 12, email: false }
-const fails = (id: number, failed: number[], sms: Verdict['sms'] = '', email: Verdict['email'] = ''): Verdict => ({ id, failed, sms, email })
+// The numbers the three rules of the sample count: carts and orders in the last 30 days.
+const fails = (id: number, failed: number[], sms: Verdict['sms'] = '', email: Verdict['email'] = '', values = [1, 0, 0]): Verdict => ({
+  id,
+  failed,
+  values,
+  sms,
+  email,
+})
 
-test("a rule's line is the person's own record", () => {
-  expect(factOf(ece, 'cart')).toBe('Sepetine en son 3 gün önce ürün ekledi')
-  expect(factOf({ ...ece, cart_days: 0 }, 'cart')).toBe('Sepetine en son bugün ürün ekledi')
-  expect(factOf({ ...ece, cart_days: -1 }, 'cart')).toBe('Sepetine hiç ürün eklemedi')
-  expect(factOf(ece, 'order')).toBe('Hiç sipariş vermedi')
-  expect(factOf(oguz, 'order')).toBe('Son siparişini 12 gün önce verdi')
-  expect(factOf(oguz, 'city')).toBe('Şehri Ankara')
-  expect(factOf(oguz, '')).toBe('')
+test("a rule's line is the person's own record, with the number the server counted", () => {
+  const about = (what: Rule['about'], span = '') => ({ about: what, span })
+  expect(factOf(ece, about('cart', 'Son 30 günde'), 2)).toBe('Son 30 günde sepetine 2 kez ürün ekledi')
+  expect(factOf(ece, about('cart', 'Dün'), 0)).toBe('Dün sepetine ürün eklemedi')
+  expect(factOf(ece, about('order', 'Bugüne kadar'), 0)).toBe('Bugüne kadar sipariş vermedi')
+  expect(factOf(oguz, about('order', 'Son 90 günde'), 3)).toBe('Son 90 günde 3 sipariş verdi')
+  expect(factOf(oguz, about('city'), 0)).toBe('Şehri Ankara')
+  expect([factOf(ece, about('gender'), 0), factOf(oguz, about('gender'), 0), factOf(nameless, about('gender'), 0)]).toEqual([
+    'Kadın',
+    'Erkek',
+    'Cinsiyeti kayıtlı değil',
+  ])
+  expect(factOf(ece, about('age'), 0)).toBe('36 yaşında')
+  expect(factOf(ece, about('birthday'), 0)).toBe('Doğum günü 17 Mayıs')
+  expect(factOf({ ...ece, birthday: '12-03' }, about('birthday'), 0)).toBe('Doğum günü 3 Aralık')
+  expect(factOf(ece, about('everyone'), 0)).toBe('Müşterin')
+  expect(factOf(oguz, about(''), 0)).toBe('')
 })
 
 test('before anybody is chosen the strip is the record of the person, and never guesses a name', () => {
@@ -290,25 +308,25 @@ test('before anybody is chosen the strip is the record of the person, and never 
 test('every rule has its line with the record, and whether the person fits it as the server said', () => {
   const chosen = stripOf(ece, fails(1, []), 'kitle', sample.rules)
   expect(chosen.lines).toEqual([
-    { fits: true, text: 'Sepetine en son 3 gün önce ürün ekledi' },
-    { fits: true, text: 'Hiç sipariş vermedi' },
+    { fits: true, text: 'Son 30 günde sepetine 1 kez ürün ekledi' },
+    { fits: true, text: 'Son 30 günde sipariş vermedi' },
     { fits: true, text: 'Şehri İstanbul' },
   ])
   expect([chosen.status, chosen.note]).toEqual(['Seçildi', ''])
   expect(chosen.channels.map((channel) => channel.text)).toEqual(['SMS alacak', 'E-posta alacak'])
 
   // Not only the first rule a person does not fit: all of them.
-  const out = stripOf(oguz, fails(11, [2, 3]), 'kitle', sample.rules)
+  const out = stripOf(oguz, fails(11, [2, 3], '', '', [1, 1, 0]), 'kitle', sample.rules)
   expect(out.lines).toEqual([
-    { fits: true, text: 'Sepetine en son 17 gün önce ürün ekledi' },
-    { fits: false, text: 'Son siparişini 12 gün önce verdi' },
+    { fits: true, text: 'Son 30 günde sepetine 1 kez ürün ekledi' },
+    { fits: false, text: 'Son 30 günde 1 sipariş verdi' },
     { fits: false, text: 'Şehri Ankara' },
   ])
   expect([out.status, out.note, out.channels]).toEqual(['Seçilmedi', 'Mesaj almayacak.', []])
   // What the server says decides, not the record: the screen works out nothing.
   expect(stripOf(ece, fails(1, [1]), 'kitle', sample.rules).lines[0]).toEqual({
     fits: false,
-    text: 'Sepetine en son 3 gün önce ürün ekledi',
+    text: 'Son 30 günde sepetine 1 kez ürün ekledi',
   })
 })
 
@@ -348,8 +366,8 @@ test('beside the rules the strip says what the person gets on each channel', () 
 })
 
 test('a screen reader hears the whole strip, and hears in words whether a rule fits', () => {
-  expect(stripText(stripOf(oguz, fails(11, [2, 3]), 'kitle', sample.rules))).toBe(
-    'Oğuz, 34 yaşında, erkek, Ankara, Uyuyor: Sepetine en son 17 gün önce ürün ekledi, Uymuyor: Son siparişini 12 gün önce verdi, Uymuyor: Şehri Ankara, Seçilmedi, Mesaj almayacak.',
+  expect(stripText(stripOf(oguz, fails(11, [2, 3], '', '', [1, 1, 0]), 'kitle', sample.rules))).toBe(
+    'Oğuz, 34 yaşında, erkek, Ankara, Uyuyor: Son 30 günde sepetine 1 kez ürün ekledi, Uymuyor: Son 30 günde 1 sipariş verdi, Uymuyor: Şehri Ankara, Seçilmedi, Mesaj almayacak.',
   )
   expect(stripText(stripOf(ece, null, 'istek', []))).toBe(
     'Ece, 36 yaşında, kadın, İstanbul, Sepetine son ekleme: 3 gün önce, Sipariş sayısı: 0, Son sipariş: kaydı yok, Mesaj izni, SMS: var, E-posta: var',

@@ -19,20 +19,72 @@ export type Channel = 'sms' | 'email'
 
 // A piece of the brief. `rules` are numbers of the rules it is tied to,
 // counted from 1; `question` is the number of the question asked about it,
-// 0 when there is none.
+// 0 when there is none; `unused` is the number of the note that says why
+// these words were not used, 0 when they were.
 export interface Part {
   text: string
   rules: number[]
   question: number
+  unused: number
 }
 
-// "audience" decides who gets the message, "message" shapes the text.
+// "audience" decides who gets the message, "offer" is what the message
+// promises, "message" shapes the text.
 export interface Rule {
-  scope: 'audience' | 'message'
+  scope: 'audience' | 'offer' | 'message'
   reading: string
   // What the rule looks at in a customer's record; "" for a rule that
   // shapes the text.
-  about: 'cart' | 'order' | 'city' | ''
+  about: 'everyone' | 'cart' | 'order' | 'city' | 'gender' | 'age' | 'birthday' | ''
+  // The period of a rule that counts something, as a sentence begins with
+  // it ("Son 30 günde"); "" otherwise.
+  span: string
+  // What the model chose because the brief did not say, and what may be
+  // chosen instead with one tap. "" and none when the brief said it.
+  assumed: string
+  alternatives: string[]
+  // The marketer's answer the rule came from, when no word of the brief says it.
+  answer: string
+  // "Everyone", or a promise, that neither the brief nor an answer says.
+  // The server writes no text until the marketer accepts it.
+  unconfirmed: boolean
+}
+
+// A question to the marketer, with ready answers to tap.
+export interface Question {
+  kind: 'who' | 'discount' | 'missing'
+  phrase: string
+  text: string
+  answers: string[]
+}
+
+// Words of the brief that no rule uses, and why. `phrase` is "" when the
+// note is about no words of the brief.
+export interface Unused {
+  phrase: string
+  why: string
+}
+
+// One thing the marketer said after the brief: an answer to a question,
+// another choice than the proposed one, or the acceptance of a proposal.
+export interface Answer {
+  kind: 'question' | 'choice' | 'accept'
+  about: string
+  question: string
+  options: string[]
+  answer: string
+}
+
+// What the marketer says on the audience step. One of `question`, `rule`
+// and `answer` names what it is about, counted from 1; the others are 0.
+// `rule` with an empty text accepts a proposal; `answer` with an empty text
+// takes an answer back.
+export interface Said {
+  version: number
+  question: number
+  rule: number
+  answer: number
+  text: string
 }
 
 export interface Audience {
@@ -87,16 +139,20 @@ export interface Person {
   // Whether a message may go to them on the channel.
   sms: boolean
   email: boolean
+  // The month and the day they were born, "05-17".
+  birthday: string
 }
 
 // The state of one message; "" when the person has none on that channel.
 export type MessageState = Exclude<keyof Counts, 'total'> | ''
 
 // What one campaign makes of one person: the numbers of the audience rules
-// they do not fit (none when they fit all), and their messages.
+// they do not fit (none when they fit all), for each audience rule in their
+// order the number it counts in this person's record, and their messages.
 export interface Verdict {
   id: number
   failed: number[]
+  values: number[]
   sms: MessageState
   email: MessageState
 }
@@ -155,7 +211,9 @@ export interface Campaign {
   written_by: string
   parts: Part[]
   rules: Rule[]
-  questions: string[]
+  questions: Question[]
+  unused: Unused[]
+  answers: Answer[]
   // Null while a question is open: the audience is not known yet.
   audience: Audience | null
   texts: MessageText[]
@@ -217,6 +275,7 @@ export const getCampaign = (id: number) => ask<Campaign>(`/api/campaigns/${id}`)
 export const createCampaign = (campaign: NewCampaign) => ask<Created>('/api/campaigns', campaign)
 export const approveCampaign = (id: number, approval: Approval) =>
   ask<Campaign>(`/api/campaigns/${id}/approve`, approval)
+export const say = (id: number, said: Said) => ask<Campaign>(`/api/campaigns/${id}/say`, said)
 export const getPeople = () => ask<People>('/api/people')
 export const getPersonTexts = (id: number, person: number) => ask<PersonTexts>(`/api/campaigns/${id}/people/${person}`)
 // Asks for the texts of a campaign whose audience is known. Asking again changes nothing.

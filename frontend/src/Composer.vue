@@ -2,7 +2,7 @@
 import { computed, nextTick, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import { eventsPath, getCampaign, getPeople, getVerdicts, type Campaign, type People, type Verdict } from './api'
 import { useBond } from './bond'
-import { count, writerLine } from './campaign'
+import { count, putOutBy, writerLine } from './campaign'
 import { headlineOf, legendOf, sceneOf, stripOf, stripText } from './crowd'
 import Crowd from './Crowd.vue'
 import { still } from './motion'
@@ -177,7 +177,12 @@ watch(step, async (now, before) => {
 
 // --- What the pane of dots shows and says ---
 
-const bond = useBond(() => campaign.value?.parts ?? [])
+const bond = useBond(() => campaign.value)
+// How many people the phrase or the row under the pointer put out; null
+// when the pointer is on none, or while the rules are still being read.
+const putOut = computed(() =>
+  step.value === 'kitle' && revealed.value === null ? putOutBy(campaign.value?.audience ?? null, bond.rule()) : null,
+)
 const scene = computed(() =>
   sceneOf(people.value?.people ?? [], verdicts.value, {
     step: step.value,
@@ -273,6 +278,7 @@ const steps = computed(() => stepsOf(campaign.value, step.value))
           :revealed="revealed"
           @go="go"
           @asked="(asked) => ((campaign?.status === 'chosen' && (campaign = asked)), go('mesajlar'))"
+          @said="(now) => (campaign = now)"
         />
         <MessagesStep
           v-else-if="step === 'mesajlar'"
@@ -299,7 +305,10 @@ const steps = computed(() => stepsOf(campaign.value, step.value))
       <div class="head">
         <template v-if="headline && counted !== null">
           <b data-test="headline">{{ count(counted) }}</b>
-          <span>{{ headline.text }}</span>
+          <span>
+            {{ headline.text }}
+            <strong v-if="putOut !== null" data-test="put-out">{{ count(putOut) }} kişiyi bu söz eledi</strong>
+          </span>
         </template>
         <button v-if="canShowOut" type="button" class="toggle" :aria-pressed="showOut" @click="showOut = !showOut">
           {{ showOut ? 'Elenenleri gizle' : 'Elenenleri göster' }}

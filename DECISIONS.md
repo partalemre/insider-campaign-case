@@ -2,7 +2,7 @@
 
 ## Kararlar çelişince bakılan üç ilke
 
-1. Emin değilsek göndermeyelim, soralım.
+1. Emin değilsek göndermeyelim: önerelim ve neyi varsaydığımızı gösterelim; yalnız yanlış tahminin yanlış kişiye ya da kimsenin karar vermediği bir söze yol açacağı yerde soralım. (İlk hali "soralım" idi; karar 32.)
 2. Ekran bilmediğini biliyormuş gibi göstermesin.
 3. İki yol aynı işi görüyorsa basit olanı seçelim.
 
@@ -259,12 +259,12 @@ Bu karar 30 Aralık'ta yeniden yazıldı: ilk halindeki "yeşil yalnız söz ile
 
 ## 22. Kuralı model önerir, sorguyu kod kurar; izni kod ekler
 
-- **Seçilen:** Model yalnız kapalı bir listeden kural türü seçer (olay, şehir, konu, ton) ve her kural için istekten aynen alınmış sözleri verir. Backend sözü istekte harfi harfine arar; bulamazsa planı reddeder. Kayıtlarda olmayan şehir tahmin edilmez, sorulur. Kime gideceğini söyleyen kural yoksa yine sorulur. Sorguyu kod kurar, her değer parametre olarak gider. İzin ve adres koşulunu her kanal için kod ekler: reddetmiş olan da, hiç izin kaydı olmayan da listeye girmez.
+- **Seçilen:** Model yalnız kapalı bir listeden kural türü seçer (herkes; bir dönemde, belli sayıda yapılan ya da yapılmayan sepete ekleme ve sipariş; bir ya da birkaç şehir, ya da şehir hariç; cinsiyet; yaş; doğum günü; vaat; konu; ton) ve her kural için istekten ya da bir cevaptan aynen alınmış sözleri verir. Backend sözü harfi harfine arar; bulamazsa planı reddeder. Kayıtlarda müşterisi olmayan şehir sayılmaz ve bu ekrana yazılır. Kime gideceğini söyleyen kural yoksa backend hazır cevaplarla sorar (karar 32). Sorguyu kod kurar, her değer parametre olarak gider. İzin ve adres koşulunu her kanal için kod ekler: reddetmiş olan da, hiç izin kaydı olmayan da listeye girmez.
 - **Elenen:** Modelin SQL ya da serbest biçimli filtre yazması; izin koşulunu modelin eklemesi.
 - **Neden:** Case modelin çıktısının SQL olarak çalıştırılmamasını istiyor. İzin bir güvenlik koşulu; modelin unutabileceği bir şeye bırakılamaz.
-- **Bedeli:** Listede olmayan bir istek ("son siparişi 500 liradan büyük olanlar") bugün anlaşılmaz; yeni kural türü kod ister.
+- **Bedeli:** Listede olmayan bir istek ("son siparişi 500 liradan büyük olanlar") bugün kurala dönmez, "kullanılmadı" diye yazılır; yeni kural türü kod ister. Kuralların hepsi birlikte tutmalıdır: "ya da" yalnız şehirler arasında var.
 - **Ne olursa değiştiririz:** Kural türleri çoğalırsa "ve/veya" içeren bir ağaç gerekir.
-- **Koruyan:** `campaign_test.go`: `TestWhoTheSampleBriefReaches`, `TestApprovingWritesOneMessageForEveryoneWhoMayGetOne`. İzin koşulu silinince üç test kırmızı oluyor (görüldü).
+- **Koruyan:** `campaign_test.go`: `TestWhoTheSampleBriefReaches`, `TestApprovingWritesOneMessageForEveryoneWhoMayGetOne`. İzin koşulu silinince üç test kırmızı oluyor (görüldü). `propose_test.go`: `TestEveryKindOfRuleChoosesWhomAPlainLookChooses`: her kural türünün seçtiği kişiler ve kişinin yanında yazan sayı, 5.000 kişi üzerinde düz bir bakışla aynı.
 
 ## 23. Plan API'nin şemasıyla, iki metin talimatla istenen JSON ile gelir
 
@@ -279,7 +279,7 @@ Bu karar 30 Aralık'ta yeniden yazıldı: ilk halindeki "yeşil yalnız söz ile
 
 ## 24. Mock LLM, Messages API'yi konuşan ayrı bir program
 
-- **Seçilen:** Mock, Claude'un Messages API'siyle aynı adresi (`POST /v1/messages`), aynı streaming olaylarını ve aynı hata gövdesini kullanır. Uygulama ona resmî Go SDK'sıyla, adresi ayardan okuyarak konuşur; kodda "mock ise" diye bir ayrım yoktur. Mock bir kalıp okuyucudur: örnek isteği ve onun şehir, gün ve indirim değişikliklerini anlar; anlamadığı sözü kurala çevirmez, soruya çevirir. Metni kimin yazdığı ekranda görünür.
+- **Seçilen:** Mock, Claude'un Messages API'siyle aynı adresi (`POST /v1/messages`), aynı streaming olaylarını ve aynı hata gövdesini kullanır. Uygulama ona resmî Go SDK'sıyla, adresi ayardan okuyarak konuşur; kodda "mock ise" diye bir ayrım yoktur. Mock bir kalıp okuyucudur: herkese, kadın ve erkek, yaş, şehirler ve "hariç", "son N günde aldı / almadı", "hiç", sepette bekleyenler ve indirim söyleyişlerini anlar. Gerçek model gibi davranır: açık kalan dönemi varsayar ve seçenek verir, yalnız "kime" ve "indirim ne kadar" diye hazır cevaplarla sorar, kullanmadığı sözü nedeniyle yazar (karar 32). Metinleri iki hazır kalıptan yazar: sepet hatırlatması ve geri kalan her şey. Metni kimin yazdığı ekranda görünür.
 - **Elenen:**
   - Uygulamanın içinde ikinci bir yazıcı (interface'in mock hali). Gerçek yol test edilmeden kalırdı.
   - Mock olarak ikinci bir AI. Testler tekrarlanamaz olurdu.
@@ -337,7 +337,7 @@ Bu karar 30 Aralık'ta yeniden yazıldı: ilk halindeki "yeşil yalnız söz ile
 - **Neden:** Tablo değişiklikleri tek bir process tarafından ve sırayla uygulansın.
 - **Bedeli:** Geri alma (down) dosyası yok. İçinde veri olan eski bir kopyanın yeni sürümle açılması ikinci migration (`0002_chosen.sql`, karar 31) ile denendi: 31 kampanya ve 8.078 mesaj olan bir database yeni programla açıldı, migration uygulandı, kayıtlar yerinde kaldı. Aynı şeyi bir test de yapar.
 - **Ne olursa değiştiririz:** Geri alma gerekirse ya da migration'lar uzun sürmeye başlarsa.
-- **Koruyan:** `db/seed_test.go`: `TestReadyOnlyAfterMigrationsAndSeed`, `TestTheSecondMigrationRunsOnADatabaseThatHasCampaigns`; `web/api_test.go`: `TestTheAPIAnswers503UntilTheDatabaseIsPrepared`.
+- **Koruyan:** `db/seed_test.go`: `TestReadyOnlyAfterMigrationsAndSeed`, `TestTheLaterMigrationsRunOnADatabaseThatHasCampaigns`; `web/api_test.go`: `TestTheAPIAnswers503UntilTheDatabaseIsPrepared`.
 
 ## 29. Race dedektörü ayrı bir komutta: `make race`
 
@@ -411,3 +411,59 @@ Bu karar 30 Aralık'ta yeniden yazıldı: ilk halindeki "yeşil yalnız söz ile
 - **Bedeli:** Pazarlamacı Mesajlar'a geçince metnin yazılmasını bekler; önceden hazır olmaz. Durum listesi database'de bir kısıt olduğu için ikinci migration dosyası gerekti (karar 28). Kitle adımında terk edilen kampanyalar listede "kitle hazır, seni bekliyor" diye kalır.
 - **Ne olursa değiştiririz:** Gerçek Claude ile bekleme rahatsız edecek kadar uzarsa SMS, pazarlamacı kitleye bakarken arkada yazılmaya başlar ve yalnız gösterimi bekletilir.
 - **Koruyan:** `campaign_test.go`: `TestTheTextsAreWrittenOnlyWhenAskedForAndOnlyOnce` (kendi haline bırakılınca hiçbir şey yazılmıyor; aynı anda sekiz istek modele iki metin yazdırıyor; sonradan yeniden istemek metinleri değiştirmiyor), `TestNoTextIsWrittenWithoutAnAudience`. `web/api_test.go`: `TestAskingForTheTextsThroughTheAPI`. `e2e/tests/campaign.spec.ts`: düğmeye basılmadan metin yok ve yenileyince Kitle açılıyor; basınca iki metnin uzunluğu en az iki ara değerden geçerek büyüyor; geri dönüp yeniden geçince aynı metinler duruyor; boş kitlede sunucu metin yazmayı reddediyor.
+
+## 32. Sistem önerir ve neyi varsaydığını gösterir; yalnız üç durumda sorar
+
+- **Vazgeçilen:** "Tahmin etme, sor." İlk kural buydu: model emin olmadığı sözü kurala çevirmez, sorar; soruya ekrandan cevap verilemez, istek yeniden yazılırdı.
+  - Sahibi, gerçek Claude'a bağlı kopyada 11 istek yazdı; 11'i de soruda kaldı. "En çok alışveriş yapan ilk 100 müşterimize..." isteği altı kez yeniden yazıldı, her seferinde yeni bir soru çıktı. "Herkese" yazan istekte "kime gideceği yazmıyor" dendi.
+  - Hazırlık oturumunda ölçüldü (gerçek Claude, Opus 5.6, efor orta): 40 sıradan mağaza cümlesinin 35'i eski talimatla soruda kaldı; yeni talimat ve kural listesiyle 8'i sordu, hepsi hazır cevaplı. Cevaptan sonra 16 denemede yeniden soru çıkmadı.
+  - Case "pazarlamacının yalnızca ne istediğini yazdığı, gerisini Claude'un önerdiği ve son kararı insanın verdiği bir araç" diyor. Eski kural bunun tersiydi: gerisini pazarlamacıya yazdırıyordu.
+- **Seçilen:**
+  - Belirsiz ama sıradan sözde ("sadık", "uzun zamandır", "sepetinde bekleyen") model, deneyimli bir pazarlamacının seçeceğini seçer ve söyler: "Dönemi yazmadın, son 7 günü aldım." Yanında en çok üç hazır seçenek durur; dokununca kitle yeniden hesaplanır. Varsayım yalnız kitle ve vaat için yazılır; konu ve üslup için yazılanı `Build` siler.
+  - Model yalnız üç durumda sorar: kime gideceği hiç yazmıyorsa; indirim istenip oranı yazılmamış ve modele bırakılmamışsa; mağazanın tutmadığı bir bilgi isteniyorsa (ilçe, hamilelik). En çok iki soru; her birinde hazır cevaplar ve bir yazı kutusu.
+  - Cevap aynı ekrandan, aynı kampanyaya verilir. Soruya cevap, başka bir seçeneğe dokunmak, öneriyi kabul etmek ve bir cevabı değiştirmek ya da geri almak tek şeydir: kampanyanın cevap listesi değişir, plan istek ve liste ile yeniden kurulur (`campaign.Say`). İstek olduğu gibi kalır.
+  - **Koda bırakılanlar, talimata değil:**
+    - "Herkese" ve vaat, ya istekte ya bir cevapta yazmalı. `Build` kuralın kendi sözlerinde ve cevaplarda "herkes", "tüm müşteriler" gibi sözü ya da yüzdenin sayısını ("%15", "yüzde on beş") arar; bulamazsa kuralı "kabul edilmedi" diye işaretler. `StartWriting` böyle bir kuralı olan kampanyanın metnini yazmaz; ekran ne yaparsa yapsın sunucu 409 döner. Kabul de bir cevaptır.
+    - Cevaplanmış bir soru yeniden sorulmaz: model sorsa da `Build` geçirmez.
+    - En çok üç seçenek, en çok iki soru.
+    - Kayıtlarda müşterisi olmayan şehir sayılmaz ve bu yazılır.
+    - Bir dokunuş, pazarlamacının gördüğü sürüme yazılır (`version`); iki kez gelen ya da eski bir sekmeden gelen dokunuş hiçbir şeyi değiştirmez.
+  - Kullanılmayan söz kaybolmaz: istekte üstü çizilir, altında nedeni yazar ("İzinleri sistem yönetir: izni olmayana mesaj gitmez.").
+  - Modele müşteri bilgisi gitmez. Giden: istek, cevaplar, bugünün tarihi ve müşterimiz olan illerin adları (model "Ege" için yalnız bu illerden seçsin diye).
+  - Mock aynı biçimde davranır: varsayar, seçenek verir, yalnız "kime" ve "indirim ne kadar" diye sorar, kullanmadığını söyler.
+- **Elenen:**
+  - Sessizce tahmin etmek. Yanlış kitleye mesaj gider ve kimse neyin varsayıldığını görmez.
+  - Soruyu yeni kampanya olarak cevaplatmak (eski hal). İstek kayboluyor, her tur yeni bir soru çıkarıyordu.
+  - Seçeneği tarayıcıda uygulayıp planı yerinde değiştirmek. Kuralı ikinci bir yerde yorumlamak olurdu; her dokunuş modele gider ve cevabı yine `Build` denetler.
+  - "Herkes" ve vaat denetimini talimata bırakmak. Ölçümde model "Müşterilerin yarısına..." isteğinde kendiliğinden "herkes" dedi ve gerçek sözleri kaynak gösterdi; "sen öner" denince kendiliğinden %10 yazdı.
+  - Metinler yazıldıktan sonra cevabı değiştirmek. Yazılan metinleri silmek ve süren bir yazımı durdurmak gerekirdi; bugün seçimler "Mesajlara geç" ile kesinleşir, sonrası için istek düzeltilir.
+- **Bedeli:**
+  - Her dokunuş bir model çağrısıdır (mock'ta anında, gerçek Claude'da birkaç saniye).
+  - "Herkes" ve yüzde, sözcük aranarak tanınır: "tüm ürünlerde" herkes sayılmaz, ama listede olmayan bir söyleyiş ("istisnasız her müşteriye") kabul düğmesine düşer. Yanlış yöne hata yapmaz: fazladan bir dokunuş ister.
+  - Kanal seçimi ("sadece SMS") henüz bir kural değil; "kullanılmadı" diye yazılır, mesaj iki kanaldan da gider.
+  - **Gerçek Claude ile denenmedi.** Ücretli API bu oturumda çağrılmadı; aşağıdaki farklar ölçülen talimattan sonra geldi ve 40 cümle yeniden koşulmalı:
+    - dönemde "bugüne kadar" artık 0–0 değil, ayrı bir alan (`all_time`); 0–0 "bugün" demek;
+    - sorunun bir türü var (`who`, `discount`, `missing`), kod cevaplanmışı düşürebilsin diye;
+    - bugünün tarihi talimatta sabit değil, uygulamanın saatinden gelir; iller de verilir;
+    - hiçbir kurala girmeyen söz de "kullanılmadı"ya yazılır;
+    - kanal, kategori, harcama, üyelik ve "ilk N" kuralları bu parçada yok (kategori, harcama, üyelik ve "ilk N" ikinci parçada gelir).
+- **Ne olursa değiştiririz:** Gerçek Claude'da soru oranı ölçümdekinden (40'ta 8) belirgin kötü çıkarsa talimat düzeltilir; kod denetimleri aynı kalır.
+- **Koruyan:**
+  - `backend/internal/campaign/propose_test.go`: `TestWhatTheModelAddedByItselfIsMarked` (hangi söz "herkes" ve hangi sayı sayılır; varsayım, seçenek ve soru sınırları), `TestAProposalOfTheModelDoesNotPassUntilItIsAccepted` (kabul edilmeden metin yazılmaz), `TestAnAnswerMakesThePlanAgainAndIsNotAskedTwice` (cevap, değiştirme, geri alma; aynı anda gelen sekiz dokunuştan biri sayılır; metinlerden sonra değişmez).
+  - `backend/internal/web/api_test.go`: `TestAProposalIsAcceptedThroughTheAPIBeforeTheTextsAreWritten`.
+  - `backend/internal/mockllm/mockllm_test.go`: `TestTheMockProposesAndAsksOnlyWhoAndHowMuch`.
+  - `e2e/tests/campaign.spec.ts`: ikinci test (hazır cevap, yazılan cevap, cevabı değiştirme, kabul edilmeden geçilememesi ve sunucunun reddi).
+
+### Hangi müşteri bilgisini neden kullanıyoruz, neyi neden tutmuyoruz
+
+| Bilgi | Ne için | Nereye gider |
+|---|---|---|
+| Şehir (yalnız il) | Kitle kuralı | Tarayıcıya gider. Modele yalnız illerin adları gider, kimin nerede olduğu gitmez |
+| Cinsiyet | Kitle kuralı (kadın, erkek). Kaydı "belirtilmemiş" olan ikisine de girmez | Tarayıcıya gider |
+| Doğum tarihi | Yaş ve doğum günü kuralı | Tarayıcıya yaş ile gün ve ay gider, yıl gitmez |
+| Ad | Yalnız mesajın selamı | Tarayıcıya gider, modele gitmez: metinde yer tutucu durur, adı gönderirken kod koyar |
+| Telefon, e-posta adresi | Yalnız gönderim | Tarayıcıya ve modele gitmez; yalnız gönderim servisine gider |
+| İzin (kanal başına) | Kime gönderilebileceği | Koşulu kod ekler; model izin hakkında karar vermez, istekte yazsa da kullanılmaz |
+| Sepete ekleme ve sipariş, tarihiyle | "Son N günde aldı / almadı", "hiç", "kaç kez" kuralları | Tarayıcıya kişinin sayıları gider |
+
+Tutmadıklarımız: **sağlık, hamilelik, din, siyasi görüş, etnik köken, gelir.** Bunlar özel nitelikli ya da mağazanın bilmesi gerekmeyen bilgiler; kayıtlarda yok ve alışverişten tahmin de edilmez (talimat bunu söyler; istenirse soru türü `missing` olur ve en yakın, daha geniş grup önerilir). **İlçe ve açık adres** de tutulmaz: kitle için il yeter.

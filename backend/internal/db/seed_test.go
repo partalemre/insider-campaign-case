@@ -140,16 +140,17 @@ func TestReadyOnlyAfterMigrationsAndSeed(t *testing.T) {
 	}
 }
 
-// A copy of the app that was installed before the second migration has
-// campaigns in it. The newer program must start on it: the migration runs,
+// A copy of the app that was installed before the second and the third
+// migration has campaigns in it. The newer program must start on it: the migration runs,
 // the old rows stay, and the new state can be stored.
-func TestTheSecondMigrationRunsOnADatabaseThatHasCampaigns(t *testing.T) {
+func TestTheLaterMigrationsRunOnADatabaseThatHasCampaigns(t *testing.T) {
 	ctx := context.Background()
 	pool := dbtest.New(t)
 	// Back to the database as the first migration left it, with rows.
 	if _, err := pool.Exec(ctx, `ALTER TABLE campaigns DROP CONSTRAINT campaigns_status_check;
 		ALTER TABLE campaigns ADD CONSTRAINT campaigns_status_check CHECK (status IN
 			('understanding', 'asking', 'writing', 'ready', 'sending', 'done', 'failed'));
+		ALTER TABLE campaigns DROP COLUMN answers;
 		DELETE FROM schema_migrations WHERE version > 1;
 		INSERT INTO campaigns (brief, status) VALUES ('eski bir istek', 'ready'), ('bir başkası', 'done')`); err != nil {
 		t.Fatal(err)
@@ -160,9 +161,10 @@ func TestTheSecondMigrationRunsOnADatabaseThatHasCampaigns(t *testing.T) {
 	if err := db.Migrate(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
+	// The old campaigns have no answers, which is an empty list and not nothing.
 	var version, old int
 	pool.QueryRow(ctx, `SELECT (SELECT max(version) FROM schema_migrations),
-		(SELECT count(*) FROM campaigns WHERE status IN ('ready', 'done'))`).Scan(&version, &old)
+		(SELECT count(*) FROM campaigns WHERE status IN ('ready', 'done') AND answers = '[]')`).Scan(&version, &old)
 	if version != db.Latest() || old != 2 {
 		t.Errorf("at migration %d with %d of the old campaigns; want %d and 2", version, old, db.Latest())
 	}

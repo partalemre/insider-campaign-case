@@ -91,7 +91,10 @@ func (w *words) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-var channelLine = regexp.MustCompile(`(?m)^Channel: (sms|email)$`)
+var (
+	channelLine = regexp.MustCompile(`(?m)^Channel: (sms|email)$`)
+	citiesLine  = regexp.MustCompile(`(?m)\A<store>\n.*\ncities: (.*)$`)
+)
 
 // messages answers one request. It returns what is wrong with the request,
 // or "" when it has answered.
@@ -114,24 +117,40 @@ func (h Handler) messages(w http.ResponseWriter, r *http.Request) (problem strin
 			asked = string(message.Content)
 		}
 	}
+	// The answers stand after the brief, one to a line, so the last
+	// "</brief>\n<answers>" is the real one whatever the brief contains.
+	var answers []string
+	if at := strings.LastIndex(asked, "\n</brief>\n<answers>\n"); at >= 0 && strings.HasSuffix(asked, "\n</answers>") {
+		for _, line := range strings.Split(strings.TrimSuffix(asked[at+len("\n</brief>\n<answers>\n"):], "\n</answers>"), "\n") {
+			if _, answer, found := strings.Cut(line, " → "); found {
+				answers = append(answers, answer)
+			}
+		}
+		asked = asked[:at+len("\n</brief>")]
+	}
 	_, after, opened := strings.Cut(asked, "<brief>\n")
 	// The last closing tag: the brief itself may contain one.
 	end := strings.LastIndex(after, "\n</brief>")
 	if !opened || end < 0 {
 		return "The mock reads a brief between <brief> tags in the last user message, and found none."
 	}
-	understood, discount := understand(after[:end])
+	// The cities the store has customers in, from the line the app sends.
+	var cities []string
+	if line := citiesLine.FindStringSubmatch(asked); line != nil && line[1] != "" {
+		cities = strings.Split(line[1], ", ")
+	}
+	understood := understand(after[:end], answers, cities)
 
 	// Which of the app's three calls this is decides the answer and into how
 	// many pieces it is cut: a plan comes in a handful, a text word by word.
-	var answer any = understood
+	var answer any = understood.plan
 	most := 5
 	if req.OutputConfig.Format == nil {
 		channel := channelLine.FindStringSubmatch(string(req.System))
 		if channel == nil {
 			return `The mock answers a request with output_config.format, or one whose system prompt has the line "Channel: sms" or "Channel: email".`
 		}
-		answer, most = write(channel[1], discount), 12
+		answer, most = write(channel[1], understood), 12
 		if channel[1] == "email" {
 			most = 1000
 		}

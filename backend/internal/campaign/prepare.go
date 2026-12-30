@@ -3,18 +3,21 @@ package campaign
 import (
 	"context"
 	"log"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"campaign/internal/db"
 	"campaign/internal/llm"
 )
 
 // Writer is the model: it makes the plan and writes the texts.
 type Writer interface {
-	Plan(ctx context.Context, brief string) (llm.Plan, string, error)
-	Write(ctx context.Context, channel, brief string, onText func(llm.Text)) (llm.Text, string, error)
+	Plan(ctx context.Context, asked llm.Asked) (llm.Plan, string, error)
+	Write(ctx context.Context, channel string, asked llm.Asked, onText func(llm.Text)) (llm.Text, string, error)
 }
 
 // A campaign that is being prepared is held for this long, and the hold is
@@ -28,15 +31,18 @@ const (
 // PrepareLoop prepares campaigns until ctx ends: it makes the plan of a new
 // campaign and, once the marketer has asked for them, writes its texts. The screen does not take part; it only
 // watches what this loop writes to the database.
-func PrepareLoop(ctx context.Context, pool *pgxpool.Pool, writer Writer) {
+func PrepareLoop(ctx context.Context, pool *pgxpool.Pool, writer Writer, now func() time.Time) {
 	for ctx.Err() == nil {
 		var id int64
+		var version int
 		var brief, status string
+		var plan *Plan
+		var answers []Answer
 		err := pool.QueryRow(ctx, `UPDATE campaigns SET locked_until = now() + $1::interval
 			WHERE id = (SELECT id FROM campaigns
 				WHERE status IN ('understanding', 'writing') AND (locked_until IS NULL OR locked_until < now())
 				ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED)
-			RETURNING id, brief, status`, hold).Scan(&id, &brief, &status)
+			RETURNING id, version, brief, status, plan, answers`, hold).Scan(&id, &version, &brief, &status, &plan, &answers)
 		if err != nil {
 			if err != pgx.ErrNoRows && ctx.Err() == nil {
 				log.Printf("prepare: looking for work: %v", err)
@@ -47,13 +53,25 @@ func PrepareLoop(ctx context.Context, pool *pgxpool.Pool, writer Writer) {
 			}
 			continue
 		}
-		go prepare(ctx, pool, writer, id, brief, status)
+		// What the model is given: the brief and what was said after it.
+		asked := llm.Asked{Brief: brief, Today: db.DayStart(now(), 0)}
+		for _, answer := range answers {
+			asked.Answers = append(asked.Answers, llm.Answer{Question: answer.Question, Answer: answer.Answer})
+		}
+		if plan != nil {
+			for _, r := range plan.Rules {
+				if r.Kind == KindOffer {
+					asked.Offer = r.Text
+				}
+			}
+		}
+		go prepare(ctx, pool, writer, id, version, status, asked, answers)
 	}
 }
 
 // prepare does one step for one campaign and lets the hold go. The next step
 // is found by the loop again.
-func prepare(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64, brief, status string) {
+func prepare(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64, version int, status string, asked llm.Asked, answers []Answer) {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	go func() {
@@ -70,9 +88,9 @@ func prepare(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64, b
 	var reason string
 	var err error
 	if status == Understanding {
-		reason, err = understand(ctx, pool, writer, id, brief)
+		reason, err = understand(ctx, pool, writer, id, version, asked, answers)
 	} else {
-		reason, err = write(ctx, pool, writer, id, brief)
+		reason, err = write(ctx, pool, writer, id, asked)
 	}
 	if err != nil {
 		if ctx.Err() != nil {
@@ -83,18 +101,21 @@ func prepare(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64, b
 	}
 }
 
-// understand asks for the plan, checks it against the brief and stores it.
+// understand asks for the plan, checks it against the brief and the answers
+// and stores it. The plan is stored only for the version it was made from.
 // On failure it returns the sentence the marketer reads and the error for the log.
-func understand(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64, brief string) (string, error) {
-	raw, model, err := writer.Plan(ctx, brief)
-	if err != nil {
-		return "İstek okunamadı: metni yazan modelden cevap alınamadı.", err
-	}
+func understand(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64, version int, asked llm.Asked, answers []Answer) (string, error) {
 	cities, err := Cities(ctx, pool)
 	if err != nil {
 		return "İstek okunamadı: kayıtlara ulaşılamadı.", err
 	}
-	plan, err := Build(brief, raw, cities)
+	// The model is told which cities there are, and nothing else about the customers.
+	asked.Cities = slices.Sorted(maps.Keys(cities))
+	raw, model, err := writer.Plan(ctx, asked)
+	if err != nil {
+		return "İstek okunamadı: metni yazan modelden cevap alınamadı.", err
+	}
+	plan, err := Build(asked.Brief, raw, answers, cities)
 	if err != nil {
 		return "İstek okunamadı: modelin cevabı istekle tutmuyor.", err
 	}
@@ -105,13 +126,13 @@ func understand(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64
 		next = Asking
 	}
 	_, err = pool.Exec(ctx, `UPDATE campaigns SET plan = $2, written_by = $3, status = $4, locked_until = NULL
-		WHERE id = $1 AND status = 'understanding'`, id, plan, model, next)
+		WHERE id = $1 AND status = 'understanding' AND version = $5`, id, plan, model, next, version)
 	return "İstek okunamadı: kayıt yazılamadı.", err
 }
 
 // write writes the texts that are not ready yet, one after the other. What
 // has arrived so far is stored as it arrives, so the screen sees it grow.
-func write(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64, brief string) (string, error) {
+func write(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64, asked llm.Asked) (string, error) {
 	const failed = "Mesajlar yazılamadı: modelin cevabı beklenen biçimde değil."
 	rows, err := pool.Query(ctx, "SELECT id, channel FROM texts WHERE campaign_id = $1 AND status = 'writing' ORDER BY id", id)
 	if err != nil {
@@ -129,7 +150,7 @@ func write(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64, bri
 	}
 	for _, t := range texts {
 		var stored time.Time
-		final, model, err := writer.Write(ctx, t.channel, brief, func(soFar llm.Text) {
+		final, model, err := writer.Write(ctx, t.channel, asked, func(soFar llm.Text) {
 			// Not on every piece: a few times a second is enough for the eye.
 			if time.Since(stored) < 80*time.Millisecond {
 				return

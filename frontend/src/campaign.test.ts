@@ -3,11 +3,14 @@ import contract from '../../contract/api.json'
 import type { Campaign, Counts, Part, Rule } from './api'
 import {
   ASKED,
+  acceptLabel,
   blockedLine,
   count,
   emptiedBy,
   funnelOf,
   kindOf,
+  putOutBy,
+  ruleAt,
   laneNote,
   lights,
   nobodyReason,
@@ -18,6 +21,7 @@ import {
   statusLabel,
   summaryLine,
   timeOf,
+  waitsForYou,
   writerLine,
   type Plan,
 } from './campaign'
@@ -26,11 +30,25 @@ import {
 const sample = contract.campaign as Campaign
 const plan: Plan = sample
 
-const part = (text: string, rules: number[] = [], question = 0): Part => ({ text, rules, question })
+const part = (text: string, rules: number[] = [], question = 0, unused = 0): Part => ({ text, rules, question, unused })
+const rule = (scope: Rule['scope'], reading = '', about: Rule['about'] = '', some: Partial<Rule> = {}): Rule => ({
+  scope,
+  reading,
+  about,
+  span: '',
+  assumed: '',
+  alternatives: [],
+  answer: '',
+  unconfirmed: false,
+  ...some,
+})
+const question = (text: string, phrase = ''): Campaign['questions'][number] => ({ kind: 'missing', phrase, text, answers: [] })
+// The contract's second example: an assumption, a proposal, a question, unused words.
+const proposal = contract.proposal as Campaign
 const asked: Plan = {
   parts: [part('Eski müşterilerimize', [], 1), part(' '), part('yeni sezonu haber ver.', [1])],
-  rules: [{ scope: 'message', reading: 'Mesajın konusu', about: '' }],
-  questions: ['“Eski müşteri” kim?'],
+  rules: [rule('message', 'Mesajın konusu', '')],
+  questions: [question('“Eski müşteri” kim?', 'Eski müşterilerimize')],
 }
 
 test('numbers are written the Turkish way', () => {
@@ -80,13 +98,14 @@ test('the bar names Claude only when Claude writes', () => {
 
 test('the underline says what kind of phrase it is', () => {
   const rules: Rule[] = [
-    { scope: 'audience', reading: '', about: 'city' },
-    { scope: 'message', reading: '', about: '' },
+    rule('audience', '', 'city'),
+    rule('message', '', ''),
   ]
   expect(kindOf(part('a', [1]), rules)).toBe('who')
   expect(kindOf(part('a', [2]), rules)).toBe('what')
   expect(kindOf(part('a', [2, 1]), rules)).toBe('who')
   expect(kindOf(part('a', [], 1), rules)).toBe('ask')
+  expect(kindOf(part('a', [], 0, 1), rules)).toBe('unused')
   expect(kindOf(part('a'), rules)).toBeNull()
 })
 
@@ -102,8 +121,8 @@ test('a phrase that shares words with another is whole again in its row', () => 
   const shared: Plan = {
     parts: [part('özel bir ', [1]), part('indirim', [1, 2]), part(' bir şey', [2]), part(' '), part('yapalım', [2])],
     rules: [
-      { scope: 'audience', reading: 'bir', about: 'cart' },
-      { scope: 'audience', reading: 'iki', about: 'order' },
+      rule('audience', 'bir', 'cart'),
+      rule('audience', 'iki', 'order'),
     ],
     questions: [],
   }
@@ -111,11 +130,13 @@ test('a phrase that shares words with another is whole again in its row', () => 
 })
 
 test('an asked phrase has a row that claims no rule', () => {
-  expect(rowsOf(asked)).toEqual([{ place: { question: 1 }, kind: 'ask', words: 'Eski müşterilerimize', reading: ASKED }])
+  expect(rowsOf(asked)).toEqual([
+    { place: { question: 1 }, kind: 'ask', words: 'Eski müşterilerimize', reading: ASKED, assumed: '', alternatives: [], unconfirmed: false },
+  ])
 })
 
 test('a question about no phrase of the brief has no row', () => {
-  const noWho: Plan = { ...asked, parts: [part('Yeni sezonu haber ver.', [1])], questions: ['Kime gitsin?'] }
+  const noWho: Plan = { ...asked, parts: [part('Yeni sezonu haber ver.', [1])], questions: [question('Kime gitsin?')] }
   expect(rowsOf(noWho)).toEqual([])
 })
 
@@ -216,4 +237,44 @@ test('a channel that is closed to a person says why, with the name when there is
   expect(blockedLine('Zeynep', 'email', 'no_consent')).toBe('Zeynep e-posta almayacak: izin kaydı yok.')
   expect(blockedLine('Ali', 'sms', 'no_address')).toBe('Ali SMS almayacak: telefon numarası kayıtlı değil.')
   expect(blockedLine('', 'email', 'no_address')).toBe('Bu kişi e-posta almayacak: e-posta adresi kayıtlı değil.')
+})
+
+// --- What was proposed, and what the pointer is on ---
+
+test('a row carries what was chosen for the marketer, and a promise has a row too', () => {
+  expect(rowsOf(proposal).map((row) => [row.kind, row.words, row.assumed, row.alternatives, row.unconfirmed])).toEqual([
+    // No word of the brief gave the period: the row shows the answer it came from.
+    ['who', 'Sepetinde ürün bekleyenlere', '', [], false],
+    ['who', 'Sepetinde ürün bekleyenlere', 'Sepeti bekleyen, almamış demektir; alanları çıkardım.', ['Alanlar da kalsın'], false],
+    ['what', '', 'İstekte yazmıyordu, bunu ben ekledim.', [], true],
+    ['ask', 'güzel bir indirim', '', [], false],
+  ])
+  const fromAnAnswer: Plan = { parts: [part('Hafta sonu indirimi')], rules: [rule('audience', 'Bütün müşteriler', 'everyone', { answer: 'Herkese' })], questions: [] }
+  expect(rowsOf(fromAnAnswer)[0]!.words).toBe('Herkese')
+  // A promise narrows nobody: its row has no number.
+  expect(funnelOf({ ...proposal, audience: { ...sample.audience!, steps: sample.audience!.steps.slice(0, 2) } }).map((row) => row.left)).toEqual([
+    1927,
+    1333,
+    null,
+    null,
+  ])
+})
+
+test('a proposal that is not accepted stands in the way, and is said so', () => {
+  expect(waitsForYou(sample.rules)).toBe('')
+  expect(waitsForYou(proposal.rules)).toBe('İstekte yazmayan bir öneri var: kabul et ya da değiştir.')
+  expect(waitsForYou([...proposal.rules, rule('audience', 'Bütün müşteriler', 'everyone', { unconfirmed: true })])).toBe(
+    'İstekte yazmayan 2 öneri var: kabul et ya da değiştir.',
+  )
+  expect([acceptLabel(rule('audience')), acceptLabel(rule('offer'))]).toEqual(['Herkese gönder', 'Bu sözü ver'])
+})
+
+test('the pane says how many people the phrase under the pointer put out', () => {
+  // "Son 30 günde" belongs to two rules: the first one that decides who counts.
+  expect([ruleAt(sample, { part: 0 }), ruleAt(sample, { part: 4 }), ruleAt(sample, { rule: 3 })]).toEqual([1, 2, 3])
+  // Plain words, words that shape the message, a question and nothing: no rule.
+  expect([ruleAt(sample, { part: 1 }), ruleAt(sample, { part: 8 }), ruleAt(sample, { question: 1 }), ruleAt(sample, null)]).toEqual([0, 0, 0, 0])
+  const audience = sample.audience!
+  expect([1, 2, 3].map((n) => putOutBy(audience, n))).toEqual([5000 - 1927, 1927 - 1333, 1333 - 371])
+  expect([putOutBy(audience, 4), putOutBy(audience, 0), putOutBy(null, 1)]).toEqual([null, null, null])
 })

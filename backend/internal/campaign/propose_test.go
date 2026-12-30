@@ -1,0 +1,456 @@
+package campaign_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"reflect"
+	"strings"
+	"sync"
+	"testing"
+
+	"campaign/internal/campaign"
+	"campaign/internal/db"
+	"campaign/internal/db/dbtest"
+	"campaign/internal/llm"
+)
+
+// Every kind of rule chooses, among the 5,000 people of the seed, exactly
+// the people a plain look at the seed chooses, and the number it shows
+// beside a person is the number a plain count gives.
+func TestEveryKindOfRuleChoosesWhomAPlainLookChooses(t *testing.T) {
+	pool := dbtest.New(t)
+	ctx := context.Background()
+	seed := db.People()
+	if err := db.SeedPeople(ctx, pool, noon, seed); err != nil {
+		t.Fatal(err)
+	}
+	// How often a person did something between two days ago; -1 is no limit.
+	times := func(p db.Person, kind string, from, to int) (n int) {
+		for _, e := range p.Events {
+			if e.Kind == kind && (from < 0 || (to <= e.DaysAgo && e.DaysAgo <= from)) {
+				n++
+			}
+		}
+		return n
+	}
+	age := func(p db.Person) int {
+		years := noon.Year() - p.BirthDate.Year()
+		if p.BirthDate.Month() > noon.Month() || (p.BirthDate.Month() == noon.Month() && p.BirthDate.Day() > noon.Day()) {
+			years--
+		}
+		return years
+	}
+	born := func(p db.Person, days ...string) bool {
+		for _, day := range days {
+			if p.BirthDate.Format("0102") == day {
+				return true
+			}
+		}
+		return false
+	}
+	event := func(kind string, period campaign.Period, least, most int, negated bool) campaign.Rule {
+		return campaign.Rule{Kind: "event", Event: kind, Period: &period, MinCount: least, MaxCount: most, Negated: negated}
+	}
+	ever, none := campaign.Period{AllTime: true}, func(db.Person) int { return 0 }
+
+	for name, test := range map[string]struct {
+		rule  campaign.Rule
+		fits  func(db.Person) bool
+		value func(db.Person) int
+	}{
+		"everyone": {campaign.Rule{Kind: "everyone"}, func(db.Person) bool { return true }, none},
+		"a cart in the last 30 days": {event(db.CartAdd, campaign.Period{FromDaysAgo: 30}, 0, 0, false),
+			func(p db.Person) bool { return times(p, db.CartAdd, 30, 0) >= 1 }, func(p db.Person) int { return times(p, db.CartAdd, 30, 0) }},
+		"never ordered": {event(db.Purchase, ever, 0, 0, true),
+			func(p db.Person) bool { return times(p, db.Purchase, -1, 0) == 0 }, func(p db.Person) int { return times(p, db.Purchase, -1, 0) }},
+		"ordered at least twice, ever": {event(db.Purchase, ever, 2, 0, false),
+			func(p db.Person) bool { return times(p, db.Purchase, -1, 0) >= 2 }, func(p db.Person) int { return times(p, db.Purchase, -1, 0) }},
+		"ordered exactly once, ever": {event(db.Purchase, ever, 1, 1, false),
+			func(p db.Person) bool { return times(p, db.Purchase, -1, 0) == 1 }, func(p db.Person) int { return times(p, db.Purchase, -1, 0) }},
+		"ordered last month but not this one": {event(db.Purchase, campaign.Period{FromDaysAgo: 60, ToDaysAgo: 31}, 1, 0, false),
+			func(p db.Person) bool { return times(p, db.Purchase, 60, 31) >= 1 }, func(p db.Person) int { return times(p, db.Purchase, 60, 31) }},
+		"a cart yesterday": {event(db.CartAdd, campaign.Period{FromDaysAgo: 1, ToDaysAgo: 1}, 0, 0, false),
+			func(p db.Person) bool { return times(p, db.CartAdd, 1, 1) >= 1 }, func(p db.Person) int { return times(p, db.CartAdd, 1, 1) }},
+		"one to two carts in the last 90 days": {event(db.CartAdd, campaign.Period{FromDaysAgo: 90}, 1, 2, false),
+			func(p db.Person) bool { n := times(p, db.CartAdd, 90, 0); return n >= 1 && n <= 2 }, func(p db.Person) int { return times(p, db.CartAdd, 90, 0) }},
+		"fewer than two orders in the last 90 days": {event(db.Purchase, campaign.Period{FromDaysAgo: 90}, 2, 0, true),
+			func(p db.Person) bool { return times(p, db.Purchase, 90, 0) < 2 }, func(p db.Person) int { return times(p, db.Purchase, 90, 0) }},
+		"two cities": {campaign.Rule{Kind: "city", Cities: []string{"İzmir", "Ankara"}},
+			func(p db.Person) bool { return p.City == "İzmir" || p.City == "Ankara" }, none},
+		"everywhere but one city": {campaign.Rule{Kind: "city", Cities: []string{"İstanbul"}, Excluded: true},
+			func(p db.Person) bool { return p.City != "İstanbul" }, none},
+		"no city that has customers": {campaign.Rule{Kind: "city"}, func(db.Person) bool { return false }, none},
+		"women":                      {campaign.Rule{Kind: "gender", Gender: "female"}, func(p db.Person) bool { return p.Gender == "female" }, none},
+		"men":                        {campaign.Rule{Kind: "gender", Gender: "male"}, func(p db.Person) bool { return p.Gender == "male" }, none},
+		"under 25":                   {campaign.Rule{Kind: "age", MaxAge: 24}, func(p db.Person) bool { return age(p) <= 24 }, none},
+		"30 to 45":                   {campaign.Rule{Kind: "age", MinAge: 30, MaxAge: 45}, func(p db.Person) bool { return age(p) >= 30 && age(p) <= 45 }, none},
+		"65 and older":               {campaign.Rule{Kind: "age", MinAge: 65}, func(p db.Person) bool { return age(p) >= 65 }, none},
+		"born today":                 {campaign.Rule{Kind: "birthday", When: "today"}, func(p db.Person) bool { return born(p, "1230") }, none},
+		// The week of Wednesday 30 December runs into January.
+		"born this week": {campaign.Rule{Kind: "birthday", When: "this_week"},
+			func(p db.Person) bool { return born(p, "1228", "1229", "1230", "1231", "0101", "0102", "0103") }, none},
+		"born this month": {campaign.Rule{Kind: "birthday", When: "this_month"}, func(p db.Person) bool { return p.BirthDate.Month() == 12 }, none},
+	} {
+		var id int64
+		plan := campaign.Plan{Parts: []campaign.Part{}, Rules: []campaign.Rule{test.rule}, Questions: []campaign.Question{}}
+		if err := pool.QueryRow(ctx, "INSERT INTO campaigns (brief, status, plan) VALUES ($1, 'chosen', $2) RETURNING id", name, plan).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		verdicts, err := campaign.Verdicts(ctx, pool, id, noon, campaign.MaxDots)
+		if err != nil || len(verdicts) != len(seed) {
+			t.Fatalf("%s: %d verdicts, %v", name, len(verdicts), err)
+		}
+		chosen := 0
+		for i, v := range verdicts {
+			fits, value := test.fits(seed[i]), test.value(seed[i])
+			if fits {
+				chosen++
+			}
+			if (len(v.Failed) == 0) != fits || !reflect.DeepEqual(v.Values, []int{value}) {
+				t.Fatalf("%s: person %d: the query says fits=%v with the number %v, a plain look says fits=%v with %d",
+					name, v.ID, len(v.Failed) == 0, v.Values, fits, value)
+			}
+		}
+		// The count the screen shows is the same people, counted by the same conditions.
+		audience, err := campaign.Count(ctx, pool, plan.Rules, noon)
+		if err != nil || audience.Matching != chosen || audience.Total != len(seed) {
+			t.Errorf("%s: the count is %d of %d (%v), a plain look says %d", name, audience.Matching, audience.Total, err, chosen)
+		}
+		if chosen == 0 && name != "no city that has customers" {
+			t.Errorf("%s: the seed has nobody for this rule, so the test shows nothing", name)
+		}
+	}
+}
+
+// A plan stored before periods, lists of cities and ready answers still loads.
+func TestAPlanStoredBeforeTheNewRulesStillLoads(t *testing.T) {
+	var plan campaign.Plan
+	old := `{"parts":[],"questions":["Kime?"],"rules":[{"kind":"event","event":"purchase","negated":true,"days":30},{"kind":"city","city":"İstanbul"}]}`
+	if err := json.Unmarshal([]byte(old), &plan); err != nil {
+		t.Fatal(err)
+	}
+	if got := []string{plan.Rules[0].Reading(), plan.Rules[1].Reading(), plan.Questions[0].Text}; !reflect.DeepEqual(got,
+		[]string{"Son 30 günde hiç sipariş vermedi", "Şehri İstanbul", "Kime?"}) {
+		t.Errorf("the old plan reads %q", got)
+	}
+}
+
+func TestTheReadingOfARuleIsWrittenByCode(t *testing.T) {
+	period := func(from, to int) *campaign.Period { return &campaign.Period{FromDaysAgo: from, ToDaysAgo: to} }
+	for want, rule := range map[string]campaign.Rule{
+		"Bütün müşteriler":                                    {Kind: "everyone"},
+		"Son 30 günde sepetine en az bir ürün ekledi":         {Kind: "event", Event: db.CartAdd, Period: period(30, 0)},
+		"Son 7 günde sepetine hiç ürün eklemedi":              {Kind: "event", Event: db.CartAdd, Period: period(7, 0), Negated: true},
+		"Bugüne kadar hiç sipariş vermedi":                    {Kind: "event", Event: db.Purchase, Period: &campaign.Period{AllTime: true}, Negated: true},
+		"Bugüne kadar tam 1 sipariş verdi":                    {Kind: "event", Event: db.Purchase, Period: &campaign.Period{AllTime: true}, MinCount: 1, MaxCount: 1},
+		"Son 90 günde en az 3 sipariş verdi":                  {Kind: "event", Event: db.Purchase, Period: period(90, 0), MinCount: 3},
+		"Son 90 günde 2–4 sipariş verdi":                      {Kind: "event", Event: db.Purchase, Period: period(90, 0), MinCount: 2, MaxCount: 4},
+		"Son 90 günde 2 siparişten az verdi":                  {Kind: "event", Event: db.Purchase, Period: period(90, 0), MinCount: 2, Negated: true},
+		"60 ile 31 gün önce arasında en az bir sipariş verdi": {Kind: "event", Event: db.Purchase, Period: period(60, 31)},
+		"Dün sepetine en az 2 kez ürün ekledi":                {Kind: "event", Event: db.CartAdd, Period: period(1, 1), MinCount: 2},
+		"Bugün en az bir sipariş verdi":                       {Kind: "event", Event: db.Purchase, Period: period(0, 0)},
+		"Şehri İzmir ya da Ankara":                            {Kind: "city", Cities: []string{"İzmir", "Ankara"}},
+		"Şehri İstanbul değil":                                {Kind: "city", Cities: []string{"İstanbul"}, Excluded: true},
+		"Müşterimiz olan bir şehir değil":                     {Kind: "city"},
+		"Kadın":                                               {Kind: "gender", Gender: "female"},
+		"Erkek":                                               {Kind: "gender", Gender: "male"},
+		"30–45 yaşında":                                       {Kind: "age", MinAge: 30, MaxAge: 45},
+		"24 yaşında ya da daha küçük":                         {Kind: "age", MaxAge: 24},
+		"65 yaşında ya da daha büyük":                         {Kind: "age", MinAge: 65},
+		"Doğum günü bu hafta":                                 {Kind: "birthday", When: "this_week"},
+		"Mesajda verilecek söz: %20 indirim":                  {Kind: "offer", Text: "%20 indirim", Percent: 20},
+	} {
+		if got := rule.Reading(); got != want {
+			t.Errorf("%+v reads %q, want %q", rule, got, want)
+		}
+	}
+}
+
+// What the instruction only asks of the model, the backend enforces: who
+// gets "everyone" and what is promised must be the marketer's own word.
+func TestWhatTheModelAddedByItselfIsMarked(t *testing.T) {
+	const brief = "Müşterilerin yarısına kampanya yapalım. İndirim tüm ürünlerde geçerli, yüzde on beş. Kargo bedava. Samimi olsun."
+	unconfirmed := func(rule llm.Rule, answers ...string) bool {
+		t.Helper()
+		var said []campaign.Answer
+		for _, answer := range answers {
+			said = append(said, campaign.Answer{Kind: "accept", Answer: answer})
+		}
+		plan, err := campaign.Build(brief, llm.Plan{Rules: []llm.Rule{rule}}, said, cities)
+		if err != nil || len(plan.Rules) != 1 {
+			t.Fatalf("%+v: %v, rules %+v", rule, err, plan.Rules)
+		}
+		return plan.Rules[0].Unconfirmed
+	}
+	everyone := func(phrases ...string) llm.Rule { return llm.Rule{Kind: "everyone", Phrases: phrases} }
+	offer := func(percent int, text string, phrases ...string) llm.Rule {
+		return llm.Rule{Kind: "offer", Percent: percent, Text: text, Phrases: phrases}
+	}
+	assumed := offer(0, "Ücretsiz kargo", "Kargo bedava")
+	assumed.Assumed = "Kargoyu ben ekledim."
+	for name, test := range map[string]struct {
+		got, want bool
+	}{
+		"everyone, from words that say half":         {unconfirmed(everyone("Müşterilerin yarısına")), true},
+		"everyone, from 'all products'":              {unconfirmed(everyone("İndirim tüm ürünlerde geçerli")), true},
+		"everyone, as a pure assumption":             {unconfirmed(everyone()), true},
+		"everyone, after the marketer accepted it":   {unconfirmed(everyone("Müşterilerin yarısına"), "Herkese gönder"), false},
+		"everyone, cited from an answer":             {unconfirmed(everyone("Tüm müşterilerimize"), "Tüm müşterilerimize"), false},
+		"15 per cent, from words that name it":       {unconfirmed(offer(15, "%15 indirim", "yüzde on beş")), false},
+		"10 per cent, from words that say 15":        {unconfirmed(offer(10, "%10 indirim", "yüzde on beş")), true},
+		"20 per cent, from words with no number":     {unconfirmed(offer(20, "%20 indirim", "İndirim tüm ürünlerde geçerli")), true},
+		"20 per cent, after the marketer chose it":   {unconfirmed(offer(20, "%20 indirim", "İndirim tüm ürünlerde geçerli"), "%20 indirim"), false},
+		"a promise with no number, from the brief":   {unconfirmed(offer(0, "Ücretsiz kargo", "Kargo bedava")), false},
+		"a promise with no number, as an assumption": {unconfirmed(assumed), true},
+		"that promise, after it was accepted":        {unconfirmed(assumed, "Ücretsiz kargo"), false},
+	} {
+		if test.got != test.want {
+			t.Errorf("%s: unconfirmed is %v, want %v", name, test.got, test.want)
+		}
+	}
+
+	// An assumption is kept only for who and for what is promised; at most
+	// three alternatives and two questions are kept; a question that was
+	// answered is not asked again; unused words are marked in the brief.
+	many := []string{"A", "B", " ", "C", "D"}
+	plan, err := campaign.Build(brief, llm.Plan{
+		Rules: []llm.Rule{
+			{Kind: "event", Event: "purchase", Period: last(90), Assumed: "Dönemi yazmadın, son 90 günü aldım.", Alternatives: many},
+			{Kind: "tone", Phrases: []string{"Samimi olsun"}, Assumed: "Samimi bir dil seçtim.", Alternatives: many},
+			{Kind: "topic", Assumed: "Konuyu ben seçtim."},
+		},
+		Questions: []llm.Question{
+			{Kind: "who", Question: "Kime?", Answers: many}, {Kind: "discount", Phrase: "İndirim", Question: "Ne kadar?", Answers: many},
+			{Kind: "missing", Phrase: "yarısına", Question: "Hangi yarısı?"}, {Kind: "missing", Phrase: "Kargo", Question: "Dördüncü soru?"},
+		},
+		Unused: []llm.Unused{{Phrase: "Kargo bedava", Why: "Kargo için kural yok."}, {Phrase: "istekte olmayan söz", Why: "Neden."}},
+	}, []campaign.Answer{{Kind: "question", About: "who", Answer: "Son 90 günde alışveriş yapanlara"}}, cities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := campaign.Plan{
+		Rules: []campaign.Rule{
+			{Kind: "event", Event: "purchase", Period: &campaign.Period{FromDaysAgo: 90}, Assumed: "Dönemi yazmadın, son 90 günü aldım.", Alternatives: []string{"A", "B", "C"}},
+			{Kind: "tone"},
+		},
+		Questions: []campaign.Question{
+			{Kind: "discount", Phrase: "İndirim", Text: "Ne kadar?", Answers: []string{"A", "B", "C"}},
+			{Kind: "missing", Phrase: "yarısına", Text: "Hangi yarısı?", Answers: []string{}},
+		},
+		Unused: []campaign.Unused{{Phrase: "Kargo bedava", Why: "Kargo için kural yok."}, {Phrase: "", Why: "Neden."}},
+	}
+	plan.Parts = nil
+	marked := ""
+	full, _ := campaign.Build(brief, llm.Plan{Unused: []llm.Unused{{Phrase: "Kargo bedava", Why: "x"}}, Rules: []llm.Rule{{Kind: "everyone", Phrases: []string{"Müşterilerin"}}}}, nil, cities)
+	for _, part := range full.Parts {
+		if part.Unused == 1 {
+			marked += part.Text
+		}
+	}
+	if !reflect.DeepEqual(plan, want) || marked != "Kargo bedava" {
+		t.Errorf("got  %+v\nwant %+v\nthe words marked as unused: %q", plan, want, marked)
+	}
+}
+
+// proposer is a model that asks who and how much, and uses what it is
+// answered. It also keeps asking who, as a model may: the backend drops it.
+func proposer(asked llm.Asked) llm.Plan {
+	plan := llm.Plan{Questions: []llm.Question{{Kind: "who", Question: "Kime gitsin?", Answers: []string{"Herkese", "Sepetinde ürün bekleyenlere"}}}}
+	discount := llm.Question{Kind: "discount", Phrase: "indirim", Question: "İndirim ne kadar olsun?", Answers: []string{"%10", "%20"}}
+	for _, answer := range asked.Answers {
+		switch said := answer.Answer; {
+		case said == "Herkese":
+			plan.Rules = append(plan.Rules, llm.Rule{Kind: "everyone", Phrases: []string{said}})
+		case said == "Sepetinde ürün bekleyenlere":
+			plan.Rules = append(plan.Rules, llm.Rule{Kind: "event", Event: "cart_add", Period: last(7), Phrases: []string{said}})
+		case strings.Contains(said, "%20"):
+			discount = llm.Question{}
+			plan.Rules = append(plan.Rules, llm.Rule{Kind: "offer", Text: "%20 indirim", Percent: 20, Phrases: []string{said}})
+		case strings.Contains(said, "on beş"):
+			discount = llm.Question{}
+			plan.Rules = append(plan.Rules, llm.Rule{Kind: "offer", Text: "%15 indirim", Percent: 15, Phrases: []string{said}})
+		}
+	}
+	if discount.Kind != "" {
+		plan.Questions = append(plan.Questions, discount)
+	}
+	return plan
+}
+
+// An answer is given on the same campaign: the brief stays, the plan is made
+// again from the brief and the answers, what was answered is not asked
+// again, and an answer can be changed or taken back.
+func TestAnAnswerMakesThePlanAgainAndIsNotAskedTwice(t *testing.T) {
+	pool := witnessed(t)
+	ctx := context.Background()
+	writer := fakeWriter{plans: proposer}
+	var id int64
+	const brief = "Haftasonuna özel indirim yapalım."
+	if err := pool.QueryRow(ctx, "INSERT INTO campaigns (brief) VALUES ($1) RETURNING id", brief).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	questions := func(view campaign.View) (texts []string) {
+		for _, q := range view.Questions {
+			texts = append(texts, q.Text)
+		}
+		return texts
+	}
+	say := func(said campaign.Said) campaign.View {
+		t.Helper()
+		if err := campaign.Say(ctx, pool, id, said); err != nil {
+			t.Fatalf("%+v: %v", said, err)
+		}
+		return prepared(t, pool, writer, id)
+	}
+
+	view := prepared(t, pool, writer, id)
+	if view.Status != campaign.Asking || !reflect.DeepEqual(questions(view), []string{"Kime gitsin?", "İndirim ne kadar olsun?"}) || view.Audience != nil {
+		t.Fatalf("at first: %q, questions %q", view.Status, questions(view))
+	}
+	// A tap on a ready answer. The question about who is settled; the model
+	// asks it again and the backend does not pass it on.
+	view = say(campaign.Said{Version: view.Version, Question: 1, Text: "Herkese"})
+	if view.Status != campaign.Asking || !reflect.DeepEqual(questions(view), []string{"İndirim ne kadar olsun?"}) || view.Brief != brief ||
+		len(view.Rules) != 1 || view.Rules[0].Reading != "Bütün müşteriler" || view.Rules[0].Answer != "Herkese" || view.Rules[0].Unconfirmed {
+		t.Fatalf("after the first answer: %q, questions %q, rules %+v", view.Status, questions(view), view.Rules)
+	}
+	// An answer typed in the marketer's own words, on more than one line.
+	view = say(campaign.Said{Version: view.Version, Question: 1, Text: "  yüzde on beş\n olsun "})
+	want := []campaign.Answer{
+		{Kind: "question", About: "who", Question: "Kime gitsin?", Options: []string{"Herkese", "Sepetinde ürün bekleyenlere"}, Answer: "Herkese"},
+		{Kind: "question", About: "discount", Question: "İndirim ne kadar olsun?", Options: []string{"%10", "%20"}, Answer: "yüzde on beş olsun"},
+	}
+	if view.Status != campaign.Chosen || len(view.Questions) != 0 || !reflect.DeepEqual(view.Answers, want) ||
+		view.Audience == nil || view.Audience.Matching != 10 || view.Rules[1].Reading != "Mesajda verilecek söz: %15 indirim" || view.Rules[1].Unconfirmed {
+		t.Fatalf("after both answers: %q, questions %q, answers %+v, rules %+v", view.Status, questions(view), view.Answers, view.Rules)
+	}
+	// An answer is changed later, and another taken back: its question returns.
+	view = say(campaign.Said{Version: view.Version, Answer: 1, Text: "Sepetinde ürün bekleyenlere"})
+	if view.Status != campaign.Chosen || view.Audience.Matching != 8 || view.Answers[0].Answer != "Sepetinde ürün bekleyenlere" {
+		t.Fatalf("after the change: %q, audience %+v, answers %+v", view.Status, view.Audience, view.Answers)
+	}
+	view = say(campaign.Said{Version: view.Version, Answer: 2})
+	if view.Status != campaign.Asking || !reflect.DeepEqual(questions(view), []string{"İndirim ne kadar olsun?"}) || len(view.Answers) != 1 {
+		t.Fatalf("after taking an answer back: %q, questions %q, answers %+v", view.Status, questions(view), view.Answers)
+	}
+
+	// What is said about nothing on the campaign, or about an older version
+	// of it, changes nothing.
+	for name, test := range map[string]struct {
+		said campaign.Said
+		want error
+	}{
+		"an older version":         {campaign.Said{Version: view.Version - 1, Question: 1, Text: "%20"}, campaign.ErrChanged},
+		"a question there is not":  {campaign.Said{Version: view.Version, Question: 2, Text: "%20"}, campaign.ErrNoSuch},
+		"an empty answer":          {campaign.Said{Version: view.Version, Question: 1, Text: "  "}, campaign.ErrNoSuch},
+		"an answer far too long":   {campaign.Said{Version: view.Version, Question: 1, Text: strings.Repeat("ş", campaign.MaxAnswerLength+1)}, campaign.ErrNoSuch},
+		"a rule with no proposal":  {campaign.Said{Version: view.Version, Rule: 1}, campaign.ErrNoSuch},
+		"a choice that is not one": {campaign.Said{Version: view.Version, Rule: 1, Text: "Son 5 yıl"}, campaign.ErrNoSuch},
+		"nothing at all":           {campaign.Said{Version: view.Version}, campaign.ErrNoSuch},
+	} {
+		if err := campaign.Say(ctx, pool, id, test.said); !errors.Is(err, test.want) {
+			t.Errorf("%s: %v, want %v", name, err, test.want)
+		}
+	}
+	if err := campaign.Say(ctx, pool, 999, campaign.Said{Version: 1, Question: 1, Text: "x"}); !errors.Is(err, campaign.ErrNotFound) {
+		t.Errorf("a campaign there is not: %v", err)
+	}
+
+	// The same tap arriving eight times at once is one answer.
+	var taps sync.WaitGroup
+	results := make([]error, 8)
+	for i := range results {
+		taps.Go(func() {
+			results[i] = campaign.Say(ctx, pool, id, campaign.Said{Version: view.Version, Question: 1, Text: "%20"})
+		})
+	}
+	taps.Wait()
+	taken := 0
+	for _, err := range results {
+		if err == nil {
+			taken++
+		} else if !errors.Is(err, campaign.ErrChanged) {
+			t.Errorf("a tap that came second: %v, want ErrChanged", err)
+		}
+	}
+	view = prepared(t, pool, writer, id)
+	if taken != 1 || len(view.Answers) != 2 || view.Status != campaign.Chosen {
+		t.Fatalf("%d of 8 taps were taken; answers %+v, status %q", taken, view.Answers, view.Status)
+	}
+
+	// The answers reach the texts' writer too, with the promise; and once
+	// the texts are asked for nothing can be changed.
+	var got llm.Asked
+	writer.plans, writer.sees = proposer, func(asked llm.Asked) { got = asked }
+	if err := campaign.StartWriting(ctx, pool, id, noon); err != nil {
+		t.Fatal(err)
+	}
+	if view = prepared(t, pool, writer, id); view.Status != campaign.Ready || got.Offer != "%20 indirim" || len(got.Answers) != 2 || got.Answers[1].Answer != "%20" {
+		t.Errorf("the writer of the texts saw %+v; status %q", got, view.Status)
+	}
+	if err := campaign.Say(ctx, pool, id, campaign.Said{Version: view.Version, Answer: 1}); !errors.Is(err, campaign.ErrSettled) {
+		t.Errorf("an answer after the texts: %v, want ErrSettled", err)
+	}
+}
+
+// "Everyone" and a discount that the model proposed by itself do not get
+// past the audience step until the marketer has accepted them, whatever the
+// screen does: the backend refuses to write the texts.
+func TestAProposalOfTheModelDoesNotPassUntilItIsAccepted(t *testing.T) {
+	pool := witnessed(t)
+	ctx := context.Background()
+	const brief = "Müşterilerin yarısına indirim gönderelim. Yüzdeyi sen belirle."
+	// A model that says "everyone" for words that do not say it, chooses a
+	// percentage by itself, and changes neither when it is answered.
+	writer := fakeWriter{plans: func(asked llm.Asked) llm.Plan {
+		offer := llm.Rule{Kind: "offer", Text: "%15 indirim", Percent: 15, Phrases: []string{"Yüzdeyi sen belirle"},
+			Assumed: "Yüzdeyi bana bıraktın, %15 seçtim.", Alternatives: []string{"%10 indirim", "%20 indirim"}}
+		for _, answer := range asked.Answers {
+			if answer.Answer == "%20 indirim" {
+				offer.Text, offer.Percent = "%20 indirim", 20
+			}
+		}
+		return llm.Plan{Rules: []llm.Rule{{Kind: "everyone", Phrases: []string{"Müşterilerin yarısına"}}, offer}}
+	}}
+	var id int64
+	if err := pool.QueryRow(ctx, "INSERT INTO campaigns (brief) VALUES ($1) RETURNING id", brief).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	refused := func(view campaign.View, when string) {
+		t.Helper()
+		var texts int
+		err := campaign.StartWriting(ctx, pool, id, noon)
+		pool.QueryRow(ctx, "SELECT count(*) FROM texts").Scan(&texts)
+		if !errors.Is(err, campaign.ErrUnconfirmed) || texts != 0 {
+			t.Fatalf("%s: asking for the texts gave %v and %d texts, want ErrUnconfirmed and none; rules %+v", when, err, texts, view.Rules)
+		}
+	}
+	view := prepared(t, pool, writer, id)
+	if view.Status != campaign.Chosen || !view.Rules[0].Unconfirmed || !view.Rules[1].Unconfirmed || view.Audience.Matching != 10 {
+		t.Fatalf("at first: %q, rules %+v", view.Status, view.Rules)
+	}
+	refused(view, "with nothing accepted")
+
+	// "Everyone" is accepted; the discount is still the model's own.
+	if err := campaign.Say(ctx, pool, id, campaign.Said{Version: view.Version, Rule: 1}); err != nil {
+		t.Fatal(err)
+	}
+	view = prepared(t, pool, writer, id)
+	if view.Rules[0].Unconfirmed || !view.Rules[1].Unconfirmed {
+		t.Fatalf("after accepting everyone: rules %+v", view.Rules)
+	}
+	refused(view, "with only everyone accepted")
+
+	// Another percentage is chosen with one tap: that is the marketer's word.
+	if err := campaign.Say(ctx, pool, id, campaign.Said{Version: view.Version, Rule: 2, Text: "%20 indirim"}); err != nil {
+		t.Fatal(err)
+	}
+	view = prepared(t, pool, writer, id)
+	if view.Rules[0].Unconfirmed || view.Rules[1].Unconfirmed || view.Rules[1].Reading != "Mesajda verilecek söz: %20 indirim" {
+		t.Fatalf("after choosing 20: rules %+v", view.Rules)
+	}
+	if err := campaign.StartWriting(ctx, pool, id, noon); err != nil {
+		t.Errorf("with both accepted: %v", err)
+	}
+}

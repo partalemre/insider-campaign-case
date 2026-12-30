@@ -12,6 +12,7 @@ import {
   type NewCampaign,
   type People,
   type PersonTexts,
+  type Said,
   type Summary,
   type Verdict,
 } from './api'
@@ -34,13 +35,13 @@ const people: People = {
   total: 5000,
   per_dot: 1,
   people: [
-    { id: 1, first_name: 'Ece', city: 'İstanbul', age: 36, gender: 'female', cart_days: 3, orders: 0, order_days: -1, sms: true, email: true },
-    { id: 4, first_name: '', city: 'İstanbul', age: 36, gender: 'unspecified', cart_days: 3, orders: 0, order_days: -1, sms: true, email: false },
+    { id: 1, first_name: 'Ece', city: 'İstanbul', age: 36, gender: 'female', cart_days: 3, orders: 0, order_days: -1, sms: true, email: true, birthday: '05-17' },
+    { id: 4, first_name: '', city: 'İstanbul', age: 36, gender: 'unspecified', cart_days: 3, orders: 0, order_days: -1, sms: true, email: false, birthday: '05-17' },
   ],
 }
 const verdicts: Verdict[] = [
-  { id: 1, failed: [], sms: 'sent', email: 'queued' },
-  { id: 11, failed: [2, 3], sms: '', email: '' },
+  { id: 1, failed: [], values: [1, 0, 0], sms: 'sent', email: 'queued' },
+  { id: 11, failed: [2, 3], values: [1, 1, 0], sms: '', email: '' },
 ]
 const person_texts: PersonTexts = {
   id: 2,
@@ -64,26 +65,28 @@ const campaign: Campaign = {
   created_at: '2026-12-30T06:15:00Z',
   written_by: 'mock-llm',
   parts: [
-    { text: 'Son 30 günde', rules: [1, 2], question: 0 },
-    { text: ' ', rules: [], question: 0 },
-    { text: 'sepetine ürün ekleyip', rules: [1], question: 0 },
-    { text: ' ', rules: [], question: 0 },
-    { text: 'alışveriş yapmayan', rules: [2], question: 0 },
-    { text: ' ', rules: [], question: 0 },
-    { text: "İstanbul'daki kullanıcılara", rules: [3], question: 0 },
-    { text: ' ', rules: [], question: 0 },
-    { text: '%30 indirim hatırlatması', rules: [4], question: 0 },
-    { text: ' gönder. ', rules: [], question: 0 },
-    { text: 'Samimi ama kısa olsun.', rules: [5], question: 0 },
+    { text: 'Son 30 günde', rules: [1, 2], question: 0, unused: 0 },
+    { text: ' ', rules: [], question: 0, unused: 0 },
+    { text: 'sepetine ürün ekleyip', rules: [1], question: 0, unused: 0 },
+    { text: ' ', rules: [], question: 0, unused: 0 },
+    { text: 'alışveriş yapmayan', rules: [2], question: 0, unused: 0 },
+    { text: ' ', rules: [], question: 0, unused: 0 },
+    { text: "İstanbul'daki kullanıcılara", rules: [3], question: 0, unused: 0 },
+    { text: ' ', rules: [], question: 0, unused: 0 },
+    { text: '%30 indirim hatırlatması', rules: [4], question: 0, unused: 0 },
+    { text: ' gönder. ', rules: [], question: 0, unused: 0 },
+    { text: 'Samimi ama kısa olsun.', rules: [5], question: 0, unused: 0 },
   ],
   rules: [
-    { scope: 'audience', reading: 'Son 30 günde sepetine en az bir ürün ekledi', about: 'cart' },
-    { scope: 'audience', reading: 'Son 30 günde hiç sipariş vermedi', about: 'order' },
-    { scope: 'audience', reading: 'Şehri İstanbul', about: 'city' },
-    { scope: 'message', reading: 'Mesajın konusu. Başka indirim, süre ya da söz eklenmez.', about: '' },
-    { scope: 'message', reading: 'Mesajın tonu ve uzunluğu', about: '' },
+    { scope: 'audience', reading: 'Son 30 günde sepetine en az bir ürün ekledi', about: 'cart', span: 'Son 30 günde', assumed: '', alternatives: [], answer: '', unconfirmed: false },
+    { scope: 'audience', reading: 'Son 30 günde hiç sipariş vermedi', about: 'order', span: 'Son 30 günde', assumed: '', alternatives: [], answer: '', unconfirmed: false },
+    { scope: 'audience', reading: 'Şehri İstanbul', about: 'city', span: '', assumed: '', alternatives: [], answer: '', unconfirmed: false },
+    { scope: 'message', reading: 'Mesajın konusu. Başka indirim, süre ya da söz eklenmez.', about: '', span: '', assumed: '', alternatives: [], answer: '', unconfirmed: false },
+    { scope: 'message', reading: 'Mesajın tonu ve uzunluğu', about: '', span: '', assumed: '', alternatives: [], answer: '', unconfirmed: false },
   ],
   questions: [],
+  unused: [],
+  answers: [],
   audience: {
     total: 5000,
     steps: [
@@ -128,11 +131,84 @@ const campaign: Campaign = {
   },
 }
 
+// What the marketer says on the audience step, and a campaign that proposes,
+// asks and leaves words unused.
+const said: Said = { version: 3, question: 1, rule: 0, answer: 0, text: '%15' }
+const proposal: Campaign = {
+  id: 13,
+  brief: 'Sepetinde ürün bekleyenlere güzel bir indirim yapalım. İzni olmayanlara da gönder.',
+  status: 'asking',
+  version: 3,
+  error: '',
+  created_at: '2026-12-30T07:40:00Z',
+  written_by: 'mock-llm',
+  parts: [
+    { text: 'Sepetinde ürün bekleyenlere', rules: [1, 2], question: 0, unused: 0 },
+    { text: ' ', rules: [], question: 0, unused: 0 },
+    { text: 'güzel bir indirim', rules: [], question: 1, unused: 0 },
+    { text: ' yapalım. ', rules: [], question: 0, unused: 0 },
+    { text: 'İzni olmayanlara da gönder', rules: [], question: 0, unused: 1 },
+    { text: '.', rules: [], question: 0, unused: 0 },
+  ],
+  rules: [
+    {
+      scope: 'audience',
+      reading: 'Son 30 günde sepetine en az bir ürün ekledi',
+      about: 'cart',
+      span: 'Son 30 günde',
+      assumed: '',
+      alternatives: [],
+      answer: 'Son 30 gün',
+      unconfirmed: false,
+    },
+    {
+      scope: 'audience',
+      reading: 'Son 30 günde hiç sipariş vermedi',
+      about: 'order',
+      span: 'Son 30 günde',
+      assumed: 'Sepeti bekleyen, almamış demektir; alanları çıkardım.',
+      alternatives: ['Alanlar da kalsın'],
+      answer: '',
+      unconfirmed: false,
+    },
+    {
+      scope: 'offer',
+      reading: 'Mesajda verilecek söz: Ücretsiz kargo',
+      about: '',
+      span: '',
+      assumed: 'İstekte yazmıyordu, bunu ben ekledim.',
+      alternatives: [],
+      answer: '',
+      unconfirmed: true,
+    },
+  ],
+  questions: [{ kind: 'discount', phrase: 'güzel bir indirim', text: 'İndirim ne kadar olsun?', answers: ['%10', '%15', '%20'] }],
+  unused: [{ phrase: 'İzni olmayanlara da gönder', why: 'İzinleri sistem yönetir: izni olmayana mesaj gitmez.' }],
+  answers: [
+    { kind: 'choice', about: '', question: 'Dönemi yazmadın, son 7 günü aldım.', options: ['Son 3 gün', 'Son 30 gün'], answer: 'Son 30 gün' },
+  ],
+  audience: null,
+  texts: [],
+  sending: null,
+}
+
 test('the TypeScript types say what contract/api.json says, key for key', () => {
   // The whole file at once: a key added to the contract fails here too.
-  expect({ campaign_statuses, app, new_campaign, created, approval, failure, list, people, verdicts, person_texts, campaign }).toEqual(
-    contract,
-  )
+  expect({
+    campaign_statuses,
+    app,
+    new_campaign,
+    created,
+    approval,
+    failure,
+    said,
+    proposal,
+    list,
+    people,
+    verdicts,
+    person_texts,
+    campaign,
+  }).toEqual(contract)
 })
 
 test('every campaign status of the contract has a Turkish label, and no other', () => {

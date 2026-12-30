@@ -89,6 +89,7 @@ func Handler(app App) http.Handler {
 	api.HandleFunc("GET /api/campaigns/{id}/events", app.events)
 	api.HandleFunc("GET /api/campaigns/{id}/people", app.verdicts)
 	api.HandleFunc("GET /api/campaigns/{id}/people/{person}", app.textsFor)
+	api.HandleFunc("POST /api/campaigns/{id}/say", app.say)
 	api.HandleFunc("POST /api/campaigns/{id}/write", app.write)
 	api.HandleFunc("POST /api/campaigns/{id}/approve", app.approve)
 	mux.Handle("/api/", app.whenPrepared(ownSiteOnly(api)))
@@ -241,6 +242,36 @@ func (app App) write(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusUnprocessableEntity, "Kitlede kimse yok. Mesaj yazılmadı.")
 	case errors.Is(err, campaign.ErrNoAudience):
 		fail(w, http.StatusConflict, "Kitle belli olmadan mesaj yazılmaz.")
+	case errors.Is(err, campaign.ErrUnconfirmed):
+		fail(w, http.StatusConflict, "İstekte yazmayan bir öneri var. Sen kabul etmeden mesaj yazılmaz.")
+	case err != nil:
+		unexpected(w, err)
+	default:
+		app.show(w, r)
+	}
+}
+
+// say takes an answer, a choice or an acceptance of the marketer. The plan
+// is then made again; the screen sees it through the live view.
+func (app App) say(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	var said campaign.Said
+	if err != nil {
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+		return
+	}
+	if !readJSON(w, r, &said) {
+		return
+	}
+	switch err := campaign.Say(r.Context(), app.DB, id, said); {
+	case errors.Is(err, campaign.ErrNotFound):
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+	case errors.Is(err, campaign.ErrSettled):
+		fail(w, http.StatusConflict, "Mesajlar yazılmaya başladıktan sonra seçimler değişmez. İsteği düzeltip yeni bir kampanya hazırlayabilirsin.")
+	case errors.Is(err, campaign.ErrChanged):
+		fail(w, http.StatusConflict, "Kampanya bu arada değişti. Ekrandaki yeni hâline bakıp yeniden seç.")
+	case errors.Is(err, campaign.ErrNoSuch):
+		fail(w, http.StatusBadRequest, "Bu cevap kampanyadaki bir soruya ya da seçeneğe karşılık gelmiyor, ya da çok uzun.")
 	case err != nil:
 		unexpected(w, err)
 	default:

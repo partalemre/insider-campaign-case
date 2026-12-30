@@ -228,16 +228,27 @@ const genderName: Record<Person['gender'], string> = {
 export const NO_WAY = 'izni ya da adresi yok'
 export const GETS_NOTHING = `Mesaj almayacak: ${NO_WAY}`
 
+const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık']
+
 // What a rule looks at, as this person's record has it. The server says what
-// the rule is about and whether the person fits; this only writes the record.
-export function factOf(person: Person, about: Rule['about']): string {
-  switch (about) {
+// the rule is about, the number it counted for this person and whether they
+// fit; this only writes the record into a sentence.
+export function factOf(person: Person, rule: Pick<Rule, 'about' | 'span'>, value: number): string {
+  switch (rule.about) {
+    case 'everyone':
+      return 'Müşterin'
     case 'cart':
-      return person.cart_days < 0 ? 'Sepetine hiç ürün eklemedi' : `Sepetine en son ${ago(person.cart_days)} ürün ekledi`
+      return value > 0 ? `${rule.span} sepetine ${count(value)} kez ürün ekledi` : `${rule.span} sepetine ürün eklemedi`
     case 'order':
-      return person.order_days < 0 ? 'Hiç sipariş vermedi' : `Son siparişini ${ago(person.order_days)} verdi`
+      return value > 0 ? `${rule.span} ${count(value)} sipariş verdi` : `${rule.span} sipariş vermedi`
     case 'city':
       return `Şehri ${person.city}`
+    case 'gender':
+      return { female: 'Kadın', male: 'Erkek', unspecified: 'Cinsiyeti kayıtlı değil' }[person.gender]
+    case 'age':
+      return `${person.age} yaşında`
+    case 'birthday':
+      return `Doğum günü ${Number(person.birthday.slice(3))} ${MONTHS[Number(person.birthday.slice(0, 2)) - 1]}`
     default:
       return ''
   }
@@ -277,8 +288,10 @@ export function stripOf(person: Person, verdict: Verdict | null, step: StepName,
     return strip
   }
 
+  // The numbers come in the order of the rules that decide who.
+  let nth = 0
   strip.lines = rules.flatMap((rule, i) =>
-    rule.scope === 'audience' ? [{ fits: !verdict.failed.includes(i + 1), text: factOf(person, rule.about) }] : [],
+    rule.scope === 'audience' ? [{ fits: !verdict.failed.includes(i + 1), text: factOf(person, rule, verdict.values[nth++] ?? 0) }] : [],
   )
   // After the approval the messages that were written speak for themselves,
   // each in its fixed name (decision 17).

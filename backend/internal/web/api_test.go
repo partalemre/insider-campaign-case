@@ -269,3 +269,58 @@ func TestApprovingThroughTheAPI(t *testing.T) {
 		t.Errorf("a campaign that does not exist: %d, want 404", missing.Code)
 	}
 }
+
+// What the model proposed by itself is stopped by the server, not by the
+// screen: the texts are refused until the marketer accepts it, and an
+// acceptance is taken only for the version of the campaign they saw.
+func TestAProposalIsAcceptedThroughTheAPIBeforeTheTextsAreWritten(t *testing.T) {
+	handler, pool := api(t, true)
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `INSERT INTO campaigns (brief, status, plan) VALUES ('Müşterilerin yarısına gönder', 'chosen',
+		'{"parts":[],"questions":[],"rules":[{"kind":"everyone","assumed":"İstekte yazmıyordu, bunu ben ekledim.","unconfirmed":true}]}')`); err != nil {
+		t.Fatal(err)
+	}
+	said := func(body string) (int, campaign.View) {
+		answer := post(handler, "/api/campaigns/1/say", body, nil)
+		var view campaign.View
+		json.Unmarshal(answer.Body.Bytes(), &view)
+		return answer.Code, view
+	}
+	if answer := post(handler, "/api/campaigns/1/write", "{}", nil); answer.Code != http.StatusConflict || !strings.Contains(answer.Body.String(), "kabul etmeden") {
+		t.Fatalf("asking for the texts of an unaccepted proposal = %d %s, want 409", answer.Code, answer.Body)
+	}
+	for body, want := range map[string]int{
+		`{"version":7,"question":0,"rule":1,"answer":0,"text":""}`:        http.StatusConflict,   // another version than the one stored
+		`{"version":1,"question":0,"rule":2,"answer":0,"text":""}`:        http.StatusBadRequest, // no such rule
+		`{"version":1,"question":0,"rule":1,"answer":0,"text":"Herkese"}`: http.StatusBadRequest, // not one of its alternatives
+		`{"version":1,"rule":1,"mind":"changed"}`:                         http.StatusBadRequest, // not what the API takes
+	} {
+		if code, _ := said(body); code != want {
+			t.Errorf("%s = %d, want %d", body, code, want)
+		}
+	}
+	if answer := post(handler, "/api/campaigns/9/say", `{"version":1,"question":0,"rule":1,"answer":0,"text":""}`, nil); answer.Code != http.StatusNotFound {
+		t.Errorf("a campaign there is not = %d, want 404", answer.Code)
+	}
+	var texts int
+	pool.QueryRow(ctx, "SELECT count(*) FROM texts").Scan(&texts)
+	if texts != 0 {
+		t.Fatalf("%d texts were written for a proposal nobody accepted", texts)
+	}
+
+	// The acceptance: the answer is stored and the plan will be made again.
+	code, view := said(`{"version":1,"question":0,"rule":1,"answer":0,"text":""}`)
+	if code != http.StatusOK || view.Status != campaign.Understanding || view.Version != 2 || len(view.Answers) != 1 ||
+		view.Answers[0].Kind != "accept" || view.Answers[0].Answer != "Herkese gönder" {
+		t.Fatalf("the acceptance = %d, %+v", code, view)
+	}
+	// The same tap again finds another version, and changes nothing.
+	if code, _ := said(`{"version":1,"question":0,"rule":1,"answer":0,"text":""}`); code != http.StatusConflict {
+		t.Errorf("the same acceptance again = %d, want 409", code)
+	}
+	// Once the texts are asked for, nothing that was said changes.
+	pool.Exec(ctx, "UPDATE campaigns SET status = 'ready' WHERE id = 1")
+	if answer := post(handler, "/api/campaigns/1/say", `{"version":2,"question":0,"rule":0,"answer":1,"text":""}`, nil); answer.Code != http.StatusConflict || !strings.Contains(answer.Body.String(), "değişmez") {
+		t.Errorf("taking an answer back after the texts = %d %s, want 409", answer.Code, answer.Body)
+	}
+}

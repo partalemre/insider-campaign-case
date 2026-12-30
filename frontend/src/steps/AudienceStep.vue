@@ -1,14 +1,19 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { startWriting, type Campaign } from '../api'
+import { say, startWriting, type Campaign, type Said } from '../api'
 import type { Bond } from '../bond'
 import BriefText from '../BriefText.vue'
-import { count, emptiedBy, funnelOf } from '../campaign'
+import { acceptLabel, count, emptiedBy, funnelOf, waitsForYou } from '../campaign'
 import { furthest, titleOf, type StepName } from '../steps'
 
 // Step 2: who. The brief, and under it one row for every phrase that decides
-// who gets the message: how the system read it and how many people are left
-// after it. A row and its words light up together.
+// who gets the message or what it promises: how the system read it and how
+// many people are left after it. A row and its words light up together.
+//
+// Where the brief left something open the row says what was chosen for it,
+// with up to three other choices to tap. A question has ready answers and a
+// field. A tap is sent to the server, which makes the plan again: this
+// screen decides nothing itself.
 const props = defineProps<{
   campaign: Campaign
   bond: Bond
@@ -16,7 +21,7 @@ const props = defineProps<{
   // when nothing is being read.
   revealed: number | null
 }>()
-const emit = defineEmits<{ go: [step: StepName]; asked: [campaign: Campaign] }>()
+const emit = defineEmits<{ go: [step: StepName]; asked: [campaign: Campaign]; said: [campaign: Campaign] }>()
 
 const rows = computed(() => funnelOf(props.campaign))
 const emptied = computed(() => (props.campaign.audience ? emptiedBy(props.campaign.audience) : 0))
@@ -27,35 +32,60 @@ const read = computed(() =>
 )
 // A row waits while its rule has not been read yet.
 const waits = (nth: number) => props.revealed !== null && nth >= props.revealed
-const hasMessageWords = computed(() => props.campaign.rules.some((rule) => rule.scope === 'message'))
+const hasMessageWords = computed(() => props.campaign.rules.some((rule) => rule.scope !== 'audience'))
 const sent = computed(() => props.campaign.sending !== null)
 const canGoOn = computed(() => furthest(props.campaign) !== 'kitle')
+// The plan is being made again after something the marketer said.
+const again = computed(() => props.campaign.status === 'understanding' && props.campaign.rules.length + props.campaign.questions.length > 0)
+// Answers and choices can change until the texts are asked for.
+const open = computed(() => props.campaign.status === 'asking' || props.campaign.status === 'chosen')
+// A proposal of the model that has not been accepted stands in the way.
+const waitsFor = computed(() => waitsForYou(props.campaign.rules))
 // The audience is known and somebody is in it: the texts can be asked for.
 const canAsk = computed(() => props.campaign.status === 'chosen' && (props.campaign.audience?.matching ?? 0) > 0)
 
-const asking = ref(false)
-// What the server said when it did not start the texts.
+const busy = ref(false)
+// What the server said when it did not do what was asked.
 const refusal = ref('')
+// What is being typed as an answer to each question.
+const typed = ref<string[]>([])
 
 // "This is the audience I meant": only now are the texts written. The server
 // starts them once, however often it is asked.
 async function ask() {
-  asking.value = true
+  busy.value = true
   refusal.value = ''
   try {
     emit('asked', await startWriting(props.campaign.id))
   } catch (reason) {
     refusal.value = (reason as Error).message
   }
-  asking.value = false
+  busy.value = false
 }
 
+// An answer, another choice or an acceptance. The server stores it for the
+// version on this screen and makes the plan again.
+async function tell(what: Partial<Said>) {
+  if (busy.value || !open.value) return
+  busy.value = true
+  refusal.value = ''
+  try {
+    emit('said', await say(props.campaign.id, { version: props.campaign.version, question: 0, rule: 0, answer: 0, text: '', ...what }))
+    typed.value = []
+  } catch (reason) {
+    refusal.value = (reason as Error).message
+  }
+  busy.value = false
+}
+const ruleOf = (place: object) => ('rule' in place ? (place.rule as number) : 0)
 </script>
 
 <template>
   <div class="inner">
     <h1 tabindex="-1">{{ titleOf('kitle', campaign, revealed !== null) }}</h1>
     <p v-if="campaign.status === 'failed'" class="sub">{{ campaign.error }}</p>
+    <p v-else-if="again" class="sub" data-test="again">Dediğine göre yeniden hesaplanıyor…</p>
+    <p v-else-if="campaign.status === 'asking'" class="sub">Birine dokun ya da kendi cevabını yaz. İsteğin olduğu gibi kalır.</p>
     <p v-else-if="emptied && revealed === null" class="sub" data-test="emptied">
       “{{ emptiedWords }}” sözünden sonra kimse kalmadı. Mesaj yazılacak kimse olmadığı için devam edilemez; isteği
       oradan düzeltebilirsin.
@@ -64,7 +94,7 @@ async function ask() {
 
     <BriefText :plan="campaign" :bond="bond" :read="read" :emptied="revealed === null ? emptied : 0" />
 
-    <ol v-if="rows.length > 0" class="funnel">
+    <ol v-if="rows.length > 0" class="funnel" :class="{ focus: bond.any() }">
       <li
         v-for="(row, i) in rows"
         :key="i"
@@ -74,30 +104,93 @@ async function ask() {
       >
         <span class="reading">
           <b>{{ row.reading }}</b>
-          <q>{{ row.words }}</q>
+          <q v-if="row.words">{{ row.words }}</q>
         </span>
         <template v-if="row.left !== null && !waits(i)">
           <span class="left" data-test="left">{{ count(row.left) }}</span>
           <span class="bar"><i :style="{ width: `${row.share}%` }"></i></span>
           <span v-if="row.emptied && revealed === null" class="why">Bu sözden sonra kimse kalmadı.</span>
         </template>
+        <!-- What was chosen because the brief did not say, and what to choose instead. -->
+        <div v-if="row.assumed" class="assumed" data-test="assumed">
+          <p>{{ row.assumed }}</p>
+          <button v-if="row.unconfirmed" type="button" class="accept" :disabled="busy || !open" @click="tell({ rule: ruleOf(row.place) })">
+            {{ acceptLabel(campaign.rules[ruleOf(row.place) - 1]!) }}
+          </button>
+          <button
+            v-for="other in row.alternatives"
+            :key="other"
+            type="button"
+            :disabled="busy || !open"
+            @click="tell({ rule: ruleOf(row.place), text: other })"
+          >
+            {{ other }}
+          </button>
+        </div>
       </li>
     </ol>
     <p v-if="hasMessageWords && campaign.audience" class="quiet-note">
       Altı noktalı sözler kitleyi değil, mesajı belirliyor.
     </p>
 
-    <div v-if="campaign.status === 'asking'" class="question">
-      <p v-for="(question, i) in campaign.questions" :key="i">{{ question }}</p>
-      <small>Bu adımda soruya ekrandan cevap verilemiyor. İsteği daha açık yazıp yeniden hazırla.</small>
-    </div>
+    <!-- What the marketer answered or chose: it stays, and can be changed with a tap. -->
+    <ul v-if="campaign.answers.length > 0" class="said" data-test="said">
+      <li v-for="(one, i) in campaign.answers" :key="i">
+        <span>{{ one.kind === 'accept' ? 'Kabul ettin:' : one.kind === 'choice' ? 'Senin seçimin:' : one.question }}</span>
+        <template v-if="one.options.length > 0">
+          <button
+            v-for="option in one.options"
+            :key="option"
+            type="button"
+            :aria-pressed="option === one.answer"
+            :disabled="busy || !open"
+            @click="option === one.answer || tell({ answer: i + 1, text: option })"
+          >
+            {{ option }}
+          </button>
+        </template>
+        <b v-if="!one.options.includes(one.answer)">{{ one.answer }}</b>
+        <button v-if="open" type="button" class="back" :disabled="busy" @click="tell({ answer: i + 1 })">Geri al</button>
+      </li>
+    </ul>
+
+    <form
+      v-for="(question, i) in campaign.questions"
+      :key="question.text"
+      class="question"
+      :class="{ over: bond.lit({ question: i + 1 }) }"
+      data-test="question"
+      v-on="bond.on({ question: i + 1 })"
+      @submit.prevent="typed[i]?.trim() && tell({ question: i + 1, text: typed[i] })"
+    >
+      <p>{{ question.text }}</p>
+      <div class="answers">
+        <button
+          v-for="answer in question.answers"
+          :key="answer"
+          type="button"
+          :disabled="busy || !open"
+          @click="tell({ question: i + 1, text: answer })"
+        >
+          {{ answer }}
+        </button>
+        <input v-model="typed[i]" :aria-label="`${question.text} Başka bir cevap yaz`" placeholder="Başka bir cevap yaz" maxlength="200" :disabled="busy || !open" />
+      </div>
+    </form>
+
+    <ul v-if="campaign.unused.length > 0" class="notused" data-test="unused">
+      <li v-for="one in campaign.unused" :key="one.phrase + one.why">
+        <b>Kullanılmadı<template v-if="one.phrase">: “{{ one.phrase }}”</template></b>
+        {{ one.why }}
+      </li>
+    </ul>
   </div>
 
   <div class="actions">
     <template v-if="canAsk">
       <button type="button" class="second" @click="emit('go', 'istek')">İsteği düzelt</button>
-      <p :role="refusal ? 'alert' : undefined">{{ refusal || 'Mesajlar sen geçince yazılır.' }}</p>
-      <button type="button" class="main" :disabled="asking" @click="ask">Mesajlara geç</button>
+      <p :role="refusal ? 'alert' : undefined" data-test="note">{{ refusal || waitsFor || 'Mesajlar sen geçince yazılır.' }}</p>
+      <button type="button" class="main" :disabled="busy || waitsFor !== ''" @click="ask">Mesajlara geç</button>
     </template>
     <template v-else-if="canGoOn">
       <button type="button" class="second" @click="emit('go', 'istek')">{{ sent ? 'İsteğe dön' : 'İsteği düzelt' }}</button>
@@ -106,6 +199,11 @@ async function ask() {
     </template>
     <template v-else-if="campaign.status === 'understanding'">
       <p>İstek okununca kitle burada görünür.</p>
+      <button type="button" class="main" disabled>Mesajlara geç</button>
+    </template>
+    <template v-else-if="campaign.status === 'asking'">
+      <button type="button" class="second" @click="emit('go', 'istek')">İsteği düzelt</button>
+      <p :role="refusal ? 'alert' : undefined">{{ refusal || 'Cevap verince kitle burada görünür.' }}</p>
       <button type="button" class="main" disabled>Mesajlara geç</button>
     </template>
     <template v-else>

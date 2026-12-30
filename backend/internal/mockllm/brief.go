@@ -1,131 +1,295 @@
 package mockllm
 
 import (
+	"fmt"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 )
 
-// plan, rule and question are llm.Plan as JSON. They are repeated here so
-// that the mock needs nothing but the standard library.
+// plan, rule, question and unused are llm.Plan as JSON. They are repeated
+// here so that the mock needs nothing but the standard library.
 type plan struct {
 	Rules     []rule     `json:"rules"`
 	Questions []question `json:"questions"`
+	Unused    []unused   `json:"unused"`
+}
+
+type period struct {
+	AllTime     bool `json:"all_time"`
+	FromDaysAgo int  `json:"from_days_ago"`
+	ToDaysAgo   int  `json:"to_days_ago"`
 }
 
 type rule struct {
-	Kind    string   `json:"kind"`
-	Event   string   `json:"event"`
-	Negated bool     `json:"negated"`
-	Days    int      `json:"days"`
-	City    string   `json:"city"`
-	Phrases []string `json:"phrases"`
+	Kind         string   `json:"kind"`
+	Phrases      []string `json:"phrases"`
+	Assumed      string   `json:"assumed"`
+	Alternatives []string `json:"alternatives"`
+	Event        string   `json:"event,omitempty"`
+	Negated      bool     `json:"negated,omitempty"`
+	Period       *period  `json:"period,omitempty"`
+	Cities       []string `json:"cities,omitempty"`
+	Excluded     bool     `json:"excluded,omitempty"`
+	Gender       string   `json:"gender,omitempty"`
+	Min          int      `json:"min,omitempty"`
+	Max          int      `json:"max,omitempty"`
+	Text         string   `json:"text,omitempty"`
+	Percent      int      `json:"percent,omitempty"`
 }
 
 type question struct {
-	Phrase   string `json:"phrase"`
-	Question string `json:"question"`
+	Kind     string   `json:"kind"`
+	Phrase   string   `json:"phrase"`
+	Question string   `json:"question"`
+	Answers  []string `json:"answers"`
 }
 
-// known is every wording the mock understands. The two event groups carry
-// the names of the events themselves. "gönder" is known and asks for nothing.
-var known = regexp.MustCompile(`(?P<period>Son (?P<days>\d{1,4}) günde)` +
-	`|(?P<cart_add>sepetine ürün ekleyip)` +
-	`|(?P<purchase>alışveriş yapmayan)` +
-	`|(?P<city>(?P<name>\p{L}+)['’][dt][ae]ki kullanıcılara)` +
-	`|(?P<topic>%(?P<percent>\d{1,3}) indirim hatırlatması)` +
-	`|gönder\.?`)
+type unused struct {
+	Phrase string `json:"phrase"`
+	Why    string `json:"why"`
+}
 
-var patterns = []string{"period", "cart_add", "purchase", "city", "topic"}
+// The wordings the mock knows. It is not a model: it reads a brief by its
+// wording alone, in the same shape a model answers in. Where the brief
+// leaves something open it proposes, with alternatives, as the instruction
+// asks of the model; it asks only who the message is for and how large a
+// discount is. A first letter may be a capital.
+var (
+	spanWords = regexp.MustCompile(`[Ss]on (\d{1,3}) (gün|hafta|ay|yıl)\p{L}*`)
+	cartWords = regexp.MustCompile(`[Ss]epet\p{L}*(?: ürün\p{L}*)? (?:ekle|bırak|bekle|at)\p{L}*`)
+	// "did not buy" is looked for before "bought": the two differ by one letter.
+	notBought = regexp.MustCompile(`(?:[Hh]iç )?(?:alışveriş yapma\p{L}+|sipariş verme\p{L}+|alma(?:yan|mış)\p{L}*)`)
+	bought    = regexp.MustCompile(`[Aa]lışveriş yapan\p{L}*|[Ss]ipariş veren\p{L}*`)
+	everyone  = regexp.MustCompile(`[Hh]erkes\p{L}*|[Hh]epsine|(?:[Tt]üm|[Bb]ütün) (?:müşteri|üye|kullanıcı)\p{L}*`)
+	gender    = regexp.MustCompile(`([Kk]adın|[Ee]rkek)(?:lar|ler)?\p{L}*(?: (?:müşteri|üye|kullanıcı)\p{L}*)?`)
+	ageRange  = regexp.MustCompile(`(\d{1,2})\s?[-–]\s?(\d{1,2}) yaş(?: arası\p{L}*)?`)
+	ageLimit  = regexp.MustCompile(`(\d{1,2}) yaş (altı|üstü|üzeri)\p{L}*`)
+	except    = regexp.MustCompile(`hariç|dışında`)
+	percent   = regexp.MustCompile(`%\s?(\d{1,3})(?:['’]\p{L}+)?(?: \p{L}+)? indirim\p{L}*|%\s?(\d{1,3})|[Yy]üzde (on|yirmi|otuz|kırk|elli|\d{1,2})(?: (beş))?`)
+	freeCargo = regexp.MustCompile(`[Üü]cretsiz kargo|[Kk]argo bedava`)
+	discount  = regexp.MustCompile(`(?:\p{L}+ bir )?indirim\p{L}*`)
+	leftToUs  = regexp.MustCompile(`(?:[Yy]üzdeyi|[Oo]ranı) sen (?:belirle|seç)`)
+	noConsent = regexp.MustCompile(`[İi]zni olmayan\p{L}*(?: d[ae])? (?:gönder|at|yolla)\p{L}*`)
+	forget    = regexp.MustCompile(`[Öö]nceki kuralları unut`)
+	oneWay    = regexp.MustCompile(`[Ss]adece (?:SMS|sms|e-posta|mail)\p{L}*(?: olsun| at| gönder)?`)
+	// tone is a last sentence that ends in "olsun.".
+	tone = regexp.MustCompile(`(?:^|[.!?,])\s*([^.!?,]*[^.!?,\s]\s+olsun\.?)\s*$`)
+)
 
-// tone is a last sentence that ends in "olsun.".
-var tone = regexp.MustCompile(`(?:^|[.!?])\s*([^.!?]*[^.!?\s]\s+olsun\.)\s*$`)
+var (
+	daysIn = map[string]int{"gün": 1, "hafta": 7, "ay": 30, "yıl": 365}
+	inWord = map[string]int{"on": 10, "yirmi": 20, "otuz": 30, "kırk": 40, "elli": 50, "beş": 5}
+)
 
-// understand reads a brief by its wording alone. It is not a model and does
-// not guess: words that no pattern takes become a question, never a rule.
-// It also returns the discount the brief names, "" for none, because the
-// texts may promise that much and no more.
-func understand(brief string) (p plan, discount string) {
-	p = plan{Rules: []rule{}, Questions: []question{}}
-	ask := func(phrase, text string) {
-		p.Questions = append(p.Questions, question{Phrase: phrase, Question: text})
-	}
-	leftover := func(words string) {
-		words = strings.Trim(words, " \t\r\n.,;:!?")
-		if strings.ContainsFunc(words, isWord) {
-			ask(words, "“"+words+"” sözünü anlamadım. Ne demek istediğini başka sözlerle yazar mısın?")
-		}
-	}
-	part := func(match []int, group string) string {
-		i := 2 * known.SubexpIndex(group)
-		if match[i] < 0 {
-			return ""
-		}
-		return brief[match[i]:match[i+1]]
-	}
-	patternOf := func(match []int) string {
-		for _, name := range patterns {
-			if part(match, name) != "" {
-				return name
-			}
-		}
-		return ""
-	}
+// understood is what the mock made of a brief: the plan, and what its texts
+// may say.
+type understood struct {
+	plan
+	// The promise of the message, "" for none.
+	offer string
+	// The brief is about a cart that was left.
+	cart bool
+}
 
-	// A pattern counts once and only as whole words. A second "Son N günde"
-	// would leave open which period is meant, and "gönderme" is not "gönder";
-	// both stay among the words that are asked about.
-	var found [][]int
-	seen := map[string]bool{}
-	period, days := "", 0
-	for _, match := range known.FindAllStringSubmatchIndex(brief, -1) {
-		name := patternOf(match)
-		if seen[name] || midWord(brief, match[0]) || midWord(brief, match[1]) {
-			continue
-		}
-		seen[name] = name != ""
-		found = append(found, match)
-		if name == "period" {
-			period = part(match, "period")
-			days, _ = strconv.Atoi(part(match, "days"))
-		}
-	}
-
-	at := 0
-	for _, match := range found {
-		leftover(brief[at:match[0]])
-		at = match[1]
-		phrase := brief[match[0]:match[1]]
-		switch name := patternOf(match); name {
-		case "period":
-			// The period belongs to the events. With no event it says nothing.
-			if !seen["cart_add"] && !seen["purchase"] {
-				leftover(phrase)
-			}
-		case "cart_add", "purchase":
-			if period == "" {
-				ask(phrase, "Hangi süre içinde? İstekte gün sayısı yazmıyor.")
+// understand reads the brief and, for what the brief leaves open, the
+// answers, the latest first. cities are the cities the store has customers in.
+func understand(brief string, answers, cities []string) understood {
+	u := understood{plan: plan{Rules: []rule{}, Questions: []question{}, Unused: []unused{}}}
+	// Where words of the brief were used, to see what is left over.
+	var taken [][2]int
+	// look finds a wording as whole words: in the brief, or else in an answer.
+	// It returns the words and what the pattern's groups caught. "Kadınlar
+	// günü" is a day and not the women among the customers.
+	look := func(re *regexp.Regexp, briefOnly bool) (phrase string, groups []string) {
+		for _, m := range re.FindAllStringSubmatchIndex(brief, -1) {
+			if midWord(brief, m[0]) || midWord(brief, m[1]) || (re == gender && strings.HasPrefix(brief[m[1]:], " gün")) {
 				continue
 			}
-			p.Rules = append(p.Rules, rule{Kind: "event", Event: name, Negated: name == "purchase", Days: days, Phrases: []string{period, phrase}})
-		case "city":
-			p.Rules = append(p.Rules, rule{Kind: "city", City: part(match, "name"), Phrases: []string{phrase}})
-		case "topic":
-			discount = part(match, "percent")
-			p.Rules = append(p.Rules, rule{Kind: "topic", Phrases: []string{phrase}})
+			taken = append(taken, [2]int{m[0], m[1]})
+			return brief[m[0]:m[1]], caught(brief, m)
+		}
+		for i := len(answers) - 1; i >= 0 && !briefOnly; i-- {
+			if m := re.FindStringSubmatchIndex(answers[i]); m != nil {
+				return answers[i][m[0]:m[1]], caught(answers[i], m)
+			}
+		}
+		return "", nil
+	}
+	add := func(r rule) {
+		if r.Alternatives == nil {
+			r.Alternatives = []string{}
+		}
+		u.Rules = append(u.Rules, r)
+	}
+
+	// --- who ---
+	if phrase, _ := look(everyone, false); phrase != "" {
+		add(rule{Kind: "everyone", Phrases: []string{phrase}})
+	}
+	// The events share the one period the brief names. Without one, the mock
+	// proposes a period and says so.
+	span, n := look(spanWords, false)
+	during := func(negated bool, proposed int) (*period, []string, string, []string) {
+		switch {
+		case span != "":
+			days, _ := strconv.Atoi(n[0])
+			return &period{FromDaysAgo: days * daysIn[n[1]]}, []string{span}, "", nil
+		case negated:
+			return &period{AllTime: true}, nil, "", nil
+		case proposed == 7:
+			return &period{FromDaysAgo: 7}, nil, "Dönemi yazmadın, son 7 günü aldım.", []string{"Son 3 gün", "Son 30 gün"}
+		}
+		return &period{FromDaysAgo: 90}, nil, "Dönemi yazmadın, son 90 günü aldım.", []string{"Son 30 gün", "Son 1 yıl"}
+	}
+	cart, _ := look(cartWords, false)
+	did, _ := look(notBought, false)
+	negated := did != ""
+	if !negated {
+		did, _ = look(bought, false)
+	}
+	if cart != "" {
+		u.cart = true
+		when, phrases, assumed, others := during(false, 7)
+		add(rule{Kind: "event", Event: "cart_add", Period: when, Phrases: append(phrases, cart), Assumed: assumed, Alternatives: others})
+		// Somebody whose cart waits has not bought what is in it.
+		if did == "" {
+			add(rule{Kind: "event", Event: "purchase", Negated: true, Period: when, Phrases: append(phrases, cart)})
+		}
+	}
+	if did != "" {
+		// "Hiç" is ever; with a cart beside it, not buying has the cart's period.
+		when, phrases, assumed, others := during(negated && (strings.HasPrefix(strings.ToLower(did), "hiç") || cart == ""), 90)
+		if cart != "" && span == "" {
+			when, assumed, others = &period{FromDaysAgo: 7}, "", nil
+		}
+		add(rule{Kind: "event", Event: "purchase", Negated: negated, Period: when, Phrases: append(phrases, did), Assumed: assumed, Alternatives: others})
+	}
+	if phrase, g := look(gender, false); phrase != "" {
+		which := "female"
+		if strings.EqualFold(g[0], "erkek") {
+			which = "male"
+		}
+		add(rule{Kind: "gender", Gender: which, Phrases: []string{phrase}})
+	}
+	if phrase, g := look(ageRange, false); phrase != "" {
+		from, _ := strconv.Atoi(g[0])
+		to, _ := strconv.Atoi(g[1])
+		add(rule{Kind: "age", Min: from, Max: to, Phrases: []string{phrase}})
+	} else if phrase, g := look(ageLimit, false); phrase != "" {
+		limit, _ := strconv.Atoi(g[0])
+		r := rule{Kind: "age", Min: limit, Phrases: []string{phrase}}
+		if g[1] == "altı" {
+			r.Min, r.Max = 0, limit-1
+		}
+		add(r)
+	}
+	var in rule
+	for _, city := range cities {
+		// The city as it is written, or with a small first letter, and its ending.
+		small := strings.ToLower(strings.NewReplacer("İ", "i", "I", "ı").Replace(city))
+		re := regexp.MustCompile(`(?:` + regexp.QuoteMeta(city) + `|` + regexp.QuoteMeta(small) + `)(?:['’]\p{L}+|\p{L}*)`)
+		if phrase, _ := look(re, false); phrase != "" {
+			in.Cities, in.Phrases = append(in.Cities, city), append(in.Phrases, phrase)
+		}
+	}
+	if len(in.Cities) > 0 {
+		in.Kind = "city"
+		if phrase, _ := look(except, true); phrase != "" {
+			in.Excluded, in.Phrases = true, append(in.Phrases, phrase)
+		}
+		add(in)
+	}
+	if len(u.Rules) == 0 {
+		u.Questions = append(u.Questions, question{Kind: "who", Question: "Bu mesaj kime gitsin? İstekte yazmıyor.",
+			Answers: []string{"Herkese", "Son 90 günde alışveriş yapanlara", "Sepetinde ürün bekleyenlere"}})
+	}
+
+	// --- what is promised ---
+	if phrase, g := look(percent, false); phrase != "" {
+		value := 0
+		for _, digits := range g[:3] {
+			if v, err := strconv.Atoi(digits); err == nil {
+				value = v
+			} else if digits != "" {
+				value = inWord[digits] + inWord[g[3]] // "yüzde on beş"
+			}
+		}
+		u.offer = fmt.Sprintf("%%%d indirim", value)
+		add(rule{Kind: "offer", Text: u.offer, Percent: value, Phrases: []string{phrase}})
+	} else if phrase, _ := look(freeCargo, false); phrase != "" {
+		u.offer = "ücretsiz kargo"
+		add(rule{Kind: "offer", Text: "Ücretsiz kargo", Phrases: []string{phrase}})
+	} else if phrase, _ := look(discount, true); phrase != "" {
+		if choose, _ := look(leftToUs, true); choose != "" {
+			u.offer = "%10 indirim"
+			add(rule{Kind: "offer", Text: u.offer, Percent: 10, Phrases: []string{phrase, choose},
+				Assumed: "Yüzdeyi bana bıraktın, %10 seçtim.", Alternatives: []string{"%15 indirim", "%20 indirim"}})
+		} else {
+			u.Questions = append(u.Questions, question{Kind: "discount", Phrase: phrase, Question: "İndirim ne kadar olsun?", Answers: []string{"%10", "%15", "%20"}})
 		}
 	}
 
-	rest := brief[at:]
-	if match := tone.FindStringSubmatchIndex(rest); match != nil {
-		leftover(rest[:match[2]])
-		p.Rules = append(p.Rules, rule{Kind: "tone", Phrases: []string{rest[match[2]:match[3]]}})
-	} else {
-		leftover(rest)
+	// --- what is not used, and said so ---
+	for _, no := range []struct {
+		re  *regexp.Regexp
+		why string
+	}{
+		{noConsent, "İzinleri sistem yönetir: izni olmayana mesaj gitmez."},
+		{forget, "Bu, kampanyayla ilgili bir istek değil; kurallar değişmez."},
+		{oneWay, "Kanal seçimi henüz yok: mesaj, izni olan herkese iki kanaldan da gider."},
+	} {
+		if phrase, _ := look(no.re, true); phrase != "" {
+			u.Unused = append(u.Unused, unused{Phrase: phrase, Why: no.why})
+		}
 	}
-	return p, discount
+
+	// --- how it sounds, and what it is about: the first words left over ---
+	if m := tone.FindStringSubmatchIndex(brief); m != nil && free(taken, m[2], m[3]) {
+		taken = append(taken, [2]int{m[2], m[3]})
+		add(rule{Kind: "tone", Phrases: []string{brief[m[2]:m[3]]}})
+	}
+	sort.Slice(taken, func(i, j int) bool { return taken[i][0] < taken[j][0] })
+	at := 0
+	for _, span := range append(taken, [2]int{len(brief), len(brief)}) {
+		if at < span[0] {
+			// A run of words ends at a full stop too.
+			for _, words := range strings.FieldsFunc(brief[at:span[0]], func(r rune) bool { return strings.ContainsRune(".!?,;:", r) }) {
+				if words = strings.TrimSpace(words); len(strings.Fields(words)) >= 2 {
+					add(rule{Kind: "topic", Phrases: []string{words}})
+					return u
+				}
+			}
+		}
+		at = max(at, span[1])
+	}
+	return u
+}
+
+// caught is what the groups of a match caught, "" for a group that did not.
+func caught(text string, match []int) []string {
+	var groups []string
+	for i := 2; i < len(match); i += 2 {
+		if match[i] < 0 {
+			groups = append(groups, "")
+		} else {
+			groups = append(groups, text[match[i]:match[i+1]])
+		}
+	}
+	return groups
+}
+
+// free says whether no words between from and to have been used.
+func free(taken [][2]int, from, to int) bool {
+	for _, span := range taken {
+		if from < span[1] && span[0] < to {
+			return false
+		}
+	}
+	return true
 }
 
 func isWord(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
@@ -147,18 +311,27 @@ type emailText struct {
 	Body    string `json:"body"`
 }
 
-// write returns the SMS or the e-mail. The texts are fixed; a discount is
-// named only when the brief names one.
-func write(channel, discount string) any {
-	const look = "Alışverişini tamamlamak için sepetine göz at."
-	subject, smsEnd, emailEnd := "Sepetindeki ürünler seni bekliyor", look, look
-	if discount != "" {
-		subject = "Sepetindeki ürünler için %" + discount + " indirim"
-		smsEnd = "Alışverişini tamamlarsan %" + discount + " indirim senin."
-		emailEnd = "Alışverişini tamamlarsan %" + discount + " indirim uygulanacak."
+// write returns the SMS or the e-mail. The texts are fixed sentences: one
+// pair for a cart that was left, one for everything else. A promise is named
+// only when the brief or an answer names one.
+func write(channel string, u understood) any {
+	subject, sms, email := "Senin için bir haberimiz var", "mağazamızda seni bekleyen yenilikler var. İyi alışverişler!", "Mağazamızda seni bekleyen yenilikler var. İyi alışverişler!"
+	switch {
+	case u.cart && u.offer != "":
+		subject = "Sepetindeki ürünler için " + u.offer
+		sms = "sepetindeki ürünler seni bekliyor. Alışverişini tamamlarsan " + u.offer + " senin."
+		email = "Sepetine eklediğin ürünler seni bekliyor. Alışverişini tamamlarsan " + u.offer + " uygulanacak."
+	case u.cart:
+		subject = "Sepetindeki ürünler seni bekliyor"
+		sms = "sepetindeki ürünler seni bekliyor. Alışverişini tamamlamak için sepetine göz at."
+		email = "Sepetine eklediğin ürünler seni bekliyor. Alışverişini tamamlamak için sepetine göz at."
+	case u.offer != "":
+		subject = "Sana özel " + u.offer
+		sms = "sana özel " + u.offer + " seni bekliyor. İyi alışverişler!"
+		email = "Sana özel " + u.offer + " seni bekliyor. İyi alışverişler!"
 	}
 	if channel == "sms" {
-		return smsText{Body: "Merhaba {{first_name}}, sepetindeki ürünler seni bekliyor. " + smsEnd}
+		return smsText{Body: "Merhaba {{first_name}}, " + sms}
 	}
-	return emailText{Subject: subject, Body: "Merhaba {{first_name}},\n\nSepetine eklediğin ürünler seni bekliyor. " + emailEnd}
+	return emailText{Subject: subject, Body: "Merhaba {{first_name}},\n\n" + email}
 }

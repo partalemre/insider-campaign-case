@@ -68,7 +68,7 @@ func main() {
 		if key == "" {
 			key = "no-key"
 		}
-		campaign.PrepareLoop(context.Background(), pool, llm.New(os.Getenv("ANTHROPIC_BASE_URL"), key, app.Writer))
+		campaign.PrepareLoop(context.Background(), pool, llm.New(os.Getenv("ANTHROPIC_BASE_URL"), key, app.Writer), app.Now)
 	}()
 
 	server := &http.Server{

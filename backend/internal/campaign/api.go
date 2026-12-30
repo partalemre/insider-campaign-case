@@ -38,7 +38,11 @@ type View struct {
 	// The brief in pieces. Before there is a plan it is one piece.
 	Parts     []Part     `json:"parts"`
 	Rules     []RuleView `json:"rules"`
-	Questions []string   `json:"questions"`
+	Questions []Question `json:"questions"`
+	// Words of the brief that no rule uses, and why.
+	Unused []Unused `json:"unused"`
+	// What the marketer has answered, chosen or accepted so far, in order.
+	Answers []Answer `json:"answers"`
 	// Null while a question is open: the audience is not known yet.
 	Audience *Audience  `json:"audience"`
 	Texts    []TextView `json:"texts"`
@@ -47,13 +51,42 @@ type View struct {
 }
 
 type RuleView struct {
-	// "audience" decides who gets the message, "message" shapes the text.
+	// "audience" decides who gets the message, "offer" is what the message
+	// promises, "message" shapes the text.
 	Scope   string `json:"scope"`
 	Reading string `json:"reading"`
-	// What the rule looks at in a customer's record: "cart", "order" or
-	// "city"; "" for a rule that shapes the text. The screen writes that
-	// fact of a person beside the rule.
+	// What the rule looks at in a customer's record: "everyone", "cart",
+	// "order", "city", "gender", "age" or "birthday"; "" for a rule that
+	// shapes the text. The screen writes that fact of a person beside the rule.
 	About string `json:"about"`
+	// The period of a rule that counts something, as a sentence begins with
+	// it ("Son 30 günde"); "" otherwise.
+	Span string `json:"span"`
+	// What the model chose because the brief did not say, and up to three
+	// things the marketer may choose instead. "" and none when the brief said it.
+	Assumed      string   `json:"assumed"`
+	Alternatives []string `json:"alternatives"`
+	// The marketer's answer the rule came from, when no word of the brief says it.
+	Answer string `json:"answer"`
+	// "Everyone", or a promise, that neither the brief nor an answer says.
+	// The texts are not written until the marketer accepts it.
+	Unconfirmed bool `json:"unconfirmed"`
+}
+
+// Said is what the marketer does on the audience step besides going on: one
+// of Question, Rule and Answer names what it is about, counted from 1.
+type Said struct {
+	// The version of the campaign on their screen. If it is another by now,
+	// nothing changes.
+	Version int `json:"version"`
+	// Answers this question, with Text.
+	Question int `json:"question"`
+	// Chooses the alternative Text of this rule's assumption; with an empty
+	// Text, accepts the rule as the model proposed it.
+	Rule int `json:"rule"`
+	// Changes this earlier answer to Text; with an empty Text, takes it back.
+	Answer int    `json:"answer"`
+	Text   string `json:"text"`
 }
 
 type Audience struct {
@@ -111,6 +144,9 @@ type Person struct {
 	// and have an address for it.
 	SMS   bool `json:"sms"`
 	Email bool `json:"email"`
+	// The month and the day they were born, "05-17". The year is not sent:
+	// the age is enough.
+	Birthday string `json:"birthday"`
 }
 
 // Verdict is what one campaign makes of one person.
@@ -119,6 +155,10 @@ type Verdict struct {
 	// The numbers of the audience rules they do not fit, in order; empty
 	// when they fit them all.
 	Failed []int `json:"failed"`
+	// For each audience rule, in their order, the number the rule looks at
+	// in this person's record: how often they did what it counts. 0 for a
+	// rule that counts nothing.
+	Values []int `json:"values"`
 	// The state of their message on each channel; "" when they have none.
 	SMS   string `json:"sms"`
 	Email string `json:"email"`

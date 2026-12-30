@@ -3,23 +3,28 @@
 package campaign
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
+	"unicode"
 
 	"campaign/internal/db"
 	"campaign/internal/llm"
 )
 
-// Plan is what the system understood from a brief. Only a plan that passed
+// Plan is what the system proposes for a brief. Only a plan that passed
 // Build is stored.
 type Plan struct {
 	// The brief cut into pieces, in order. Joined, the texts are the brief.
 	Parts []Part `json:"parts"`
 	Rules []Rule `json:"rules"`
-	// What must be asked before the campaign can go on.
-	Questions []string `json:"questions"`
+	// What must be answered before the audience is known.
+	Questions []Question `json:"questions"`
+	// Words of the brief that no rule uses, and why.
+	Unused []Unused `json:"unused"`
 }
 
 // Part is a piece of the brief and what it is tied to.
@@ -30,28 +35,129 @@ type Part struct {
 	Rules []int `json:"rules"`
 	// Number of the question asked about this piece, counted from 1; 0 for none.
 	Question int `json:"question"`
+	// Number of the "unused" note about this piece, counted from 1; 0 for none.
+	Unused int `json:"unused"`
+}
+
+// Question is asked of the marketer, with ready answers to tap.
+type Question struct {
+	// "who", "discount" or "missing": the three cases something is asked in.
+	Kind    string   `json:"kind"`
+	Phrase  string   `json:"phrase"`
+	Text    string   `json:"text"`
+	Answers []string `json:"answers"`
+}
+
+// UnmarshalJSON also reads a question of a plan stored before questions had
+// answers: it was only its text.
+func (q *Question) UnmarshalJSON(data []byte) error {
+	if json.Unmarshal(data, &q.Text) == nil {
+		q.Kind, q.Answers = "missing", []string{}
+		return nil
+	}
+	type plain Question
+	return json.Unmarshal(data, (*plain)(q))
+}
+
+type Unused struct {
+	Phrase string `json:"phrase"`
+	Why    string `json:"why"`
+}
+
+// Answer is one thing the marketer said after the brief. Answering a
+// question, choosing another alternative than the proposed one and accepting
+// a proposal are all answers: the list changes and the plan is made again.
+type Answer struct {
+	// "question", "choice" (an alternative to an assumption) or "accept".
+	Kind string `json:"kind"`
+	// For a question: which one, so that it is not asked again.
+	About string `json:"about"`
+	// The question, or the assumption, in the words the marketer saw.
+	Question string `json:"question"`
+	// The ready answers that stood beside it.
+	Options []string `json:"options"`
+	Answer  string   `json:"answer"`
 }
 
 // Rule is one line of the plan. The kinds are a closed list; the backend
 // builds the query from them, and no text of the model is ever run as SQL.
 type Rule struct {
-	Kind    string `json:"kind"`
-	Event   string `json:"event,omitempty"`
-	Negated bool   `json:"negated,omitempty"`
-	Days    int    `json:"days,omitempty"`
-	City    string `json:"city,omitempty"`
+	Kind string `json:"kind"`
+
+	Event    string  `json:"event,omitempty"`
+	Negated  bool    `json:"negated,omitempty"`
+	Period   *Period `json:"period,omitempty"`
+	MinCount int     `json:"min_count,omitempty"`
+	MaxCount int     `json:"max_count,omitempty"`
+
+	Cities   []string `json:"cities,omitempty"`
+	Excluded bool     `json:"excluded,omitempty"`
+	Gender   string   `json:"gender,omitempty"`
+	MinAge   int      `json:"min_age,omitempty"`
+	MaxAge   int      `json:"max_age,omitempty"`
+	When     string   `json:"when,omitempty"`
+
+	// An offer: what is promised, in the model's words, and its discount.
+	Text    string `json:"text,omitempty"`
+	Percent int    `json:"percent,omitempty"`
+
+	// What the model chose because the brief did not say, and what may be
+	// chosen instead.
+	Assumed      string   `json:"assumed,omitempty"`
+	Alternatives []string `json:"alternatives,omitempty"`
+	// The answer of the marketer this rule came from, when no word of the
+	// brief says it.
+	Answer string `json:"answer,omitempty"`
+	// "Everyone" or a promise that neither the brief nor an answer says: the
+	// model's own idea. The texts are not written until it is accepted.
+	Unconfirmed bool `json:"unconfirmed,omitempty"`
+}
+
+// Period is a stretch of days counted back from today.
+type Period = llm.Period
+
+// UnmarshalJSON also reads a rule stored before periods and lists of cities:
+// "the last N days" and one city.
+func (r *Rule) UnmarshalJSON(data []byte) error {
+	type plain Rule
+	old := struct {
+		*plain
+		Days int    `json:"days"`
+		City string `json:"city"`
+	}{plain: (*plain)(r)}
+	if err := json.Unmarshal(data, &old); err != nil {
+		return err
+	}
+	if old.Days > 0 {
+		r.Period = &Period{FromDaysAgo: old.Days}
+	}
+	if old.City != "" {
+		r.Cities = []string{old.City}
+	}
+	return nil
 }
 
 const (
-	KindEvent = "event" // did, or did not do, something in the last Days days
-	KindCity  = "city"
-	KindTopic = "topic" // what the message is about
-	KindTone  = "tone"  // how it should sound
+	KindEveryone = "everyone"
+	KindEvent    = "event" // did, or did not do, something in a period
+	KindCity     = "city"
+	KindGender   = "gender"
+	KindAge      = "age"
+	KindBirthday = "birthday"
+	KindOffer    = "offer" // what the message promises
+	KindTopic    = "topic" // what the message is about
+	KindTone     = "tone"  // how it should sound
 )
 
 // Audience says whether the rule decides who gets the message. The other
 // rules shape the message.
-func (r Rule) Audience() bool { return r.Kind == KindEvent || r.Kind == KindCity }
+func (r Rule) Audience() bool {
+	switch r.Kind {
+	case KindEveryone, KindEvent, KindCity, KindGender, KindAge, KindBirthday:
+		return true
+	}
+	return false
+}
 
 // About names what the rule looks at in a customer's record; "" for a rule
 // that shapes the text.
@@ -61,49 +167,129 @@ func (r Rule) About() string {
 		return "cart"
 	case r.Kind == KindEvent:
 		return "order"
-	case r.Kind == KindCity:
-		return "city"
+	case r.Audience():
+		return r.Kind
 	}
 	return ""
 }
+
+// Span is the period of an event rule in words, as a sentence begins with
+// it: "Son 30 günde". "" for a rule with no period.
+func (r Rule) Span() string {
+	p := r.Period
+	switch {
+	case p == nil:
+		return ""
+	case p.AllTime:
+		return "Bugüne kadar"
+	case p.ToDaysAgo == 0 && p.FromDaysAgo == 0:
+		return "Bugün"
+	case p.ToDaysAgo == 0:
+		return fmt.Sprintf("Son %d günde", p.FromDaysAgo)
+	case p.ToDaysAgo == 1 && p.FromDaysAgo == 1:
+		return "Dün"
+	case p.ToDaysAgo == p.FromDaysAgo:
+		return fmt.Sprintf("%d gün önce", p.FromDaysAgo)
+	}
+	return fmt.Sprintf("%d ile %d gün önce arasında", p.FromDaysAgo, p.ToDaysAgo)
+}
+
+// least is how many times an event rule asks for at least.
+func (r Rule) least() int { return max(1, r.MinCount) }
 
 // Reading is the rule in the marketer's language. Code writes it from the
 // rule itself, so the screen shows what will really be asked of the data and
 // not the model's description of it.
 func (r Rule) Reading() string {
-	switch {
-	case r.Kind == KindEvent && r.Event == db.CartAdd && !r.Negated:
-		return fmt.Sprintf("Son %d günde sepetine en az bir ürün ekledi", r.Days)
-	case r.Kind == KindEvent && r.Event == db.CartAdd:
-		return fmt.Sprintf("Son %d günde sepetine hiç ürün eklemedi", r.Days)
-	case r.Kind == KindEvent && r.Event == db.Purchase && !r.Negated:
-		return fmt.Sprintf("Son %d günde en az bir sipariş verdi", r.Days)
-	case r.Kind == KindEvent:
-		return fmt.Sprintf("Son %d günde hiç sipariş vermedi", r.Days)
-	case r.Kind == KindCity:
-		return "Şehri " + r.City
-	case r.Kind == KindTopic:
+	switch r.Kind {
+	case KindEveryone:
+		return "Bütün müşteriler"
+	case KindEvent:
+		span, least, most, cart := r.Span(), r.least(), r.MaxCount, r.Event == db.CartAdd
+		switch {
+		case r.Negated && least == 1 && cart:
+			return span + " sepetine hiç ürün eklemedi"
+		case r.Negated && least == 1:
+			return span + " hiç sipariş vermedi"
+		case r.Negated && cart:
+			return fmt.Sprintf("%s sepetine %d kezden az ürün ekledi", span, least)
+		case r.Negated:
+			return fmt.Sprintf("%s %d siparişten az verdi", span, least)
+		}
+		n := "en az bir"
+		switch {
+		case most == 0 && least > 1:
+			n = fmt.Sprintf("en az %d", least)
+		case most == least:
+			n = fmt.Sprintf("tam %d", least)
+		case most > 0:
+			n = fmt.Sprintf("%d–%d", least, most)
+		}
+		switch {
+		case cart && n == "en az bir":
+			return span + " sepetine en az bir ürün ekledi"
+		case cart:
+			return fmt.Sprintf("%s sepetine %s kez ürün ekledi", span, n)
+		}
+		return fmt.Sprintf("%s %s sipariş verdi", span, n)
+	case KindCity:
+		not := ""
+		if r.Excluded {
+			not = " değil"
+		}
+		if len(r.Cities) == 0 {
+			return "Müşterimiz olan bir şehir değil"
+		}
+		return "Şehri " + strings.Join(r.Cities, " ya da ") + not
+	case KindGender:
+		if r.Gender == "female" {
+			return "Kadın"
+		}
+		return "Erkek"
+	case KindAge:
+		switch {
+		case r.MinAge > 0 && r.MaxAge > 0:
+			return fmt.Sprintf("%d–%d yaşında", r.MinAge, r.MaxAge)
+		case r.MinAge > 0:
+			return fmt.Sprintf("%d yaşında ya da daha büyük", r.MinAge)
+		}
+		return fmt.Sprintf("%d yaşında ya da daha küçük", r.MaxAge)
+	case KindBirthday:
+		return "Doğum günü " + map[string]string{"today": "bugün", "this_week": "bu hafta", "this_month": "bu ay"}[r.When]
+	case KindOffer:
+		return "Mesajda verilecek söz: " + r.Text
+	case KindTopic:
 		return "Mesajın konusu. Başka indirim, süre ya da söz eklenmez."
 	default:
 		return "Mesajın tonu ve uzunluğu"
 	}
 }
 
-// Build checks what the model returned against the brief and turns it into
-// a Plan. Every phrase must be in the brief word for word; where it is, the
-// backend finds itself. Two phrases may share words. An error means the
-// answer cannot be trusted at all.
+// Build checks what the model returned against the brief and the answers and
+// turns it into a Plan. Every phrase must be in the brief or in an answer
+// word for word; where it is in the brief, the backend finds itself. Two
+// phrases may share words. An error means the answer cannot be trusted at
+// all. What the instruction only asks of the model is enforced here:
 //
-// cities are the cities that exist in the data. A rule for any other city is
-// not guessed at: it becomes a question.
-func Build(brief string, raw llm.Plan, cities map[string]bool) (Plan, error) {
-	plan := Plan{Rules: []Rule{}, Questions: []string{}}
+//   - an assumption is kept only on a rule that says who or what is promised;
+//   - at most three alternatives, at most two questions, and no question
+//     that an answer has already settled;
+//   - "everyone" and a promise must be said by the brief or by an answer:
+//     otherwise the rule is marked unconfirmed, and StartWriting refuses;
+//   - a city that is not in the data is not counted, and that is said.
+//
+// cities are the cities that exist in the data.
+func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool) (Plan, error) {
+	plan := Plan{Rules: []Rule{}, Questions: []Question{}, Unused: []Unused{}}
 	type span struct {
 		start, end int
 		rules      []int
 		question   int
+		unused     int
 	}
 	spans := map[string]*span{}
+	// find places a phrase in the brief. It returns nil for a phrase that is
+	// in an answer and not in the brief, and an error for one that is in neither.
 	find := func(phrase string) (*span, error) {
 		if s, ok := spans[phrase]; ok {
 			return s, nil
@@ -134,75 +320,181 @@ func Build(brief string, raw llm.Plan, cities map[string]bool) (Plan, error) {
 			from = found.start + 1
 		}
 		if first == nil {
-			return nil, fmt.Errorf("the phrase %q is not in the brief", phrase)
+			for _, answer := range answers {
+				if phrase != "" && strings.Contains(answer.Answer, phrase) {
+					return nil, nil
+				}
+			}
+			return nil, fmt.Errorf("the phrase %q is neither in the brief nor in an answer", phrase)
 		}
 		spans[phrase] = first
 		return first, nil
 	}
-	ask := func(phrase, question string) error {
-		s, err := find(phrase)
-		if err != nil {
-			return err
-		}
-		if question == "" {
-			return fmt.Errorf("an empty question about %q", phrase)
-		}
-		plan.Questions = append(plan.Questions, question)
-		s.question = len(plan.Questions)
-		return nil
+	// What the marketer said after the brief, as evidence for the gate.
+	answered := ""
+	for _, answer := range answers {
+		answered += answer.Answer + "\n"
 	}
 
 	for _, r := range raw.Rules {
 		rule := Rule{Kind: r.Kind}
 		switch r.Kind {
+		case KindEveryone:
 		case KindEvent:
 			if r.Event != db.CartAdd && r.Event != db.Purchase {
 				return Plan{}, fmt.Errorf("unknown event %q", r.Event)
 			}
-			if r.Days < 1 || r.Days > 365 {
-				return Plan{}, fmt.Errorf("days must be between 1 and 365, got %d", r.Days)
+			p := r.Period
+			if p.AllTime {
+				p = Period{AllTime: true}
+			} else if p.FromDaysAgo < p.ToDaysAgo {
+				p.FromDaysAgo, p.ToDaysAgo = p.ToDaysAgo, p.FromDaysAgo
 			}
-			rule.Event, rule.Negated, rule.Days = r.Event, r.Negated, r.Days
+			if p.ToDaysAgo < 0 || p.FromDaysAgo > 3650 || r.MinCount < 0 || r.MaxCount < 0 || (r.MaxCount > 0 && r.MaxCount < r.MinCount) {
+				return Plan{}, fmt.Errorf("an event rule out of range: %+v", r)
+			}
+			rule.Event, rule.Negated, rule.Period, rule.MinCount, rule.MaxCount = r.Event, r.Negated, &p, r.MinCount, r.MaxCount
 		case KindCity:
-			if len(r.Phrases) == 0 {
-				return Plan{}, fmt.Errorf("a city rule with no phrase")
-			}
-			if !cities[r.City] {
-				if err := ask(r.Phrases[0], fmt.Sprintf("Kayıtlarda “%s” adında bir şehir yok. Hangi şehri kastettin?", r.City)); err != nil {
-					return Plan{}, err
+			var missing []string
+			for _, city := range r.Cities {
+				if cities[city] {
+					rule.Cities = append(rule.Cities, city)
+				} else if city != "" {
+					missing = append(missing, city)
 				}
-				continue
 			}
-			rule.City = r.City
+			rule.Excluded = r.Excluded
+			if len(missing) > 0 {
+				phrase := ""
+				if len(r.Phrases) > 0 {
+					phrase = r.Phrases[0]
+				}
+				plan.Unused = append(plan.Unused, Unused{Phrase: phrase,
+					Why: "Kayıtlarda " + strings.Join(missing, ", ") + " şehrinde müşteri yok; sayılmadı."})
+			}
+		case KindGender:
+			if r.Gender != "female" && r.Gender != "male" {
+				return Plan{}, fmt.Errorf("unknown gender %q", r.Gender)
+			}
+			rule.Gender = r.Gender
+		case KindAge:
+			if r.Min < 0 || r.Max < 0 || r.Min+r.Max == 0 || r.Min > 120 || r.Max > 120 || (r.Max > 0 && r.Max < r.Min) {
+				return Plan{}, fmt.Errorf("an age rule out of range: %d to %d", r.Min, r.Max)
+			}
+			rule.MinAge, rule.MaxAge = r.Min, r.Max
+		case KindBirthday:
+			if r.When != "today" && r.When != "this_week" && r.When != "this_month" {
+				return Plan{}, fmt.Errorf("unknown birthday %q", r.When)
+			}
+			rule.When = r.When
+		case KindOffer:
+			rule.Text, rule.Percent = strings.TrimSpace(r.Text), r.Percent
+			if rule.Text == "" || r.Percent < 0 || r.Percent > 100 {
+				return Plan{}, fmt.Errorf("an offer out of range: %q, %d", r.Text, r.Percent)
+			}
 		case KindTopic, KindTone:
 		default:
 			return Plan{}, fmt.Errorf("unknown rule kind %q", r.Kind)
 		}
-		if len(r.Phrases) == 0 {
-			return Plan{}, fmt.Errorf("a %s rule with no phrase", r.Kind)
-		}
-		plan.Rules = append(plan.Rules, rule)
+
+		var placed []*span
+		said := ""
 		for _, phrase := range r.Phrases {
 			s, err := find(phrase)
 			if err != nil {
 				return Plan{}, err
 			}
+			said += phrase + "\n"
+			if s != nil {
+				placed = append(placed, s)
+			} else if rule.Answer == "" {
+				rule.Answer = phrase
+			}
+		}
+		shapes := r.Kind == KindTopic || r.Kind == KindTone
+		if shapes && len(placed) == 0 {
+			continue // marks no word of the brief, and decides nothing
+		}
+		if len(placed) > 0 {
+			rule.Answer = ""
+		}
+		if !shapes {
+			rule.Assumed = strings.TrimSpace(r.Assumed)
+			if rule.Assumed == "" && len(r.Phrases) == 0 {
+				rule.Assumed = "İstekte yazmıyordu, bunu ben ekledim."
+			}
+			for _, alternative := range r.Alternatives {
+				if alternative = strings.TrimSpace(alternative); alternative != "" && rule.Assumed != "" && len(rule.Alternatives) < 3 {
+					rule.Alternatives = append(rule.Alternatives, alternative)
+				}
+			}
+		}
+		// The gate: what goes to everyone, and what is promised, must be the
+		// marketer's own word, in the rule's phrases or in an answer.
+		switch r.Kind {
+		case KindEveryone:
+			rule.Unconfirmed = !saysEveryone(said) && !saysEveryone(answered)
+		case KindOffer:
+			if rule.Percent > 0 {
+				rule.Unconfirmed = !saysNumber(said, rule.Percent) && !saysNumber(answered, rule.Percent)
+			} else {
+				rule.Unconfirmed = (len(r.Phrases) == 0 || rule.Assumed != "") && !strings.Contains(answered, rule.Text+"\n")
+			}
+		}
+		plan.Rules = append(plan.Rules, rule)
+		for _, s := range placed {
 			s.rules = append(s.rules, len(plan.Rules))
 		}
 	}
-	for _, q := range raw.Questions {
-		if err := ask(q.Phrase, q.Question); err != nil {
-			return Plan{}, err
+
+	settled := map[string]bool{}
+	for _, answer := range answers {
+		if answer.Kind == "question" {
+			settled[answer.About] = true
 		}
 	}
-
+	ask := func(q Question) {
+		if q.Text == "" || settled[q.about()] || len(plan.Questions) == 2 {
+			return
+		}
+		plan.Questions = append(plan.Questions, q)
+		if s, err := find(q.Phrase); err == nil && s != nil {
+			s.question = len(plan.Questions)
+		}
+	}
+	for _, q := range raw.Questions {
+		if q.Kind != "who" && q.Kind != "discount" && q.Kind != "missing" {
+			return Plan{}, fmt.Errorf("unknown question kind %q", q.Kind)
+		}
+		question := Question{Kind: q.Kind, Phrase: q.Phrase, Text: strings.TrimSpace(q.Question), Answers: []string{}}
+		for _, answer := range q.Answers {
+			if answer = strings.TrimSpace(answer); answer != "" && len(question.Answers) < 3 {
+				question.Answers = append(question.Answers, answer)
+			}
+		}
+		ask(question)
+	}
 	// Without a rule that says who, the message would go to everyone.
 	hasAudience := false
 	for _, r := range plan.Rules {
 		hasAudience = hasAudience || r.Audience()
 	}
 	if !hasAudience && len(plan.Questions) == 0 {
-		plan.Questions = append(plan.Questions, "İstekte mesajın kime gideceği yazmıyor. Kime gitsin?")
+		delete(settled, "who")
+		ask(WhoQuestion)
+	}
+
+	for _, u := range raw.Unused {
+		if why := strings.TrimSpace(u.Why); why != "" && len(plan.Unused) < 6 {
+			plan.Unused = append(plan.Unused, Unused{Phrase: u.Phrase, Why: why})
+		}
+	}
+	for i, u := range plan.Unused {
+		if s, err := find(u.Phrase); err == nil && s != nil {
+			s.unused = i + 1
+		} else {
+			plan.Unused[i].Phrase = "" // not words of the brief: only the reason is shown
+		}
 	}
 
 	// The brief is cut wherever a phrase begins or ends. A piece belongs to
@@ -228,10 +520,82 @@ func Build(brief string, raw llm.Plan, cities map[string]bool) (Plan, error) {
 			if s.question > 0 && (part.Question == 0 || s.question < part.Question) {
 				part.Question = s.question
 			}
+			if s.unused > 0 && (part.Unused == 0 || s.unused < part.Unused) {
+				part.Unused = s.unused
+			}
 		}
 		sort.Ints(part.Rules)
 		part.Rules = slices.Compact(part.Rules)
 		plan.Parts = append(plan.Parts, part)
 	}
 	return plan, nil
+}
+
+// WhoQuestion is asked by code when a plan says nothing about who.
+var WhoQuestion = Question{Kind: "who", Text: "Bu mesaj kime gitsin? İstekte yazmıyor.",
+	Answers: []string{"Herkese", "Son 90 günde alışveriş yapanlara", "Sepetinde ürün bekleyenlere"}}
+
+// about names a question for the list of what has been answered: its kind,
+// and for something the store does not know also the words it is about.
+func (q Question) about() string {
+	if q.Kind == "missing" {
+		return q.Kind + ":" + q.Phrase
+	}
+	return q.Kind
+}
+
+// words cuts a text into lower-case words. İ and I are lowered as Turkish
+// lowers them.
+func words(text string) []string {
+	text = strings.ToLower(strings.NewReplacer("İ", "i", "I", "ı").Replace(text))
+	return strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+}
+
+// saysEveryone says whether the words name all customers: "herkese", "tüm
+// müşterilere", "bütün üyeler", "hepsine". "Tüm ürünlerde" does not.
+func saysEveryone(text string) bool {
+	all := words(text)
+	for i, word := range all {
+		switch {
+		case strings.HasPrefix(word, "herkes"), strings.HasPrefix(word, "hepsi"):
+			return true
+		case (word == "tüm" || word == "bütün") && i+1 < len(all):
+			for _, whom := range []string{"müşteri", "üye", "kullanıcı", "liste"} {
+				if strings.HasPrefix(all[i+1], whom) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+var (
+	ones = map[string]int{"bir": 1, "iki": 2, "üç": 3, "dört": 4, "beş": 5, "altı": 6, "yedi": 7, "sekiz": 8, "dokuz": 9}
+	tens = map[string]int{"on": 10, "yirmi": 20, "otuz": 30, "kırk": 40, "elli": 50, "altmış": 60, "yetmiş": 70, "seksen": 80, "doksan": 90}
+)
+
+// saysNumber says whether the words name the number: in digits ("%15",
+// "15"), or in words after "yüzde" ("yüzde on beş").
+func saysNumber(text string, n int) bool {
+	all := words(text)
+	for i, word := range all {
+		if word == strconv.Itoa(n) {
+			return true
+		}
+		if word != "yüzde" || i+1 == len(all) {
+			continue
+		}
+		said := ones[all[i+1]]
+		if ten, ok := tens[all[i+1]]; ok {
+			said = ten
+			if i+2 < len(all) {
+				said += ones[all[i+2]]
+			}
+		}
+		if said == n {
+			return true
+		}
+	}
+	return false
 }

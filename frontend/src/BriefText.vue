@@ -5,7 +5,9 @@ import { kindOf, type Plan } from './campaign'
 // The marketer's own words. A phrase that decides who gets the message is
 // filled in once its rule has been read; a phrase that shapes the message
 // has a dotted line under it; a phrase that was asked about, or after which
-// nobody was left, is filled in the colour of a question.
+// nobody was left, is filled in the colour of a question; a phrase that was
+// not used is struck through. While the pointer or the keyboard is on a
+// phrase or on a row, that phrase is dark and the rest fades.
 //
 // The template has no space between its tags: the brief keeps its own spaces
 // (pre-wrap), so a space written there would show. A phrase can be reached
@@ -23,7 +25,7 @@ const isRead = (rules: number[]) => props.read === null || rules.some((rule) => 
 </script>
 
 <template>
-  <p class="brief"><template v-for="(part, i) in plan.parts" :key="i"><mark
+  <p class="brief" :class="{ focus: bond.any() }"><template v-for="(part, i) in plan.parts" :key="i"><mark
         v-if="kindOf(part, plan.rules)"
         :class="[
           kindOf(part, plan.rules),

@@ -95,12 +95,34 @@ h2{font-size:16px;font-weight:700;margin-top:32px}
 .brief mark.read{background:var(--read)}
 .brief mark.what{text-decoration:underline dotted var(--soft);text-decoration-thickness:2px;text-underline-offset:6px}
 .brief mark.ask,.brief mark.emptied{background:var(--ask-ground)}
-.brief mark.over{background:var(--over)}
-.brief mark.ask.over,.brief mark.emptied.over{background:#F6CDB1}
+.brief mark.unused{color:var(--soft);text-decoration:line-through}
+/* The phrase under the pointer or the keyboard is dark with white letters;
+   everything else in the brief fades. Nothing changes its size, so nothing
+   on the page moves. */
+.brief{transition:color .2s}
+.brief.focus{color:#9AA8A2}
+.brief.focus mark{opacity:.45}
+.brief.focus mark.over{opacity:1;background:var(--pine);color:#fff;text-decoration:none}
+.brief.focus mark.ask.over,.brief.focus mark.emptied.over{background:var(--ask)}
 .funnel{margin-top:26px;border-top:1px solid var(--line)}
-.funnel li{display:grid;grid-template-columns:minmax(0,1fr) 92px;gap:4px 24px;padding:14px 8px 14px 0;border-bottom:1px solid var(--line);transition:opacity .35s}
+.funnel li{display:grid;grid-template-columns:minmax(0,1fr) 92px;gap:4px 24px;margin:0 -12px;padding:14px 12px;border-bottom:1px solid var(--line);transition:opacity .35s}
 .funnel li.waits{opacity:.28}
-.funnel li.over{background:var(--ground)}
+/* Its row is framed, and the other rows fade with the rest of the brief. */
+.funnel.focus li{opacity:.4}
+.funnel.focus li.over{opacity:1;background:#E1F4EC;box-shadow:0 0 0 2px var(--pine);border-radius:10px;border-color:transparent}
+/* What was chosen for the marketer, and the answers to tap. */
+.assumed{grid-column:1 / 3;display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+.assumed p{flex-basis:100%;font-size:15px;color:var(--soft)}
+.assumed button,.said button,.answers button{background:#fff;border:1.5px solid var(--line);border-radius:9px;padding:8px 14px;font-size:15px;font-weight:600;color:var(--ink)}
+.assumed button:hover:enabled,.said button:hover:enabled,.answers button:hover:enabled{border-color:var(--pine);background:var(--read)}
+.assumed button.accept,.said button[aria-pressed=true]{background:var(--pine);border-color:var(--pine);color:#fff}
+.assumed button:disabled,.said button:disabled,.answers button:disabled,.answers input:disabled{opacity:.55}
+.said{margin-top:20px;display:grid;gap:10px}
+.said li{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:16px}
+.said span{color:var(--soft)}
+.said button.back{border:0;background:none;text-decoration:underline;text-underline-offset:3px;padding:4px;font-weight:400}
+.notused{margin-top:20px;display:grid;gap:10px;font-size:15px;color:var(--soft)}
+.notused b{display:block;color:var(--ink);font-weight:600}
 .funnel b{display:block;font-weight:600}
 .funnel q{font-family:"Source Serif 4",serif;font-size:15px;color:var(--soft);quotes:"“" "”"}
 .funnel .left{text-align:right;font-weight:700;font-size:20px;font-variant-numeric:tabular-nums}
@@ -111,7 +133,10 @@ h2{font-size:16px;font-weight:700;margin-top:32px}
 .question{margin-top:26px;border-radius:14px;background:var(--ask-ground);padding:22px 24px}
 .question p{font-weight:700;font-size:20px;line-height:1.3}
 .question p + p{margin-top:10px}
-.question small{display:block;color:#5E3A22;font-size:15px;margin-top:8px}
+.question + .question{margin-top:12px}
+.question.over{box-shadow:0 0 0 2px var(--ask)}
+.answers{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.answers input{flex:1 1 180px;min-width:0;border:1.5px solid var(--line);border-radius:9px;padding:8px 12px;font-size:15px;background:#fff;color:var(--ink)}
 
 /* 3 The texts: the SMS on a phone, the e-mail in an inbox. */
 .texts{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:28px;margin-top:26px;align-items:start}
@@ -159,7 +184,10 @@ i.email{background:var(--email)}
 .crowd :focus-visible{outline-color:#fff}
 .crowd .head{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;min-height:clamp(49px,5.7vw,87px)}
 .crowd .head b{font-size:clamp(52px,6vw,92px);line-height:.95;letter-spacing:-.04em;font-weight:750;font-variant-numeric:tabular-nums}
-.crowd .head span{font-size:18px;max-width:22ch;line-height:1.3;color:var(--on-pine)}
+.crowd .head span{font-size:18px;max-width:30ch;min-height:2.6em;line-height:1.3;color:var(--on-pine)}
+/* How many people the phrase under the pointer put out: in the room that
+   is kept for it, so the dots below do not move. */
+.crowd .head strong{display:block;color:#fff;font-weight:650}
 .toggle{margin-left:auto;align-self:flex-start;background:none;border:0;color:#fff;padding:7px 0;font-size:14px;font-weight:600;text-decoration:underline;text-underline-offset:4px}
 /* Above the strip that follows it: a dot in the bottom row grows over the
    strip's edge and is not cut by it. */
@@ -249,4 +277,8 @@ i.hollow{border:1.5px solid var(--ring)}
    same setting in Crowd.vue. */
 @media (prefers-reduced-motion:reduce){
   *{transition:none!important;animation:none!important}
+}
+/* On a narrow screen a row has no room to reach past the text beside it. */
+@media (max-width:860px){
+  .funnel li{margin:0;padding:14px 10px}
 }

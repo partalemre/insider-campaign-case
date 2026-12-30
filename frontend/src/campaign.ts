@@ -64,14 +64,14 @@ export const writerLine = (writer: string) =>
 // example on the start screen.
 export type Plan = Pick<Campaign, 'parts' | 'rules' | 'questions'>
 
-// The three underlines: a phrase that decides who, one that shapes what, and
-// one that was asked about.
-export type Kind = 'who' | 'what' | 'ask'
+// The underlines: a phrase that decides who, one that shapes what, one that
+// was asked about, and one that was not used.
+export type Kind = 'who' | 'what' | 'ask' | 'unused'
 
 // The underline of a part; null for plain text.
 export function kindOf(part: Part, rules: Rule[]): Kind | null {
   if (part.question > 0) return 'ask'
-  if (part.rules.length === 0) return null
+  if (part.rules.length === 0) return part.unused > 0 ? 'unused' : null
   return part.rules.some((n) => rules[n - 1]?.scope === 'audience') ? 'who' : 'what'
 }
 
@@ -83,17 +83,23 @@ export type Place = { part: number } | { rule: number } | { question: number }
 export interface Row {
   place: Place
   kind: Kind
-  // The words of the brief this row came from.
+  // The words this row came from: of the brief, or of an answer.
   words: string
   reading: string
+  // What was chosen because the brief did not say, and what may be chosen
+  // instead; "" and none for a row the marketer's own words gave.
+  assumed: string
+  alternatives: string[]
+  // The model's own idea, which the marketer has to accept first.
+  unconfirmed: boolean
 }
 
 // A question has no rule yet. Its row says so and promises nothing.
 export const ASKED = 'Tahmin edilmedi, soruldu.'
 
-// The rows under the brief: the rules that decide who gets the message and
-// the questions asked about a phrase, because an open question is about the
-// audience. A question about no phrase ("the brief does not say who") has no
+// The rows under the brief: the rules that decide who gets the message, what
+// the message promises, and the questions asked about a phrase, because an
+// open question is about the audience. A question about no phrase ("the brief does not say who") has no
 // row; the question box asks it.
 export function rowsOf(plan: Plan): Row[] {
   // The pieces of one rule, with "…" where the brief has other words between
@@ -110,17 +116,22 @@ export function rowsOf(plan: Plan): Row[] {
   }
   const rows: Row[] = []
   plan.rules.forEach((rule, i) => {
-    if (rule.scope !== 'audience') return
+    if (rule.scope === 'message') return
     rows.push({
       place: { rule: i + 1 },
-      kind: 'who',
-      words: words((part) => part.rules.includes(i + 1)),
+      kind: rule.scope === 'audience' ? 'who' : 'what',
+      words: words((part) => part.rules.includes(i + 1)) || rule.answer,
       reading: rule.reading,
+      assumed: rule.assumed,
+      alternatives: rule.alternatives,
+      unconfirmed: rule.unconfirmed,
     })
   })
   plan.questions.forEach((_question, i) => {
     const asked = words((part) => part.question === i + 1)
-    if (asked) rows.push({ place: { question: i + 1 }, kind: 'ask', words: asked, reading: ASKED })
+    if (asked) {
+      rows.push({ place: { question: i + 1 }, kind: 'ask', words: asked, reading: ASKED, assumed: '', alternatives: [], unconfirmed: false })
+    }
   })
   return rows
 }
@@ -140,7 +151,34 @@ export function lights(parts: Part[], at: Place | null, place: Place): boolean {
   return 'question' in place && at.question === place.question
 }
 
+// The rule the pointer or the keyboard is on: a row's own, or the first one
+// that decides who among those a phrase is tied to. 0 for none.
+export function ruleAt(plan: Plan, at: Place | null): number {
+  if (!at || 'question' in at) return 0
+  if ('rule' in at) return at.rule
+  return plan.parts[at.part]?.rules.find((n) => plan.rules[n - 1]?.scope === 'audience') ?? 0
+}
+
 // --- The audience and the texts ---
+
+// How many people a rule put out: those left before it less those left after
+// it. Null for a rule that decides nothing about who.
+export function putOutBy(audience: Pick<Audience, 'total' | 'steps'> | null, rule: number): number | null {
+  const nth = audience?.steps.findIndex((step) => step.rule === rule) ?? -1
+  if (!audience || nth < 0) return null
+  return (nth === 0 ? audience.total : audience.steps[nth - 1]!.left) - audience.steps[nth]!.left
+}
+
+// What stands between the marketer and the messages, in a sentence: a
+// proposal of the model they have not accepted. "" when nothing does.
+export function waitsForYou(rules: Rule[]): string {
+  const open = rules.filter((rule) => rule.unconfirmed).length
+  if (open === 0) return ''
+  return open === 1 ? 'İstekte yazmayan bir öneri var: kabul et ya da değiştir.' : `İstekte yazmayan ${open} öneri var: kabul et ya da değiştir.`
+}
+
+// The words on the button that accepts a proposal.
+export const acceptLabel = (rule: Pick<Rule, 'scope'>) => (rule.scope === 'audience' ? 'Herkese gönder' : 'Bu sözü ver')
 
 // The number of the rule after which nobody is left; 0 when somebody is, or
 // when there is no rule. The funnel follows the order of the rules, so this
