@@ -258,7 +258,10 @@ test('a campaign that would reach nobody stops at the audience, says which phras
   // The rules are not read one by one: the moment the numbers are there,
   // the dots are where they belong. Here that is no dot at all.
   await expect(page.locator('[data-test="left"]').first()).toBeVisible({ timeout: 20_000 })
-  await expect(page.locator('.funnel li.waits')).toHaveCount(0)
+  // Looked at once, at that moment, and not waited for: with motion the
+  // other rows would still be waiting for their turn.
+  expect(await page.locator('.funnel li.waits').count()).toBe(0)
+  expect(await page.locator('[data-test="left"]').count()).toBe(3)
   await expect(dots).toHaveAttribute('data-dots', '0', { timeout: 1500 })
   expect(await page.evaluate(() => document.getAnimations().length)).toBe(0)
 
