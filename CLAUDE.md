@@ -29,6 +29,14 @@ of the architecture is added to this file in the same commit that makes it real.
   project of its own. They watch the page at every change and are too slow
   for `make test`; run it after a change to `arrive.ts`, the messages step
   or `check.go`.
+- `make test-load`: large campaigns through the real workers, in a Compose
+  project of its own (`compose.load.yaml`), with the provider's own faults
+  on: one worker, three workers, then a worker killed, a worker frozen, the
+  database, the provider and the server restarted in the middle, and 30
+  seconds without a provider. After each the database and the provider's
+  ledger must agree, nothing is accepted twice, and no channel is above 100
+  in any second. It takes minutes; run it after a change to
+  `backend/internal/send`, with nothing else running in Docker.
 - `make eval-mock`: the 20 example briefs of `backend/internal/eval`
   through the real flow, against the mock. `make eval`: the same against
   real Claude with the key of `.env`; it costs money (about 1.4 dollars)
@@ -40,8 +48,8 @@ of the architecture is added to this file in the same commit that makes it real.
   recorded). A recorded failure needs its reason in `known.json`; never
   change `cases.json` to make a case pass.
 - CI (`.github/workflows/ci.yml`) runs on every push to every branch, as
-  four separate jobs on a clean machine: `make test`, `make race`,
-  `make screen`, and `docker compose up` with no `.env`. No secrets, a read-only token, no
+  five separate jobs on a clean machine: `make test`, `make race`,
+  `make screen`, `make test-load`, and `docker compose up` with no `.env`. No secrets, a read-only token, no
   cache. `gh run list` shows the runs.
 - There is no Go or Node on the host on purpose. Run them through Docker:
   `docker run --rm -v "$PWD/backend":/src -w /src golang:1.27.5 go mod tidy`
@@ -57,7 +65,8 @@ Five services in `compose.yaml`, one image for the four programs of `backend/cmd
   seed when it starts; prepares campaigns (asks the model for the plan and the
   two texts). Until the database is prepared `/readyz` and the API answer 503.
 - `worker` (`cmd/worker`): takes queued messages, hands them to the provider,
-  writes the result.
+  writes the result. Several may run (`--scale worker=3`). On SIGTERM it
+  takes nothing more and finishes what is on its way.
 - `provider` (`cmd/provider`): the mock SMS/e-mail provider. Its ledger is a
   file on its own volume, never the app's database. `server` shows its pages
   at `/ledger`.
@@ -71,7 +80,7 @@ Five services in `compose.yaml`, one image for the four programs of `backend/cmd
 
 Packages under `backend/internal/`:
 - `db`: numbered migrations (`migrations/NNNN_*.sql`, applied in order at
-  start), the seed, and `dbtest`, which gives every test its own database.
+  start, file by file; a number is never used twice, a gap is fine), the seed, and `dbtest`, which gives every test its own database.
   A schema change is a new numbered file; never edit an applied one. The
   seed has a version (`SeedVersion`, stored in `installation`): a change to
   it is a new version that an older installation is brought up to at start,
@@ -159,8 +168,23 @@ Rules of this code:
   Every new kind of rule gets a row in
   `TestEveryKindOfRuleChoosesWhomAPlainLookChooses`.
 - Approval and enqueue are one transaction; only the worker that holds a
-  message writes its result; a message with no known result becomes
-  `unknown` and is not sent again.
+  message writes its result.
+- The way of a message is in the head of `send/send.go`: take, last look,
+  gate, request, result. A try is counted only at the gate (`gate` in
+  `send/channel.go`), one statement in the database right before the
+  request: the channel is open, it has a moment for this request, the
+  message is still this worker's. Do not send from anywhere else, and do
+  not count or limit anything in a worker's memory: the rate and the pauses
+  of a channel are its row in `channels`, shared by every worker.
+- A retry carries the same idempotency key, and Go's client must not repeat
+  a request by itself (`GetBody = nil` in `send/request.go`). A message that
+  may have reached the provider (`doubt`) is never called "failed" on the
+  app's own word: the provider is asked (`ask`), and with no answer by the
+  end of its day it becomes `unknown`, which is final.
+- A try that never left (no connection), a 429, a 503 with Retry-After, a
+  401 or 403, and a try of a closed channel do not cost a message one of
+  its tries: the provider is what failed. What the worker may ask a person's
+  record right before sending goes into `lastLook` and nowhere else.
 - `contract/api.json` is one example of every API payload. The Go test
   (`campaign/contract_test.go`) and the TypeScript test (`frontend/src/api.test.ts`)
   both compare their hand-written types with it. Change the three together.
@@ -223,10 +247,12 @@ Frontend and tests:
 - `Dockerfile`: one file with a stage per image; the last stage is the app.
   The test image starts from the stage that builds the programs, so the SDK
   is compiled once. Keep it so: compiling it again is what made CI slow.
-- `.github/workflows/ci.yml`: the four CI jobs. Actions are pinned to a commit.
+- `.github/workflows/ci.yml`: the five CI jobs. Actions are pinned to a commit.
 - `.gitattributes`: text files are checked out with LF on every machine.
   Nothing under `ai-sessions/` is converted.
-- `Makefile`: `make test`, `make race` and `make screen`. To add a test group, add its service to
+- `Makefile`: `make test`, `make race`, `make screen` and `make test-load`
+  (its scenarios are `backend/cmd/load/test-load.sh`, its checks
+  `backend/cmd/load/main.go`). To add a test group, add its service to
   `compose.test.yaml` and its name to `GROUPS`; a new service of the app goes
   into `SERVICES`.
 
