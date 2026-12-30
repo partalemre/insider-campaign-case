@@ -4,7 +4,7 @@ import type { Campaign } from '../api'
 import type { Bond } from '../bond'
 import BriefText from '../BriefText.vue'
 import { count, emptiedBy, funnelOf } from '../campaign'
-import { furthest, type StepName } from '../steps'
+import { furthest, titleOf, type StepName } from '../steps'
 
 // Step 2: who. The brief, and under it one row for every phrase that decides
 // who gets the message: how the system read it and how many people are left
@@ -31,20 +31,11 @@ const hasMessageWords = computed(() => props.campaign.rules.some((rule) => rule.
 const sent = computed(() => props.campaign.sending !== null)
 const canGoOn = computed(() => furthest(props.campaign) !== 'kitle')
 
-const title = computed(() => {
-  const { status, audience } = props.campaign
-  if (status === 'understanding') return 'İsteğin okunuyor'
-  if (status === 'asking') return 'Devam etmeden bir soru'
-  if (!audience) return 'Hazırlanamadı'
-  if (props.revealed !== null) return 'İsteğin okunuyor'
-  if (audience.matching === 0) return 'Bu isteğe uyan kimse yok'
-  return sent.value ? 'Bu kişilere gönderildi' : 'Bu kişileri mi kastettin?'
-})
 </script>
 
 <template>
   <div class="inner">
-    <h1 tabindex="-1">{{ title }}</h1>
+    <h1 tabindex="-1">{{ titleOf('kitle', campaign, revealed !== null) }}</h1>
     <p v-if="campaign.status === 'failed'" class="sub">{{ campaign.error }}</p>
     <p v-else-if="emptied && revealed === null" class="sub" data-test="emptied">
       “{{ emptiedWords }}” sözünden sonra kimse kalmadı. Mesaj yazılacak kimse olmadığı için devam edilemez; isteği
@@ -86,7 +77,7 @@ const title = computed(() => {
   <div class="actions">
     <template v-if="canGoOn">
       <button type="button" class="second" @click="emit('go', 'istek')">{{ sent ? 'İsteğe dön' : 'İsteği düzelt' }}</button>
-      <p></p>
+      <p>{{ campaign.status === 'writing' ? 'Mesajlar şu an yazılıyor; geçersen yazılırken görürsün.' : '' }}</p>
       <button type="button" class="main" @click="emit('go', 'mesajlar')">Mesajlara geç</button>
     </template>
     <template v-else-if="campaign.status === 'understanding'">

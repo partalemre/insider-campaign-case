@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import contract from '../../contract/api.json'
 import type { Audience, Campaign, CampaignStatus } from './api'
-import { furthest, hashOf, placeInHash, STEPS, stepsOf, stepToShow } from './steps'
+import { furthest, hashOf, placeInHash, STEPS, stepsOf, stepToShow, titleOf } from './steps'
 
 const audience = contract.campaign.audience as Audience
 const nobody: Audience = { ...audience, matching: 0, sms: 0, email: 0 }
@@ -74,4 +74,36 @@ test('before there is a campaign only the first step exists', () => {
     ['ahead', false],
     ['ahead', false],
   ])
+})
+
+test('the heading of a step says what the campaign is doing there, in every state', () => {
+  const texts = contract.campaign.texts as Campaign['texts']
+  const writing = [texts[0]!, { ...texts[1]!, status: 'writing' as const }]
+  const of = (status: CampaignStatus, known: Audience | null = audience, own = texts) => ({ ...at(status, known), texts: own })
+
+  expect(titleOf('istek', of('ready'), false)).toBe('Kime, ne göndermek istiyorsun?')
+  expect(titleOf('istek', of('done'), false)).toBe('İsteğin')
+
+  expect(titleOf('kitle', of('understanding', null, []), false)).toBe('İsteğin okunuyor')
+  expect(titleOf('kitle', of('ready'), true)).toBe('İsteğin okunuyor')
+  expect(titleOf('kitle', of('asking', null, []), false)).toBe('Devam etmeden bir soru')
+  expect(titleOf('kitle', of('writing', audience, writing), false)).toBe('Bu kişileri mi kastettin?')
+  expect(titleOf('kitle', of('ready'), false)).toBe('Bu kişileri mi kastettin?')
+  expect(titleOf('kitle', of('ready', nobody), false)).toBe('Bu isteğe uyan kimse yok')
+  expect(titleOf('kitle', of('sending'), false)).toBe('Bu kişilere gönderildi')
+  // Could not be prepared: with no plan at all, and with an audience but no texts.
+  expect(titleOf('kitle', of('failed', null, []), false)).toBe('Hazırlanamadı')
+  expect(titleOf('kitle', of('failed', audience, writing), false)).toBe('Hazırlanamadı')
+
+  expect(titleOf('mesajlar', of('writing', audience, []), false)).toBe('Mesajlar yazılıyor')
+  expect(titleOf('mesajlar', of('writing', audience, writing), false)).toBe('Mesajlar yazılıyor')
+  expect(titleOf('mesajlar', of('ready'), false)).toBe('Mesajları oku')
+  expect(titleOf('mesajlar', of('done'), false)).toBe('Giden mesajlar')
+
+  expect(titleOf('onay', of('ready'), false)).toBe('Son kontrol sende')
+  expect(titleOf('onay', of('ready', { ...audience, sms: 0, email: 0 }), false)).toBe('Onaylanamıyor')
+  expect(titleOf('onay', of('sending'), false)).toBe('Onay verildi')
+
+  expect(titleOf('gonderim', of('sending'), false)).toBe('Mesajlar gidiyor')
+  expect(titleOf('gonderim', of('done'), false)).toBe('Gönderim bitti')
 })

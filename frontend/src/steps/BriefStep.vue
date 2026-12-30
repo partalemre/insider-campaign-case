@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, useTemplateRef } from 'vue'
 import { createCampaign, listCampaigns, type Campaign, type Summary } from '../api'
 import { summaryLine, timeOf } from '../campaign'
-import { hashOf, type StepName } from '../steps'
+import { hashOf, titleOf, type StepName } from '../steps'
 
 // Step 1: the brief. Without a campaign it is the start of the app: the
 // field, examples and the earlier campaigns. With one it shows that
@@ -61,7 +61,7 @@ function write(example: string) {
 
 <template>
   <div class="inner">
-    <h1 tabindex="-1">{{ locked ? 'İsteğin' : 'Kime, ne göndermek istiyorsun?' }}</h1>
+    <h1 tabindex="-1">{{ campaign ? titleOf('istek', campaign, false) : 'Kime, ne göndermek istiyorsun?' }}</h1>
     <p class="sub">
       {{
         locked

@@ -87,3 +87,31 @@ export function stepsOf(campaign: Where | null, current: StepName): StepView[] {
     }
   })
 }
+
+// The heading of a step: what the marketer is looking at, or is asked.
+// `reading` says that the rules are being read one by one right now.
+export function titleOf(step: StepName, campaign: Pick<Campaign, 'status' | 'audience' | 'texts'>, reading: boolean): string {
+  const { status, audience } = campaign
+  const sent = status === 'sending' || status === 'done'
+  switch (step) {
+    case 'istek':
+      return sent ? 'İsteğin' : 'Kime, ne göndermek istiyorsun?'
+    case 'kitle':
+      if (status === 'understanding' || reading) return 'İsteğin okunuyor'
+      if (status === 'asking') return 'Devam etmeden bir soru'
+      // Also when the audience is known: the texts could not be written.
+      if (status === 'failed') return 'Hazırlanamadı'
+      if (audience?.matching === 0) return 'Bu isteğe uyan kimse yok'
+      return sent ? 'Bu kişilere gönderildi' : 'Bu kişileri mi kastettin?'
+    case 'mesajlar':
+      if (sent) return 'Giden mesajlar'
+      return campaign.texts.length > 0 && campaign.texts.every((text) => text.status === 'ready')
+        ? 'Mesajları oku'
+        : 'Mesajlar yazılıyor'
+    case 'onay':
+      if (sent) return 'Onay verildi'
+      return audience && audience.sms + audience.email === 0 ? 'Onaylanamıyor' : 'Son kontrol sende'
+    case 'gonderim':
+      return status === 'done' ? 'Gönderim bitti' : 'Mesajlar gidiyor'
+  }
+}

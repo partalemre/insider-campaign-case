@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import type { Campaign } from '../api'
 import { CHANNELS, channelName, count, laneNote, sentShare } from '../campaign'
+import { titleOf } from '../steps'
 
 // Step 5: the sending. One lane per channel: how many messages the sending
 // service has accepted, and under it every other state that is not empty,
@@ -15,7 +16,7 @@ const unknown = computed(() => CHANNELS.some((channel) => (props.campaign.sendin
 
 <template>
   <div class="inner">
-    <h1 tabindex="-1">{{ done ? 'Gönderim bitti' : 'Mesajlar gidiyor' }}</h1>
+    <h1 tabindex="-1">{{ titleOf('gonderim', campaign, false) }}</h1>
     <p class="sub">
       {{
         done

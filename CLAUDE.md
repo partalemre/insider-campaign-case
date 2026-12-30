@@ -99,9 +99,10 @@ Frontend and tests:
   Turkish. The screen is five steps, one at a time with one main button
   (`src/steps/`), beside the customers as dots (`Crowd.vue`); `Composer.vue`
   holds them together. It follows decisions 13 to 17 and 30 in
-  `DECISIONS.md`. Which step opens, which dots are drawn and every sentence
-  are plain functions (`steps.ts`, `crowd.ts`, `campaign.ts`) with their tests
-  beside them; a component only places what they return.
+  `DECISIONS.md`. Which step opens, its heading, which dots are drawn and
+  the sentences that depend on the campaign are plain functions (`steps.ts`,
+  `crowd.ts`, `campaign.ts`) with their tests beside them. Put new logic
+  there, not in a component.
 - A colour means one thing everywhere: yellow is SMS, blue is e-mail, mint is
   a customer. Nothing is said by colour alone: it is also written.
 - The step is in the address (`#/kampanya/12/kitle`), never in the database.

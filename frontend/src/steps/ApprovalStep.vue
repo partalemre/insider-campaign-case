@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { approveCampaign, type Campaign } from '../api'
 import { count, nobodyReason } from '../campaign'
 import { GETS_NOTHING } from '../crowd'
-import type { StepName } from '../steps'
+import { titleOf, type StepName } from '../steps'
 
 // Step 4: the approval. One look says to whom, what, how many messages, and
 // how many people get nothing and why. The one button starts the sending.
@@ -43,7 +43,7 @@ async function approve() {
 
 <template>
   <div class="inner">
-    <h1 tabindex="-1">{{ sent ? 'Onay verildi' : nobody ? 'Onaylanamıyor' : 'Son kontrol sende' }}</h1>
+    <h1 tabindex="-1">{{ titleOf('onay', campaign, false) }}</h1>
     <p v-if="sent" class="sub">Gönderim başladı; istek ve mesajlar artık değişmez.</p>
     <p v-else-if="nobody" class="sub" data-test="nobody">{{ nobody }}</p>
     <p v-else class="sub">Bastığın anda gönderim başlar ve geri alınamaz.</p>
