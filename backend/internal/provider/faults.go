@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"context"
 	"errors"
 	"math/rand/v2"
 	"net/http"
@@ -22,6 +23,8 @@ type Fault struct {
 	To string `json:"to"`
 	// DelayMS is how late a late answer is; 2000 when it is left out.
 	DelayMS int `json:"delay_ms"`
+
+	over context.Context // the end of a fault of the panel (panel.go)
 }
 
 const (
@@ -59,6 +62,9 @@ type Faults struct {
 	own   *rand.Rand
 	run   Fault // what is left of the current run of its own accord
 	rest  int
+
+	pressed Fault // what the panel switched on last, over or not
+	release context.CancelFunc
 }
 
 // NewFaults returns the faults of a provider: those that are asked for and,
@@ -92,10 +98,15 @@ func (f *Faults) Ask(fault Fault) error {
 }
 
 // next says what goes wrong with a message to this address. The zero Fault
-// is nothing. What was asked for comes before what happens by itself.
+// is nothing. What the panel switched on comes first and uses up nothing of
+// what was asked for, which goes on when the panel's is over. What was asked
+// for comes before what happens by itself.
 func (f *Faults) next(to string) Fault {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.pressed.left() > 0 {
+		return f.pressed
+	}
 	for i, fault := range f.asked {
 		if fault.To != "" && fault.To != to {
 			continue
