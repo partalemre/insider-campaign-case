@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import { eventsPath, getCampaign, getPeople, getVerdicts, type Campaign, type People, type Verdict } from './api'
+import { paceOf } from './arrive'
 import { useBond } from './bond'
-import { count, putOutBy, writerLine } from './campaign'
+import { count, funnelOf, putOutBy, writerLine } from './campaign'
 import { headlineOf, legendOf, sceneOf, stripOf, stripText } from './crowd'
 import Crowd from './Crowd.vue'
 import { still } from './motion'
@@ -48,7 +49,8 @@ function release() {
   pinned.value = false
 }
 
-// While the rules are being read one by one: how many count so far.
+// While a plan is being read one phrase at a time: how many of its rows are
+// on the screen so far. Null when nothing is being read: everything is there.
 const revealed = ref<number | null>(null)
 let nextRule = 0
 // The campaign this screen has just created; 0 for none. Only its rules are
@@ -122,7 +124,6 @@ async function askVerdicts() {
   const got = await getVerdicts(of.id).catch(() => null)
   // Only the answer to the latest question counts, and only for this campaign.
   if (mine === asked && id.value === of.id && got) verdicts.value = got
-  if (revealed.value === 0 && !nextRule) nextRule = window.setTimeout(readOn, 600)
 }
 // They are asked for when the audience becomes known and when the state
 // changes; while messages go out, again and again, but not at every event.
@@ -139,23 +140,34 @@ watch(
   },
 )
 
-// The rules of a campaign the marketer has just asked for are read one by
-// one, and the crowd narrows with each. Without motion they are simply there.
+// The plan of a campaign the marketer has just asked for is read one phrase
+// at a time: its row opens, and the crowd narrows with it; what is not a row
+// (a question, the unused words) comes last. The whole takes three seconds
+// at most (paceOf), and a click or a key ends it at once. Without motion,
+// and for a campaign opened later, everything is simply there.
+const rows = computed(() => (campaign.value ? funnelOf(campaign.value) : []))
 watch(
-  () => campaign.value?.audience != null,
-  (known) => {
-    if (!known) return
-    if (justCreated === campaign.value?.id && !still.value && step.value === 'kitle') revealed.value = 0
+  () => (campaign.value && campaign.value.status !== 'understanding' ? campaign.value.id : 0),
+  (planned) => {
+    if (!planned) return
+    if (justCreated === planned && !still.value && step.value === 'kitle' && campaign.value?.status !== 'failed') {
+      revealed.value = 0
+      nextRule = window.setTimeout(readOn, paceOf(rows.value.length).first)
+    }
     justCreated = 0
   },
 )
 function readOn() {
   nextRule = 0
   if (revealed.value === null) return
-  if (revealed.value >= (campaign.value?.audience?.steps.length ?? 0)) return void (revealed.value = null)
+  if (revealed.value >= rows.value.length) return void (revealed.value = null)
   revealed.value++
-  nextRule = window.setTimeout(readOn, 900)
+  nextRule = window.setTimeout(readOn, paceOf(rows.value.length).each)
 }
+// How many of the rules that narrow the crowd have been read; null when all.
+const readSteps = computed(() =>
+  revealed.value === null ? null : rows.value.slice(0, revealed.value).filter((row) => row.left !== null).length,
+)
 function stopReading() {
   window.clearTimeout(nextRule)
   nextRule = 0
@@ -186,7 +198,7 @@ const putOut = computed(() =>
 const scene = computed(() =>
   sceneOf(people.value?.people ?? [], verdicts.value, {
     step: step.value,
-    revealed: revealed.value,
+    revealed: readSteps.value,
     rules: campaign.value?.audience?.steps.map((one) => one.rule) ?? [],
     showOut: showOut.value,
   }),
@@ -207,9 +219,9 @@ function letGo() {
 const total = computed(() => campaign.value?.audience?.total ?? people.value?.total ?? null)
 const headline = computed(() => {
   if (total.value === null) return null
-  if (revealed.value === 0) return { n: total.value, text: 'müşterin var' }
+  if (readSteps.value === 0) return { n: total.value, text: 'müşterin var' }
   const steps = campaign.value?.audience?.steps
-  const left = revealed.value === null || !steps ? null : steps[revealed.value - 1]!.left
+  const left = readSteps.value === null || !steps ? null : steps[readSteps.value - 1]!.left
   return headlineOf(step.value, campaign.value, total.value, left)
 })
 const legend = computed(() => legendOf(step.value, campaign.value, people.value?.per_dot ?? 1))
@@ -261,7 +273,14 @@ const steps = computed(() => stepsOf(campaign.value, step.value))
     <button v-if="id !== null" type="button" class="new" @click="toStart">Yeni kampanya</button>
   </header>
 
-  <main class="stage" :data-status="campaign?.status" :data-step="step">
+  <main
+    class="stage"
+    :data-status="campaign?.status"
+    :data-step="step"
+    :data-reading="revealed === null ? undefined : revealed"
+    @pointerdown.capture="revealed !== null && stopReading()"
+    @keydown.capture="revealed !== null && stopReading()"
+  >
     <section class="work">
       <BriefStep
         v-if="step === 'istek' && (id === null || campaign)"

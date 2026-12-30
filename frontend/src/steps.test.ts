@@ -37,6 +37,12 @@ test('with nobody in the audience the messages cannot be opened', () => {
   expect(stepsOf(at('ready', nobody), 'kitle').map((step) => step.open)).toEqual([true, true, false, false, false])
 })
 
+test('a text that is still being typed is not there to be read yet', () => {
+  const written = { status: 'ready' as const, audience: null, texts: [{ status: 'ready' }, { status: 'ready' }] as Campaign['texts'] }
+  expect(titleOf('mesajlar', written, false)).toBe('Mesajları oku')
+  expect(titleOf('mesajlar', written, true)).toBe('Mesajlar yazılıyor')
+})
+
 test('a reload opens the step of the address; without one, the step the campaign is on', () => {
   expect(stepToShow(at('ready'), null)).toBe('onay')
   expect(stepToShow(at('ready'), 'kitle')).toBe('kitle')

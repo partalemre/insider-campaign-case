@@ -89,8 +89,11 @@ Rules of this code:
 - No phone number or e-mail address goes to the browser through the API:
   `ListPeople` names its columns one by one. (`/ledger` is the provider's own
   page and shows where each message went, on purpose.)
-- A name is put into a text by `campaign.Render` only. The worker sends with
-  it and the view shows with it; the screen never fills in a name itself.
+- A name is put into a text by `campaign.Render` only, into the body and
+  the subject alike. The worker sends with it and the view shows with it;
+  the screen never fills in a name itself.
+- A text the model wrote that breaks a rule goes back to it once with the
+  reason (`campaign.Refused`, `check.go`). Add a rule for texts there.
 - A message is in exactly one of six states; counts are grouped rows, never
   stored counters. "Being sent" is the lease columns, not a state.
 - An approval that would write no message is refused (`ErrNobody`): a
@@ -142,6 +145,9 @@ Frontend and tests:
 - Do not add a control that has nothing behind it.
 - Nothing moves unless something changed, and nothing at all for a person who
   asked for less motion (`motion.ts`, and the media rule in `style.css`).
+- When the next row of a plan or the next letter of a text is due is decided
+  in `arrive.ts`; the components only keep the clock. `e2e/tests/arrival.spec.ts`
+  measures the order in the page at every change, not afterwards.
 - The approved drawings are `mockups/c-adim-adim.html` (the five steps),
   `mockups/d-nokta-bilgisi.html` (the lens and the strip) and
   `mockups/e-oneri.html` (assumptions, ready answers, the lit phrase) on the

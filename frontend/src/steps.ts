@@ -105,7 +105,8 @@ export function titleOf(step: StepName, campaign: Pick<Campaign, 'status' | 'aud
       return sent ? 'Bu kişilere gönderildi' : 'Bu kişileri mi kastettin?'
     case 'mesajlar':
       if (sent) return 'Giden mesajlar'
-      return campaign.texts.length > 0 && campaign.texts.every((text) => text.status === 'ready')
+      // While a text is still being typed on the screen it is not there to be read.
+      return !reading && campaign.texts.length > 0 && campaign.texts.every((text) => text.status === 'ready')
         ? 'Mesajları oku'
         : 'Mesajlar yazılıyor'
     case 'onay':

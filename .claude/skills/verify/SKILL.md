@@ -43,9 +43,10 @@ Open http://localhost:8090/ and:
    brief that does not say who, such as "Hafta sonuna özel %20 indirim.",
    asks "Bu mesaj kime gitsin?"; a tap on "Herkese" gives 5.000 people on
    the same campaign.)
-3. The address becomes `#/kampanya/N/kitle`. The rules are read one by one
-   and the dots thin out with each; the heading ends on "Bu kişileri mi
-   kastettin?". With the seed of the repository the sample brief leaves
+3. The address becomes `#/kampanya/N/kitle`. The plan comes a phrase at a
+   time, in three seconds at most: a phrase is filled in, its row opens,
+   the dots thin out; a click ends it at once. The heading ends on "Bu
+   kişileri mi kastettin?". With the seed of the repository the sample brief leaves
    1.927, then 1.333, then 426 people, on the day of the installation only
    (see below).
 4. Move the pointer over a dot, click one, or focus the dots and press an

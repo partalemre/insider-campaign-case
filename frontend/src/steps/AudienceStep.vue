@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { say, startWriting, type Campaign, type Said } from '../api'
+import { keysOf } from '../arrive'
 import type { Bond } from '../bond'
 import BriefText from '../BriefText.vue'
+import { still } from '../motion'
 import { acceptLabel, count, emptiedBy, funnelOf, waitsForYou } from '../campaign'
 import { furthest, titleOf, type StepName } from '../steps'
 
@@ -17,8 +19,8 @@ import { furthest, titleOf, type StepName } from '../steps'
 const props = defineProps<{
   campaign: Campaign
   bond: Bond
-  // While the rules are being read one by one: how many count so far. Null
-  // when nothing is being read.
+  // While the plan is being read one phrase at a time: how many rows are on
+  // the screen so far. Null when nothing is being read.
   revealed: number | null
 }>()
 const emit = defineEmits<{ go: [step: StepName]; asked: [campaign: Campaign]; said: [campaign: Campaign] }>()
@@ -26,12 +28,31 @@ const emit = defineEmits<{ go: [step: StepName]; asked: [campaign: Campaign]; sa
 const rows = computed(() => funnelOf(props.campaign))
 const emptied = computed(() => (props.campaign.audience ? emptiedBy(props.campaign.audience) : 0))
 const emptiedWords = computed(() => rows.value.find((row) => row.emptied)?.words ?? '')
-// The numbers of the rules read so far, for the brief; null when all are.
-const read = computed(() =>
-  props.revealed === null ? null : (props.campaign.audience?.steps.slice(0, props.revealed).map((step) => step.rule) ?? []),
+// The rows that are on the screen: a row whose turn has not come is not
+// there at all. Each has a key, so that after a tap only the rows that
+// changed leave and arrive.
+const keys = computed(() => keysOf(rows.value))
+const shown = computed(() =>
+  rows.value.map((row, i) => ({ ...row, key: keys.value[i]! })).slice(0, props.revealed ?? rows.value.length),
 )
-// A row waits while its rule has not been read yet.
-const waits = (nth: number) => props.revealed !== null && nth >= props.revealed
+// The numbers of the rules whose rows are there, for the brief; null when all are.
+const read = computed(() =>
+  props.revealed === null ? null : shown.value.map((row) => ('rule' in row.place ? row.place.rule : 0)),
+)
+// A row opens softly when it arrives and closes when it leaves. Nothing
+// moves for a person who asked for less motion.
+function slide(row: Element, done: () => void, open: boolean) {
+  if (still.value || !('animate' in row)) return done()
+  const full = { height: getComputedStyle(row).height, paddingTop: getComputedStyle(row).paddingTop, paddingBottom: getComputedStyle(row).paddingBottom, opacity: 1 }
+  const none = { height: '0px', paddingTop: '0px', paddingBottom: '0px', opacity: 0 }
+  const box = row as HTMLElement
+  box.style.overflow = 'hidden'
+  const end = () => {
+    box.style.overflow = ''
+    done()
+  }
+  row.animate(open ? [none, full] : [full, none], { duration: 320, easing: 'cubic-bezier(.2,.7,.2,1)' }).finished.then(end, end)
+}
 const hasMessageWords = computed(() => props.campaign.rules.some((rule) => rule.scope !== 'audience'))
 const sent = computed(() => props.campaign.sending !== null)
 const canGoOn = computed(() => furthest(props.campaign) !== 'kitle')
@@ -85,20 +106,37 @@ const ruleOf = (place: object) => ('rule' in place ? (place.rule as number) : 0)
     <h1 tabindex="-1">{{ titleOf('kitle', campaign, revealed !== null) }}</h1>
     <p v-if="campaign.status === 'failed'" class="sub">{{ campaign.error }}</p>
     <p v-else-if="again" class="sub" data-test="again">Dediğine göre yeniden hesaplanıyor…</p>
-    <p v-else-if="campaign.status === 'asking'" class="sub">Birine dokun ya da kendi cevabını yaz. İsteğin olduğu gibi kalır.</p>
+    <p v-else-if="campaign.status === 'asking' && revealed === null" class="sub">
+      Birine dokun ya da kendi cevabını yaz. İsteğin olduğu gibi kalır.
+    </p>
     <p v-else-if="emptied && revealed === null" class="sub" data-test="emptied">
       “{{ emptiedWords }}” sözünden sonra kimse kalmadı. Mesaj yazılacak kimse olmadığı için devam edilemez; isteği
       oradan düzeltebilirsin.
     </p>
     <p v-else class="sub">Her söz kalabalığı biraz daha daraltır.</p>
 
-    <BriefText :plan="campaign" :bond="bond" :read="read" :emptied="revealed === null ? emptied : 0" />
+    <!-- While the brief is being read for the first time it stands where it will stay, and a slow light passes over it. -->
+    <BriefText
+      :plan="campaign"
+      :bond="bond"
+      :read="read"
+      :emptied="revealed === null ? emptied : 0"
+      :waiting="campaign.status === 'understanding' && !again"
+    />
 
-    <ol v-if="rows.length > 0" class="funnel" :class="{ focus: bond.any() }">
+    <TransitionGroup
+      v-if="rows.length > 0"
+      tag="ol"
+      class="funnel"
+      :class="{ focus: bond.any() }"
+      :css="false"
+      @enter="(row, done) => slide(row, done, true)"
+      @leave="(row, done) => slide(row, done, false)"
+    >
       <li
-        v-for="(row, i) in rows"
-        :key="i"
-        :class="[row.kind, { waits: waits(i), over: bond.lit(row.place), emptied: row.emptied && revealed === null }]"
+        v-for="row in shown"
+        :key="row.key"
+        :class="[row.kind, { over: bond.lit(row.place), emptied: row.emptied && revealed === null }]"
         tabindex="0"
         v-on="bond.on(row.place)"
       >
@@ -106,7 +144,7 @@ const ruleOf = (place: object) => ('rule' in place ? (place.rule as number) : 0)
           <b>{{ row.reading }}</b>
           <q v-if="row.words">{{ row.words }}</q>
         </span>
-        <template v-if="row.left !== null && !waits(i)">
+        <template v-if="row.left !== null">
           <span class="left" data-test="left">{{ count(row.left) }}</span>
           <span class="bar"><i :style="{ width: `${row.share}%` }"></i></span>
           <span v-if="row.emptied && revealed === null" class="why">Bu sözden sonra kimse kalmadı.</span>
@@ -128,7 +166,10 @@ const ruleOf = (place: object) => ('rule' in place ? (place.rule as number) : 0)
           </button>
         </div>
       </li>
-    </ol>
+    </TransitionGroup>
+    <!-- What is not a row comes last, when every row is there. -->
+    <Transition name="arrive">
+    <div v-if="revealed === null" class="rest">
     <p v-if="hasMessageWords && campaign.audience" class="quiet-note">
       Altı noktalı sözler kitleyi değil, mesajı belirliyor.
     </p>
@@ -184,6 +225,8 @@ const ruleOf = (place: object) => ('rule' in place ? (place.rule as number) : 0)
         {{ one.why }}
       </li>
     </ul>
+    </div>
+    </Transition>
   </div>
 
   <div class="actions">

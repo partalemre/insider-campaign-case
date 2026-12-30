@@ -1,0 +1,212 @@
+import { expect, test, type Page } from '@playwright/test'
+
+// How things come onto the screen: the plan a phrase at a time, the texts a
+// letter at a time. Everything is measured in the page itself, at every
+// change of the document, from before the click: nothing is waited for and
+// then looked at, because what is looked at later says nothing about the
+// order things came in. The server, the mock LLM and the stream are real.
+
+const WIDE = { width: 1440, height: 790 }
+const PHONE = { width: 390, height: 844 }
+// Two rules that narrow the crowd, and a question: "how much" is not written.
+const BRIEF = "İstanbul'daki kadın müşterilere güzel bir indirim yapalım."
+
+interface Sample {
+  at: number
+  // The audience step.
+  reading: string | null
+  rows: number
+  marked: number
+  question: boolean
+  // The messages step.
+  sms: string
+  subject: string
+  email: string
+  caret: string
+  canGoOn: boolean
+  heading: string
+  // Where the boxes stand: nothing above a text that is being typed, and
+  // nothing beside it, moves.
+  tops: string
+}
+
+// Writes down what the screen shows at every change of the document.
+const watch = (page: Page) =>
+  page.evaluate(() => {
+    const samples = ((window as unknown as { samples: Sample[] }).samples = [] as Sample[])
+    const text = (hook: string) => document.querySelector(`[data-test="${hook}"]`)?.textContent ?? ''
+    const top = (selector: string) => Math.round(document.querySelector(selector)?.getBoundingClientRect().top ?? -1)
+    const look = () => {
+      const caret = document.querySelector('.caret')?.parentElement?.getAttribute('data-test') ?? ''
+      const sample = {
+        at: performance.now(),
+        reading: document.querySelector('[data-step]')?.getAttribute('data-reading') ?? null,
+        rows: document.querySelectorAll('.funnel li').length,
+        marked: document.querySelectorAll('.brief mark.read').length,
+        question: document.querySelector('[data-test="question"]') !== null,
+        sms: text('sms'),
+        subject: text('subject'),
+        email: text('email'),
+        caret,
+        canGoOn: [...document.querySelectorAll<HTMLButtonElement>('.actions .main')].some((button) => !button.disabled),
+        heading: document.querySelector('h1')?.textContent ?? '',
+        tops: [top('h1'), top('.phone'), top('.texts'), Math.round(window.scrollY)].join(' '),
+      }
+      const last = samples.at(-1)
+      if (!last || JSON.stringify({ ...last, at: 0 }) !== JSON.stringify({ ...sample, at: 0 })) samples.push(sample)
+    }
+    new MutationObserver(look).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true })
+  })
+const samplesOf = (page: Page): Promise<Sample[]> => page.evaluate(() => (window as unknown as { samples: Sample[] }).samples)
+
+// The letters of a text as they came: every text on the way is the start of
+// the text that stood there in the end, and the text grew at most `most`
+// letters between two looks. Returns how many different lengths were seen.
+function grewBy(texts: string[], most: number, what: string) {
+  const whole = texts.at(-1)!
+  const lengths = [...new Set(texts.map((text) => text.length))]
+  for (const text of texts) expect(whole.startsWith(text), `${what}: "${text}" is not the start of "${whole}"`).toBe(true)
+  lengths.forEach((length, i) => {
+    const step = length - (lengths[i - 1] ?? 0)
+    expect(step, `${what} grew by ${step} letters at once, through ${lengths.join(', ')}`).toBeLessThanOrEqual(most)
+  })
+  return lengths.length
+}
+
+for (const [name, viewport] of [
+  ['a laptop', WIDE],
+  ['a phone', PHONE],
+] as const) {
+  test(`on ${name}: the plan comes a phrase at a time and the texts a letter at a time, in order, and nothing jumps`, async ({ page }) => {
+    await page.setViewportSize(viewport)
+    await page.goto('/')
+    await page.getByLabel('İsteğin').fill(BRIEF)
+    await watch(page)
+    await page.getByRole('button', { name: 'Hazırla' }).click()
+    const stage = page.locator('[data-step]')
+    const question = page.locator('[data-test="question"]')
+    await expect(question).toBeVisible({ timeout: 20_000 })
+    await expect(stage).not.toHaveAttribute('data-reading')
+
+    // --- The plan ---
+    const plan = (await samplesOf(page)).filter((sample) => sample.heading !== '' && sample.sms === '')
+    const during = plan.filter((sample) => sample.reading !== null)
+    // The rows came one after the other: none, one, two. A row whose turn
+    // had not come was not on the screen, faint or otherwise.
+    expect([...new Set(during.map((sample) => sample.rows))]).toEqual([0, 1, 2])
+    for (const sample of during) {
+      // A phrase of the brief is filled in with its row, not before.
+      expect(sample.marked, `with ${sample.rows} rows, ${sample.marked} phrases were marked`).toBe(sample.rows)
+      // The question comes last: not while the rows are still coming.
+      expect(sample.question, `the question was there with ${sample.rows} rows, while the plan was being read`).toBe(false)
+    }
+    // From the first look at the plan to the last thing that moves: three seconds at most.
+    const began = during[0]!.at
+    const ended = plan.find((sample) => sample.at > began && sample.reading === null)!.at
+    expect(ended - began + 600, `reading the plan took ${Math.round(ended - began)} ms and the last movement 600 more`).toBeLessThanOrEqual(3000)
+    expect(ended - began).toBeGreaterThan(600)
+
+    // A tap on a ready answer: only what changed moves. The two rows that
+    // stay are the same elements as before, and no row is read again.
+    await page.evaluate(() => document.querySelectorAll('.funnel li').forEach((row) => row.setAttribute('data-was-here', '')))
+    await question.getByRole('button', { name: '%10' }).click()
+    await expect(stage).toHaveAttribute('data-status', 'chosen', { timeout: 20_000 })
+    await expect(page.locator('.funnel li')).toHaveCount(3)
+    await expect(page.locator('.funnel li[data-was-here]')).toHaveCount(2)
+    expect((await samplesOf(page)).filter((sample) => sample.at > ended && sample.reading !== null)).toEqual([])
+
+    // --- The texts ---
+    await page.getByRole('button', { name: 'Mesajlara geç' }).click()
+    await expect(page.getByRole('heading', { name: 'Mesajları oku' })).toBeVisible({ timeout: 20_000 })
+    const typing = (await samplesOf(page)).filter((sample) => sample.heading.startsWith('Mesajlar'))
+    const last = typing.at(-1)!
+    // A letter or two at a look, never a block: and so in many steps.
+    expect(grewBy(typing.map((sample) => sample.sms), 4, 'the SMS')).toBeGreaterThan(last.sms.length / 3)
+    expect(grewBy(typing.map((sample) => sample.subject), 4, 'the subject')).toBeGreaterThan(last.subject.length / 3)
+    expect(grewBy(typing.map((sample) => sample.email), 4, 'the e-mail')).toBeGreaterThan(last.email.length / 3)
+    expect(last.sms).toMatch(/^Merhaba Ece, .*%10 indirim/)
+    for (const sample of typing) {
+      // In order: the SMS, then the subject, then the body; the caret is
+      // where the letters come.
+      if (sample.subject !== '') expect(sample.sms, 'the subject began before the SMS was whole').toBe(last.sms)
+      if (sample.email !== '') expect(sample.subject, 'the body began before the subject was whole').toBe(last.subject)
+      if (sample.sms !== '' && sample.sms !== last.sms) expect(sample.caret).toBe('sms')
+      if (sample.subject !== '' && sample.subject !== last.subject) expect(sample.caret).toBe('subject')
+      if (sample.email !== '' && sample.email !== last.email) expect(sample.caret).toBe('email')
+      // The way on opens when the last letter is on the screen.
+      if (sample.email !== last.email) expect(sample.canGoOn, `"Son kontrole geç" was open at "${sample.email}"`).toBe(false)
+      if (sample.email !== last.email) expect(sample.heading).toBe('Mesajlar yazılıyor')
+    }
+    expect(last.canGoOn).toBe(true)
+    expect(last.caret).toBe('')
+    // While the boxes filled, nothing stood elsewhere than before.
+    expect([...new Set(typing.map((sample) => sample.tops))], 'the heading, the boxes or the page moved').toHaveLength(1)
+
+    // Another choice of recipient, and coming back to the step, type nothing again.
+    await watch(page)
+    await page.getByLabel('Adı kayıtlı olmayan biri', { exact: true }).check()
+    await expect(page.locator('[data-test="sms"]')).toHaveText(/^Merhaba, /)
+    await page.getByRole('button', { name: 'Kitleye dön' }).click()
+    await page.getByRole('button', { name: 'Mesajlara geç' }).click()
+    await expect(page.locator('[data-test="sms"]')).toHaveText(last.sms)
+    for (const sample of await samplesOf(page)) {
+      expect(sample.caret, 'a text that was written was typed again').toBe('')
+      // Whole at every look, with or without the name: it ends as it ended.
+      if (sample.heading.startsWith('Mesajlar')) expect(sample.email.slice(-30)).toBe(last.email.slice(-30))
+    }
+  })
+}
+
+test('for a person who asked for less motion the plan and the texts are simply there', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/')
+  await page.getByLabel('İsteğin').fill(BRIEF)
+  await watch(page)
+  await page.getByRole('button', { name: 'Hazırla' }).click()
+  const question = page.locator('[data-test="question"]')
+  await expect(question).toBeVisible({ timeout: 20_000 })
+  // Nothing was read row by row: the first look that had a row had both, and the question.
+  const plan = await samplesOf(page)
+  expect(plan.filter((sample) => sample.reading !== null)).toEqual([])
+  expect(plan.find((sample) => sample.rows > 0)).toMatchObject({ rows: 2, marked: 2, question: true })
+  expect(await page.evaluate(() => document.getAnimations().length)).toBe(0)
+
+  await question.getByRole('button', { name: '%10' }).click()
+  await page.getByRole('button', { name: 'Mesajlara geç' }).click()
+  await expect(page.getByRole('heading', { name: 'Mesajları oku' })).toBeVisible({ timeout: 20_000 })
+  // The texts came as the server sent them, in pieces, and not letter by
+  // letter: far fewer steps than letters.
+  const texts = (await samplesOf(page)).filter((sample) => sample.heading.startsWith('Mesajlar'))
+  const lengths = new Set(texts.map((sample) => sample.sms.length + sample.subject.length + sample.email.length))
+  const whole = texts.at(-1)!
+  expect(lengths.size).toBeLessThan((whole.sms.length + whole.subject.length + whole.email.length) / 4)
+  expect(whole.sms).toMatch(/^Merhaba Ece, /)
+  expect(await page.evaluate(() => document.getAnimations().length)).toBe(0)
+})
+
+// The answer to a tap is the view as it was right after the tap: "being read
+// again". The stream may already have brought the new plan when that answer
+// arrives. An older view must not be put over a newer one: the screen would
+// stay at "being read" with nothing more to come.
+test('an answer to a tap that arrives after the new plan does not put the older view back', async ({ page }) => {
+  await page.goto('/')
+  await page.getByLabel('İsteğin').fill('Kadın müşterilere güzel bir indirim yapalım.')
+  await page.getByRole('button', { name: 'Hazırla' }).click()
+  const question = page.locator('[data-test="question"]')
+  await expect(question).toBeVisible({ timeout: 20_000 })
+  // The real answer of the server, held back for a second and a half.
+  await page.route('**/api/campaigns/*/say', async (route) => {
+    const response = await route.fetch()
+    await new Promise((done) => setTimeout(done, 1500))
+    await route.fulfill({ response })
+  })
+  const answered = page.waitForResponse((response) => response.url().endsWith('/say'))
+  await question.getByRole('button', { name: '%10' }).click()
+  // The stream brings the new plan while the answer is still on its way.
+  await expect(page.locator('.funnel b').last()).toHaveText('Mesajda verilecek söz: %10 indirim')
+  await answered
+  await expect(page.locator('[data-step]')).toHaveAttribute('data-status', 'chosen')
+  await expect(page.getByRole('button', { name: 'Mesajlara geç' })).toBeEnabled()
+  await page.waitForTimeout(300)
+  await expect(page.locator('[data-step]')).toHaveAttribute('data-status', 'chosen')
+})

@@ -72,7 +72,7 @@ test('a brief goes step by step to "done", and the provider got exactly what the
   // Step 2, the audience. The rules are read one by one while the marketer
   // watches; then only the people who fit are dots.
   await expect(stage).toHaveAttribute('data-step', 'kitle')
-  await expect(page.locator('.funnel li.waits').first()).toBeVisible({ timeout: 20_000 })
+  await expect(stage).toHaveAttribute('data-reading', /\d/, { timeout: 20_000 })
   await expect(page.getByRole('heading', { name: 'Bu kişileri mi kastettin?' })).toBeVisible({ timeout: 20_000 })
   // Each rule shows the words of the brief it came from and how many people are left after it.
   await expect(page.getByText('Son 30 günde hiç sipariş vermedi')).toBeVisible()
@@ -556,8 +556,8 @@ test('a campaign that would reach nobody stops at the audience, says which phras
   // the dots are where they belong. Here that is no dot at all.
   await expect(page.locator('[data-test="left"]').first()).toBeVisible({ timeout: 20_000 })
   // Looked at once, at that moment, and not waited for: with motion the
-  // other rows would still be waiting for their turn.
-  expect(await page.locator('.funnel li.waits').count()).toBe(0)
+  // other rows would not have come yet.
+  expect(await stage.getAttribute('data-reading')).toBeNull()
   expect(await page.locator('[data-test="left"]').count()).toBe(3)
   await expect(dots).toHaveAttribute('data-dots', '0', { timeout: 1500 })
   expect(await page.evaluate(() => document.getAnimations().length)).toBe(0)
