@@ -1,0 +1,125 @@
+import { expect, test } from 'vitest'
+import contract from '../../contract/api.json'
+import {
+  ask,
+  NO_ANSWER,
+  type AppInfo,
+  type Approval,
+  type Campaign,
+  type CampaignStatus,
+  type Created,
+  type Failure,
+  type NewCampaign,
+  type Summary,
+} from './api'
+import { statusLabel } from './campaign'
+
+// The example every side agrees on, written again with the TypeScript types.
+// These are object literals on purpose: a field the type does not have does
+// not compile, and a field the literal lacks fails the comparison below.
+const BRIEF =
+  "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun."
+
+const campaign_statuses: CampaignStatus[] = ['understanding', 'asking', 'writing', 'ready', 'sending', 'done', 'failed']
+const app: AppInfo = { writer: 'mock-llm' }
+const new_campaign: NewCampaign = { brief: BRIEF }
+const created: Created = { id: 12 }
+const approval: Approval = { version: 1, sms: 262, email: 259 }
+const failure: Failure = { error: 'Kampanya bulunamadı.' }
+const list: Summary[] = [{ id: 12, brief: BRIEF, status: 'sending', created_at: '2026-12-30T06:15:00Z' }]
+const campaign: Campaign = {
+  id: 12,
+  brief: BRIEF,
+  status: 'sending',
+  version: 1,
+  error: '',
+  created_at: '2026-12-30T06:15:00Z',
+  written_by: 'mock-llm',
+  parts: [
+    { text: 'Son 30 günde', rules: [1, 2], question: 0 },
+    { text: ' ', rules: [], question: 0 },
+    { text: 'sepetine ürün ekleyip', rules: [1], question: 0 },
+    { text: ' ', rules: [], question: 0 },
+    { text: 'alışveriş yapmayan', rules: [2], question: 0 },
+    { text: ' ', rules: [], question: 0 },
+    { text: "İstanbul'daki kullanıcılara", rules: [3], question: 0 },
+    { text: ' ', rules: [], question: 0 },
+    { text: '%30 indirim hatırlatması', rules: [4], question: 0 },
+    { text: ' gönder. ', rules: [], question: 0 },
+    { text: 'Samimi ama kısa olsun.', rules: [5], question: 0 },
+  ],
+  rules: [
+    { scope: 'audience', reading: 'Son 30 günde sepetine en az bir ürün ekledi' },
+    { scope: 'audience', reading: 'Son 30 günde hiç sipariş vermedi' },
+    { scope: 'audience', reading: 'Şehri İstanbul' },
+    { scope: 'message', reading: 'Mesajın konusu. Başka indirim, süre ya da söz eklenmez.' },
+    { scope: 'message', reading: 'Mesajın tonu ve uzunluğu' },
+  ],
+  questions: [],
+  audience: { matching: 371, sms: 262, email: 259 },
+  texts: [
+    {
+      id: 31,
+      channel: 'sms',
+      language: 'tr',
+      variant: 'A',
+      subject: '',
+      body: 'Merhaba {{first_name}}, sepetindeki ürünler seni bekliyor. Alışverişini tamamlarsan %30 indirim senin.',
+      status: 'ready',
+      written_by: 'mock-llm',
+    },
+    {
+      id: 32,
+      channel: 'email',
+      language: 'tr',
+      variant: 'A',
+      subject: 'Sepetindeki ürünler için %30 indirim',
+      body: 'Merhaba {{first_name}},\n\nSepetine eklediğin ürünler seni bekliyor. Alışverişini tamamlarsan %30 indirim uygulanacak.',
+      status: 'ready',
+      written_by: 'mock-llm',
+    },
+  ],
+  sending: {
+    sms: { queued: 100, retrying: 0, unknown: 1, sent: 160, failed: 1, consent_withdrawn: 0, total: 262 },
+    email: { queued: 0, retrying: 0, unknown: 0, sent: 259, failed: 0, consent_withdrawn: 0, total: 259 },
+  },
+}
+
+test('the TypeScript types say what contract/api.json says, key for key', () => {
+  // The whole file at once: a key added to the contract fails here too.
+  expect({ campaign_statuses, app, new_campaign, created, approval, failure, list, campaign }).toEqual(contract)
+})
+
+test('every campaign status of the contract has a Turkish label, and no other', () => {
+  expect(Object.keys(statusLabel)).toEqual(contract.campaign_statuses)
+})
+
+// A stand-in for fetch that answers with the given status and JSON body.
+const answering = (status: number, body: unknown) => async () => new Response(JSON.stringify(body), { status })
+
+test('a successful answer is returned as it is', async () => {
+  expect(await ask('/api/app', undefined, answering(200, app))).toEqual(app)
+})
+
+test("a refusal throws the server's own sentence", async () => {
+  await expect(ask('/api/campaigns/9', undefined, answering(409, failure))).rejects.toThrow('Kampanya bulunamadı.')
+})
+
+test('no answer, or an answer without a sentence, still throws a sentence', async () => {
+  const failing = async (): Promise<Response> => {
+    throw new TypeError('network down')
+  }
+  await expect(ask('/api/app', undefined, failing)).rejects.toThrow(NO_ANSWER)
+  await expect(ask('/api/app', undefined, async () => new Response('oops', { status: 500 }))).rejects.toThrow(NO_ANSWER)
+})
+
+test('a body is posted as JSON and says so', async () => {
+  let sent: RequestInit | undefined
+  await ask('/api/campaigns', new_campaign, async (_input, init) => {
+    sent = init
+    return new Response(JSON.stringify(created), { status: 201 })
+  })
+  expect(sent?.method).toBe('POST')
+  expect(new Headers(sent?.headers).get('Content-Type')).toBe('application/json')
+  expect(JSON.parse(String(sent?.body))).toEqual(new_campaign)
+})

@@ -12,6 +12,21 @@ test('a 503 means the server cannot reach the database', async () => {
   expect(await askReadiness(answering(503))).toBe('database-unreachable')
 })
 
+test('a 503 that says "starting" means the server is still preparing', async () => {
+  const starting = async () => new Response('{"status":"starting"}', { status: 503 })
+  expect(await askReadiness(starting)).toBe('starting')
+})
+
+test('a 503 that says anything else is the unreachable database', async () => {
+  const unreachable = async () => new Response('{"status":"database unreachable"}', { status: 503 })
+  expect(await askReadiness(unreachable)).toBe('database-unreachable')
+})
+
+test('"starting" on any other status is not believed', async () => {
+  const odd = async () => new Response('{"status":"starting"}', { status: 500 })
+  expect(await askReadiness(odd)).toBe('no-answer')
+})
+
 test('any other answer is not taken as ready', async () => {
   expect(await askReadiness(answering(500))).toBe('no-answer')
   expect(await askReadiness(answering(204))).toBe('no-answer')
