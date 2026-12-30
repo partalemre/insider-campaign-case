@@ -1,15 +1,17 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, useTemplateRef } from 'vue'
-import { createCampaign, listCampaigns, type Campaign, type Summary } from '../api'
+import { changeBrief, createCampaign, listCampaigns, type Campaign, type Summary } from '../api'
 import { summaryLine, timeOf } from '../campaign'
 import { hashOf, titleOf, type StepName } from '../steps'
 
 // Step 1: the brief. Without a campaign it is the start of the app: the
 // field, examples and the earlier campaigns. With one it shows that
-// campaign's brief; a changed brief is prepared as a new campaign, and once
-// sending has begun the brief cannot be changed at all.
+// campaign's brief, which can be written anew until the approval: the same
+// campaign is then read from the start, and what was answered and written
+// for the old words goes with them. Once sending has begun the brief cannot
+// be changed at all.
 const props = defineProps<{ campaign: Campaign | null }>()
-const emit = defineEmits<{ go: [step: StepName]; created: [campaign: number] }>()
+const emit = defineEmits<{ go: [step: StepName]; created: [campaign: number]; rewritten: [campaign: Campaign | null] }>()
 
 // Four different campaigns, in sentences the mock LLM reads too: the sample
 // of the case; the hundred best customers, with a period that is proposed
@@ -56,6 +58,20 @@ async function prepare() {
     problem.value = (reason as Error).message
     onItsWay.value = false
   }
+}
+
+// Sends the changed brief for the version on this screen. The server reads
+// the campaign from the start; an older tab changes nothing.
+async function prepareAgain() {
+  if (!props.campaign) return
+  onItsWay.value = true
+  problem.value = ''
+  try {
+    emit('rewritten', await changeBrief(props.campaign.id, { version: props.campaign.version, brief: brief.value }))
+  } catch (reason) {
+    problem.value = (reason as Error).message
+  }
+  onItsWay.value = false
 }
 
 function write(example: string) {
@@ -110,8 +126,12 @@ function write(example: string) {
       <button class="main" @click="emit('go', 'gonderim')">Gönderimi gör</button>
     </template>
     <template v-else-if="changed">
-      <p>Değişen istek yeni bir kampanya olarak hazırlanır; bu kampanya listede kalır.</p>
-      <button class="main" :disabled="!brief.trim() || onItsWay" @click="prepare">Yeni kampanya olarak hazırla</button>
+      <p data-test="rewrites">
+        İstek bu kampanyada değişir ve baştan okunur{{
+          campaign.answers.length + campaign.texts.length > 0 ? '; cevapların ve yazılmış mesajlar silinir' : ''
+        }}.
+      </p>
+      <button class="main" :disabled="!brief.trim() || onItsWay" @click="prepareAgain">Yeniden hazırla</button>
     </template>
     <template v-else>
       <p></p>

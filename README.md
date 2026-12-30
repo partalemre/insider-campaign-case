@@ -224,14 +224,15 @@ Bu dilim bütün yolu en basit haliyle baştan sona kurar. Aşağıdakiler biler
 - **Gerçek Claude ile ölçüm küçük.** Gerçek API ile yapılan denemeler ve 20 örnek isteklik ölçüm `backend/internal/eval/` altında; sonuçları aşağıda "Doğruluk ölçümü" bölümünde. Mock'un Messages API'ye uygunluğu resmî SDK ile ve dokümanla sınandı; 529 ve kopan bağlantı dışındaki hata biçimleri gerçek API ile karşılaştırılmadı.
 - **Karakter sınırı yok.** SMS'in 160, e-posta konusunun 80 karakteri ve ada ayrılan 18 karakter henüz denetlenmiyor.
 - **Metinde istekte olmayan vaat denetimi yok.**
-- **Cevaplar metinler yazılınca kesinleşir.** Soruya cevap, seçenek ve kabul Kitle adımında değiştirilebilir; "Mesajlara geç"ten sonra değişmez, isteği düzeltip yeni kampanya hazırlamak gerekir.
+- **Seçimler ve istek onaya kadar değişir, eski halleri saklanmaz.** Soruya cevap, seçenek ve kabul Kitle adımında, metinler yazıldıktan sonra da değiştirilebilir; o zaman metinler (elle yazılmış olan da) ve alıcı listesi silinir, yeni kitle görülünce yeniden yazılır. "İsteği düzelt" ile istek de aynı kampanyada değişir ve baştan okunur; cevaplar da gider. Geri alma yok: önceki istek ve metinler bir yerde tutulmaz. Onaydan sonra hiçbir şey değişmez (karar 13, 32 ve 41).
 - **Kanal seçilemiyor.** "Sadece SMS olsun" bir kurala dönmez; ekranda "kullanılmadı" diye yazar ve mesaj izni olan herkese iki kanaldan da gider.
-- **Metinler düzenlenemiyor; düzeltilen istek yeni bir kampanya olur.** "İsteği düzelt" isteği açar; değişen istek ayrı bir kampanya olarak hazırlanır, eskisi listede kalır.
 - **Retry yok.** Gönderim servisi "hayır" derse mesaj "Gönderilemedi" olur ve yeniden denenmez.
 - **Hız sınırı yok.** Kanal başına saniyede 100 mesaj sınırı henüz uygulanmıyor.
-- **Gönderim servisi hata üretmiyor.** Mock servis her geçerli isteği kabul eder; hata, gecikme ve 429 henüz yok.
+- **Gönderim servisinin kendiliğinden hata üretmesi kapalı.** Mock servis hata, gecikme ve 429 üretebiliyor (`POST /faults` ile istenince, ya da `PROVIDER_FAULTS=on` ile ara sıra kendiliğinden), ama bu ayar kapalı duruyor: worker bugün 429 ve 503'ü kesin hata sayıyor.
 - **Aynı telefonu paylaşan iki kişiye iki SMS gider.**
-- **Onaydan sonra çekilen izin dikkate alınmıyor.** İzin yalnız onay anında okunur.
+- **Onaydan sonra çekilen izin dikkate alınmıyor.** İzin onay anında, donmuş listedeki herkes için yeniden okunur (karar 41); onaydan sonra çekilen izin bu kampanyada sayılmaz.
+- **"Aynı metin" harfi harfine karşılaştırılır.** Onay, listedeki kişilerden aynı metni başka bir kampanyayla almış olanları sayar ve pazarlamacıya sorar (karar 40); bir harfi değişmiş metin başka bir metindir ve uyarı çıkarmaz.
+- **Alıcı listesi en çok bir gün eskidir.** Liste metinler hazır olunca dondurulur; o günden onaya kadar kitleye yeni giren kişi mesaj almaz, bir günden eski liste onaylanmaz ve yenilenir.
 - **Sonucu bilinmeyen mesaj öylece kalır.** Cevabı gelmeyen ya da worker'ı duran mesaj "Sonucu bilinmiyor" olur ve yeniden gönderilmez; gönderim servisine sonradan sorulmaz.
 - **Adsız kişide tek kural var:** "Merhaba {{first_name}}," yerine "Merhaba," yazılır.
 - **Ekran iki genişlikte taslakla karşılaştırıldı:** 1440×790 ve 390×844. Browser testleri bu iki genişlikte yana taşma olmadığını ölçer. Öbür genişliklerde yalnız kişi şeridinin metni ölçüldü (900 ile 1920 arasında altı genişlik); düzenin geri kalanına bakılmadı.

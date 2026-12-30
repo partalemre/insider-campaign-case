@@ -413,7 +413,9 @@ test('the big number is the number of the step, with a line that says what it co
   expect(headlineOf('kitle', ready, 5000, 1927)).toEqual({ n: 1927, text: 'kişi kaldı' })
   expect(headlineOf('kitle', ready, 5000, null)).toEqual({ n: 371, text: 'kişi isteğine uyuyor' })
   expect(headlineOf('mesajlar', ready, 5000, null)).toEqual({ n: 371, text: 'kişiden kime ne gidecek' })
-  expect(headlineOf('onay', ready, 5000, null)).toEqual({ n: 521, text: 'mesaj gidecek' })
+  // On the approval it is the frozen list's number, the one on the button.
+  expect(headlineOf('onay', ready, 5000, null)).toEqual({ n: 523, text: 'mesaj listede' })
+  expect(headlineOf('onay', { ...ready, list: null }, 5000, null)).toEqual({ n: 521, text: 'mesaj gidecek' })
   expect(headlineOf('gonderim', sample, 5000, null)).toEqual({ n: 419, text: '/ 521 mesaj gönderildi' })
 })
 

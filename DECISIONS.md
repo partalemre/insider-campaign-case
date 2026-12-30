@@ -129,20 +129,20 @@ Bu karar 30 Aralık'ta yeniden yazıldı. İlk hali başka bir çizime dayanıyo
   - Hangi adıma bakıldığı adreste yazar (`#/kampanya/12/kitle`). Sayfa yenilenince aynı adım açılır. Adresinde adım olmayan kampanya (listeden açılan) kendi bulunduğu adımda açılır.
   - Kampanyanın henüz varmadığı adım açılmaz: kitle belli değilken ya da kitlede kimse kalmadıysa Mesajlar, onaydan önce Gönderim. Kitle boşsa ekran hangi sözden sonra kimse kalmadığını yazar ve tek ana düğme isteğe götürür.
   - Gönderim başlayınca istek ve mesajlar yalnız okunur.
-  - "İsteği düzelt" isteği açar; değişen istek yeni bir kampanya olarak hazırlanır, eskisi listede kalır.
+  - "İsteği düzelt" isteği açar; değişen istek aynı kampanyada baştan okunur: cevaplar, plan, yazılmış metinler ve alıcı listesi eski sözle birlikte gider, kampanyanın numarası ve adresi aynı kalır. Onaydan sonra istek değişmez. (İlk hali "değişen istek yeni bir kampanya olur" idi; sahibi 31 Aralık'ta değiştirdi. Başka bir kampanya için üstteki "Yeni kampanya" var.)
   - Adımın yanında koyu bir bölmede müşteriler durur: her nokta bir müşteri (karar 30).
   - 861 piksel ve üstünde iki sütun: adım solda, noktalar sağda. Sayfa pencere kadar uzundur; adım kendi bölmesinde kayar, düğmesi ve noktalar yerinde kalır. 860 pikselin altında tek sütun: önce noktalar, altında adım; adımın düğmesi pencerenin altına yapışık durur.
 - **Elenen:**
   - **İlk çizim: istek solda hep durur, o an gereken şey tek koyu kutuda, kime ile ne sağda yan yana iki sütunda.** Uygulama yazılıp kullanılınca görülen: adım adım bir şey olmuyordu. Her durumda aynı iki sütun duruyordu, sağ taraf çoğu zaman boştu ve ilerlendiği belli değildi. O kararın gerekçesi ("kime ile ne yan yana durunca kural ve mesaj birlikte görünür") çizimde doğru görünmüş, kullanımda tutmamıştı.
   - Adımı kampanyanın durumundan çıkarmak. Mesajlar ve Onay sunucuda tek durumdur ("onayını bekliyor"); Mesajlar'a bakarken sayfayı yenileyen Onay'a düşerdi. (Bu karar yazıldığında Kitle de aynı durumdaydı; karar 31 onu ayırdı.)
   - Adımı database'e yazmak. Hangi adıma bakıldığı kampanyanın değil, bakanın bilgisidir; iki sekme birbirini sürüklerdi.
-  - İsteği yerinde düzenlemek. Planın ve iki metnin yeniden yazılmasını ve sürüm artışını ister; metin düzenlemeyle birlikte yapılacak.
+  - Değişen isteği yeni bir kampanya yapmak. İlk hali buydu, çünkü yerinde düzenleme planın ve iki metnin yeniden yazılmasını ve sürüm artışını istiyordu; bunlar artık var (`campaign.ChangeBrief`). Her düzeltme listede yarım bir kampanya bırakıyordu.
   - Onaylanan taslaktaki, arkası henüz olmayan parçalar: sorunun cevap düğmeleri, "SMS'i düzenle", saniyelik hız çizimi, "yaklaşık N sn kaldı", "/160" sayacı. Arkası olmayan düğme konmadı.
 - **Neden:** Pazarlamacı nerede olduğunu ve sırada ne olduğunu bilsin; her ekranda tek bir karar versin.
 - **Bedeli:**
   - Kural ile mesaj aynı anda görünmez; ilk çizimin tek üstünlüğü buydu. Onay adımı ikisini tek ekranda özetler.
   - Metinler kitle görülmeden yazılmaz (karar 31): Mesajlar'a ilk geçişte metnin yazılması beklenir.
-  - Düzeltilen istek listede eski bir kampanya bırakır.
+  - Düzeltilen isteğin eski hali saklanmaz: kampanya yeni sözle baştan hazırlanır.
   - Düzen iki pencerede taslakla yan yana karşılaştırıldı: 1440×790 ve 390×844. Öbür genişliklere bakılmadı.
 - **Sonraya bırakılanların yeri:** soruya cevap, Kitle adımındaki soru kutusunda; metin düzenleme, Mesajlar'da telefonun altında; saniyelik hız çizimi, Gönderim'de iki şeridin altında; gönderim durumlarının noktalarda ayrı ayrı görünmesi, her şeridin altındaki satırda (karar 17); zamanlanmış gönderim, Onay'da ana düğmenin yanında; ikinci dil ve A/B, Mesajlar'daki "Kime böyle görünür?" satırında.
 - **Ne olursa değiştiririz:** Mesajlar okunmadan onaylanıyorsa Onay adımına mesajların tamamını koyarız.
@@ -304,14 +304,14 @@ Bu karar 30 Aralık'ta yeniden yazıldı: ilk halindeki "yeşil yalnız söz ile
 ## 26. Onay tek transaction; mesajın sonucunu yalnız onu tutan yazar
 
 - **Seçilen:**
-  - Onay ile kuyruğa yazma tek transaction'dır. Onay, ekranda görülen sürümü ve SMS ile e-posta sayısını taşır; biri değiştiyse hiçbir şey yazılmaz. Aynı onay ikinci kez gelirse yeni mesaj yazılmaz.
+  - Onay ile kuyruğa yazma tek transaction'dır. Onay, ekranda görülen sürümü ve listenin SMS ile e-posta sayısını taşır; sürüm ya da liste başkaysa hiçbir şey yazılmaz. Aynı onay ikinci kez gelirse yeni mesaj yazılmaz. (İlk hali "o anki alıcı sayısı değiştiyse hiçbir şey yazılmaz" idi; karar 41 bunu donmuş listeyle değiştirdi.)
   - Aynı kampanyada aynı kişiye aynı kanaldan ikinci mesajı database reddeder. Mesajın değişmeyen kimliği gönderim servisine idempotency key olarak gider.
   - Worker mesajı bir süreliğine alır; sonucu yalnız o süre dolmadan, alan worker yazabilir.
   - Cevabı gelmeyen (zaman aşımı, kopan bağlantı) ya da worker'ı duran mesaj "Sonucu bilinmiyor" olur ve yeniden gönderilmez.
-  - Gönderim servisi aynı key'i ikinci kez de kabul eder ve kayıt defterine ayrı satır yazar.
+  - Gönderim servisi aynı key ile yeniden gelen isteği ikinci bir mesaj saymaz: ilk kabulün cevabını verir ve tekrarı defterine not eder; defter sayfası kaç key'in kaç kez geldiğini gösterir. (İlk hali "ikinci kez de kabul eder, ayrı satır yazar" idi; mock provider gerçek servisler gibi davranacak biçimde yeniden yazıldı, tekrar hatamız yine görünür.)
 - **Elenen:**
   - Süresi dolan mesajı yeniden göndermek. Servis ilkini kabul ettiyse aynı kişiye iki mesaj giderdi.
-  - Gönderim servisinin tekrar eden key'i sessizce yutması. Bizim tekrar hatamız gizlenirdi.
+  - Gönderim servisinin tekrar eden key'i sessizce yutması. Bizim tekrar hatamız gizlenirdi; bugün yutmuyor, sayıyor ve gösteriyor.
 - **Neden:** Emin değilsek göndermeyelim (ilke 1); ekran bilmediğini biliyormuş gibi göstermesin (ilke 2). Kayıt defteri, uygulamanın kendi tablolarından bağımsız bir tanık olsun.
 - **Bedeli:** Sonucu bilinmeyen mesaj bu dilimde öylece kalır; gerçekte gitmiş ya da gitmemiş olabilir. Retry adımında gönderim servisine sorulacak.
 - **Ne olursa değiştiririz:** Retry adımında: servis aynı key'i tanıyıp ilk cevabı verecekse yeniden gönderme güvenli olur.
@@ -429,7 +429,7 @@ Bu karar 30 Aralık'ta yeniden yazıldı: ilk halindeki "yeşil yalnız söz ile
     - Cevaplanmış bir soru yeniden sorulmaz: model sorsa da `Build` geçirmez.
     - En çok üç seçenek, en çok iki soru.
     - Kayıtlarda müşterisi olmayan şehir sayılmaz ve bu yazılır.
-    - Bir dokunuş, pazarlamacının gördüğü sürüme yazılır (`version`); iki kez gelen ya da eski bir sekmeden gelen dokunuş hiçbir şeyi değiştirmez.
+    - Bir dokunuş, pazarlamacının gördüğü sürüme yazılır (`version`); iki kez gelen ya da eski bir sekmeden gelen dokunuş hiçbir şeyi değiştirmez. "Mesajlara geç" de ekrandaki sürümü taşır: eski planı gösteren sekme metin yazdıramaz.
   - Kullanılmayan söz kaybolmaz: istekte üstü çizilir, altında nedeni yazar ("İzinleri sistem yönetir: izni olmayana mesaj gitmez.").
   - Modele müşteri bilgisi gitmez. Giden: istek, cevaplar, bugünün tarihi ve müşterimiz olan illerin adları (model "Ege" için yalnız bu illerden seçsin diye).
   - Mock aynı biçimde davranır: varsayar, seçenek verir, yalnız "kime" ve "indirim ne kadar" diye sorar, kullanmadığını söyler.
@@ -438,7 +438,7 @@ Bu karar 30 Aralık'ta yeniden yazıldı: ilk halindeki "yeşil yalnız söz ile
   - Soruyu yeni kampanya olarak cevaplatmak (eski hal). İstek kayboluyor, her tur yeni bir soru çıkarıyordu.
   - Seçeneği tarayıcıda uygulayıp planı yerinde değiştirmek. Kuralı ikinci bir yerde yorumlamak olurdu; her dokunuş modele gider ve cevabı yine `Build` denetler.
   - "Herkes" ve vaat denetimini talimata bırakmak. Ölçümde model "Müşterilerin yarısına..." isteğinde kendiliğinden "herkes" dedi ve gerçek sözleri kaynak gösterdi; "sen öner" denince kendiliğinden %10 yazdı.
-  - Metinler yazıldıktan sonra cevabı değiştirmek. Yazılan metinleri silmek ve süren bir yazımı durdurmak gerekirdi; bugün seçimler "Mesajlara geç" ile kesinleşir, sonrası için istek düzeltilir.
+  - Seçimleri "Mesajlara geç" ile kesinleştirmek. İlk hali buydu, çünkü yazılan metinleri silmek ve süren bir yazımı durdurmak gerekiyordu. Sahibi 31 Aralık'ta değiştirdi: Mesajlar'dan Kitle'ye dönen kişi seçimini, cevabını ve kabulünü onaya kadar değiştirebilir; metinler ve alıcı listesi o planla birlikte silinir, yeni kitle görülünce yeniden yazılır. O sırada eski plan için yazılmakta olan metin kaydedilmez: metnin kaydı silinmiştir, yazan iş sürümün değiştiğini görünce durur, kampanyayı "hazır" ya da "hazırlanamadı" diye işaretleyemez. Pazarlamacının elle yazdığı metin de silinir; ekran bunu dokunmadan önce söyler. İsteğin kendisi de aynı yoldan, aynı kampanyada değişir (karar 13): o zaman cevaplar da gider ve istek baştan okunur.
 - **Bedeli:**
   - Her dokunuş bir model çağrısıdır (mock'ta anında, gerçek Claude'da birkaç saniye).
   - "Herkes" ve yüzde, sözcük aranarak tanınır: "tüm ürünlerde" herkes sayılmaz, ama listede olmayan bir söyleyiş ("istisnasız her müşteriye") kabul düğmesine düşer. Yanlış yöne hata yapmaz: fazladan bir dokunuş ister.
@@ -513,6 +513,7 @@ Tutmadıklarımız: **sağlık, hamilelik, din, siyasi görüş, etnik köken, g
   - Beklerkenki ışık mock duraklatılarak gözle bakıldı; testi yok, çünkü mock ile bekleme bir karenin altında kalabiliyor.
 - **Ne olursa değiştiririz:** Kullanıcılar bekleyişi uzun bulursa süreler `arrive.ts`'teki üç sayıdan kısalır.
 - **Koruyan:** `frontend/src/arrive.test.ts`; `e2e/screen/arrival.spec.ts` (sayfadaki her değişiklikte, 1440 ve 390'da: satırların ve harflerin sırası, süre, imleç, düğme, kutuların yerinde durması; "hareketi azalt" ile hepsinin tek seferde gelmesi).
+- **Sonradan (31 Aralık), CI'da iki kez düşen `corrected.spec.ts`:** SMS ilk harflerinden sonra bir kez boşalıp yeniden yazılıyordu. Neden yazımın saatiydi: ilk karenin zamanı `performance.now()` ile alınıyor, sonraki kareler tarayıcının kare zamanını kullanıyordu; tarayıcı yüklüyken kare zamanı öncekinden 1–12 ms geride kalıyor, harf sayısı sıfırın altına düşüyor ve metin bir kare için silinip baştan başlıyordu. Tarayıcı 1,5 işlemciyle sınırlanarak ölçüldü: `/write` cevabı bekletilip ilk kare eksi çıktığında 10 koşunun 10'unda geri gitti, artı çıktığında 14'te 0; düzeltmeden sonra 40'ta 0 (25'inde ilk kare yine eksiydi). Şüphelenilen "geç gelen `/write` cevabı eski görünümü geri koyuyor" bu testi düşüren şey değildi. Yazım artık saatini yalnız kare zamanından alır ve hiç geri gitmez (`typedOn`); geç gelen `/write` cevabında adım gelmiş harflerle açılır (`arrival.spec.ts`'te ayrı bir test).
 
 ## 35. Yanlış metin kimseye gidemez: Claude önerir, son sözü kod ve pazarlamacı söyler
 
@@ -627,4 +628,93 @@ Sahibi 35. kararın sürümünü gerçek Claude ile denedi ve `check.go`'yu okud
 - **Bedeli:** 20 istek azdır ve çoğu bir kez koştu; modelin aynı isteğe farklı gün farklı cevap vermesi ancak örnek istekte (5 koşu) görülür. Uydurma söz ölçüsü bir kelime listesidir. Kayıtların yeniden oynatılması kayıt sayısıyla uzar, bu yüzden `make test`'te değil `make race`'tedir.
 - **Ne olursa değiştiririz:** Bir kural değişikliği kayıtlı cevapları çok sayıda düşürürse, ölçüm yeniden koşulur ve iki sonuç yan yana yazılır.
 - **Koruyan:** `backend/internal/eval/eval_test.go` (kayıtların yeniden oynatılması, `known.json` ile tam eşleşme), `results/` altındaki kayıtlar.
+
+## 40. "Aynı mesaj": aynı kişiye, aynı kanaldan, harfi harfine aynı metin; kampanyalar arasında pazarlamacı seçer
+
+Case "Aynı kişiye aynı mesaj iki kez gitmez" diyor. `94e52d1` sürümünde örnek istek iki kez baştan sona gönderilince herkes aynı metni ikinci kez aldı ve ekran bir şey demedi.
+
+- **Seçilen:**
+  - **Bir kampanyanın içinde** aynı mesaj, aynı kişiye aynı kanaldan giden mesajdır ve iki kez gidemez: database ikinci satırı reddeder, mesajın kimliği gönderim servisine key olarak gider, sonucu bilinmeyen mesaj yeniden gönderilmez (karar 26). Burada seçim yok.
+  - **Kampanyalar arasında** aynı mesaj şudur: aynı kanal, saklanan konu ve gövde harfi harfine aynı (ad henüz içinde değil), aynı müşteri; ve önceki mesaj ona ulaşmış ya da hâlâ ulaşabilir durumda: gönderildi, sırada, yeniden denenecek ya da sonucu bilinmiyor. "Gönderilemedi" ve "izni geri çekildi" kimseye ulaşmadı, sayılmaz. Süre sınırı yok: geçen yılın metni de aynı metindir; ekran en son ne zaman gittiğini yazar.
+  - Onay adımı bunu sayar ve söyler: "Bu listeden 295 kişi aynı SMS'i, 278 kişi aynı e-postayı başka bir kampanyayla daha önce aldı; en son dün." Pazarlamacı seçer: "Onlara gönderme" ya da "Yine de gönder". İkisi de baştan seçili gelmez; seçmeden düğme açılmaz ve sunucu seçimsiz onayı reddeder (ekran ne yaparsa yapsın). Sayım onay anında yeniden yapılır; o an çıkan tekrarlar için de seçim istenir.
+  - "Onlara gönderme" herkesi kapsıyorsa (mock her istekte aynı metni yazar, örnek istek ikinci kez gönderilince böyle olur) ekran o seçeneği kapalı gösterir ve nedenini yazar; iki yol kalır: "Yine de gönder" ya da mesajlara dönüp metni değiştirmek. Sunucu da böyle bir onayda hiçbir şey göndermez ve aynı iki yolu söyler; kampanya "alıcı yok" diye kilitlenmez.
+  - Onaylar sırayla işlenir (database'de tek bir kilit): aynı metinli iki kampanya aynı anda onaylanırsa ikincisi birincinin mesajlarını görür.
+- **Elenen:**
+  - Aynı metni ikinci kez hiç göndermemek. Hatırlatma, yinelenen duyuru ve mock ile deneme meşru; karar pazarlamacının.
+  - Sessizce atlamak ya da sessizce göndermek. İkisinde de pazarlamacı ne olduğunu bilmez (ilke 2).
+  - "Aynı"yı benzerlikle ölçmek (bir kelimesi değişmiş metin). Eşiği kimse savunamaz; harfi harfine karşılaştırma test edilebilir ve ne dediği bellidir.
+  - Kişiyi adresle eşlemek. Bir adrese tek mesaj kuralı zaten kampanya içinde aynı müşteriyi seçer (karar 36).
+- **Bedeli:**
+  - Bir harfi değişen metin başka bir mesajdır; uyarı çıkmaz. Adın yerine konmuş hali değil saklanan metin karşılaştırılır.
+  - Telefonu ya da e-postası değişen müşteri aynı kişidir; aynı numarayı sonradan alan başka bir müşteri "almış" sayılmaz.
+  - Sayım, onay bekleyen kampanyanın her görünümünde yeniden yapılır: listedeki her kişi için aynı metni taşıyan öbür kampanyalarda bir index araması.
+- **Ne olursa değiştiririz:** Pazarlamacılar aynı metni belli bir süreden sonra yeniden göndermeyi olağan buluyorsa uyarıya bir süre sınırı konur.
+- **Koruyan:** `campaign/approve_test.go`: `TestTheSameTextFromAnotherCampaignIsSaidAndTheMarketerChooses`; `web/approve_test.go`: `TestTheSameMessageASecondTimeNeedsAChoiceThroughTheAPI`; `frontend/src/approval.test.ts`; `e2e/tests/campaign.spec.ts`: "the same brief sent twice" (örnek istek ikinci kez, baştan sona).
+
+## 41. Onaylanan şey donmuş bir listedir; onay o listeden hâlâ gönderilebilenlere gider, kimse eklenmez
+
+`94e52d1` sürümünde onay, o anki alıcı sayısını ekrandaki sayıyla karşılaştırıyordu. Biri kitleden çıkıp başka biri girince sayı aynı kalıyor, onay geçiyor ve pazarlamacının hiç görmediği kişiye mesaj gidiyordu. Tersine, tek bir kişi iznini geri çekince sayı tutmuyor ve onaylanan herkes bekliyordu.
+
+- **Seçilen:**
+  - Metinler hazır olduğu anda, kampanya "onay bekliyor" olurken aynı transaction'da alıcılar yazılır (`recipients`): o an mesaj alabilecek herkes, kanal kanal. Liste, kampanyanın sürümüyle damgalanır. Onay adımındaki sayılar bu listenin sayılarıdır.
+  - Onay, listedeki kişilerden o an hâlâ mesaj gönderilebilenlere yazar; "gönderilebilir mi" yine tek yerden, `from`'dan sorulur (karar 36). İznini geri çeken, adresi silinen, aynı adresten ret gelen ve **artık kurallara uymayan** kişi listede nedeniyle işaretlenir ve mesaj almaz; öbür herkes alır. Listede olmayan kimse, o an kurallara uysa da almaz. Ekran kaç kişinin neden düştüğünü yazar.
+  - Hiçbir şey gitmeyen durumlar: ekrandaki sürüm kampanyanın sürümü değilse; ekrandaki sayılar listenin sayıları değilse; liste başka bir sürüm için yazılmışsa; liste 24 saatten eskiyse. Son ikisinde liste yeniden yazılır, sürüm bir artar (eski listeyi gösteren ekran yenisini görmeden onaylayamasın) ve ekran yeni listeyi gösterir. Bir günden eski liste, kampanya açıldığında da yenilenir.
+  - Pazarlamacının metni değiştirmesi kişileri değiştirmez: liste durur, yeni sürümün listesi olur; günü işlemeye devam eder.
+  - Seçim ya da cevap değişirse (karar 32) liste, metinlerle birlikte silinir.
+  - Onaydan sonra uygulama hiçbir şeyi değiştirmez: metin, seçim ve liste için her yol reddedilir. Database'in de reddetmesi (trigger) yazıldı ve test edildi, ama henüz `main`'de değil: `send_test.go`'daki bir test onaylanmış metni düz SQL ile değiştiriyor ve o dosya gönderim işini yapan oturumda. O teste bir satır eklenince (`ALTER TABLE texts DISABLE TRIGGER USER`) `0010` numaralı migration ile gelir.
+  - Aynı onay kaç kez gelirse gelsin tek gönderim başlar (karar 26).
+- **Elenen:**
+  - Sayı karşılaştırmak (eski hal): yukarıdaki iki hata.
+  - Listeyi onay anında yeniden hesaplamak ve "değiştiyse reddet" demek. Büyük bir kitlede her an biri değişir; onay hiç geçmezdi.
+  - Artık kurallara uymayan kişiye de göndermek ("yalnız izne bak"). Sahibinin cümlesi "hâlâ izni olanlara" idi; dün alışveriş yapmış birine "sepetin bekliyor" demek ise ilke 1'e aykırı. Daha güvenli olan seçildi: düşer ve nedeni yazılır.
+  - Listesi hiç olmamış kampanyayı (bu sürümden önce "onay bekliyor" olmuş) reddetmek. Onun listesi onay anında yazılır ve eski kural uygulanır: ekrandaki sayılar listenin sayıları olmalı. Yalnız eski kurulumlarda ve tabloya elle yazılmış kampanyalarda olur.
+- **Bedeli:**
+  - Listedeki biriyle aynı numarayı kullanan ve listeye girmemiş daha küçük numaralı bir müşteri sonradan kurallara uyarsa, `from` mesajı ona verir, o da listede olmadığı için alamaz: o numaraya hiç mesaj gitmez. Güvenli tarafa hata.
+  - Liste en çok bir gün eskidir; o bir gün içinde kitleye yeni giren kişi mesaj almaz.
+  - Onay adımı açıkken her görünümde liste sayılır (iki küçük sorgu daha).
+  - Onay adımında büyük sayı ve düğme listeyi gösterir; yanındaki dört grup ve noktalar ise o günün kaydını ("193 kişi ikisini de alacak"). Liste donduktan sonra biri iznini geri çekerse ikisi bir kişi ayrışır; onay anında giden, listeden o an gönderilebilenlerdir ve düşenler nedeniyle yazılır.
+- **Ne olursa değiştiririz:** Zamanlanmış gönderim gelince liste gönderim anında aynı fonksiyonla (`enqueue`) yeniden süzülür; bir gün sınırı o zaman onay ile gönderim arasındaki süreye göre yeniden düşünülür.
+- **Koruyan:** `campaign/approve_test.go`: `TestOnlyPeopleOfTheFrozenListGetAMessageAndTheOthersAreNotHeldBack`, `TestSomebodyWhoLeftTheAudienceSinceTheListGetsNothing`, `TestAListOlderThanADayOrOfAnotherVersionIsNotApproved`, `TestACampaignFromBeforeTheListsIsApprovedByItsNumbers`, `TestAnAnswerAfterTheTextsThrowsThemAwayAndTheyAreWrittenAgain`, `TestATextStillBeingWrittenForAnOlderPlanIsNotStored`; `web/approve_test.go`; `e2e/tests/approval.spec.ts`.
+
+
+## 42. Ekran eski görünümü yenisinin üstüne koymaz: görünümün bir sıra numarası var
+
+CI hatası aranırken görülen ayrı bir şey: 32 koşunun 1'inde `/write` cevabı "yazılıyor" dedikten 136 ms sonra canlı akış, ondan önce okunmuş "kitle hazır" görünümünü getirdi ve ekran Kitle'ye geri dönüp yeniden Mesajlar'a geçti. Görünüm ekrana üç yoldan gelir (canlı akış, ilk soru, ekranın kendi isteklerinin cevabı) ve sıraları garanti değildir. `version` bunları sıralayamaz: metin yazılırken ve mesajlar giderken değişmez.
+
+- **Seçilen:**
+  - Kampanyanın bir sayacı var (`rev`). Kampanya satırındaki her değişiklikte database kendisi artırır (trigger), yani hiçbir kod yolu unutamaz. Yazılmakta olan metnin her parçası da kampanyayı aynı transaction'da sayar (önce kampanya satırı, sonra metin: herkesin kilit sırası aynı).
+  - Görünüm tek bir database anlık görüntüsünden okunur (`REPEATABLE READ`, yalnız okuma): metinler, sayaçla aynı ana aittir.
+  - Ekranda her görünüm tek bir yerden geçer (`take`, `Composer.vue`); ekrandakinden eski olan atılır (`fresh.ts`). Gönderim sırasında kampanya satırı her mesajda değişmez; orada sırayı sonuca ulaşmış mesajların sayısı verir (yalnız artar).
+- **Elenen:**
+  - Her adımın kendi kuralı ("durum hâlâ 'kitle hazır' ise al", "sürüm büyükse al"). Önceki hal buydu; akıştan gelen görünüm hiç denetlenmiyordu.
+  - Okuma anının damgası (WAL konumu, işlem numarası). Damga ile okunan veri aynı ana ait olmadığından iki görünümü kesin sıralamaz.
+  - Her mesaj değişiminde kampanyayı saymak. Worker'lar saniyede yüzlerce mesaj yazarken aynı satırda sıraya girerdi.
+- **Bedeli:**
+  - Sayaçları eşit iki görünümden sonra gelen alınır. Bu yalnız kampanyanın kendisi değişmeden müşteri kayıtları değiştiğinde (kitle sayıları) ve gönderimde "sırada" ile "yeniden denenecek" arasındaki geçişte olur; bir sonraki bakış (250 ms) düzeltir.
+  - Görünüm başına bir transaction açılır; yazılan her metin parçası iki satır günceller.
+- **Ne olursa değiştiririz:** Görünüm database bildirimiyle (LISTEN/NOTIFY) yollanırsa sıra oradan gelir.
+- **Koruyan:** `campaign/approve_test.go`: `TestEveryChangeTheScreenShowsRaisesTheNumberOfTheView`; `frontend/src/fresh.test.ts`; `e2e/screen/arrival.spec.ts` (geç gelen cevap eski planı geri koymuyor). Akıştan gelen eski görünüm browser'da denenmedi: gerçek bir cevabı sıradan çıkarmanın dürüst bir yolu yok.
+
+## 43. Uygulama yalnız `localhost` ve `127.0.0.1` adına cevap verir; her cevap güvenlik başlıklarını taşır; eski sekme kendini yeniler
+
+`94e52d1` sürümünde `Host` ve `Origin` ikisi de `evil.example` olan bir POST kampanya oluşturuyordu: eski denetim yalnız ikisinin birbirine eşit olmasına bakıyordu. Port yalnız bu bilgisayara açık olsa da, kullanıcının tarayıcısını kendi alan adını 127.0.0.1'e çözen bir siteye götürmek (DNS rebinding) bu yolu açar.
+
+- **Seçilen:**
+  - Bütün rotaların önünde tek bir sarmalayıcı (`web/guard.go`): API, canlı akış, sayfa, `/ledger`, `/healthz`, `/readyz`.
+  - **Ad:** `Host` tam olarak `localhost` ya da `127.0.0.1` olmalı, port serbest. Başkası 403 alır. `LOCALHOST` ve `localhost.` da reddedilir: tarayıcı küçük harf yollar. Ek ad yalnız `ALLOWED_HOSTS` ayarından gelir; `compose.yaml`'da boştur, onu yalnız test kurulumu doldurur (`make test` ve `make screen` için `server`, test sunucuları için kendi adları). CI'ın `start` işi düz `docker compose up`'a `server:8080` adıyla sorar ve 403 bekler.
+  - **Kaynak:** Değiştiren her istek (GET, HEAD, OPTIONS dışı) için Go'nun kendi `http.CrossOriginProtection`'ı: tarayıcının `Sec-Fetch-Site` başlığı karar verir; o yoksa `Origin`, port dahil `Host` ile aynı olmalı. `Origin: null` reddedilir. `Origin` hiç yoksa geçer: tarayıcı böyle bir istekte onu her zaman yollar, eksik bırakan curl ya da testtir.
+  - **Başlıklar:** her cevapta `X-Content-Type-Options: nosniff` ve Content-Security-Policy: `default-src 'none'`, yalnız kendi script, stil, yazı tipi, resim ve bağlantıları, `base-uri 'none'`, `form-action 'none'`, `frame-ancestors 'none'`. Sayfa (`/`) `Cache-Control: no-cache` ve build kimliğinden bir ETag ile gider; adı hash'li dosyalar önbellekte kalabilir.
+  - **Eski sekme:** Vite, bitmiş `index.html`'in hash'ini sayfaya `<meta name="build">` olarak yazar. Sunucu onu açılışta okur ve her cevapta `X-Page-Build` olarak yollar; sayfa, zaten 3 saniyede bir sorduğu `/readyz` cevabında kendi kimliğiyle karşılaştırır ve farklıysa kendini yeniler. İçinde yazı olan ya da odakta duran bir yazı kutusu varken yenilemez; adım adreste olduğu için yenilenen sekme aynı yerde açılır, kaydedilmemiş metin taslağı da sekmede saklıdır (`drafts.ts`).
+- **Elenen:**
+  - Adı ön ek ya da son ekle eşlemek (`localhost.evil.example` geçerdi); elle yazılmış bir kaynak kuralı; her `localhost` kaynağına izin vermek (3000 portundaki başka bir yerel uygulama buraya POST atabilirdi).
+  - `[::1]`. Compose portu yalnız 127.0.0.1'e açıyor; o adresle gelen olamaz.
+  - Sayfanın, ilk duyduğu build kimliğini kendisininki saymak. Önbellekten geri gelen sekme yeni kimliği kendisinin sanardı.
+  - Browser testinde cevabı taklit etmek. Yenileme, aynı imajdan ikinci bir gerçek sunucuyla denenir (`server-updated`): sayfasının kimliği değiştirilmiş olarak açılır, test işaret verince gerçekten durur ve imajın kendi sayfasıyla yeniden başlar.
+- **Bedeli:**
+  - `/ledger` gönderim servisinin kendi sayfasıdır ve stili sayfanın içindedir; yalnız o adreste `style-src 'unsafe-inline'` var, script yine yok. Kaldırmak için servis o CSS'i dosya olarak sunmalı.
+  - Başka bir adla (makinenin ağ adı, bir tünel) açmak isteyen `ALLOWED_HOSTS`'u elle ayarlamak zorunda.
+  - İstek adımındaki kutuda her zaman yazı olduğu için o adımdaki sekme, adımdan çıkılana kadar yenilenmez.
+  - Eski `ownSiteOnly` denetiminin kaynak kısmı artık gereksiz, ama duruyor: `web.Handler` tek başına da (testlerde) güvenli kalsın; JSON şartı (415) yalnız orada.
+- **Ne olursa değiştiririz:** Uygulama bu bilgisayarın dışına açılırsa ad listesi ayardan gelmeye devam eder, ama o zaman kimlik doğrulama da gerekir; bu karar onun yerini tutmaz.
+- **Koruyan:** `web/guard_test.go` (beş test; ilki guard yokken düşüyordu), `e2e/tests/guard.spec.ts` (üç test), `frontend/src/version.test.ts`, CI'ın `start` işi.
 

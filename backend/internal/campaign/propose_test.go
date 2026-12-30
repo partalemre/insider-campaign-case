@@ -662,8 +662,8 @@ func TestAnAnswerMakesThePlanAgainAndIsNotAskedTwice(t *testing.T) {
 		t.Fatalf("%d of 8 taps were taken; answers %+v, status %q", taken, view.Answers, view.Status)
 	}
 
-	// The answers reach the texts' writer too, with the promise; and once
-	// the texts are asked for nothing can be changed.
+	// The answers reach the texts' writer too, with the promise. What can be
+	// changed after the texts is in approve_test.go.
 	var got llm.Asked
 	writer.plans, writer.sees = proposer, func(asked llm.Asked) { got = asked }
 	if err := campaign.StartWriting(ctx, pool, id, noon); err != nil {
@@ -671,9 +671,6 @@ func TestAnAnswerMakesThePlanAgainAndIsNotAskedTwice(t *testing.T) {
 	}
 	if view = prepared(t, pool, writer, id); view.Status != campaign.Ready || got.Offer != "%20 indirim" || len(got.Answers) != 2 || got.Answers[1].Answer != "%20" {
 		t.Errorf("the writer of the texts saw %+v; status %q", got, view.Status)
-	}
-	if err := campaign.Say(ctx, pool, id, campaign.Said{Version: view.Version, Answer: 1}); !errors.Is(err, campaign.ErrSettled) {
-		t.Errorf("an answer after the texts: %v, want ErrSettled", err)
 	}
 }
 

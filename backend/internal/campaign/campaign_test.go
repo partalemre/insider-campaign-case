@@ -906,9 +906,9 @@ func TestApprovingWritesOneMessageForEveryoneWhoMayGetOne(t *testing.T) {
 func TestApprovingWritesNothingWhenWhatWasSeenIsNoLongerTrue(t *testing.T) {
 	ctx := context.Background()
 	for name, stale := range map[string]campaign.Approval{
-		"another version":      {Version: 2, SMS: 4, Email: 6},
-		"another SMS count":    {Version: 1, SMS: 5, Email: 6},
-		"another e-mail count": {Version: 1, SMS: 4, Email: 7},
+		"another version":             {Version: 2, SMS: 4, Email: 6},
+		"not the SMS of the list":     {Version: 1, SMS: 5, Email: 6},
+		"not the e-mails of the list": {Version: 1, SMS: 4, Email: 7},
 	} {
 		pool, id := ready(t)
 		if err := campaign.Approve(ctx, pool, id, stale, noon); !errors.Is(err, campaign.ErrChanged) {
@@ -920,14 +920,8 @@ func TestApprovingWritesNothingWhenWhatWasSeenIsNoLongerTrue(t *testing.T) {
 		}
 	}
 
-	// Somebody withdrew consent between the look and the click.
-	pool, id := ready(t)
-	if _, err := pool.Exec(ctx, "UPDATE consents SET status = 'refused' WHERE customer_id = 1 AND channel = 'sms'"); err != nil {
-		t.Fatal(err)
-	}
-	if err := campaign.Approve(ctx, pool, id, seen, noon); !errors.Is(err, campaign.ErrChanged) || messages(t, pool, "true") != 0 {
-		t.Errorf("a consent withdrawn before the click: err %v, %d messages; want ErrChanged and none", err, messages(t, pool, "true"))
-	}
+	// What happens when somebody withdraws a consent between the look and the
+	// click is in approve_test.go: everybody else of the list gets the message.
 }
 
 // Without this a campaign for nobody was approved and became "done" at once.
@@ -942,13 +936,14 @@ func TestACampaignThatReachesNobodyIsNotApproved(t *testing.T) {
 	if view.Audience == nil || view.Audience.Matching == 0 || view.Audience.SMS != 0 || view.Audience.Email != 0 {
 		t.Fatalf("audience %+v, want people who match and nobody to message", view.Audience)
 	}
-	for name, seen := range map[string]campaign.Approval{
-		"the zeros on the screen": {Version: 1},
-		"the numbers from before": seen,
-	} {
-		if err := campaign.Approve(ctx, pool, id, seen, noon); !errors.Is(err, campaign.ErrNobody) {
-			t.Errorf("%s: err %v, want ErrNobody", name, err)
-		}
+	// The list was frozen with 4 and 6 people, and none of them may be sent
+	// a message any more: everybody falls out, and nothing is approved.
+	if err := campaign.Approve(ctx, pool, id, seen, noon); !errors.Is(err, campaign.ErrNobody) {
+		t.Errorf("err %v, want ErrNobody", err)
+	}
+	// Zeros are not the numbers of the list.
+	if err := campaign.Approve(ctx, pool, id, campaign.Approval{Version: 1}, noon); !errors.Is(err, campaign.ErrChanged) {
+		t.Errorf("zeros: err %v, want ErrChanged", err)
 	}
 	view, _ = campaign.Load(ctx, pool, id, noon)
 	if n := messages(t, pool, "true"); n != 0 || view.Status != campaign.Ready {

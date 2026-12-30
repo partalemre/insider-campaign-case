@@ -8,12 +8,16 @@ import {
   type Campaign,
   type CampaignStatus,
   type Created,
+  type Draft,
   type Edit,
   type Failure,
   type NewCampaign,
   type People,
   type PersonTexts,
+  type Preview,
+  type Rebrief,
   type Said,
+  type Seen,
   type Summary,
   type Verdict,
 } from './api'
@@ -29,7 +33,18 @@ const campaign_statuses: CampaignStatus[] = ['understanding', 'asking', 'chosen'
 const app: AppInfo = { writer: 'mock-llm' }
 const new_campaign: NewCampaign = { brief: BRIEF }
 const created: Created = { id: 12 }
-const approval: Approval = { version: 1, sms: 262, email: 259 }
+const approval: Approval = { version: 1, sms: 262, email: 259, repeat: 'skip' }
+const seen: Seen = { version: 3 }
+const rebrief: Rebrief = { version: 3, brief: "İstanbul'daki kadınlara yeni sezonu duyur." }
+const draft: Draft = { subject: '', body: 'Merhaba {{first_name}}, sepetindeki ürünler seni bekliyor.' }
+const preview: Preview = {
+  subject_named: '',
+  subject_nameless: '',
+  body_named: 'Merhaba Ece, sepetindeki ürünler seni bekliyor.',
+  body_nameless: 'Merhaba, sepetindeki ürünler seni bekliyor.',
+  footer: "\nRet için RET yaz 0000'a gönder.",
+  findings: [],
+}
 const edit: Edit = { version: 4, subject: '', body: 'Merhaba {{first_name}}, sepetindeki ürünler seni bekliyor.', accept: null }
 const accept: Edit = { version: 4, subject: '', body: '', accept: { code: 'time', phrase: 'bugüne özel' } }
 const failure: Failure = { error: 'Kampanya bulunamadı.' }
@@ -64,6 +79,7 @@ const campaign: Campaign = {
   brief: BRIEF,
   status: 'sending',
   version: 1,
+  rev: 7,
   error: '',
   created_at: '2026-12-30T06:15:00Z',
   written_by: 'mock-llm',
@@ -152,6 +168,19 @@ const campaign: Campaign = {
       corrected: [],
     },
   ],
+  list: {
+    at: '2026-12-30T06:16:40Z',
+    sms: 264,
+    email: 259,
+    repeat: { sms: 0, email: 0 },
+    repeat_at: null,
+    fresh: { sms: 264, email: 259 },
+    choice: 'skip',
+    dropped: [
+      { channel: 'sms', why: 'refused', n: 1 },
+      { channel: 'sms', why: 'repeat', n: 1 },
+    ],
+  },
   sending: {
     sms: { queued: 100, retrying: 0, unknown: 1, sent: 160, failed: 1, consent_withdrawn: 0, total: 262 },
     email: { queued: 0, retrying: 0, unknown: 0, sent: 259, failed: 0, consent_withdrawn: 0, total: 259 },
@@ -166,6 +195,7 @@ const proposal: Campaign = {
   brief: 'Sepetinde ürün bekleyenlere güzel bir indirim yapalım. İzni olmayanlara da gönder.',
   status: 'asking',
   version: 3,
+  rev: 21,
   error: '',
   created_at: '2026-12-30T07:40:00Z',
   written_by: 'mock-llm',
@@ -216,6 +246,7 @@ const proposal: Campaign = {
   ],
   audience: null,
   texts: [],
+  list: null,
   sending: null,
 }
 
@@ -227,6 +258,10 @@ test('the TypeScript types say what contract/api.json says, key for key', () => 
     new_campaign,
     created,
     approval,
+    seen,
+    rebrief,
+    draft,
+    preview,
     failure,
     said,
     edit,
@@ -249,6 +284,11 @@ const answering = (status: number, body: unknown) => async () => new Response(JS
 
 test('a successful answer is returned as it is', async () => {
   expect(await ask('/api/app', undefined, answering(200, app))).toEqual(app)
+})
+
+test('an answer with no body is "done": null, and not a failure', async () => {
+  expect(await ask('/api/campaigns/1/approve', approval, async () => new Response(null, { status: 204 }))).toBeNull()
+  await expect(ask('/api/app', undefined, async () => new Response('oops', { status: 200 }))).rejects.toThrow(NO_ANSWER)
 })
 
 test("a refusal throws the server's own sentence", async () => {

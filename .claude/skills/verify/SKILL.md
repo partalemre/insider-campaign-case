@@ -8,8 +8,10 @@ description: Start the Smart Campaign Composer and try the whole flow by hand, f
 Every command here was run as written on 30 December 2026. The steps of
 sections 2 and 4 were gone through again that day on the screen in five
 steps, in a project of another name and on another port (`cc-work`, 8093),
-because `cc-dev` was still running the older build. If one stops
-working, fix this file in the commit that broke it.
+because `cc-dev` was still running the older build. Steps 5 to 8 of section 2
+and section 3 were gone through once more on 31 December 2026 (`cc-m1`,
+8096), after the approval was rebuilt. If one stops working, fix this file
+in the commit that broke it.
 
 If port 8080 is taken (on the owner's machine it is), use 8090 as below, and
 a project name of your own so that no other running copy is touched.
@@ -67,12 +69,26 @@ Open http://localhost:8090/ and:
    The dots are in four groups: 193, 102, 85 and 46. A dot chosen here shows both texts with that
    person's name; for "Mert", the first blue dot, the SMS is faint and
    "Mert SMS almayacak: izin vermemiş." stands under it.
+   "Metni düzenle" opens a text: type another one and "Önizle" shows it for
+   "Adı kayıtlı biri" and "Adı kayıtlı olmayan biri", with what the check
+   says of it. While it is not stored "Son kontrole geç" is closed
+   ("Kaydetmediğin bir metin var…"); go to another step and come back, the
+   text is still in the box. "Vazgeç" drops it.
 6. "Son kontrole geç": 426 people, 295 SMS, 278 e-mails, 46 people who get
    nothing, and "4 kişiye SMS ayrıca gitmeyecek": they said yes and share
-   a phone number with another customer. Reload the page: the same step,
-   the same numbers.
+   a phone number with another customer. Under "Liste" stands since when
+   the list of recipients is frozen, and beside the button "295 SMS ve 278
+   e-posta gidecek". Reload the page: the same step, the same numbers.
 7. Click "573 mesajı gönder". The step ends on "Gönderim bitti" with
    295 / 295 and 278 / 278, and the steps at the top all open again.
+8. The same brief once more, up to the approval: the mock writes the same
+   two texts, so the step says "Bu listeden 295 kişi aynı SMS'i, 278 kişi
+   aynı e-postayı başka bir kampanyayla daha önce aldı; en son bugün."
+   Nothing is chosen and the button is closed ("Önce seç…"). "Onlara
+   gönderme" is closed too, with the reason: everybody had it. Choose "Yine
+   de gönder" and send: "Gönderim bitti" again. (Tried with one consent
+   withdrawn in the database between the list and the click: 294 / 294
+   SMS, and "1 kişiye SMS gitmedi: iznini geri çekti." on the last step.)
 
 ## 3. The provider's own count
 
@@ -99,7 +115,8 @@ showed at the approval, and `repeated_keys` is 0.
 docker compose -p cc-dev stop worker
 ```
 
-Take a new campaign to the approval and send it: the last step stays on
+Take a new campaign to the approval and send it (for a brief that was sent
+before, choose "Yine de gönder" first, step 8): the last step stays on
 "Mesajlar gidiyor" with "0 / 295 gönderildi" and "Sırada: 295" (278 for the
 e-mail), every dot is faint, and with the first dot chosen the strip says
 "SMS: Sırada" and "E-posta: Sırada".

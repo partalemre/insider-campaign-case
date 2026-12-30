@@ -363,7 +363,7 @@ test('a brief goes step by step to "done", and the provider got exactly what the
 
   // It is in the list of earlier campaigns, with its hour and how many
   // messages went out, and opens from there on the step it is on.
-  const inList = page.getByRole('link', { name: /Son 30 günde sepetine/ }).first()
+  const inList = page.locator(`a[href="#/kampanya/${id}"]`)
   await expect(inList).toContainText(/\d\d:\d\d/)
   await expect(inList).toContainText(`${(sms + email).toLocaleString('tr-TR')} mesaj gönderildi`)
   await inList.click()
@@ -374,6 +374,112 @@ test('a brief goes step by step to "done", and the provider got exactly what the
   // address with them or with anything else.
   expect(sentToBrowser.some((body) => body.includes('"per_dot"'))).toBe(true)
   for (const body of sentToBrowser) expect(body).not.toMatch(/@|\+90/)
+})
+
+// From the empty screen to the approval step of a new campaign for the brief.
+async function toTheApproval(page: Page, brief: string): Promise<number> {
+  await page.goto('/')
+  await page.getByLabel('İsteğin').fill(brief)
+  await page.getByRole('button', { name: 'Hazırla' }).click()
+  const stage = page.locator('[data-step]')
+  await expect(stage).toHaveAttribute('data-status', 'chosen', { timeout: 20_000 })
+  // A click ends the reading of the plan; the next one goes on.
+  await page.locator('h1').click()
+  await page.getByRole('button', { name: 'Mesajlara geç' }).click()
+  await expect(page.getByRole('heading', { name: 'Mesajları oku' })).toBeVisible({ timeout: 30_000 })
+  await page.getByRole('button', { name: 'Son kontrole geç' }).click()
+  await expect(stage).toHaveAttribute('data-step', 'onay')
+  return Number(/kampanya\/(\d+)/.exec(page.url())![1])
+}
+
+// The approval of a brief whose texts other people already got. The brief is
+// the sample of the Case with another percentage, which no other test sends:
+// the tests of this file run side by side, and a sending in the middle of
+// this one would change what its approval step shows. (The sample itself was
+// sent twice by hand, see the verify skill.)
+const TWICE = BRIEF.replace('%30', '%25')
+test('the same brief sent twice: the second time the screen says who had the message, waits for a choice, and is not left with nobody', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(120_000)
+  const stage = page.locator('[data-step]')
+  const repeat = page.locator('[data-test="repeat"]')
+  const send = page.getByRole('button', { name: /mesajı gönder$/ })
+
+  // The first time nobody had these texts: nothing is asked.
+  await toTheApproval(page, TWICE)
+  const sms = await numberIn(page, 'recipients-sms')
+  const email = await numberIn(page, 'recipients-email')
+  const line = `${sms.toLocaleString('tr-TR')} SMS ve ${email.toLocaleString('tr-TR')} e-posta gidecek`
+  await expect(repeat).toHaveCount(0)
+  await expect(page.locator('[data-test="goes"]')).toHaveText(line)
+  await send.click()
+  await expect(stage).toHaveAttribute('data-status', 'done', { timeout: 30_000 })
+  const second = await toTheApproval(page, TWICE)
+
+  // The numbers on the screen are those of the frozen list, and the screen
+  // says since when.
+  const frozen = (await (await request.get(`/api/campaigns/${second}`)).json()).list
+  expect([frozen.sms, frozen.email]).toEqual([sms, email])
+  await expect(page.locator('[data-test="listed"]')).toContainText('listeye kimse eklenmez')
+  await expect(page.locator('[data-test="headline"]')).toHaveText((sms + email).toLocaleString('tr-TR'))
+
+  // The same brief again: the mock writes the same two texts.
+  await expect(repeat).toBeVisible()
+  await expect(repeat.locator('legend')).toHaveText(
+    `Bu listeden ${sms.toLocaleString('tr-TR')} kişi aynı SMS'i, ${email.toLocaleString('tr-TR')} kişi aynı e-postayı başka bir kampanyayla daha önce aldı; en son bugün.`,
+  )
+  // Nothing is chosen for the marketer, and without a choice nothing goes:
+  // not by the button, and not past the screen.
+  await expect(repeat.locator('input:checked')).toHaveCount(0)
+  await expect(send).toBeDisabled()
+  await expect(page.locator('[data-test="goes"]')).toHaveText('Önce seç: daha önce alanlara gönderilsin mi?')
+  const view = await (await request.get(`/api/campaigns/${second}`)).json()
+  const unchosen = await request.post(`/api/campaigns/${second}/approve`, {
+    data: { version: view.version, sms: view.list.sms, email: view.list.email, repeat: '' },
+  })
+  expect(unchosen.status()).toBe(409)
+  // "Not to them" would leave nobody: it is closed, and the screen says what
+  // can be done instead. The server refuses it too, and names the two ways.
+  await expect(page.getByLabel('Onlara gönderme')).toBeDisabled()
+  await expect(page.locator('[data-test="all-had-it"]')).toContainText('Yine de gönderebilir ya da mesajlara dönüp metni değiştirebilirsin')
+  // The choice fits a laptop and a phone.
+  await fitsTheWindow(page, 'the approval with a choice')
+  await page.setViewportSize(PHONE)
+  await expect(repeat).toBeVisible()
+  await fitsTheWindow(page, 'the approval with a choice on a phone')
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/onay-ayni-mesaj-390.png`, fullPage: true })
+  await page.setViewportSize(WIDE)
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/onay-ayni-mesaj-1440.png`, fullPage: true })
+  const skipped = await request.post(`/api/campaigns/${second}/approve`, {
+    data: { version: view.version, sms: view.list.sms, email: view.list.email, repeat: 'skip' },
+  })
+  expect(skipped.status()).toBe(422)
+  expect((await skipped.json()).error).toContain('yine de göndermeyi seçebilirsin')
+  expect((await (await request.get(`/api/campaigns/${second}`)).json()).status).toBe('ready')
+
+  // "To them too" opens the button; the campaign is sent and ends.
+  await page.getByLabel('Yine de gönder').check()
+  await expect(page.locator('[data-test="goes"]')).toHaveText(line)
+  await send.click()
+  await expect(stage).toHaveAttribute('data-step', 'gonderim')
+  await expect(stage).toHaveAttribute('data-status', 'done', { timeout: 30_000 })
+  await expect(page.getByRole('heading', { name: 'Gönderim bitti' })).toBeVisible()
+  // The provider got the second campaign too, each message once.
+  const ledger = await (await request.get(`/ledger.json?tag=${second}`)).json()
+  expect(ledger).toEqual({ accepted: sms + email, sms, email, keys: sms + email, repeated_keys: 0 })
+
+  // The same approval sent ten more times starts nothing new.
+  const again = await Promise.all(
+    Array.from({ length: 10 }, () =>
+      request.post(`/api/campaigns/${second}/approve`, { data: { version: view.version, sms: view.list.sms, email: view.list.email, repeat: 'send' } }),
+    ),
+  )
+  expect(again.map((answer) => answer.status())).toEqual(Array(10).fill(200))
+  expect((await (await request.get(`/ledger.json?tag=${second}`)).json()).accepted).toBe(sms + email)
+  const sending = (await (await request.get(`/api/campaigns/${second}`)).json()).sending
+  expect(sending.sms.total + sending.email.total).toBe(sms + email)
 })
 
 test('what the brief leaves open is asked on the same screen with ready answers, and what was only proposed must be accepted before the messages', async ({ page }) => {
@@ -429,8 +535,10 @@ test('what the brief leaves open is asked on the same screen with ready answers,
   await expect(assumed.getByRole('button')).toHaveText(['Bu sözü ver', '%15 indirim', '%20 indirim'])
   await expect(goOn).toBeDisabled()
   await expect(page.locator('[data-test="note"]')).toHaveText('İstekte yazmayan bir öneri var: kabul et ya da değiştir.')
-  const refused = await page.request.post(`/api/campaigns/${id}/write`, { data: {} })
+  const { version } = await (await page.request.get(`/api/campaigns/${id}`)).json()
+  const refused = await page.request.post(`/api/campaigns/${id}/write`, { data: { version } })
   expect(refused.status()).toBe(409)
+  expect((await refused.json()).error).toContain('kabul etmeden')
   expect((await (await page.request.get(`/api/campaigns/${id}`)).json()).texts).toEqual([])
 
   // The answer can be changed afterwards with one tap: the audience is counted again.
@@ -457,10 +565,12 @@ test('what the brief leaves open is asked on the same screen with ready answers,
   await expect(page.getByRole('heading', { name: 'Mesajları oku' })).toBeVisible({ timeout: 20_000 })
   await expect(page.locator('[data-test="sms"]')).toContainText('%20 indirim')
 
-  // After the texts the choices are settled: they are shown, and cannot be changed.
+  // After the texts the choices can still be changed, until the approval;
+  // the screen says what that does to the messages (approval.spec.ts does it).
   await page.getByRole('button', { name: 'Kitleye dön' }).click()
-  await expect(said.getByRole('button', { name: 'Geri al' })).toHaveCount(0)
-  await expect(said.getByRole('button', { name: 'Herkese' })).toBeDisabled()
+  await expect(said.getByRole('button', { name: 'Geri al' })).toHaveCount(2)
+  await expect(said.getByRole('button', { name: 'Herkese' })).toBeEnabled()
+  await expect(page.locator('[data-test="note"]')).toContainText('mesajlar silinir ve yeni kitle için yeniden yazılır')
 
   // An answer in the marketer's own words, typed into the field.
   await writeBrief(page, 'Kadın müşterilere güzel bir indirim yapalım.')
@@ -595,7 +705,8 @@ test('a campaign that would reach nobody stops at the audience, says which phras
 
   // Asked past the screen, the server writes no text for nobody and approves
   // nothing: the campaign is not "done" with nothing sent.
-  const unwritten = await request.post(`/api/campaigns/${id}/write`, { data: {} })
+  const { version } = await (await request.get(`/api/campaigns/${id}`)).json()
+  const unwritten = await request.post(`/api/campaigns/${id}/write`, { data: { version } })
   expect(unwritten.status()).toBe(422)
   const refused = await request.post(`/api/campaigns/${id}/approve`, { data: { version: 1, sms: 0, email: 0 } })
   expect(refused.status()).toBe(409)

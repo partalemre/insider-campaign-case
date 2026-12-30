@@ -29,9 +29,9 @@ var (
 	// something, that the model proposed by itself and the marketer has not
 	// accepted.
 	ErrUnconfirmed = errors.New("a proposal of the model has not been accepted")
-	// ErrSettled means that the texts have been asked for: what was answered
-	// and chosen before them no longer changes.
-	ErrSettled = errors.New("the texts have been asked for")
+	// ErrSettled means that the campaign was approved: nothing about it
+	// changes any more.
+	ErrSettled = errors.New("the campaign was approved")
 	// ErrNoSuch means that what was said is about nothing on the campaign.
 	ErrNoSuch = errors.New("no such question, rule or answer")
 	// ErrUnreachable means that the rules match people and none of them can
@@ -80,11 +80,23 @@ func List(ctx context.Context, pool *pgxpool.Pool) ([]Summary, error) {
 
 // Load builds the view of one campaign from the database alone. Whatever the
 // screen shows comes from here, so a reload shows the same thing.
-func Load(ctx context.Context, pool *pgxpool.Pool, id int64, now time.Time) (View, error) {
+//
+// Everything is read in one snapshot of the database: the texts are those of
+// the moment the campaign's row was read, so the view's Rev says how new the
+// whole view is.
+func Load(ctx context.Context, pool *pgxpool.Pool, id int64, now time.Time) (view View, err error) {
+	err = pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		view, err = load(ctx, tx, id, now)
+		return err
+	})
+	return view, err
+}
+
+func load(ctx context.Context, pool querier, id int64, now time.Time) (View, error) {
 	view := View{ID: id, Rules: []RuleView{}, Questions: []Question{}, Unused: []Unused{}, Texts: []TextView{}}
 	var plan *Plan
-	err := pool.QueryRow(ctx, "SELECT brief, status, version, error, created_at, written_by, plan, answers FROM campaigns WHERE id = $1", id).
-		Scan(&view.Brief, &view.Status, &view.Version, &view.Error, &view.CreatedAt, &view.WrittenBy, &plan, &view.Answers)
+	err := pool.QueryRow(ctx, "SELECT brief, status, version, rev, error, created_at, written_by, plan, answers FROM campaigns WHERE id = $1", id).
+		Scan(&view.Brief, &view.Status, &view.Version, &view.Rev, &view.Error, &view.CreatedAt, &view.WrittenBy, &plan, &view.Answers)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return View{}, ErrNotFound
 	} else if err != nil {
@@ -158,6 +170,11 @@ func Load(ctx context.Context, pool *pgxpool.Pool, id int64, now time.Time) (Vie
 	}
 	view.Texts = append(view.Texts, texts...)
 
+	if view.Status == Ready || view.Status == Sending || view.Status == Done {
+		if view.List, err = listOf(ctx, pool, id, view.Status); err != nil {
+			return View{}, err
+		}
+	}
 	if view.Status == Sending || view.Status == Done {
 		progress, err := progressOf(ctx, pool, id)
 		if err != nil {
@@ -170,7 +187,7 @@ func Load(ctx context.Context, pool *pgxpool.Pool, id int64, now time.Time) (Vie
 
 // progressOf counts the messages by channel and state. Nothing is stored as
 // a counter: the total is the sum of the rows, so it cannot disagree.
-func progressOf(ctx context.Context, pool *pgxpool.Pool, id int64) (Progress, error) {
+func progressOf(ctx context.Context, pool querier, id int64) (Progress, error) {
 	rows, err := pool.Query(ctx, "SELECT channel, status, count(*) FROM messages WHERE campaign_id = $1 GROUP BY channel, status", id)
 	if err != nil {
 		return Progress{}, err
@@ -214,17 +231,34 @@ func progressOf(ctx context.Context, pool *pgxpool.Pool, id int64) (Progress, er
 // marketer has not accepted: this is where "everyone" and a promise that
 // nobody decided are stopped, whatever the screen does.
 func StartWriting(ctx context.Context, pool *pgxpool.Pool, id int64, now time.Time) error {
+	return startWriting(ctx, pool, id, nil, now)
+}
+
+// StartWritingAs is StartWriting for somebody who looks at a screen: seen is
+// the version on it. A tab that shows an older plan starts nothing
+// (ErrChanged): the audience it shows is not the one the texts would be
+// written for.
+func StartWritingAs(ctx context.Context, pool *pgxpool.Pool, id int64, seen int, now time.Time) error {
+	return startWriting(ctx, pool, id, &seen, now)
+}
+
+func startWriting(ctx context.Context, pool *pgxpool.Pool, id int64, seen *int, now time.Time) error {
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		var status string
+		var version int
 		var plan *Plan
-		err := tx.QueryRow(ctx, "SELECT status, plan FROM campaigns WHERE id = $1 FOR UPDATE", id).Scan(&status, &plan)
+		err := tx.QueryRow(ctx, "SELECT status, version, plan FROM campaigns WHERE id = $1 FOR UPDATE", id).Scan(&status, &version, &plan)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 			return ErrNotFound
 		case err != nil:
 			return err
-		case status == Writing || status == Ready || status == Sending || status == Done:
-			return nil // asked for before
+		case status == Sending || status == Done:
+			return nil // long done
+		case seen != nil && version != *seen:
+			return ErrChanged
+		case status == Writing || status == Ready:
+			return nil // asked for before, for this same plan
 		case status != Chosen || plan == nil:
 			return ErrNoAudience
 		}
@@ -271,8 +305,10 @@ func StartWriting(ctx context.Context, pool *pgxpool.Pool, id int64, now time.Ti
 // The campaign's row is held and the version the marketer saw is compared:
 // a second tap, or a tap in a tab that shows an older plan, changes nothing
 // (ErrChanged). What the answer is about, and the ready answers beside it,
-// are read from the stored plan, never taken from the request. Once the
-// texts have been asked for nothing changes any more (ErrSettled).
+// are read from the stored plan, never taken from the request. This also
+// works after the texts were written, until the approval: the texts and the
+// list of recipients are then thrown away with the plan they were made for.
+// After the approval nothing changes any more (ErrSettled).
 func Say(ctx context.Context, pool *pgxpool.Pool, id int64, said Said) error {
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		var status string
@@ -286,9 +322,9 @@ func Say(ctx context.Context, pool *pgxpool.Pool, id int64, said Said) error {
 			return ErrNotFound
 		case err != nil:
 			return err
-		case status == Writing || status == Ready || status == Sending || status == Done:
+		case status == Sending || status == Done:
 			return ErrSettled
-		case (status != Asking && status != Chosen) || plan == nil || version != said.Version:
+		case (status != Asking && status != Chosen && status != Writing && status != Ready) || plan == nil || version != said.Version:
 			return ErrChanged
 		}
 		text := strings.Join(strings.Fields(said.Text), " ") // one line
@@ -321,58 +357,55 @@ func Say(ctx context.Context, pool *pgxpool.Pool, id int64, said Said) error {
 		if len(answers) > MaxAnswers {
 			return ErrNoSuch
 		}
+		// The texts were written for the plan as it was, and the list was
+		// made for it: both go, and the texts are written again when the
+		// marketer has seen the new audience. A text that is still being
+		// written is for a version that no longer exists, and is not stored
+		// (prepare.go).
+		for _, table := range []string{"recipients", "texts"} {
+			if _, err := tx.Exec(ctx, "DELETE FROM "+table+" WHERE campaign_id = $1", id); err != nil {
+				return err
+			}
+		}
 		// The list as it was is kept: when the plan cannot be made again
 		// with this word, it is taken back and the proposal stays.
 		_, err = tx.Exec(ctx, `UPDATE campaigns SET answers_before = answers, answers = $2, version = version + 1, status = 'understanding',
-			error = '', locked_until = NULL WHERE id = $1`, id, answers)
+			error = '', locked_until = NULL, listed_at = NULL, listed_version = NULL WHERE id = $1`, id, answers)
 		return err
 	})
 }
 
-// Approve starts the sending. Marking the campaign approved and writing its
-// messages to the queue are one transaction: both happen or neither.
-//
-// seen is what the marketer was looking at. If the campaign has another
-// version by now, or the number of recipients on a channel is not what they
-// saw, nothing is written and ErrChanged comes back. A campaign that would
-// reach nobody is not approved either: with no message to send it would be
-// "done" at once, having done nothing. The same approval arriving a second
-// time changes nothing and is not an error.
-func Approve(ctx context.Context, pool *pgxpool.Pool, id int64, seen Approval, now time.Time) error {
+// ChangeBrief writes the brief of a campaign anew, until the approval. It is
+// the same campaign: what was answered, the plan, the texts and the list of
+// recipients were all made for the old words and go with them, and the new
+// brief is read from the start (PrepareLoop finds the campaign). seen is the
+// version on the screen of whoever wrote it: a tab that shows an older
+// campaign changes nothing (ErrChanged). A plan or a text that is still
+// being made for the old brief is not stored: it was for another version.
+func ChangeBrief(ctx context.Context, pool *pgxpool.Pool, id int64, seen int, brief string) error {
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE campaigns SET status = 'sending', approved_at = $3, approved_version = version
-			WHERE id = $1 AND status = 'ready' AND version = $2`, id, seen.Version, now)
-		if err != nil {
+		var status string
+		var version int
+		err := tx.QueryRow(ctx, "SELECT status, version FROM campaigns WHERE id = $1 FOR UPDATE", id).Scan(&status, &version)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			return ErrNotFound
+		case err != nil:
 			return err
-		}
-		if tag.RowsAffected() == 0 {
-			var approved *int
-			err := tx.QueryRow(ctx, "SELECT approved_version FROM campaigns WHERE id = $1", id).Scan(&approved)
-			switch {
-			case errors.Is(err, pgx.ErrNoRows):
-				return ErrNotFound
-			case err != nil:
-				return err
-			case approved != nil && *approved == seen.Version:
-				return nil // already approved, by this same click arriving twice
-			}
+		case status == Sending || status == Done:
+			return ErrSettled
+		case version != seen:
 			return ErrChanged
 		}
-		// The texts are checked once more, in the transaction that queues them.
-		if err := checked(ctx, tx, id); err != nil {
-			return err // rolls the approval back too
+		for _, table := range []string{"recipients", "texts"} {
+			if _, err := tx.Exec(ctx, "DELETE FROM "+table+" WHERE campaign_id = $1", id); err != nil {
+				return err
+			}
 		}
-		sms, email, err := Enqueue(ctx, tx, id, now)
-		if err != nil {
-			return err
-		}
-		if sms+email == 0 {
-			return ErrNobody // rolls the approval back too
-		}
-		if sms != seen.SMS || email != seen.Email {
-			return ErrChanged // rolls the approval back too
-		}
-		return nil
+		_, err = tx.Exec(ctx, `UPDATE campaigns SET brief = $2, plan = NULL, written_by = '', answers = '[]', answers_before = NULL,
+			version = version + 1, status = 'understanding', error = '', locked_until = NULL, listed_at = NULL, listed_version = NULL
+			WHERE id = $1`, id, brief)
+		return err
 	})
 }
 
@@ -467,11 +500,7 @@ func ChangeText(ctx context.Context, pool *pgxpool.Pool, id int64, channel strin
 				accepted = append(accepted, found[at].key())
 			}
 		} else {
-			unix := strings.NewReplacer("\r\n", "\n", "\r", "\n")
-			subject, body = strings.Join(strings.Fields(edit.Subject), " "), strings.TrimSpace(unix.Replace(edit.Body))
-			if channel == db.SMS {
-				subject = ""
-			}
+			subject, body = tidy(channel, edit.Subject, edit.Body)
 			if body == "" || (channel == db.Email && subject == "") {
 				return ErrNoSuch
 			}
@@ -490,9 +519,49 @@ func ChangeText(ctx context.Context, pool *pgxpool.Pool, id int64, channel strin
 			id, channel, subject, body, edited, accepted); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, "UPDATE campaigns SET version = version + 1 WHERE id = $1", id)
+		// The people do not change with a text: the list stays, as the list
+		// of the new version.
+		_, err = tx.Exec(ctx, `UPDATE campaigns SET version = version + 1,
+			listed_version = CASE WHEN listed_version = version THEN version + 1 END WHERE id = $1`, id)
 		return err
 	})
+}
+
+// tidy is a text as it is stored when the marketer wrote it: the subject on
+// one line, the body with plain line ends and no space around it. An SMS
+// has no subject.
+func tidy(channel, subject, body string) (string, string) {
+	unix := strings.NewReplacer("\r\n", "\n", "\r", "\n")
+	subject, body = strings.Join(strings.Fields(subject), " "), strings.TrimSpace(unix.Replace(body))
+	if channel == db.SMS {
+		subject = ""
+	}
+	return subject, body
+}
+
+// PreviewDraft shows a text the marketer is writing as two customers would
+// get it, one with a name and one without, and what the check finds in it.
+// Nothing is stored. The name is put in by the function the worker sends with.
+func PreviewDraft(ctx context.Context, pool *pgxpool.Pool, id int64, channel string, draft Draft) (Preview, error) {
+	var brief string
+	var plan *Plan
+	var answers []Answer
+	err := pool.QueryRow(ctx, "SELECT brief, plan, answers FROM campaigns WHERE id = $1", id).Scan(&brief, &plan, &answers)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return Preview{}, ErrNotFound
+	case err != nil:
+		return Preview{}, err
+	case plan == nil || (channel != db.SMS && channel != db.Email) || (plan.Only() != "" && plan.Only() != channel):
+		return Preview{}, ErrNoSuch
+	}
+	subject, body := tidy(channel, draft.Subject, draft.Body)
+	return Preview{
+		SubjectNamed: Render(subject, SampleName), SubjectNameless: Render(subject, ""),
+		BodyNamed: Fit(channel, body, SampleName), BodyNameless: Fit(channel, body, ""),
+		Footer:   Footer(channel),
+		Findings: judged(*plan, Theirs(brief, answers), channel, subject, body, true, nil),
+	}, nil
 }
 
 // Cities returns the cities that exist in the data.
