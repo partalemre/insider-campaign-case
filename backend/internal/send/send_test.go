@@ -3,6 +3,7 @@ package send_test
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -46,6 +47,20 @@ func startProvider(t *testing.T) *provider {
 	}))
 	t.Cleanup(p.Close)
 	return p
+}
+
+// keys and body say what arrived so far. They take the lock: the handler of
+// a request whose client gave up waiting has no order with the test otherwise.
+func (p *provider) keys() map[string]int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return maps.Clone(p.accepted)
+}
+
+func (p *provider) body(to string) string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.bodies[to]
 }
 
 // sending is a campaign over the ten witnesses with its 15 messages queued:
@@ -104,14 +119,14 @@ func TestEveryQueuedMessageIsSentOnceAndTheCampaignIsDone(t *testing.T) {
 	if status != campaign.Done || got.SMS != (campaign.Counts{Sent: 7, Total: 7}) || got.Email != (campaign.Counts{Sent: 8, Total: 8}) {
 		t.Errorf("status %q, %+v", status, got)
 	}
-	if len(p.accepted) != 15 {
-		t.Errorf("the provider got %d different keys, want 15", len(p.accepted))
+	if len(p.keys()) != 15 {
+		t.Errorf("the provider got %d different keys, want 15", len(p.keys()))
 	}
 	// The name is filled in; the witness with no name gets the bare greeting.
-	if got := p.bodies["sms +905550000001"]; got != "Merhaba Ece, sepetin seni bekliyor." {
+	if got := p.body("sms +905550000001"); got != "Merhaba Ece, sepetin seni bekliyor." {
 		t.Errorf("Ece got %q", got)
 	}
-	if got := p.bodies["sms +905550000004"]; got != "Merhaba, sepetin seni bekliyor." {
+	if got := p.body("sms +905550000004"); got != "Merhaba, sepetin seni bekliyor." {
 		t.Errorf("the witness with no name got %q", got)
 	}
 }
@@ -127,13 +142,13 @@ func TestTwoWorkersAtOnceSendEachMessageOnceAndFinishTheCampaign(t *testing.T) {
 	}
 	wait.Wait()
 
-	for key, times := range p.accepted {
+	for key, times := range p.keys() {
 		if times != 1 {
 			t.Errorf("the key %s reached the provider %d times", key, times)
 		}
 	}
-	if status, got := progress(t, pool); status != campaign.Done || len(p.accepted) != 15 || got.SMS.Sent+got.Email.Sent != 15 {
-		t.Errorf("status %q, %d keys at the provider, %+v", status, len(p.accepted), got)
+	if status, got := progress(t, pool); status != campaign.Done || len(p.keys()) != 15 || got.SMS.Sent+got.Email.Sent != 15 {
+		t.Errorf("status %q, %d keys at the provider, %+v", status, len(p.keys()), got)
 	}
 }
 
@@ -160,7 +175,7 @@ func TestWhatTheProviderSaysDecidesTheState(t *testing.T) {
 	}
 	// A message with an unknown result is not sent a second time.
 	drain(t, w)
-	for key, times := range p.accepted {
+	for key, times := range p.keys() {
 		if times != 1 {
 			t.Errorf("the key %s reached the provider %d times", key, times)
 		}
@@ -196,7 +211,7 @@ func TestAMessageWhoseWorkerStoppedBecomesUnknownAndOnlyItsHolderMayWrite(t *tes
 	if got.SMS.Unknown+got.Email.Unknown != 1 || got.SMS.Sent+got.Email.Sent != 14 {
 		t.Errorf("%+v, want one unknown and 14 sent", got)
 	}
-	for key, times := range p.accepted {
+	for key, times := range p.keys() {
 		if times != 1 {
 			t.Errorf("the key %s reached the provider %d times", key, times)
 		}
