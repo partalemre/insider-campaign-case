@@ -19,13 +19,18 @@ export const ASK_AGAIN_AFTER_MS = 3000
 // Asks /readyz once. Only a 200 means ready. A 503 is the server's own "not
 // yet": "starting" when it says it is still preparing its database, and for
 // anything else it says, or nothing, the database is unreachable. Everything
-// else, a failed request included, is "no answer".
-export async function askReadiness(fetcher: typeof fetch = fetch): Promise<Readiness> {
+// else, a failed request included, is "no answer". `heard` is told which
+// build of the page the server has; null when the answer does not say.
+export async function askReadiness(
+  fetcher: typeof fetch = fetch,
+  heard: (build: string | null) => void = () => {},
+): Promise<Readiness> {
   try {
     const response = await fetcher('/readyz', {
       cache: 'no-store',
       signal: AbortSignal.timeout(ANSWER_TIMEOUT_MS),
     })
+    heard(response.headers.get('X-Page-Build'))
     if (response.status === 200) return 'ready'
     if (response.status === 503) {
       const said: { status?: unknown } | null = await response.json().catch(() => null)
