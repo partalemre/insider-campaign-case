@@ -48,6 +48,14 @@ test('it asks /readyz', async () => {
   expect(asked).toBe('/readyz')
 })
 
+test('it passes on which build of the page the server has', async () => {
+  const heard: (string | null)[] = []
+  const saying = async () => new Response(null, { status: 200, headers: { 'X-Page-Build': 'abc' } })
+  await askReadiness(saying, (build) => heard.push(build))
+  await askReadiness(answering(200), (build) => heard.push(build))
+  expect(heard).toEqual(['abc', null])
+})
+
 test('a server that never answers becomes "no answer" within 4 seconds', async () => {
   // Like the real fetch, this stand-in ends only when its signal aborts.
   // Without a signal it waits forever, and so would the page.
