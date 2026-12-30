@@ -568,6 +568,20 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 				rule.Answer = phrase
 			}
 		}
+		// "Ankara dışındaki herkese": a city rule whose words, or the word
+		// after them in the brief, say "except" leaves those cities out.
+		if rule.Kind == KindCity && !rule.Excluded {
+			outside := leftOut.MatchString(lower(said))
+			for _, s := range placed {
+				outside = outside || leftOutNext.MatchString(lower(brief[s.end:]))
+			}
+			if outside {
+				return Plan{}, Mismatch{
+					Why:      "İstek “" + strings.TrimSpace(strings.ReplaceAll(said, "\n", " ")) + "” için “hariç” diyor, ama kural o şehirleri seçiyordu: tersi.",
+					ForModel: fmt.Sprintf("The brief leaves the cities of %q out (hariç, dışında), and the rule selects them. Set excluded to true.", strings.TrimSpace(said)),
+				}
+			}
+		}
 		shapes := r.Kind == KindTopic || r.Kind == KindTone
 		if shapes && len(placed) == 0 {
 			continue // marks no word of the brief, and decides nothing
@@ -904,7 +918,10 @@ var (
 	carted = regexp.MustCompile(`(?i)sepet\p{L}*`)
 	// "did not buy", "did not add to the cart": the verb, negated.
 	notBought = regexp.MustCompile(`(alışveriş|sipariş|satın|ürün|bir şey)\p{L}* (\p{L}+ )?(yap|al|ver|et)\p{L}*m[ae](y[ae]n|m[ıi]ş|d[ıi])\p{L}*|^(al|satın al)m[ae](y[ae]n|m[ıi]ş)\p{L}*`)
-	notCarted = regexp.MustCompile(`sepet\p{L}* (\p{L}+ )?(ekle|at|koy)\p{L}*m[ae](y[ae]n|m[ıi]ş|d[ıi])\p{L}*`)
+	// "Except": in the words of a city rule, or right after them in the brief.
+	leftOut     = regexp.MustCompile(`hariç|dışında|haricinde`)
+	leftOutNext = regexp.MustCompile(`^[^\p{L}]*(hariç|dışında|haricinde)`)
+	notCarted   = regexp.MustCompile(`sepet\p{L}* (\p{L}+ )?(ekle|at|koy)\p{L}*m[ae](y[ae]n|m[ıi]ş|d[ıi])\p{L}*`)
 )
 
 // saysTheOpposite refuses a rule that selects those who did something when

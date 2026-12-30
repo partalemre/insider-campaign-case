@@ -78,7 +78,7 @@ var (
 	gender    = regexp.MustCompile(`([Kk]adın|[Ee]rkek)(?:lar|ler)?\p{L}*(?: (?:müşteri|üye|kullanıcı)\p{L}*)?`)
 	ageRange  = regexp.MustCompile(`(\d{1,2})\s?[-–]\s?(\d{1,2}) yaş(?: arası\p{L}*)?`)
 	ageLimit  = regexp.MustCompile(`(\d{1,2}) yaş (altı|üstü|üzeri)\p{L}*`)
-	except    = regexp.MustCompile(`hariç|dışında`)
+	except    = regexp.MustCompile(`hariç\p{L}*|dışında\p{L}*|haricinde\p{L}*`)
 	percent   = regexp.MustCompile(`%\s?(\d{1,3})(?:['’]\p{L}+)?(?: \p{L}+)? indirim\p{L}*|%\s?(\d{1,3})|[Yy]üzde (on|yirmi|otuz|kırk|elli|\d{1,2})(?: (beş))?`)
 	freeCargo = regexp.MustCompile(`[Üü]cretsiz kargo|[Kk]argo bedava`)
 	discount  = regexp.MustCompile(`(?:\p{L}+ bir )?indirim\p{L}*`)
@@ -292,8 +292,9 @@ func understand(brief string, answers, cities []string) understood {
 	about := ""
 	for _, known := range occasions {
 		if m := known.words.FindStringIndex(brief); m != nil && !midWord(brief, m[0]) {
-			for m[1] < len(brief) && midWord(brief, m[1]) {
-				m[1]++
+			// To the end of the word, a letter at a time.
+			for r, size := utf8.DecodeRuneInString(brief[m[1]:]); size > 0 && isWord(r); r, size = utf8.DecodeRuneInString(brief[m[1]:]) {
+				m[1] += size
 			}
 			u.occasion, about = known.name, brief[m[0]:m[1]]
 			break

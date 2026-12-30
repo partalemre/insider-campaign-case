@@ -173,6 +173,7 @@ func TestTheMockProposesAndAsksOnlyWhoAndHowMuch(t *testing.T) {
 		{"İzmir ve Ankara'daki 25 yaş altı müşterilere yeni sezonu duyur.", nil, "age 0-24; Ankara+İzmir"},
 		{"30-45 yaş arası kadınlara elbise koleksiyonunu tanıt.", nil, "female; age 30-45"},
 		{"İstanbul hariç herkese ücretsiz kargo kampanyasını duyur.", nil, `everyone; not İstanbul; offer "Ücretsiz kargo" 0`},
+		{"Ankara ve İzmir dışındaki herkese %10 indirim.", nil, `everyone; not Ankara+İzmir; offer "%10 indirim" 10`},
 		{"istanbullulara yeni mağazayı duyur.", nil, "İstanbul"},
 		{"Son 30 günde alışveriş yapanlara teşekkür edelim.", nil, "purchase 30-0"},
 		{"Son 3 ayda sipariş verenlere teşekkür et.", nil, "purchase 90-0"},
@@ -577,6 +578,7 @@ func TestTheDayOrTopicOfTheBriefIsInBothTexts(t *testing.T) {
 		"Yeni sezon geldi, kadın müşterilere duyur. İndirim yok.":        "yeni sezon",
 		"Ankara'da mağazamız açıldı, Ankara'daki müşterilere haber ver.": "mağaza açılışımız",
 		"Anneler Günü için erkek müşterilere %15 indirim.":               "Anneler Günü",
+		"İstanbul mağazamız açıldı, herkese duyur.":                      "mağaza açılışımız",
 	} {
 		plan, _, err := client.Plan(context.Background(), asked(brief, "%10"))
 		if err != nil {

@@ -78,6 +78,21 @@ func TestAPlanThatTurnsTheBriefAroundOrForgetsHalfOfItIsRefused(t *testing.T) {
 			t.Errorf("%q names a city that no rule uses, and passed", brief)
 		}
 	}
+	// "Except Ankara" read as "in Ankara": the opposite again.
+	except := func(excluded bool, phrase string) llm.Plan {
+		return llm.Plan{Rules: []llm.Rule{{Kind: "city", Cities: []string{"Ankara"}, Excluded: excluded, Phrases: []string{phrase}}}}
+	}
+	for brief, phrase := range map[string]string{
+		"Ankara dışındaki herkese haber ver.": "Ankara", "Ankara hariç herkese haber ver.": "Ankara hariç", "Herkese haber ver, Ankara'dakiler hariç.": "Ankara'dakiler",
+	} {
+		var mismatch campaign.Mismatch
+		if _, err := campaign.Build(brief, except(false, phrase), nil, cities); !errors.As(err, &mismatch) || !strings.Contains(mismatch.Why, "tersi") {
+			t.Errorf("%q with the city selected: %v", brief, err)
+		}
+		if _, err := campaign.Build(brief, except(true, phrase), nil, cities); err != nil {
+			t.Errorf("%q with the city left out: %v", brief, err)
+		}
+	}
 	// A plan with no audience at all claims nothing: who is asked.
 	if plan, err := campaign.Build(sampleBrief, llm.Plan{Rules: samplePlan().Rules[3:]}, nil, cities); err != nil || len(plan.Questions) != 1 {
 		t.Errorf("a plan with no audience: %v, questions %+v", err, plan.Questions)
