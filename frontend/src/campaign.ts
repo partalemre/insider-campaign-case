@@ -230,8 +230,9 @@ export function stopsNote(texts: Pick<MessageText, 'findings'>[]): string {
   const open = texts.flatMap((text) => text.findings.filter((finding) => finding.stops))
   if (open.length === 0) return ''
   const hard = open.filter((finding) => finding.hard).length
-  if (hard > 0) return `Mesajlarda düzeltilmesi gereken ${count(hard)} şey var.`
-  return `Mesajlarda kabul etmen ya da düzeltmen gereken ${count(open.length)} şey var.`
+  // Short: it stands beside the button of the step.
+  if (hard > 0) return `${count(hard)} bulgu düzeltilmeli; böyle gönderilemez.`
+  return `${count(open.length)} bulgu bekliyor: kabul et ya da düzelt.`
 }
 
 // --- Sending ---

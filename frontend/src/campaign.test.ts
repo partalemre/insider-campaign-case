@@ -301,7 +301,7 @@ test('what the check found stands in the way only while the server says it stops
   const finding = (stops: boolean, hard = false) => ({ code: 'time', phrase: 'son gün', text: '', hard, accepted: !stops, stops })
   expect(stopsNote([{ findings: [] }, { findings: [finding(false)] }])).toBe('')
   expect(stopsNote([{ findings: [finding(true), finding(false)] }, { findings: [finding(true)] }])).toBe(
-    'Mesajlarda kabul etmen ya da düzeltmen gereken 2 şey var.',
+    '2 bulgu bekliyor: kabul et ya da düzelt.',
   )
-  expect(stopsNote([{ findings: [finding(true), finding(true, true)] }])).toBe('Mesajlarda düzeltilmesi gereken 1 şey var.')
+  expect(stopsNote([{ findings: [finding(true), finding(true, true)] }])).toBe('1 bulgu düzeltilmeli; böyle gönderilemez.')
 })

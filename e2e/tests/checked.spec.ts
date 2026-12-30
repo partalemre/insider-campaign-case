@@ -39,11 +39,11 @@ test('one channel only, a finding that must be accepted before the approval, and
   const found = page.locator('[data-test="checked-sms"] .findings li')
   await expect(found).toHaveCount(1)
   await expect(found).toContainText('Metin müşteriye “siz” demeliydi, “seni” diyor')
-  await expect(page.locator('[data-test="stops"]')).toHaveText('Mesajlarda kabul etmen ya da düzeltmen gereken 1 şey var.')
+  await expect(page.locator('[data-test="stops"]')).toHaveText('1 bulgu bekliyor: kabul et ya da düzelt.')
   await page.getByRole('button', { name: 'Son kontrole geç' }).click()
   const send = page.getByRole('button', { name: /mesajı gönder$/ })
   await expect(send).toBeDisabled()
-  await expect(page.locator('[data-test="nobody"]')).toHaveText('Mesajlarda kabul etmen ya da düzeltmen gereken 1 şey var.')
+  await expect(page.locator('[data-test="nobody"]')).toHaveText('1 bulgu bekliyor: kabul et ya da düzelt.')
   await expect(page.locator('[data-test="no-email"]')).toHaveText('Bu kampanyada e-posta yok.')
   // The server refuses too, whatever the screen does.
   const view = await (await request.get(`/api/campaigns/${id}`)).json()
