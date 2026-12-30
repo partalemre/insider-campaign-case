@@ -1,0 +1,281 @@
+<script setup lang="ts">
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
+import { eventsPath, getCampaign, getPeople, getVerdicts, type Campaign, type People, type Verdict } from './api'
+import { useBond } from './bond'
+import { count, writerLine } from './campaign'
+import { cardOf, headlineOf, legendOf, sceneOf } from './crowd'
+import Crowd from './Crowd.vue'
+import { still } from './motion'
+import { hashOf, placeInHash, stepsOf, stepToShow, type StepName } from './steps'
+import ApprovalStep from './steps/ApprovalStep.vue'
+import AudienceStep from './steps/AudienceStep.vue'
+import BriefStep from './steps/BriefStep.vue'
+import MessagesStep from './steps/MessagesStep.vue'
+import SendingStep from './steps/SendingStep.vue'
+
+// The whole screen: the row of steps, the one step that is open, and beside
+// it the customers as dots. The work runs on the server; this screen only
+// watches and says which step it wants to see.
+const props = defineProps<{ writer: string | null }>()
+
+// The hash is the address: which campaign, and which of its steps.
+const address = ref(placeInHash(location.hash))
+const onHash = () => (address.value = placeInHash(location.hash))
+window.addEventListener('hashchange', onHash)
+const id = computed(() => address.value?.campaign ?? null)
+
+const campaign = ref<Campaign | null>(null)
+// Why the campaign could not be opened, in the server's words.
+const problem = ref('')
+// What the campaign makes of each person behind the dots.
+const verdicts = ref<Verdict[] | null>(null)
+// The customers behind the dots, asked for once. The steps work without
+// them; when they cannot be had the pane says so.
+const people = ref<People | null>(null)
+const peopleProblem = ref(false)
+getPeople().then(
+  (got) => (people.value = got),
+  () => (peopleProblem.value = true),
+)
+
+// While the rules are being read one by one: how many count so far.
+const revealed = ref<number | null>(null)
+let nextRule = 0
+// The campaign this screen has just created; 0 for none. Only its rules are
+// shown being read one by one: a campaign opened later, or after a reload, is
+// shown as it is.
+let justCreated = 0
+const showOut = ref(false)
+
+// Every event of the stream is the whole view again, so the screen just
+// replaces what it shows, and the browser reconnects by itself. The view is
+// also asked for once: a stream cannot say "there is no such campaign", and
+// an answer that comes after the first event must not put an older view back.
+let events: EventSource | null = null
+watch(
+  id,
+  (now) => {
+    events?.close()
+    events = null
+    campaign.value = null
+    verdicts.value = null
+    problem.value = ''
+    stopReading()
+    showOut.value = false
+    if (now === null) return
+    events = new EventSource(eventsPath(now))
+    events.addEventListener('campaign', (event) => {
+      if (id.value === now) campaign.value = JSON.parse(event.data)
+    })
+    getCampaign(now).then(
+      (first) => id.value === now && (campaign.value ??= first),
+      (reason: Error) => id.value === now && (problem.value = reason.message),
+    )
+  },
+  { immediate: true },
+)
+onUnmounted(() => {
+  events?.close()
+  stopReading()
+  window.removeEventListener('hashchange', onHash)
+})
+
+const step = computed<StepName>(() => {
+  if (!address.value) return 'istek'
+  return campaign.value ? stepToShow(campaign.value, address.value.step) : (address.value.step ?? 'kitle')
+})
+const go = (to: StepName) => id.value !== null && (location.hash = hashOf(id.value, to))
+const toStart = () => (location.hash = '')
+
+// An address without a step gets the step the campaign is on, once: from
+// then on the screen stays where the marketer is, also when the campaign
+// moves on, and a reload opens the same step.
+watch(campaign, (now) => {
+  if (now && address.value && address.value.step === null) {
+    history.replaceState(null, '', hashOf(now.id, stepToShow(now, null)))
+    onHash()
+  }
+})
+function created(campaign: number) {
+  justCreated = campaign
+  location.hash = hashOf(campaign, 'kitle')
+}
+
+// --- The people of this campaign ---
+
+let asked = 0
+async function askVerdicts() {
+  const of = campaign.value
+  if (!of?.audience) return void (verdicts.value = null)
+  const mine = ++asked
+  const got = await getVerdicts(of.id).catch(() => null)
+  // Only the answer to the latest question counts, and only for this campaign.
+  if (mine === asked && id.value === of.id && got) verdicts.value = got
+  if (revealed.value === 0 && !nextRule) nextRule = window.setTimeout(readOn, 600)
+}
+// They are asked for when the audience becomes known and when the state
+// changes; while messages go out, again and again, but not at every event.
+watch([() => campaign.value?.id, () => campaign.value?.audience != null, () => campaign.value?.status], askVerdicts)
+let soon = 0
+watch(
+  () => JSON.stringify(campaign.value?.sending),
+  () => {
+    if (campaign.value?.status !== 'sending' || soon) return
+    soon = window.setTimeout(() => {
+      soon = 0
+      askVerdicts()
+    }, 600)
+  },
+)
+
+// The rules of a campaign the marketer has just asked for are read one by
+// one, and the crowd narrows with each. Without motion they are simply there.
+watch(
+  () => campaign.value?.audience != null,
+  (known) => {
+    if (!known) return
+    if (justCreated === campaign.value?.id && !still.value && step.value === 'kitle') revealed.value = 0
+    justCreated = 0
+  },
+)
+function readOn() {
+  nextRule = 0
+  if (revealed.value === null) return
+  if (revealed.value >= (campaign.value?.audience?.steps.length ?? 0)) return void (revealed.value = null)
+  revealed.value++
+  nextRule = window.setTimeout(readOn, 900)
+}
+function stopReading() {
+  window.clearTimeout(nextRule)
+  nextRule = 0
+  revealed.value = null
+}
+watch(step, async (now, before) => {
+  if (now !== 'kitle') {
+    stopReading()
+    showOut.value = false
+  }
+  // The heading of the new step takes the focus, so a keyboard and a screen
+  // reader start where the eye does.
+  if (before === undefined) return
+  await nextTick()
+  document.querySelector<HTMLElement>('.work h1')?.focus({ preventScroll: true })
+})
+
+// --- What the pane of dots shows and says ---
+
+const bond = useBond(() => campaign.value?.parts ?? [])
+const scene = computed(() =>
+  sceneOf(people.value?.people ?? [], verdicts.value, {
+    step: step.value,
+    revealed: revealed.value,
+    rules: campaign.value?.audience?.steps.map((one) => one.rule) ?? [],
+    showOut: showOut.value,
+  }),
+)
+const card = (person: number) =>
+  cardOf(people.value!.people[person]!, verdicts.value?.[person] ?? null, step.value, campaign.value?.rules ?? [])
+
+// How many customers there are; null until the server has said it. The pane
+// shows no number before that: "0 customers" would be a claim.
+const total = computed(() => campaign.value?.audience?.total ?? people.value?.total ?? null)
+const headline = computed(() => {
+  if (total.value === null) return null
+  if (revealed.value === 0) return { n: total.value, text: 'müşterin var' }
+  const steps = campaign.value?.audience?.steps
+  const left = revealed.value === null || !steps ? null : steps[revealed.value - 1]!.left
+  return headlineOf(step.value, campaign.value, total.value, left)
+})
+const legend = computed(() => legendOf(step.value, campaign.value, people.value?.per_dot ?? 1))
+const canShowOut = computed(() => step.value === 'kitle' && verdicts.value !== null && revealed.value === null)
+
+// The big number counts up or down to its new value, unless motion is not
+// wanted. The first number is simply there: nothing changed yet.
+const counted = ref<number | null>(null)
+let counting = 0
+watch(
+  () => headline.value?.n ?? null,
+  (to) => {
+    cancelAnimationFrame(counting)
+    const from = counted.value
+    if (to === null || from === null || still.value) return void (counted.value = to)
+    const began = performance.now()
+    const tick = (at: number) => {
+      const done = Math.min(1, (at - began) / 600)
+      counted.value = Math.round(from + (to - from) * (1 - (1 - done) ** 3))
+      if (done < 1) counting = requestAnimationFrame(tick)
+    }
+    counting = requestAnimationFrame(tick)
+  },
+  { immediate: true },
+)
+
+const steps = computed(() => stepsOf(campaign.value, step.value))
+</script>
+
+<template>
+  <header class="top">
+    <p class="product">
+      <strong>Smart Campaign Composer</strong>
+      <small v-if="writer !== null" class="writer">{{ writerLine(writer) }}</small>
+    </p>
+    <ol class="steps" aria-label="Adımlar">
+      <li v-for="(one, i) in steps" :key="one.name" :class="one.state">
+        <button
+          type="button"
+          :disabled="!one.open || id === null"
+          :aria-current="one.state === 'now' ? 'step' : undefined"
+          :aria-label="one.note ? `${one.label}, ${one.note}` : one.label"
+          @click="go(one.name)"
+        >
+          <i>{{ i + 1 }}</i><b>{{ one.label }}</b><small>{{ one.note }}</small>
+        </button>
+      </li>
+    </ol>
+    <button v-if="id !== null" type="button" class="new" @click="toStart">Yeni kampanya</button>
+  </header>
+
+  <main class="stage" :data-status="campaign?.status" :data-step="step">
+    <section class="work">
+      <BriefStep
+        v-if="step === 'istek' && (id === null || campaign)"
+        :key="id ?? 0"
+        :campaign="campaign"
+        @go="go"
+        @created="created"
+      />
+      <template v-else-if="campaign">
+        <AudienceStep v-if="step === 'kitle'" :campaign="campaign" :bond="bond" :revealed="revealed" @go="go" />
+        <MessagesStep v-else-if="step === 'mesajlar'" :campaign="campaign" @go="go" />
+        <ApprovalStep
+          v-else-if="step === 'onay'"
+          :campaign="campaign"
+          @go="go"
+          @approved="(approved) => ((campaign?.status === 'ready' && (campaign = approved)), go('gonderim'))"
+        />
+        <SendingStep v-else :campaign="campaign" @fresh="toStart" />
+      </template>
+      <div v-else-if="problem" class="inner">
+        <h1 tabindex="-1">Kampanya açılamadı</h1>
+        <p class="sub">{{ problem }}</p>
+      </div>
+    </section>
+
+    <aside class="crowd" aria-label="Müşteriler">
+      <div class="head">
+        <template v-if="headline && counted !== null">
+          <b data-test="headline">{{ count(counted) }}</b>
+          <span>{{ headline.text }}</span>
+        </template>
+        <button v-if="canShowOut" type="button" class="toggle" :aria-pressed="showOut" @click="showOut = !showOut">
+          {{ showOut ? 'Elenenleri gizle' : 'Elenenleri göster' }}
+        </button>
+      </div>
+      <Crowd v-if="people" :scene="scene" :people="people.people.length" :card="card" />
+      <p v-else class="no-dots">{{ peopleProblem ? 'Müşteri noktaları yüklenemedi; sayılar yine doğru.' : '' }}</p>
+      <ul class="legend">
+        <li v-for="key in legend" :key="key.text"><i :class="key.swatch"></i><span><b v-if="key.n">{{ key.n }}</b> {{ key.text }}</span></li>
+      </ul>
+    </aside>
+  </main>
+</template>

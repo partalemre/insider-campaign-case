@@ -120,55 +120,67 @@ Bir kuralı type ya da test ile koruyabiliyorsak yalnız buraya yazıp bırakmı
 - **Ne olursa değiştiririz:** İkinci sunucu sayısı artmaya başlarsa (her hata durumu için bir tane) durumu sunucunun içinden tetiklemenin bir yolunu ararız.
 - **Koruyan:** `e2e/tests/readiness.spec.ts`. Gerçek bir cevabı geciktirmek ya da isteği kesmek serbest, cevap uydurmak değil.
 
-## 13. Ekran düzeni: istek solda hep durur, o an gereken şey tek koyu kutuda, kime ile ne yan yana
+## 13. Ekran düzeni: beş adım, ekranda hep tek adım ve tek ana düğme; yanında müşteriler nokta olarak
 
-Bu ve sonraki dört karar ekranın çizimi üzerinde verildi. Çizim repo'da değil; ekran henüz yazılmadı. Kararlar ekran yazılırken uygulanacak. Buradaki sayılar çizimde, Chromium'da ölçüldü.
+Bu karar 30 Aralık'ta yeniden yazıldı. İlk hali başka bir çizime dayanıyordu; o çizimden neden vazgeçildiği "Elenen" altında.
 
 - **Seçilen:**
-  - Solda pazarlamacının isteği hep görünür. Altında tek bir koyu kutu, o an yapılacak ya da bilinecek şeyi söyler: soru varsa soru, onay beklerken kaç kişiye ne gideceği ve onay düğmesi, gönderirken durum. En altta dört adımın durumu.
-  - Sağda bölümler hep aynı sırada durur: önce kime, sonra ne. 1240 piksel ve daha geniş ekranda bu ikisi yan yana iki sütundur. Boş ekranda aynı iki sütunda örnek ile önceki kampanyalar durur. Gönderim başlayınca durum tablosu birinci sütunda kuralların üstüne gelir, mesajlar ikinci sütunda kalır.
-  - Bir sütun en çok 520 piksel genişler, satırlar okunur uzunlukta kalır. Sol bölme ekranla birlikte 400 pikselden 600 piksele büyür. 1920 pikselden geniş ekranda sayfa büyümez, ortalanır.
-  - 1240 pikselden dar ekranda sağ taraf tek sütuna döner; sıra yine önce kime, sonra ne. 860 pikselden dar ekranda bütün sayfa tek sütundur.
+  - Beş adım: İstek, Kitle, Mesajlar, Onay, Gönderim. Ekranda hep tek adım ve o adımın tek ana düğmesi durur. Üstte adımların sırası var; biten adıma oradan dönülür.
+  - Hangi adıma bakıldığı adreste yazar (`#/kampanya/12/kitle`). Sayfa yenilenince aynı adım açılır. Adresinde adım olmayan kampanya (listeden açılan) kendi bulunduğu adımda açılır.
+  - Kampanyanın henüz varmadığı adım açılmaz: kitle belli değilken ya da kitlede kimse kalmadıysa Mesajlar, onaydan önce Gönderim. Kitle boşsa ekran hangi sözden sonra kimse kalmadığını yazar ve tek ana düğme isteğe götürür.
+  - Gönderim başlayınca istek ve mesajlar yalnız okunur.
+  - "İsteği düzelt" isteği açar; değişen istek yeni bir kampanya olarak hazırlanır, eskisi listede kalır.
+  - Adımın yanında koyu bir bölmede müşteriler durur: her nokta bir müşteri (karar 30).
+  - 861 piksel ve üstünde iki sütun: adım solda, noktalar sağda. Sayfa pencere kadar uzundur; adım kendi bölmesinde kayar, düğmesi ve noktalar yerinde kalır. 860 pikselin altında tek sütun: önce noktalar, altında adım; adımın düğmesi pencerenin altına yapışık durur.
 - **Elenen:**
-  - Her şeyin tek sütunda aktığı düzen. Onaylarken istek ekranın çok yukarısında kalıyordu.
-  - Bölümlerin duruma göre yer değiştirmesi. Bir ara denendi; ekran her adımda başka göründü.
-  - Geniş ekranda sağ tarafın tek sütun kalması. İçerik 1248. pikselde bitiyordu: 1512 genişlikte 264, 1920'de 672 piksel boş kalıyor, sayfa yarım görünüyordu. Onay beklerken e-posta da ilk ekranın altındaydı.
-  - Boşluğu yazıyı uzatarak ya da süsle doldurmak.
-- **Neden:** Pazarlamacı onaylamadan önce sistemin onu doğru anladığını tek bakışta görmeli. Kime ile ne yan yana durunca kuralı ve ondan çıkan mesajı birlikte görür; okumadan onaylama sorunu da küçülür.
+  - **İlk çizim: istek solda hep durur, o an gereken şey tek koyu kutuda, kime ile ne sağda yan yana iki sütunda.** Uygulama yazılıp kullanılınca görülen: adım adım bir şey olmuyordu. Her durumda aynı iki sütun duruyordu, sağ taraf çoğu zaman boştu ve ilerlendiği belli değildi. O kararın gerekçesi ("kime ile ne yan yana durunca kural ve mesaj birlikte görünür") çizimde doğru görünmüş, kullanımda tutmamıştı.
+  - Adımı kampanyanın durumundan çıkarmak. Kitle, Mesajlar ve Onay sunucuda tek durumdur ("onayını bekliyor"); sayfayı yenileyen hep Onay'a düşerdi.
+  - Adımı database'e yazmak. Hangi adıma bakıldığı kampanyanın değil, bakanın bilgisidir; iki sekme birbirini sürüklerdi.
+  - İsteği yerinde düzenlemek. Planın ve iki metnin yeniden yazılmasını ve sürüm artışını ister; metin düzenlemeyle birlikte yapılacak.
+  - Onaylanan taslaktaki, arkası henüz olmayan parçalar: sorunun cevap düğmeleri, "SMS'i düzenle", saniyelik hız çizimi, "yaklaşık N sn kaldı", "/160" sayacı. Arkası olmayan düğme konmadı.
+- **Neden:** Pazarlamacı nerede olduğunu ve sırada ne olduğunu bilsin; her ekranda tek bir karar versin.
 - **Bedeli:**
-  - Onay beklerken SMS'in tamamı ile e-postanın konusu ve ilk satırı, bakılan dört pencerede (1280×690, 1440×790, 1512×870, 1920×970) kaydırmadan görünür. E-postanın ilk paragrafı 1280×690'da ilk ekranın altında kalır. 1240 pikselden dar ekranda e-postanın tamamı ilk ekranın altındadır.
-  - Kısa pencerede sol bölme kendi içinde kayar. Dört adımın listesi yalnız 1920×970'te her ekranda sığar; öbür üç pencerede en az bir ekranda ilk ekranın altında kalır. Gönderim kutusunun son satırı 1280×690'da sığmaz. Onay düğmesi dört pencerede de görünür.
-  - 860 pikselden dar ekranda istek sabit durmaz.
-- **Ne olursa değiştiririz:** Mesajlar okunmadan onaylanıyorsa onay kutusunu geniş ekranda da mesajların altına alırız. Telefonda zaten öyle: onay kutusu mesajlardan sonra gelir. Uygulamada bu yalnız görünüşte değil sayfanın sırasında da böyle olmalı; yoksa klavyeyle gezen biri düğmeye mesajlardan önce ulaşır.
-- **Koruyan:** Henüz yok. Ölçülebilen iki şey ekranla birlikte browser testi olur: hiçbir genişlikte yana taşma olmaması ve onay beklerken 1280×690 pencerede SMS ile e-posta konusunun ilk ekranda durması.
+  - Kural ile mesaj aynı anda görünmez; ilk çizimin tek üstünlüğü buydu. Onay adımı ikisini tek ekranda özetler.
+  - Mock LLM ile plan ve iki metin, istek gönderildikten birkaç saniye sonra hazırdır. Metnin akarak geldiğini yalnız Mesajlar'a o sırada geçen görür; Kitle'de oyalanan bitmiş metni bulur.
+  - Düzeltilen istek listede eski bir kampanya bırakır.
+  - Düzen iki pencerede taslakla yan yana karşılaştırıldı: 1440×790 ve 390×844. Öbür genişliklere bakılmadı.
+- **Sonraya bırakılanların yeri:** soruya cevap, Kitle adımındaki soru kutusunda; metin düzenleme, Mesajlar'da telefonun altında; saniyelik hız çizimi, Gönderim'de iki şeridin altında; gönderim durumlarının noktalarda ayrı ayrı görünmesi, her şeridin altındaki satırda (karar 17); zamanlanmış gönderim, Onay'da ana düğmenin yanında; ikinci dil ve A/B, Mesajlar'daki "Kime böyle görünür?" satırında.
+- **Ne olursa değiştiririz:** Mesajlar okunmadan onaylanıyorsa Onay adımına mesajların tamamını koyarız.
+- **Koruyan:** `frontend/src/steps.test.ts` (hangi adım açılır, yenileyince hangisi görünür). `e2e/tests/campaign.spec.ts`: her adımda tek ana düğme, yenilemede aynı adım, biten adıma dönüş, boş kitlede ve açık soruda ileri gidilememesi (düğmeyle, adım sırasıyla ve adresle), 1440 ve 390 genişlikte yana taşmama, telefonda ana düğmenin ekranda olması.
 
 ## 14. Söz ile kural arasındaki bağ ekranda görünür
 
+Gösterim karar 13 ile birlikte değişti; bağın kendisi ve backend'e getirdiği yük aynı.
+
 - **Seçilen:**
-  - İstekte anlaşılan her sözün altı çizili ve numarası var. Sağda aynı numara ve aynı çizgiyle o sözden çıkan satır durur.
-  - Üç çizgi var: düz yeşil kitleyi belirleyen söz, noktalı gri mesajı biçimlendiren söz, dalgalı turuncu sorulan söz.
-  - Fareyle ya da Tab ile bir söze gelince söz ve satırı birlikte dolar. Kitle sözü de mesaj sözü de aynı yeşille dolar; ikisinin farkı dolguda değil, alttaki çizgide kalır. Sorulan söz turuncuyla dolar, çünkü henüz bir kurala bağlı değil. Dolan sözün numarası metin rengine döner.
+  - Kitle adımında istek, altında kitleyi belirleyen her kural için bir satır durur: sistemin o sözü nasıl okuduğu, tırnak içinde isteğin o sözü ve o kuraldan sonra kalan kişi sayısı.
+  - İstekte üç işaret var: kuralı okunan kitle sözü yeşille dolar; mesajı biçimlendiren sözün altı noktalıdır; sorulan söz ve ardından kimse kalmayan söz turuncuyla dolar.
+  - Fareyle ya da Tab ile bir söze gelince söz ve satırı birlikte koyulaşır; satıra gelince de sözü.
 - **Elenen:**
-  - Kuralı yalnız sağda bir liste olarak göstermek. Hangi sözün nasıl okunduğu görünmez; biçimi doğru ama anlamı yanlış bir kural gözden kaçar.
-  - İki tarafta aynı dolgu rengi. Sol zemin renkli olduğu için ilk çizimde dolgunun zemine oranı solda 1,10, sağda 1,21 ölçüldü ve soldaki söz neredeyse hiç değişmedi.
-  - Mesaj sözlerine gri dolgu. Zemine oranı yeşilinkiyle aynıydı (1,25), ama göze vurgulanmış değil, pasif ya da kapalı gibi geldi.
-- **Neden:** Pazarlamacı onaylamadan önce sistemin onu doğru anladığını tek bakışta görmeli. Dolgu iki bölümde de aynı şeyi söylüyor: bu söz bu satıra bağlı.
-- **Bedeli:** Sistem her kural için hangi sözden çıktığını da söylemek zorunda. Bu, Claude'un çıktısına bir alan ve backend'e bir doğrulama daha ekler. Dolgu sözün türünü söylemez; türü çizgi ve bölümün başlığı söyler.
-- **Ne olursa değiştiririz:** Bir kural birden çok sözden çıkıyorsa ya da hiçbir söze bağlanamıyorsa gösterimi yeniden düşünürüz.
-- **Koruyan:** Henüz yok. Çizimde tarayıcıda ölçüldü: dolgunun zemine oranı fareyle ve Tab ile, kitle sözünde de mesaj sözünde de solda 1,25, sağda 1,24. Dolgunun üstünde numaranın kontrastı en az 11,4, çizginin en az 3,8. Ekranla birlikte browser testi olacak kısmı: bir söze gelince sözün ve satırının birlikte dolması, kitle sözü ile mesaj sözünde dolgunun aynı olması.
+  - Kuralı yalnız bir liste olarak göstermek. Hangi sözün nasıl okunduğu görünmez; biçimi doğru ama anlamı yanlış bir kural gözden kaçar.
+  - İlk çizimdeki numaralar ve üç ayrı alt çizgi (düz, noktalı, dalgalı). Söz artık satırında tırnak içinde yazıyor; numara aynı bağı ikinci kez söylüyordu.
+- **Neden:** Pazarlamacı onaylamadan önce sistemin onu doğru anladığını tek bakışta görmeli.
+- **Bedeli:** Sistem her kural için hangi sözden çıktığını da söylemek zorunda. Bu, Claude'un çıktısına bir alan ve backend'e bir doğrulama ekler. Dolgunun zemine oranı ilk çizimde ölçülmüştü; yeni renklerle yeniden ölçülmedi.
+- **Ne olursa değiştiririz:** Bir kural hiçbir söze bağlanamıyorsa gösterimi yeniden düşünürüz.
+- **Koruyan:** `frontend/src/campaign.test.ts`: satırın sözleri, hangi sözün hangi satırı yaktığı, satırdaki sayı. `e2e/tests/campaign.spec.ts`: kuralın okunuşu ile isteğin sözü aynı satırda; sorulan ve kitleyi boşaltan söz istekte işaretli. Üzerine gelince koyulaşma browser testinde ölçülmüyor.
 
 ## 15. Renkler
 
-- **Seçilen:** Sağ taraf beyaz (`#FFFFFF`), sol zemin açık gri-yeşil (`#E7EEEA`), metin koyu çam (`#10201C`), ikincil metin `#44534C`. Bağ rengi yeşil (`#08705F`, düz çizgi), mesaj sözlerinin çizgisi gri (`#5C6B64`, noktalı), soru turuncu (`#A5410B`, dalgalı). Üzerine gelinen sözün dolgusu açık yeşil: solda `#9CE2D4`, sağda `#C6EFE6`. Yeşil yalnız söz ile kural arasındaki bağda, turuncu yalnız sorulan sözde kullanılır. Düğmeler, linkler, klavye odağı ve gönderilemeyen mesaj uyarısı renk taşımaz: açık zeminde metin rengindedir, koyu kutuda beyazdır.
+Bu karar 30 Aralık'ta yeniden yazıldı: ilk halindeki "yeşil yalnız söz ile kural arasındaki bağda kullanılır" kuralı, noktalarla birlikte bırakıldı.
+
+- **Seçilen:**
+  - Zemin beyaz (`#FFFFFF`), metin koyu çam (`#10201C`), ikincil metin `#4A5A53`, açık zemin `#F1F5F2`.
+  - Noktaların bölmesi ve ana düğme koyu çam (`#0E3B32`).
+  - Renklerin birer anlamı var ve her yerde aynı: nane (`#A9E5CF`) bir müşteri; sarı (`#FFC145`) SMS; mavi (`#8EC5FF`) e-posta; turuncu (`#FF8A5B`) gönderilmeyen ya da sonucu bilinmeyen mesaj. Telefondaki balon sarının, gelen kutusundaki başlık mavinin açığıdır.
+  - İstekte okunan söz açık yeşille (`#C6EFE6`), sorulan ya da kitleyi boşaltan söz açık turuncuyla (`#FAE2D1`, yazısı `#A5410B`) dolar.
+  - Linkler, ikincil düğmeler ve klavye odağı renk taşımaz: metin rengindedir.
 - **Elenen:**
-  - Mavi alt çizgi. Altı çizili mavi yazı link sanılır; ilk çizimde öyleydi.
-  - Hazır bir paletin grisi (`#F3F4F6`). Ürüne ait bir seçim değildi.
-  - Krem zemin ile kiremit vurgu, koyu zemin ile neon vurgu gibi çok görülen kalıplar.
-  - Gradient, gölge, süs ikonları.
-- **Neden:** Yeşil "eşleşti" diye okunur; kırmızı gibi hata ya da mavi gibi link anlamı taşımaz. Turuncu yeşilin karşıtıdır, "henüz eşleşmedi"yi hata demeden ayırır. Zemin yeşille aynı renk ailesinden; böylece ekranda yalnız iki canlı renk kalır ve ikisinin de tek anlamı vardır: yeşil bağ, turuncu soru.
-- **Bedeli:** Yeşil ile griyi ayıramayan biri için renk yetmez. Bu yüzden anlam yalnız renkte durmaz: üç çizginin biçimi de ayrıdır (düz, noktalı, dalgalı) ve sorulan sözde numara yerine soru işareti vardır.
+  - **İlk karar: yeşil yalnız bağda, turuncu yalnız soruda; başka renk yok.** Noktalar üç şeyi bir bakışta ayırmak zorunda: müşteri, SMS, e-posta. Tek vurgu rengiyle "kime ne gidecek" okunmuyor, yine sayı okumak gerekiyordu.
+  - Mavi alt çizgi (link sanılır), hazır bir paletin grisi, krem ile kiremit ya da koyu zemin ile neon gibi çok görülen kalıplar, gradient ve süs ikonları. Bunlar ilk karardan aynen kalıyor. Gölge yalnız kişi kartında var: kart noktaların üstünde durur.
+- **Neden:** Sarı ile mavi birbirinin karşıtıdır ve kırmızı-yeşil renk körlüğünde de ayrılır; ikisi de koyu zeminde okunur.
+- **Bedeli:** Sarı ile mavinin parlaklığı neredeyse aynı (oran 1,1): gri tonlamada ya da hiç renk görmeyen biri için ayrılmazlar. Bu yüzden hiçbir bilgi yalnız renkte durmaz: iki kanallı noktada SMS hep sol yarı, e-posta hep sağ yarıdır; mesaj almayacak kişinin noktası içi boş halkadır; noktaların altında dört grup sayısıyla yazar; seçilen kişinin kartı ne alacağını yazıyla söyler.
 - **Ne olursa değiştiririz:** Ürüne ait marka renkleri verilirse.
-- **Koruyan:** Henüz yok. Hesaplanan kontrastlar: metin beyazda 16,9, ikincil metin sol zeminde 6,9, bağ rengi sol zeminde 5,1.
+- **Koruyan:** Renkleri test korumuyor. Hesaplanan kontrastlar: metin beyazda 16,9; ikincil metin beyazda 7,3, açık zeminde 6,6; beyaz yazı koyu çamda 12,4; koyu çam üstünde nane 8,8, sarı 7,7, mavi 6,9, turuncu 5,3, halka 6,1; turuncu yazı beyazda 6,2. `frontend/src/crowd.test.ts` yazılı karşılığı korur: noktaların altındaki satırlar ve kişi kartı.
 
 ## 16. Yazı tipleri: Source Serif 4 ve Public Sans
 
@@ -185,21 +197,21 @@ Bu ve sonraki dört karar ekranın çizimi üzerinde verildi. Çizim repo'da de�
 ## 17. Ekranın uyduğu kurallar
 
 - **Seçilen, ölçülebilenler:**
-  - Soruda cevap baştan seçili gelmez; cevap verilmeden düğme çalışmaz (ilke 1).
   - Durum adları sabit bir listedir: "Gönderildi", "Sırada", "Yeniden denenecek", "Sonucu bilinmiyor", "Gönderilemedi", "İzni geri çekildi, gönderilmedi". "Ulaştı" diye bir durum yoktur; ekran "Gönderildi"nin ne demek olduğunu yazar: gönderim servisi mesajı kabul etti (ilke 2).
-  - Gönderim tablosunda durumlar satır, SMS ve e-posta sütundur. Her kişi tek bir satırdadır; her sütunun satırları toplamına eşittir.
-  - Metinleri kimin yazdığı her ekranda görünür. API key yokken "Claude bağlı değil" yazar (ilke 2).
-  - Kurala uyan kişi sayısı ile mesaj alacak kişi sayısı ayrı yazılır.
-  - Karakter sayacı, ada ayrılan 18 karakteri söyler.
+  - Gönderim adımında her kanalın bir şeridi var: kaçının gönderildiği ve toplamı, altında boş olmayan öbür durumların her biri adıyla ve sayısıyla. Bir şeridin sayıları toplamına eşittir. Seçilen kişinin kartı da kendi mesajının durumunu aynı adlarla yazar.
+  - Metinleri kimin yazdığı her ekranda, üstte görünür. API key yokken "Claude bağlı değil" yazar (ilke 2).
+  - Kurala uyan kişi sayısı ile mesaj alacak kişi sayısı ayrı yazılır; mesaj almayacak kişi sayısı da nedeniyle yazılır.
+  - Arkası olmayan düğme yoktur.
   - "provider", "email" ve "şablon" sözleri ekranda geçmez.
+- **Henüz yapılmayan iki kural:** soruda cevabın baştan seçili gelmemesi (soruya ekrandan cevap verilemiyor) ve karakter sayacının ada ayrılan 18 karakteri söylemesi (sınır denetlenmiyor, sayaç yok).
 - **Seçilen, okuyarak bakılanlar:**
   - Ekrandaki hiçbir cümle, yanında duran sayıyla ya da başka bir cümleyle çelişmez.
-  - Ekran pazarlamacının diliyle konuşur: "gönderim servisi", "e-posta", "Ad yerini göster", "Kitleyi ve mesajları hazırla".
-- **Elenen:** Önceden seçili cevap; "ulaştı"; sistemin kendi sözleri; toplamı ancak dipnotla tutan tablo.
+  - Ekran pazarlamacının diliyle konuşur: "gönderim servisi", "e-posta", "Adı kayıtlı olmayan biri", "Hazırla".
+- **Elenen:** "ulaştı"; sistemin kendi sözleri; toplamı ancak dipnotla tutan tablo. İlk çizimdeki durum tablosu (durumlar satır, kanallar sütun) karar 13 ile şeritlere döndü; altı durumun noktalarda ayrı ayrı görünmesi sonraya kaldı.
 - **Neden:** İlk üç ilkenin ekrandaki karşılığı. Çizim iki ayrı incelemeden geçti ve bu kuralların her biri orada bulunan somut bir hatadan çıktı.
-- **Bedeli:** Ölçülebilen yedi kuralın her biri bir browser testi ister. Son iki kuralı test koruyamaz; ekran her değiştiğinde okuyarak bakmak gerekir.
+- **Bedeli:** Son iki kuralı test koruyamaz; ekran her değiştiğinde okuyarak bakmak gerekir.
 - **Ne olursa değiştiririz:** Bir kural gerçek kullanımda pazarlamacıyı yavaşlatıyorsa.
-- **Koruyan:** Henüz yok. Ölçülebilen yedi kuralın testi ekranla birlikte yazılır ve burada adıyla anılır. Okuyarak bakılan iki kural testsiz kalır.
+- **Koruyan:** `frontend/src/campaign.test.ts`: sabit adlar ve sıraları, şeridin satırı (sayılar toplamı tutar), üstteki yazan satırı. `frontend/src/crowd.test.ts`: kartın durum cümlesi. `e2e/tests/campaign.spec.ts`: yazan satırı boş ekranda; her adımda tek ana düğme. Yasak sözler ve okuyarak bakılan iki kural testsiz.
 
 ## 18. CI: her push'ta ayrı işler, cache yok
 
@@ -278,7 +290,7 @@ Bu ve sonraki dört karar ekranın çizimi üzerinde verildi. Çizim repo'da de�
 
 ## 25. Canlı bilgi SSE ile, her olay kampanyanın tam görünümü
 
-- **Seçilen:** Hazırlama ve gönderim sunucuda sürer, ekran yalnız izler. Ekranın gösterdiği her şey database'den okunur (akan metin de oraya yazılır). Canlı bilgi SSE ile gelir; her olay kampanyanın tam görünümüdür ve yalnız değiştiğinde yollanır.
+- **Seçilen:** Hazırlama ve gönderim sunucuda sürer, ekran yalnız izler. Ekranın gösterdiği her şey database'den okunur (akan metin de oraya yazılır). Canlı bilgi SSE ile gelir; her olay kampanyanın tam görünümüdür ve yalnız değiştiğinde yollanır. Tek istisna noktaların ardındaki kişilerdir: onlar da database'den okunur, ama görünümün içinde değil kendi adreslerinden gelir (karar 30).
 - **Elenen:**
   - WebSocket. Bilgi yalnız sunucudan ekrana akıyor; iki yönlü kanal gerekmiyor.
   - Yalnız değişen parçayı yollamak. Kopan bağlantıda kaçan parçaları yeniden oynatmak gerekirdi.
@@ -339,3 +351,31 @@ Bu ve sonraki dört karar ekranın çizimi üzerinde verildi. Çizim repo'da de�
 - **Bedeli:** Yalnız `make test` çalıştıran kişi race dedektörünü koşmamış olur; README iki komutun farkını yazar. CI'da bir iş daha var. `go vet` artık programlarla aynı ayarla, cgo kapalıyken koşar.
 - **Ne olursa değiştiririz:** Race'li derleme `make test`'in süresine rahat sığacak kadar kısalırsa iki komut yeniden birleşir.
 - **Koruyan:** `.github/workflows/ci.yml`: `race` işi. `make test` işi süresini yazar ve 300 saniyeyi geçerse düşer; bu karardan önceki iki koşu 248 ve 444 saniyeydi.
+- **Sonradan:** `backend-race` imajı `make test`'in derlemesinden de çıkarıldı (`compose.test.yaml`'da `race` profili). Kazancı küçük çıktı: CI'da `make test` 243 saniyeden 238'e, derleme adımı 153 saniyeden 149'a indi; bu fark iki koşu arasındaki oynamadan ayırt edilemez. O aşama zaten yalnız bir `CMD` satırıydı. Sürenin asıl yeri derleme adımıdır (238 saniyenin 149'u).
+
+## 30. Noktalar: kişiler görünümün dışında, kendi adreslerinden; telefon ve e-posta tarayıcıya gitmez
+
+- **Seçilen:**
+  - Her nokta bir müşteridir. İstekteki her kural kalabalığı daraltır, izinler noktaları renklendirir, gönderimde aynı noktalar dolar. Bir nokta seçilince o kişi görünür: ad, yaş, cinsiyet, şehir, son sepet, sipariş sayısı, son sipariş, mesaj izni ve neden seçildiği ya da hangi kurala takıldığı.
+  - Sayıları ve nedenleri backend verir, ekran hesaplamaz: her kuraldan sonra kalan kişi ve dört izin grubu (ikisi de, yalnız SMS, yalnız e-posta, hiçbiri) tek sorgudan çıkar. Kimin uyduğu, kuyruğa kimin yazıldığı, kuraldan sonra kaç kişi kaldığı ve bir kişinin hangi kurala takıldığı aynı koşullardan kurulur (`campaign/audience.go`).
+  - Bir kişinin neden elendiği, backend'in o kural için yazdığı cümleyle söylenir; ekranda ikinci bir cümle seti yoktur.
+  - Kişiler kampanyanın görünümünde (SSE) değil, iki ayrı adrestedir: `GET /api/people` müşterinin gösterilebilen bilgisini bir kez verir; `GET /api/campaigns/{id}/people` her kişi için takıldığı kuralı ve mesajlarının durumunu verir, gönderim sürerken yeniden istenir.
+  - Bu iki sorgu sütunlarını tek tek adlandırır; telefon ve e-posta adresi hiç seçilmez.
+  - "Mesaj izni" bir kanal için hem izin hem adres demektir: izni olup telefonu olmayan kişiye SMS gidemez, o kişi "yalnız e-posta" ya da "yok" grubundadır. Ekran son grubu "izni ya da adresi yok" diye yazar.
+  - Müşteri 5.000'den çoksa sunucu en çok 5.000 nokta yollar (numara sırasıyla her k'inci kişi) ve bir noktanın kaç kişi olduğunu söyler; ekran bunu yazar. Sayılar yine bütün müşterilerden hesaplanır.
+  - Hareket yalnız bir şey değişince olur; "hareketi azalt" açıksa hiç olmaz. Kuralların tek tek okunması yalnız o ekranın az önce oluşturduğu kampanyada gösterilir; yenilenen ya da listeden açılan kampanya olduğu gibi görünür.
+  - Noktaların anlattığı her şey yazıyla da durur: büyük sayı ve satırı, noktaların altındaki gruplar, daralma satırları. Noktalar ok tuşlarıyla gezilir; seçilen kişi ekran okuyucuya okunur.
+- **Elenen:**
+  - Kişileri görünüme koymak. Görünüm her değişiklikte baştan yollanır ve açık her ekran için saniyede dört kez okunur; 5.000 satır oraya konmaz.
+  - İzin gruplarını ve "neden elendi"yi tarayıcıda hesaplamak. Aynı kuralın iki ayrı yerde yorumlanması demekti; biri değişince ekran başka bir kitle gösterirdi.
+  - Kural koşulunu her müşteri için ayrı sormak. İlk yazımda böyleydi: görünüm 200 ms, kişi listesi 2 saniye sürdü. Olayı yapan müşteriler bir kez listelenince 22 ms ve 33 ms oldu.
+  - 5.000'den çok müşteride herkesi yollamak. Hem çizim hem cevap müşteri sayısıyla büyürdü.
+- **Neden:** Pazarlamacı kaç kişiye gittiğini okumak yerine görsün; yanlış kitleyi sayıya bakarak değil, birkaç kişiye bakarak yakalasın.
+- **Bedeli:**
+  - Kişi listesi bir kez iner: 5.000 kişi için yaklaşık 700 KB, sıkıştırılmadan.
+  - Bu seed'de tam 5.000 müşteri var; bir noktanın birden çok kişi olduğu durum ekranda görülemez, yalnız testte görülür.
+  - Onaydan günler sonra açılan bir kampanyada kitle sayıları o günün verisiyle yeniden hesaplanır; giden mesajlar ise onay anındakilerdir. Gönderim adımında noktalar mesajlardan gelir, ama Kitle adımındaki sayılar o gün başka çıkabilir.
+  - `/ledger` gönderim servisinin kendi sayfasıdır ve mesajın gittiği adresi bilerek gösterir; "adres tarayıcıya gitmez" uygulamanın API'si için geçerlidir.
+  - Gönderim şu an hız sınırı olmadan çok kısa sürüyor (577 mesaj bir saniyeden az); noktaların dolduğu neredeyse görülmüyor. Hız sınırı gelince görünecek.
+- **Ne olursa değiştiririz:** Müşteri sayısı on binleri geçerse noktalar örnek yerine sunucuda gruplanır (şehir ya da izin grubu başına bir nokta kümesi).
+- **Koruyan:** `backend/internal/campaign/campaign_test.go`: `TestTheQueryAgreesWithAPlainCountOverTheWholeSeed` (sayılar ve grupların toplamı, 5.000 kişi üzerinde düz bir döngüyle karşılaştırılır), `TestThePeopleBehindTheDotsAddUpToTheNumbers` (kişiler tek tek sayılınca aynı sayılar), `TestAPersonIsShownWithoutPhoneOrAddress`, `TestMoreCustomersThanDotsShareADot`. `frontend/src/crowd.test.ts`: hangi noktalar, sıraları, boyaları, ızgara, ok tuşları, kart, yazılı karşılık. `e2e/tests/campaign.spec.ts`: nokta sayısı kitleyle aynı; klavyeyle ve fareyle seçilen kişi; elenenin takıldığı kural; API'nin tarayıcıya yolladığı hiçbir cevapta `@` ya da `+90` yok; "hareketi azalt" açıkken hiçbir canlandırma yok.

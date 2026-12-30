@@ -1,10 +1,8 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { getApp } from './api'
-import { campaignInHash, writerLine } from './campaign'
-import CampaignScreen from './CampaignScreen.vue'
+import Composer from './Composer.vue'
 import { ASK_AGAIN_AFTER_MS, askReadiness, readinessText, type Readiness } from './readiness'
-import StartScreen from './StartScreen.vue'
 
 // Starts as "checking": the page claims nothing before the first answer.
 const readiness = ref<Readiness>('checking')
@@ -33,20 +31,8 @@ async function keepAsking() {
 }
 onMounted(keepAsking)
 
-// The hash is the address of the screen, so a reload shows the same campaign
-// again: empty for the start screen, #/kampanya/12 for campaign 12.
-const campaign = ref(campaignInHash(location.hash))
-window.addEventListener('hashchange', () => {
-  campaign.value = campaignInHash(location.hash)
-})
-function toStart() {
-  location.hash = ''
-}
-
 // In the template there is one status line at a time: alone before the server
-// has ever been ready, a strip above the screens when it stops being ready.
-// The key gives every campaign its own screen and its own stream, so the old
-// stream is closed when the address changes.
+// has ever been ready, a strip above the screen when it stops being ready.
 </script>
 
 <template>
@@ -55,13 +41,7 @@ function toStart() {
     <p v-if="readiness !== 'ready'" class="server" role="status" :data-readiness="readiness">
       {{ readinessText[readiness] }}
     </p>
-    <header class="bar">
-      <h1 class="product">Smart Campaign Composer</h1>
-      <span v-if="writer !== null" class="writer">{{ writerLine(writer) }}</span>
-      <button v-if="campaign !== null" type="button" class="quiet" @click="toStart">Yeni kampanya</button>
-    </header>
-    <CampaignScreen v-if="campaign !== null" :id="campaign" :key="campaign" />
-    <StartScreen v-else />
+    <Composer :writer="writer" />
   </div>
 </template>
 

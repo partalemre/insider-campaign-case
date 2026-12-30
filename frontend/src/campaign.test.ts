@@ -1,34 +1,29 @@
 import { expect, test } from 'vitest'
 import contract from '../../contract/api.json'
-import type { Counts, Part, Progress, Rule } from './api'
+import type { Campaign, Counts, Part, Rule } from './api'
 import {
   ASKED,
-  campaignInHash,
   count,
-  dayOf,
-  hashOf,
+  emptiedBy,
+  funnelOf,
   kindOf,
+  laneNote,
   lights,
-  markOf,
-  matchingTail,
   nobodyReason,
   rowsOf,
   SENDING_STATES,
   sendingStateLabel,
-  sendingWarning,
   sentShare,
   statusLabel,
-  stepsOf,
-  whatLine,
-  whoLine,
-  withSampleName,
+  summaryLine,
+  timeOf,
   writerLine,
-  writingLead,
   type Plan,
 } from './campaign'
 
 // The plan of the contract's example: "Son 30 günde" is tied to rules 1 and 2.
-const plan = contract.campaign as Plan
+const sample = contract.campaign as Campaign
+const plan: Plan = sample
 
 const part = (text: string, rules: number[] = [], question = 0): Part => ({ text, rules, question })
 const asked: Plan = {
@@ -44,8 +39,18 @@ test('numbers are written the Turkish way', () => {
   expect(count(1234567)).toBe('1.234.567')
 })
 
-test('a date is a day and a Turkish month', () => {
-  expect(dayOf('2026-12-28T12:00:00Z')).toBe('28 Aralık')
+test('a campaign of today shows its hour, an older one its day too', () => {
+  const now = new Date(2026, 11, 30, 15, 0)
+  expect(timeOf(new Date(2026, 11, 30, 7, 58).toISOString(), now)).toBe('07:58')
+  expect(timeOf(new Date(2026, 11, 28, 21, 5).toISOString(), now)).toBe('28 Ara 21:05')
+})
+
+test('the list says how many messages went out, or where the campaign waits', () => {
+  expect(summaryLine({ status: 'done', sent: 2086 })).toBe('2.086 mesaj gönderildi')
+  expect(summaryLine({ status: 'sending', sent: 419 })).toBe('gönderiliyor, 419 mesaj gönderildi')
+  expect(summaryLine({ status: 'ready', sent: 0 })).toBe('onayını bekliyor')
+  expect(summaryLine({ status: 'asking', sent: 0 })).toBe('bir soru var')
+  expect(summaryLine({ status: 'failed', sent: 0 })).toBe('hazırlanamadı')
 })
 
 test('every status has a label of its own', () => {
@@ -54,7 +59,7 @@ test('every status has a label of its own', () => {
   expect(new Set(Object.values(statusLabel)).size).toBe(Object.keys(statusLabel).length)
 })
 
-test('the sending table has the fixed names in the fixed order, and no "delivered"', () => {
+test('the sending states have the fixed names in the fixed order, and no "delivered"', () => {
   expect(SENDING_STATES.map((state) => sendingStateLabel[state])).toEqual([
     'Gönderildi',
     'Sırada',
@@ -71,13 +76,6 @@ test('the bar names Claude only when Claude writes', () => {
   expect(writerLine('mock-llm')).toBe('Claude bağlı değil. Metinler hazır kalıplardan yazılıyor.')
 })
 
-test('a campaign has an address, and only such an address names a campaign', () => {
-  expect(campaignInHash(hashOf(12))).toBe(12)
-  expect(campaignInHash('')).toBeNull()
-  expect(campaignInHash('#')).toBeNull()
-  expect(campaignInHash('#/kampanya/12x')).toBeNull()
-})
-
 test('the underline says what kind of phrase it is', () => {
   const rules: Rule[] = [
     { scope: 'audience', reading: '' },
@@ -90,21 +88,11 @@ test('the underline says what kind of phrase it is', () => {
   expect(kindOf(part('a'), rules)).toBeNull()
 })
 
-test('a phrase carries the numbers of its rules, or a question mark', () => {
-  expect(markOf(part('a', [1, 2]))).toBe('1, 2')
-  expect(markOf(part('a', [4]))).toBe('4')
-  expect(markOf(part('a', [], 1))).toBe('?')
-})
-
-test('a row shows every part of the brief tied to its rule', () => {
-  expect(rowsOf(plan, 'audience').map((row) => [row.num, row.kind, row.words, row.reading])).toEqual([
-    ['1', 'who', 'Son 30 günde … sepetine ürün ekleyip', 'Son 30 günde sepetine en az bir ürün ekledi'],
-    ['2', 'who', 'Son 30 günde … alışveriş yapmayan', 'Son 30 günde hiç sipariş vermedi'],
-    ['3', 'who', "İstanbul'daki kullanıcılara", 'Şehri İstanbul'],
-  ])
-  expect(rowsOf(plan, 'message').map((row) => [row.num, row.kind, row.words])).toEqual([
-    ['4', 'what', '%30 indirim hatırlatması'],
-    ['5', 'what', 'Samimi ama kısa olsun.'],
+test('a row shows every part of the brief tied to its rule, and only rules that decide who', () => {
+  expect(rowsOf(plan).map((row) => [row.place, row.kind, row.words, row.reading])).toEqual([
+    [{ rule: 1 }, 'who', 'Son 30 günde … sepetine ürün ekleyip', 'Son 30 günde sepetine en az bir ürün ekledi'],
+    [{ rule: 2 }, 'who', 'Son 30 günde … alışveriş yapmayan', 'Son 30 günde hiç sipariş vermedi'],
+    [{ rule: 3 }, 'who', "İstanbul'daki kullanıcılara", 'Şehri İstanbul'],
   ])
 })
 
@@ -112,24 +100,45 @@ test('a phrase that shares words with another is whole again in its row', () => 
   const shared: Plan = {
     parts: [part('özel bir ', [1]), part('indirim', [1, 2]), part(' bir şey', [2]), part(' '), part('yapalım', [2])],
     rules: [
-      { scope: 'message', reading: 'konu' },
-      { scope: 'message', reading: 'ton' },
+      { scope: 'audience', reading: 'bir' },
+      { scope: 'audience', reading: 'iki' },
     ],
     questions: [],
   }
-  expect(rowsOf(shared, 'message').map((row) => row.words)).toEqual(['özel bir indirim', 'indirim bir şey … yapalım'])
+  expect(rowsOf(shared).map((row) => row.words)).toEqual(['özel bir indirim', 'indirim bir şey … yapalım'])
 })
 
-test('an asked phrase has a row under "who" that claims no rule', () => {
-  expect(rowsOf(asked, 'audience')).toEqual([
-    { place: { question: 1 }, num: '?', kind: 'ask', words: 'Eski müşterilerimize', reading: ASKED },
-  ])
-  expect(rowsOf(asked, 'message').map((row) => row.num)).toEqual(['1'])
+test('an asked phrase has a row that claims no rule', () => {
+  expect(rowsOf(asked)).toEqual([{ place: { question: 1 }, kind: 'ask', words: 'Eski müşterilerimize', reading: ASKED }])
 })
 
 test('a question about no phrase of the brief has no row', () => {
   const noWho: Plan = { ...asked, parts: [part('Yeni sezonu haber ver.', [1])], questions: ['Kime gitsin?'] }
-  expect(rowsOf(noWho, 'audience')).toEqual([])
+  expect(rowsOf(noWho)).toEqual([])
+})
+
+test('the funnel has the number left after each rule and a bar as wide as its share', () => {
+  expect(funnelOf(sample).map((row) => [row.reading, row.left, Math.round(row.share), row.emptied])).toEqual([
+    ['Son 30 günde sepetine en az bir ürün ekledi', 1927, 39, false],
+    ['Son 30 günde hiç sipariş vermedi', 1333, 27, false],
+    ['Şehri İstanbul', 371, 7, false],
+  ])
+  // A question narrows nothing, and before the audience is known no row has a number.
+  expect(funnelOf({ ...asked, audience: null }).map((row) => [row.left, row.share])).toEqual([[null, 0]])
+  expect(funnelOf({ ...sample, audience: null }).every((row) => row.left === null)).toBe(true)
+})
+
+test('the rule after which nobody is left is named, and only the first such rule', () => {
+  const steps = [
+    { rule: 1, left: 40 },
+    { rule: 2, left: 0 },
+    { rule: 3, left: 0 },
+  ]
+  expect(emptiedBy({ steps })).toBe(2)
+  expect(emptiedBy(sample.audience!)).toBe(0)
+  expect(emptiedBy({ steps: [] })).toBe(0)
+  const empty = funnelOf({ ...sample, audience: { ...sample.audience!, steps, matching: 0 } })
+  expect(empty.map((row) => row.emptied)).toEqual([false, true, false])
 })
 
 test('a part lights itself and every row it is tied to, and nothing else', () => {
@@ -161,48 +170,6 @@ test('nothing is lit when the pointer is nowhere', () => {
   expect(lights(plan.parts, null, { part: 0 })).toBe(false)
 })
 
-test('the sentence about the matching people fits one rule and several', () => {
-  expect(matchingTail(3)).toBe('bu 3 kurala birden uyuyor.')
-  expect(matchingTail(1)).toBe('bu kurala uyuyor.')
-})
-
-test('the lines under the headings follow the state and never point at a missing control', () => {
-  const rules = plan.rules
-  expect(whoLine({ status: 'understanding', rules: [], sending: null })).toBe('İstek okununca kurallar burada görünecek.')
-  expect(whoLine({ status: 'ready', rules, sending: null })).toBe(
-    'İsteğindeki her sözün yanında, o sözden çıkan kural duruyor.',
-  )
-  expect(whoLine({ status: 'sending', rules, sending: contract.campaign.sending })).toBe('Gönderim bu kurallarla başladı.')
-  expect(whoLine({ status: 'failed', rules: [], sending: null })).toBe('')
-  expect(whoLine({ status: 'asking', rules, sending: null })).toBe('Bir soru açıkken kitle belli olmaz.')
-  expect(whatLine({ status: 'asking', rules })).toBe('Mesajlar, kime gideceği belli olmadan yazılmaz.')
-  expect(whatLine({ status: 'ready', rules })).toBe('Mesajları isteğindeki şu sözler biçimlendirir.')
-  expect(whatLine({ status: 'ready', rules: [] })).toBe('')
-})
-
-test('the sample name stands in for every place of the name', () => {
-  expect(withSampleName('Merhaba {{first_name}}, {{first_name}}!')).toBe('Merhaba Ece, Ece!')
-  expect(withSampleName('Merhaba {{first_na')).toBe('Merhaba {{first_na')
-})
-
-test('while writing, the dark block says which text is being written', () => {
-  expect(writingLead([])).toBe('SMS yazılıyor.')
-  expect(writingLead([{ channel: 'sms', status: 'writing' }])).toBe('SMS yazılıyor.')
-  expect(writingLead([{ channel: 'sms', status: 'ready' }])).toBe('SMS hazır, e-posta yazılıyor.')
-  expect(
-    writingLead([
-      { channel: 'sms', status: 'ready' },
-      { channel: 'email', status: 'writing' },
-    ]),
-  ).toBe('SMS hazır, e-posta yazılıyor.')
-  expect(
-    writingLead([
-      { channel: 'sms', status: 'ready' },
-      { channel: 'email', status: 'ready' },
-    ]),
-  ).toBe('SMS ve e-posta hazır.')
-})
-
 const counts = (some: Partial<Counts>): Counts => ({
   queued: 0,
   retrying: 0,
@@ -214,16 +181,13 @@ const counts = (some: Partial<Counts>): Counts => ({
   ...some,
 })
 
-test('the warning names only what failed or is unknown, and is empty otherwise', () => {
-  const quiet: Progress = { sms: counts({ sent: 5, retrying: 2, total: 7 }), email: counts({}) }
-  expect(sendingWarning(quiet)).toBe('')
-  expect(sendingWarning({ sms: counts({ failed: 3, unknown: 2 }), email: counts({}) })).toBe(
-    "3 SMS gönderilemedi, 2 SMS'in sonucu bilinmiyor.",
+test("a channel's line names every state that is not empty, so the numbers add up to the total", () => {
+  expect(laneNote(sample.sending!.sms)).toBe('Sırada: 100 · Sonucu bilinmiyor: 1 · Gönderilemedi: 1')
+  expect(laneNote(sample.sending!.email)).toBe('Hepsi gönderildi.')
+  expect(laneNote(counts({ queued: 3, retrying: 2, consent_withdrawn: 1, total: 6 }))).toBe(
+    'Sırada: 3 · Yeniden denenecek: 2 · İzni geri çekildi, gönderilmedi: 1',
   )
-  expect(sendingWarning({ sms: counts({}), email: counts({ failed: 1200, unknown: 1 }) })).toBe(
-    '1.200 e-posta gönderilemedi, 1 e-postanın sonucu bilinmiyor.',
-  )
-  expect(sendingWarning(contract.campaign.sending)).toBe("1 SMS gönderilemedi, 1 SMS'in sonucu bilinmiyor.")
+  expect(laneNote(counts({}))).toBe('Bu kanaldan mesaj gitmiyor.')
 })
 
 test('a campaign that would reach nobody says why it cannot be approved', () => {
@@ -242,23 +206,4 @@ test('the bar is full only when everything was sent', () => {
   expect(sentShare(counts({ sent: 999, total: 1000 }))).toBe(99)
   expect(sentShare(counts({ sent: 259, total: 259 }))).toBe(100)
   expect(sentShare(counts({}))).toBe(0)
-})
-
-test('the four steps say where the campaign is', () => {
-  const audience = { ...contract.campaign.audience, matching: 4212 }
-  expect(stepsOf({ status: 'ready', audience })).toEqual([
-    { name: 'Kime gidecek', state: '4.212 kişi kurala uyuyor', current: false },
-    { name: 'Ne gidecek', state: 'SMS ve e-posta hazır', current: false },
-    { name: 'Onay', state: 'seni bekliyor', current: true },
-    { name: 'Gönderim', state: 'onaydan sonra', current: false },
-  ])
-  const waiting = stepsOf({ status: 'asking', audience: null })
-  expect(waiting.map((step) => step.state)).toEqual([
-    'bir soru var',
-    'kitleden sonra',
-    'mesajlardan sonra',
-    'onaydan sonra',
-  ])
-  expect(waiting.map((step) => step.current)).toEqual([true, false, false, false])
-  expect(stepsOf({ status: 'failed', audience: null }).some((step) => step.current)).toBe(false)
 })

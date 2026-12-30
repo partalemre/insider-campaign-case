@@ -16,10 +16,12 @@ Sayfa http://localhost:8080 adresinde açılır ve yalnız bu bilgisayardan eri�
 
 Denemek için:
 
-1. "Bir örnek" bölümündeki "Bu örneği isteğe yaz" düğmesine, sonra "Kitleyi ve mesajları hazırla"ya basın.
-2. Sistem isteği okur: hangi sözden hangi kuralı çıkardığını, kaç kişinin kurala uyduğunu ve kaç kişiye SMS, kaç kişiye e-posta gideceğini gösterir. İki metin yazılırken ekrana akar.
-3. "Onayla ve gönder"e basın. Gönderim sunucuda sürer; sayfayı yenileseniz de kapatıp açsanız da kampanya kaldığı yerden görünür.
-4. Bitince http://localhost:8080/ledger sayfasına bakın: gönderim servisinin kendi kayıt defteri. Kaç mesajı kabul ettiğini ve aynı mesajın iki kez gelip gelmediğini orada görürsünüz. Sayı ekrandakiyle aynı olmalı.
+1. "Bir örnekle başla" altındaki ilk cümleye, sonra "Hazırla"ya basın. Sağdaki her nokta bir müşteridir.
+2. **Kitle:** sistem isteği okur. Kitleyi belirleyen her sözün altında, o sözden çıkan kural ve ondan sonra kaç kişi kaldığı yazar; noktalar da kural kural azalır. Bir noktaya basın ya da ok tuşlarıyla gezin: o kişi ve neden seçildiği görünür. "Elenenleri göster" deyince elenen bir kişinin hangi kurala takıldığı da yazar.
+3. **Mesajlar:** SMS telefonda, e-posta gelen kutusunda göründüğü gibi durur; yazılırken ekrana akar. Noktalar kime ne gideceğine göre renklenir: sarı SMS, mavi e-posta, içi boş halka mesaj almayacak kişi.
+4. **Onay:** kime, ne, kaç mesaj ve kaç kişinin neden almayacağı tek ekranda. Düğmeye basınca gönderim başlar.
+5. **Gönderim:** sunucuda sürer; sayfayı yenileseniz de kapatıp açsanız da kampanya kaldığı adımda görünür. Üstteki adımlardan biten adıma dönebilirsiniz.
+6. Bitince http://localhost:8080/ledger sayfasına bakın: gönderim servisinin kendi kayıt defteri. Kaç mesajı kabul ettiğini ve aynı mesajın iki kez gelip gelmediğini orada görürsünüz. Sayı ekrandakiyle aynı olmalı.
 
 Metinleri şu an Claude değil, ayrı çalışan bir mock LLM yazıyor; ekranın üstünde de böyle yazar. Mock, örnek isteği ve onun şehir, gün ve indirim değişikliklerini anlar. Anlamadığı sözü uydurmaz, gösterip sorar.
 
@@ -51,7 +53,7 @@ Yalnız make ve Docker gerekir; bilgisayarda Go, Node ya da başka bir araç kur
 3. Her serviste kontrol eder: yalnız sunucunun portu açık ve yalnız `127.0.0.1`'e bağlı, öbür servislerin hiçbir portu açık değil, programlar root olmayan kullanıcıyla çalışıyor.
 4. Backend testlerini gerçek database'e karşı koşar (`gofmt`, `go vet`, `go test`). Her test kendi boş database'inde çalışır.
 5. Frontend'in type kontrolünü ve testlerini koşar (`vue-tsc`, `vitest`).
-6. Browser testlerini gerçek bir Chromium ile, açtığı uygulamaya karşı koşar (Playwright). Test isteği yazar, onaylar, "tamamlandı"yı bekler ve gönderim servisinin kayıt defterindeki sayıyı ekrandakiyle karşılaştırır. Hiçbir cevap taklit edilmez.
+6. Browser testlerini gerçek bir Chromium ile, açtığı uygulamaya karşı koşar (Playwright). Test isteği yazar, beş adımı sırayla geçer, onaylar, gönderimin bitmesini bekler ve gönderim servisinin kayıt defterindeki sayıyı ekrandakiyle karşılaştırır. Yol üstünde noktaları klavyeyle ve fareyle seçer, 1440 ve 390 genişlikte yana taşma olmadığına ve API'nin tarayıcıya telefon ya da e-posta adresi yollamadığına bakar. Hiçbir cevap taklit edilmez.
 7. Açtığı her şeyi kapatır ve siler. Bir adım düşerse `make test` de düşer; silmeden önce her servisin durumunu ve son 20 log satırını yazar, böylece neden düştüğü kaybolmaz.
 
 İkinci bir komut daha var:
@@ -99,12 +101,12 @@ Bir istek şöyle ilerler:
 3. `server` iki metni ister. Metinler yazılırken database'e yazılır; ekran her şeyi oradan okur. Bitince JSON sıkıca denetlenir.
 4. Onay tek bir transaction'dır: kampanya onaylandı diye işaretlenir ve her alıcı için bir mesaj kuyruğa yazılır; ya ikisi de olur ya hiçbiri. Onay, ekranda görülen sürümü ve iki sayıyı taşır; biri değiştiyse hiçbir şey yazılmaz. Mesaj alacak kimse yoksa kampanya onaylanamaz: ekran nedenini yazar, sunucu da reddeder.
 5. `worker` mesajları alır ve yollar. Her mesajın değişmeyen kimliği gönderim servisine idempotency key olarak gider.
-6. Sayfa canlı bilgiyi SSE ile alır; her olay kampanyanın tam görünümüdür.
+6. Sayfa canlı bilgiyi SSE ile alır; her olay kampanyanın tam görünümüdür. Noktaların ardındaki kişiler görünümde değildir: sayfa onları iki ayrı adresten ister. Bu cevaplarda telefon ve e-posta adresi yoktur.
 
 Klasörler:
 
 - `backend/`: Go. `cmd/` altında dört program; `internal/` altında `db` (migration'lar ve seed), `llm` (modele üç çağrı), `campaign` (plan, kitle, hazırlama, onay), `web` (HTTP), `send` (worker), `provider` ve `mockllm` (iki mock).
-- `frontend/`: Vue ve TypeScript ile yazılmış sayfa.
+- `frontend/`: Vue ve TypeScript ile yazılmış sayfa. Ekran beş adımdır (`src/steps/`); adımların, noktaların ve cümlelerin mantığı bileşenlerin dışında, düz dosyalardadır (`steps.ts`, `crowd.ts`, `campaign.ts`) ve testleri yanlarındadır.
 - `contract/api.json`: API'nin her cevabından bir örnek. Go ve TypeScript tipleri elle yazılır; iki tarafın testi de kendi tipini bu dosyayla karşılaştırır.
 - `e2e/`: browser testleri.
 - `compose.test.yaml`: yalnız `make test` ve `make race` kullanır; `compose.yaml`'ın üstüne test servislerini ekler, hiçbir şeyi değiştirmez.
@@ -126,7 +128,7 @@ Bu dilim bütün yolu en basit haliyle baştan sona kurar. Aşağıdakiler biler
 - **Karakter sınırı yok.** SMS'in 160, e-posta konusunun 80 karakteri ve ada ayrılan 18 karakter henüz denetlenmiyor.
 - **Metinde istekte olmayan vaat denetimi yok.**
 - **Soru cevaplanamıyor.** Sistem anlamadığı sözü gösterip sorar, ama cevap ekrandan verilemez; isteği yeniden yazmak gerekir.
-- **İstek ve metinler düzenlenemiyor.**
+- **Metinler düzenlenemiyor; düzeltilen istek yeni bir kampanya olur.** "İsteği düzelt" isteği açar; değişen istek ayrı bir kampanya olarak hazırlanır, eskisi listede kalır.
 - **Retry yok.** Gönderim servisi "hayır" derse mesaj "Gönderilemedi" olur ve yeniden denenmez.
 - **Hız sınırı yok.** Kanal başına saniyede 100 mesaj sınırı henüz uygulanmıyor.
 - **Gönderim servisi hata üretmiyor.** Mock servis her geçerli isteği kabul eder; hata, gecikme ve 429 henüz yok.
@@ -134,12 +136,16 @@ Bu dilim bütün yolu en basit haliyle baştan sona kurar. Aşağıdakiler biler
 - **Onaydan sonra çekilen izin dikkate alınmıyor.** İzin yalnız onay anında okunur.
 - **Sonucu bilinmeyen mesaj öylece kalır.** Cevabı gelmeyen ya da worker'ı duran mesaj "Sonucu bilinmiyor" olur ve yeniden gönderilmez; gönderim servisine sonradan sorulmaz.
 - **Adsız kişide tek kural var:** "Merhaba {{first_name}}," yerine "Merhaba," yazılır.
-- **Ekran yalnız 1440 piksel genişlikte çizimle karşılaştırıldı.** Telefon ve öbür genişlikler denenmedi.
+- **Ekran iki genişlikte taslakla karşılaştırıldı:** 1440×790 ve 390×844. Browser testleri bu iki genişlikte yana taşma olmadığını ölçer; öbür genişliklere bakılmadı.
+- **Gönderim adımında yalnız boş olmayan durumlar yazar,** saniyelik hız çizimi yok. Noktalar üç şeyi ayırır: gönderildi, sırada, gönderilmedi ya da sonucu bilinmiyor.
+- **Bir noktanın birden çok kişi olduğu durum ekranda görülemez.** 5.000'den çok müşteride sunucu bunu yapar ve ekran yazar, ama seed tam 5.000 kişidir; yalnız testte görülür.
 - **Zamanlanmış gönderim, alıcının diline göre içerik ve A/B henüz yok.** Tablolarda yerleri hazır.
 - **Metrics adresi yok.**
 
 ## Sınırlamalar
 
+- Onaydan günler sonra açılan bir kampanyada Kitle adımındaki sayılar o günün verisiyle yeniden hesaplanır ("son 30 gün" bugünden sayılır). Giden mesajlar onay anındakilerdir ve Gönderim adımı onları gösterir.
+- Gönderim şu an hız sınırı olmadığı için bir saniyeden kısa sürer; noktaların tek tek dolduğu neredeyse görülmez.
 - Çöken servis kendiliğinden geri gelir, ama donup kalan (çıkmayan) bir program yeniden başlatılmaz.
 - Gönderim servisinin kayıt defteri tek bir dosyadır ve servis onu açılışta belleğe okur; çok büyük hacim için tasarlanmadı.
 - Aynı klasörde aynı anda iki `make test` çalıştırılırsa ikisi aynı test projesini kullanır ve birbirini bozar. Bir koşu bitmeden aynı klasörde ikincisini başlatmayın. Farklı klasörlerdeki koşular birbirini etkilemez.

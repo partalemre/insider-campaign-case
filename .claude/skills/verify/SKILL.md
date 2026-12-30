@@ -5,7 +5,10 @@ description: Start the Smart Campaign Composer and try the whole flow by hand, f
 
 # Try the whole flow by hand
 
-Every command here was run as written on 30 December 2026. If one stops
+Every command here was run as written on 30 December 2026. The steps of
+sections 2 and 4 were gone through again that day on the screen in five
+steps, in a project of another name and on another port (`cc-work`, 8093),
+because `cc-dev` was still running the older build. If one stops
 working, fix this file in the commit that broke it.
 
 If port 8080 is taken (on the owner's machine it is), use 8090 as below, and
@@ -30,16 +33,25 @@ Expect `{"status":"ready"}` and `{"writer":"mock-llm"}`.
 
 Open http://localhost:8090/ and:
 
-1. The bar says who writes the texts: "Claude bağlı değil. Metinler hazır
-   kalıplardan yazılıyor."
-2. Click "Bu örneği isteğe yaz", then "Kitleyi ve mesajları hazırla".
-3. The address becomes `#/kampanya/N`. The dark block goes through "Mesajlar
-   yazılıyor" to "Onayını bekliyor"; the SMS and then the e-mail grow word by
-   word. With the seed of the repository the sample brief gives 426 people,
-   299 SMS and 278 e-mails, on the day of the installation only (see below).
-4. Reload the page: the same campaign, the same numbers.
-5. Click "Onayla ve gönder". The block ends on "Gönderim tamamlandı." with
-   299 / 299 and 278 / 278.
+1. Under the product's name it says who writes the texts: "Claude bağlı
+   değil. Metinler hazır kalıplardan yazılıyor." The pane on the right says
+   "5.000 müşterin var" over 5,000 dots.
+2. Click the first sentence under "Bir örnekle başla", then "Hazırla".
+3. The address becomes `#/kampanya/N/kitle`. The rules are read one by one
+   and the dots thin out with each; the heading ends on "Bu kişileri mi
+   kastettin?". With the seed of the repository the sample brief leaves
+   1.927, then 1.333, then 426 people, on the day of the installation only
+   (see below).
+4. Click a dot, or focus the dots and press an arrow key: a card shows the
+   person. The first dot is "Ece", "Seçildi: 3 kuralın hepsine uyuyor".
+   "Elenenleri göster" brings back all 5,000; the End key lands on someone
+   with "Elendi. Uymadığı kural: …".
+5. "Mesajlara geç": the SMS in a phone, the e-mail in an inbox, and the dots
+   in four groups: 197, 102, 81 and 46.
+6. "Son kontrole geç": 426 people, 299 SMS, 278 e-mails, 46 people who get
+   nothing. Reload the page: the same step, the same numbers.
+7. Click "577 mesajı gönder". The step ends on "Gönderim bitti" with
+   299 / 299 and 278 / 278, and the steps at the top all open again.
 
 ## 3. The provider's own count
 
@@ -66,14 +78,18 @@ showed at the approval, and `repeated_keys` is 0.
 docker compose -p cc-dev stop worker
 ```
 
-Approve a new campaign: it stays on "Gönderiliyor" with everything "Sırada".
+Take a new campaign to the approval and send it: the last step stays on
+"Mesajlar gidiyor" with "0 / 299 gönderildi" and "Sırada: 299" (278 for the
+e-mail), every dot is faint, and the first dot's card says "SMS: Sırada.
+E-posta: Sırada".
 
 ```
 docker compose -p cc-dev start worker
 ```
 
-Within seconds the campaign is done and the ledger has grown by the number
-of its messages (577 on the day of the installation).
+Within seconds the step says "Gönderim bitti", the dots are filled and the
+ledger has grown by the number of the campaign's messages (577 on the day
+of the installation).
 
 ## 5. The tests
 

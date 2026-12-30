@@ -96,9 +96,20 @@ Rules of this code:
 
 Frontend and tests:
 - `frontend/`: the page, Vue and TypeScript, built with Vite. UI text is
-  Turkish. Screens follow decisions 13 to 17 in `DECISIONS.md`; the green
-  accent is used for the bond between a phrase and its rule and nothing else.
-  The approved drawing is `mockups/` on the owner's machine and is not committed.
+  Turkish. The screen is five steps, one at a time with one main button
+  (`src/steps/`), beside the customers as dots (`Crowd.vue`); `Composer.vue`
+  holds them together. It follows decisions 13 to 17 and 30 in
+  `DECISIONS.md`. Which step opens, which dots are drawn and every sentence
+  are plain functions (`steps.ts`, `crowd.ts`, `campaign.ts`) with their tests
+  beside them; a component only places what they return.
+- A colour means one thing everywhere: yellow is SMS, blue is e-mail, mint is
+  a customer. Nothing is said by colour alone: it is also written.
+- The step is in the address (`#/kampanya/12/kitle`), never in the database.
+- Do not add a control that has nothing behind it.
+- Nothing moves unless something changed, and nothing at all for a person who
+  asked for less motion (`motion.ts`, and the media rule in `style.css`).
+- The approved drawing is `mockups/c-adim-adim.html` on the owner's machine;
+  `mockups/` is not committed.
 - Versions in `package.json` are exact and `typescript` stays on 6.0: the
   official Vue template pins it and `vue-tsc` is not known to work with 7.
 - `e2e/`: browser tests (Playwright, Chromium) against the running stack and

@@ -1,0 +1,89 @@
+// The five steps of the screen, as plain functions (decision 11): which step
+// a campaign may be opened on, which one a reload shows, and what the row of
+// steps at the top says.
+import type { Campaign } from './api'
+import { count } from './campaign'
+
+// In the order the marketer goes through them. The names are also the last
+// part of the screen's address.
+export const STEPS = ['istek', 'kitle', 'mesajlar', 'onay', 'gonderim'] as const
+export type StepName = (typeof STEPS)[number]
+
+export const stepLabel: Record<StepName, string> = {
+  istek: 'İstek',
+  kitle: 'Kitle',
+  mesajlar: 'Mesajlar',
+  onay: 'Onay',
+  gonderim: 'Gönderim',
+}
+
+// The hash is the address of the screen, so a reload shows the same thing
+// again: empty for a new brief, #/kampanya/12/kitle for a step of campaign 12.
+// Without a step the campaign opens where it is.
+export const hashOf = (id: number, step?: StepName) => `#/kampanya/${id}${step ? `/${step}` : ''}`
+
+export interface Address {
+  campaign: number
+  step: StepName | null
+}
+
+export function placeInHash(hash: string): Address | null {
+  const found = /^#\/kampanya\/(\d+)(?:\/([a-z]+))?$/.exec(hash)
+  if (!found) return null
+  const step = STEPS.find((name) => name === found[2]) ?? null
+  // A step that does not exist is no address at all.
+  if (found[2] !== undefined && step === null) return null
+  return { campaign: Number(found[1]), step }
+}
+
+type Where = Pick<Campaign, 'status' | 'audience'>
+
+// The last step a campaign can be opened on. Nobody goes past "Kitle" while
+// the audience is unknown or empty: there is nobody to write to.
+export function furthest(campaign: Where): StepName {
+  if (campaign.status === 'sending' || campaign.status === 'done') return 'gonderim'
+  if (!campaign.audience || campaign.audience.matching === 0) return 'kitle'
+  if (campaign.status === 'ready') return 'onay'
+  return campaign.status === 'writing' ? 'mesajlar' : 'kitle'
+}
+
+// The step the screen shows: the one the address asks for when the campaign
+// has got that far, otherwise the furthest one it has reached.
+export function stepToShow(campaign: Where, asked: StepName | null): StepName {
+  const last = furthest(campaign)
+  return asked !== null && STEPS.indexOf(asked) <= STEPS.indexOf(last) ? asked : last
+}
+
+export interface StepView {
+  name: StepName
+  label: string
+  // A few words under the label: what the step came to, or "şimdi".
+  note: string
+  state: 'done' | 'now' | 'ahead'
+  // Whether the marketer can go there.
+  open: boolean
+}
+
+// The row of steps. Without a campaign only the first step exists yet.
+export function stepsOf(campaign: Where | null, current: StepName): StepView[] {
+  const last = campaign ? STEPS.indexOf(furthest(campaign)) : 0
+  const sent = campaign?.status === 'sending' || campaign?.status === 'done'
+  const came: Record<StepName, string> = {
+    istek: 'yazıldı',
+    kitle: campaign?.audience ? `${count(campaign.audience.matching)} kişi` : '',
+    mesajlar: 'SMS ve e-posta',
+    onay: sent ? 'verildi' : '',
+    gonderim: campaign?.status === 'done' ? 'bitti' : 'sürüyor',
+  }
+  return STEPS.map((name, i) => {
+    const now = name === current
+    const done = !now && (i < last || campaign?.status === 'done')
+    return {
+      name,
+      label: stepLabel[name],
+      note: now ? 'şimdi' : i < last || (i === last && sent) ? came[name] : '',
+      state: now ? 'now' : done ? 'done' : 'ahead',
+      open: i <= last,
+    }
+  })
+}
