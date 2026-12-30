@@ -62,6 +62,9 @@ func TestWhatAResultMakesOfAChannel(t *testing.T) {
 		{name: "a wait asked for before the pause is kept, and is no new pause", before: closed, late: true,
 			event: event{kind: asked, wait: time.Hour}, want: closed, pause: time.Hour},
 		{name: "a failure from before the pause does not count in an open channel", before: failing, late: true, event: event{kind: down}, want: failing},
+		{name: "a wait asked for before a pause that is over closes the channel again, like any other", before: failing, late: true,
+			event: event{kind: asked, wait: time.Hour, detail: "429"}, want: health{epoch: 8, pauses: 1, reason: asked, detail: "429"}, pause: time.Hour},
+		{name: "asked to wait before the pause, not how long: nothing to keep", before: works, late: true, event: event{kind: asked}, want: works},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			got, pause, opens := w.after(c.before, c.event, !c.late)

@@ -286,8 +286,9 @@ func (w *Worker) through(stop, ctx context.Context, m message) (leave, error) {
 			return pass, err
 		}
 		// Only its moment has not come. Counted on this worker's own clock,
-		// which does not jump when the wall clock does.
-		sleep(stop, max(pass.wait, time.Millisecond))
+		// which does not jump when the wall clock does, and never for long:
+		// the gate is asked again, whatever it said the wait would be.
+		sleep(stop, min(max(pass.wait, time.Millisecond), time.Second))
 	}
 }
 

@@ -108,14 +108,18 @@ type health struct {
 // after says what a result makes of a channel: its new state, for how long
 // it closes (0: it does not), and whether it opens. current is false for a
 // request that left before the last pause began: what it says about the
-// provider is older than the pause, so it changes nothing, except that a
-// wait the provider asked for is still kept.
+// provider is older than the pause, so it changes nothing. Only a wait that
+// the provider asked for is still kept: a channel that is closed stays
+// closed that much longer, and one that has opened again since is closed
+// for it like for any other such answer.
 func (w *Worker) after(h health, e event, current bool) (next health, pause time.Duration, opens bool) {
 	if !current {
-		if e.kind == asked {
+		switch {
+		case e.kind != asked || e.wait <= 0:
+			return h, 0, false
+		case h.reason != "":
 			return h, e.wait, false
 		}
-		return h, 0, false
 	}
 	switch e.kind {
 	case "":
@@ -140,11 +144,19 @@ func (w *Worker) after(h health, e event, current bool) (next health, pause time
 func (w *Worker) report(ctx context.Context, channel string, epoch int64, e event) error {
 	return pgx.BeginFunc(ctx, w.DB, func(tx pgx.Tx) error {
 		var h health
-		if err := tx.QueryRow(ctx, "SELECT epoch, failures, pauses, reason, detail FROM channels WHERE channel = $1 FOR UPDATE", channel).
-			Scan(&h.epoch, &h.failures, &h.pauses, &h.reason, &h.detail); err != nil {
+		var closed bool
+		if err := tx.QueryRow(ctx, `SELECT epoch, failures, pauses, reason, detail, coalesce(paused_until > clock_timestamp(), false)
+			FROM channels WHERE channel = $1 FOR UPDATE`, channel).
+			Scan(&h.epoch, &h.failures, &h.pauses, &h.reason, &h.detail, &closed); err != nil {
 			return err
 		}
 		next, pause, opens := w.after(h, e, h.epoch == epoch)
+		if opens && closed {
+			// A good answer to the message that tried the channel, and the
+			// channel was closed again while it was on its way: an older
+			// request was asked to wait. That wait stands.
+			return nil
+		}
 		_, err := tx.Exec(ctx, `UPDATE channels SET epoch = $2, failures = $3, pauses = $4, reason = $5, detail = $6,
 				paused_until = CASE WHEN $7 THEN NULL WHEN $8::interval > interval '0'
 					THEN greatest(coalesce(paused_until, '-infinity'), clock_timestamp() + $8::interval) ELSE paused_until END,
