@@ -94,7 +94,10 @@ const typed = ref<number | null>(
 )
 let rate = 0
 let frame = 0
-let last = 0
+// The time of the last frame. It is only ever the time the browser gives a
+// frame: that may lie before a performance.now() taken when the frame was
+// asked for. The first frame starts the clock and types nothing.
+let last: number | null = null
 function type(now: number) {
   frame = 0
   if (typed.value === null) return
@@ -103,16 +106,13 @@ function type(now: number) {
   // The whole time since the last frame, however late this one is: on a
   // machine that is held up the letters come in larger steps, and the text
   // still is not behind what has arrived.
-  typed.value = typedOn(typed.value, arrived.value, rate, now - last)
+  typed.value = typedOn(typed.value, arrived.value, rate, now - (last ?? now))
   last = now
   // Done when everything is whole and typed.
   if (pieces.value.every((piece) => piece.whole) && typed.value >= arrived.value) return void (typed.value = null)
   frame = requestAnimationFrame(type)
 }
-if (typed.value !== null) {
-  last = performance.now()
-  frame = requestAnimationFrame(type)
-}
+if (typed.value !== null) frame = requestAnimationFrame(type)
 onUnmounted(() => cancelAnimationFrame(frame))
 // A text that the check refused stays on the screen while the model corrects
 // it, and says so. When the correction comes, the text is not typed again:
