@@ -1,7 +1,7 @@
 {
   "case": "08-yarin",
   "run": 1,
-  "on": "2026-12-30",
+  "on": "2026-12-31",
   "model": "claude-opus-5-6",
   "brief": "Yarın Bursa'dakilere %15 indirim gönder",
   "calls": [
@@ -10,7 +10,7 @@
       "asked": {
         "Brief": "Yarın Bursa'dakilere %15 indirim gönder",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -96,22 +96,18 @@
           {
             "phrase": "Yarın",
             "why": "Gönderim zamanı seçilemiyor, mesaj siz onayladığınızda gider."
-          },
-          {
-            "phrase": "gönder",
-            "why": "Yalnızca gönderme isteğini belirtiyor, kime gideceğini ya da ne vaat edildiğini değiştirmiyor."
           }
         ]
       },
       "model": "claude-opus-5-6",
-      "seconds": 2.755050727
+      "seconds": 2.193068706
     },
     {
       "what": "sms",
       "asked": {
         "Brief": "Yarın Bursa'dakilere %15 indirim gönder",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "%15 indirim",
         "NoDiscount": false,
@@ -125,17 +121,17 @@
       },
       "text": {
         "subject": "",
-        "body": "Merhaba {{first_name}}, alışverişinde sana %15 indirim sunuyoruz. Beğendiğin ürünleri seç, indiriminden yararlan."
+        "body": "Merhaba {{first_name}}, sana %15 indirim sunuyoruz. Beğendiğin ürünleri indirimli almak için seni bekliyoruz."
       },
       "model": "claude-opus-5-6",
-      "seconds": 4.099101071
+      "seconds": 3.678365577
     },
     {
       "what": "email",
       "asked": {
         "Brief": "Yarın Bursa'dakilere %15 indirim gönder",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "%15 indirim",
         "NoDiscount": false,
@@ -149,10 +145,10 @@
       },
       "text": {
         "subject": "Sana %15 indirim var",
-        "body": "Merhaba {{first_name}},\n\nSana güzel bir haberimiz var: Alışverişinde %15 indirim seni bekliyor.\n\nBeğendiğin ürünleri sepetine ekle, indirimin keyfini çıkar.\n\nSana keyifli alışverişler dileriz."
+        "body": "Merhaba {{first_name}},\n\nSana güzel bir haberimiz var: Alışverişinde %15 indirim seni bekliyor.\n\nAklındaki ürünlere yeniden göz atabilir, beğendiklerini sepetine ekleyebilirsin. Belki uzun zamandır istediğin bir şeyi alırsın, belki de sevdiğin birini sevindirirsin; seçim senin.\n\nSeni mağazamızda görmekten mutluluk duyarız.\n\nSana keyifli alışverişler dileriz."
       },
       "model": "claude-opus-5-6",
-      "seconds": 3.592697063
+      "seconds": 4.215016265
     }
   ],
   "said": [],
@@ -183,24 +179,21 @@
   "unused": [
     {
       "phrase": "Yarın",
-      "why": "Gönderim zamanı seçilemiyor, mesaj siz onayladığınızda gider."
-    },
-    {
-      "phrase": "gönder",
-      "why": "Yalnızca gönderme isteğini belirtiyor, kime gideceğini ya da ne vaat edildiğini değiştirmiyor."
+      "why": "Gönderim zamanı seçilemiyor, mesaj siz onayladığınızda gider.",
+      "unconfirmed": false
     }
   ],
   "texts": [
     {
       "channel": "sms",
       "subject": "",
-      "body": "Merhaba {{first_name}}, alışverişinde sana %15 indirim sunuyoruz. Beğendiğin ürünleri seç, indiriminden yararlan.",
+      "body": "Merhaba {{first_name}}, sana %15 indirim sunuyoruz. Beğendiğin ürünleri indirimli almak için seni bekliyoruz.",
       "findings": []
     },
     {
       "channel": "email",
       "subject": "Sana %15 indirim var",
-      "body": "Merhaba {{first_name}},\n\nSana güzel bir haberimiz var: Alışverişinde %15 indirim seni bekliyor.\n\nBeğendiğin ürünleri sepetine ekle, indirimin keyfini çıkar.\n\nSana keyifli alışverişler dileriz.",
+      "body": "Merhaba {{first_name}},\n\nSana güzel bir haberimiz var: Alışverişinde %15 indirim seni bekliyor.\n\nAklındaki ürünlere yeniden göz atabilir, beğendiklerini sepetine ekleyebilirsin. Belki uzun zamandır istediğin bir şeyi alırsın, belki de sevdiğin birini sevindirirsin; seçim senin.\n\nSeni mağazamızda görmekten mutluluk duyarız.\n\nSana keyifli alışverişler dileriz.",
       "findings": []
     }
   ],
@@ -230,6 +223,6 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 10.788953008,
+  "seconds": 10.48797099,
   "failures": []
 }

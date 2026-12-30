@@ -97,7 +97,7 @@
         "unused": []
       },
       "model": "mock-llm",
-      "seconds": 0.122716559
+      "seconds": 0.12436418
     },
     {
       "what": "sms",
@@ -121,7 +121,7 @@
         "body": "Merhaba {{first_name}}, yeni sezon için mağazamızda seni bekleyen yenilikler var. İyi alışverişler!"
       },
       "model": "mock-llm",
-      "seconds": 0.730503016
+      "seconds": 0.728770283
     },
     {
       "what": "email",
@@ -145,7 +145,7 @@
         "body": "Merhaba {{first_name}},\n\nYeni sezon için mağazamızda seni bekleyen yenilikler var. İyi alışverişler!"
       },
       "model": "mock-llm",
-      "seconds": 0.973153151
+      "seconds": 0.977413272
     }
   ],
   "said": [],
@@ -214,6 +214,6 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 2.21008234,
+  "seconds": 2.38695219,
   "failures": []
 }

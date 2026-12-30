@@ -1,7 +1,7 @@
 {
   "case": "01-ornek",
   "run": 4,
-  "on": "2026-12-30",
+  "on": "2026-12-31",
   "model": "claude-opus-5-6",
   "brief": "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun.",
   "calls": [
@@ -10,7 +10,7 @@
       "asked": {
         "Brief": "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun.",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -71,7 +71,7 @@
               "from_days_ago": 30,
               "to_days_ago": 0
             },
-            "min_count": 0,
+            "min_count": 1,
             "max_count": 0,
             "categories": [],
             "price": "any",
@@ -158,7 +158,7 @@
           {
             "kind": "topic",
             "phrases": [
-              "indirim hatırlatması"
+              "%30 indirim hatırlatması"
             ],
             "assumed": "",
             "alternatives": [],
@@ -183,7 +183,7 @@
             "min": 0,
             "max": 0,
             "when": "",
-            "text": "Sepette bekleyen ürünler için indirim hatırlatması",
+            "text": "Sepette bekleyen ürünler için %30 indirim hatırlatması",
             "percent": 0,
             "channel": ""
           },
@@ -224,14 +224,14 @@
         "unused": []
       },
       "model": "claude-opus-5-6",
-      "seconds": 4.091536465
+      "seconds": 4.077708674
     },
     {
       "what": "sms",
       "asked": {
         "Brief": "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun.",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "%30 indirim",
         "NoDiscount": false,
@@ -245,17 +245,41 @@
       },
       "text": {
         "subject": "",
-        "body": "Merhaba {{first_name}}, sana %30 indirimimiz var! Sevdiğin ürünlere yeniden göz atmak istersen seni bekliyoruz."
+        "body": "Merhaba {{first_name}}, sepetindeki ürünler seni bekliyor! %30 indirim fırsatını hatırlatalım dedik, keyifli alışverişler sana."
       },
       "model": "claude-opus-5-6",
-      "seconds": 1.276524099
+      "seconds": 1.495886452
+    },
+    {
+      "what": "sms",
+      "asked": {
+        "Brief": "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun.",
+        "Answers": null,
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "%30 indirim",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "The SMS is too long. With the placeholder as written, the body may have at most 124 characters.",
+        "Draft": {
+          "subject": "",
+          "body": "Merhaba {{first_name}}, sepetindeki ürünler seni bekliyor! %30 indirim fırsatını hatırlatalım dedik, keyifli alışverişler sana."
+        }
+      },
+      "text": {
+        "subject": "",
+        "body": "Merhaba {{first_name}}, sepetindeki ürünler seni bekliyor! %30 indirim fırsatını sana hatırlatalım dedik."
+      },
+      "model": "claude-opus-5-6",
+      "seconds": 2.7922427340000002
     },
     {
       "what": "email",
       "asked": {
         "Brief": "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun.",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "%30 indirim",
         "NoDiscount": false,
@@ -268,11 +292,11 @@
         }
       },
       "text": {
-        "subject": "Sepetindeki ürünlerde %30 indirim seni bekliyor",
-        "body": "Merhaba {{first_name}},\n\nBeğendiğin ürünlere yeniden göz atmak ister misin? Sana küçük bir hatırlatmamız var: %30 indirim seni bekliyor.\n\nSepetine dön, sevdiklerini seç ve alışverişini indirimle tamamla.\n\nKeyifli alışverişler dileriz sana!"
+        "subject": "Sepetin seni bekliyor: %30 indirim",
+        "body": "Merhaba {{first_name}},\n\nBeğendiğin ürünlere yeniden göz atmaya ne dersin? Sana küçük bir hatırlatmamız var: alışverişinde %30 indirim seni bekliyor.\n\nSepetine dön, sevdiklerini seç ve indiriminle alışverişini tamamla.\n\nKeyifli alışverişler dileriz sana!"
       },
       "model": "claude-opus-5-6",
-      "seconds": 2.762656818
+      "seconds": 2.923274803
     }
   ],
   "said": [],
@@ -345,13 +369,13 @@
     {
       "channel": "sms",
       "subject": "",
-      "body": "Merhaba {{first_name}}, sana %30 indirimimiz var! Sevdiğin ürünlere yeniden göz atmak istersen seni bekliyoruz.",
+      "body": "Merhaba {{first_name}}, sepetindeki ürünler seni bekliyor! %30 indirim fırsatını sana hatırlatalım dedik.",
       "findings": []
     },
     {
       "channel": "email",
-      "subject": "Sepetindeki ürünlerde %30 indirim seni bekliyor",
-      "body": "Merhaba {{first_name}},\n\nBeğendiğin ürünlere yeniden göz atmak ister misin? Sana küçük bir hatırlatmamız var: %30 indirim seni bekliyor.\n\nSepetine dön, sevdiklerini seç ve alışverişini indirimle tamamla.\n\nKeyifli alışverişler dileriz sana!",
+      "subject": "Sepetin seni bekliyor: %30 indirim",
+      "body": "Merhaba {{first_name}},\n\nBeğendiğin ürünlere yeniden göz atmaya ne dersin? Sana küçük bir hatırlatmamız var: alışverişinde %30 indirim seni bekliyor.\n\nSepetine dön, sevdiklerini seç ve indiriminle alışverişini tamamla.\n\nKeyifli alışverişler dileriz sana!",
       "findings": []
     }
   ],
@@ -380,7 +404,7 @@
   "questions": 0,
   "asked_again": 0,
   "plans_refused": 0,
-  "texts_refused": 0,
-  "seconds": 8.534936529,
+  "texts_refused": 1,
+  "seconds": 11.754400989,
   "failures": []
 }

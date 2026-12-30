@@ -1,7 +1,7 @@
 {
   "case": "11-bir-kez-almis-sonra-susmus",
   "run": 1,
-  "on": "2026-12-30",
+  "on": "2026-12-31",
   "model": "claude-opus-5-6",
   "brief": "Son 30 günde hiçbir şey almamış daha önce de sadece 1 ürün almış olanlara kampanya hazırla.",
   "calls": [
@@ -10,7 +10,7 @@
       "asked": {
         "Brief": "Son 30 günde hiçbir şey almamış daha önce de sadece 1 ürün almış olanlara kampanya hazırla.",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -61,7 +61,7 @@
             "phrases": [
               "daha önce de sadece 1 ürün almış olanlara"
             ],
-            "assumed": "\"1 ürün\" sözünü bugüne kadar tek sipariş vermiş olmak diye aldım.",
+            "assumed": "\"Sadece 1 ürün\" sözünü bugüne kadar tek sipariş vermiş olmak diye aldım.",
             "alternatives": [
               "Son 1 yılda tek sipariş",
               "Son 6 ayda tek sipariş"
@@ -96,19 +96,19 @@
         "unused": [
           {
             "phrase": "kampanya hazırla",
-            "why": "Bu sözler yapılacak işi anlatıyor; kime gideceğini ya da belli bir vaadi belirtmiyor."
+            "why": "Hazırlık isteğini anlatıyor; kime gideceğini ya da belirli bir vaadi belirtmiyor."
           }
         ]
       },
       "model": "claude-opus-5-6",
-      "seconds": 7.470958993
+      "seconds": 6.659185133
     },
     {
       "what": "sms",
       "asked": {
         "Brief": "Son 30 günde hiçbir şey almamış daha önce de sadece 1 ürün almış olanlara kampanya hazırla.",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -122,17 +122,17 @@
       },
       "text": {
         "subject": "",
-        "body": "Merhaba {{first_name}}, yeni bir şeyler keşfetmek istersen mağazamıza bekleriz. Sana uygun ürünlere göz atabilirsin."
+        "body": "Merhaba {{first_name}}, seni yeniden aramızda görmek isteriz. Yeni favorini keşfetmek için mağazamıza göz at!"
       },
       "model": "claude-opus-5-6",
-      "seconds": 1.513732383
+      "seconds": 1.256250674
     },
     {
       "what": "email",
       "asked": {
         "Brief": "Son 30 günde hiçbir şey almamış daha önce de sadece 1 ürün almış olanlara kampanya hazırla.",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -145,11 +145,11 @@
         }
       },
       "text": {
-        "subject": "Seni yeniden aramızda görmek isteriz",
-        "body": "Merhaba {{first_name}},\n\nSana küçük bir selam göndermek istedik.\n\nMağazamıza yeniden göz atmak istersen kapımız sana her zaman açık. Ürünlerimizi rahatça inceleyebilir, tarzına ve ihtiyacına uygun olanları keşfedebilirsin.\n\nBeğendiklerini sepetine ekleyip alışverişini dilediğin gibi tamamlayabilirsin.\n\nSeni yeniden aramızda görmek bizi mutlu eder.\n\nSevgiler"
+        "subject": "Yeni bir şeyler keşfetmeye ne dersin?",
+        "body": "Merhaba {{first_name}},\n\nSeni yeniden aramızda görmek bizi çok mutlu eder.\n\nMağazamıza göz atmak, tarzına ve ihtiyacına uygun ürünleri keşfetmek istersen seni bekliyoruz. Beğendiklerini sepetine ekleyebilir, seçimini gönlünce yapabilirsin.\n\nAklına takılan bir şey olursa bu e-postayı yanıtlayarak bize yazabilirsin.\n\nSevgiyle,\nMağaza ekibin"
       },
       "model": "claude-opus-5-6",
-      "seconds": 3.369304197
+      "seconds": 3.253281989
     }
   ],
   "said": [],
@@ -171,7 +171,7 @@
       "reading": "Bugüne kadar tam 1 sipariş verdi",
       "about": "order",
       "span": "Bugüne kadar",
-      "assumed": "\"1 ürün\" sözünü bugüne kadar tek sipariş vermiş olmak diye aldım.",
+      "assumed": "\"Sadece 1 ürün\" sözünü bugüne kadar tek sipariş vermiş olmak diye aldım.",
       "alternatives": [
         "Son 1 yılda tek sipariş",
         "Son 6 ayda tek sipariş"
@@ -183,20 +183,21 @@
   "unused": [
     {
       "phrase": "kampanya hazırla",
-      "why": "Bu sözler yapılacak işi anlatıyor; kime gideceğini ya da belli bir vaadi belirtmiyor."
+      "why": "Hazırlık isteğini anlatıyor; kime gideceğini ya da belirli bir vaadi belirtmiyor.",
+      "unconfirmed": false
     }
   ],
   "texts": [
     {
       "channel": "sms",
       "subject": "",
-      "body": "Merhaba {{first_name}}, yeni bir şeyler keşfetmek istersen mağazamıza bekleriz. Sana uygun ürünlere göz atabilirsin.",
+      "body": "Merhaba {{first_name}}, seni yeniden aramızda görmek isteriz. Yeni favorini keşfetmek için mağazamıza göz at!",
       "findings": []
     },
     {
       "channel": "email",
-      "subject": "Seni yeniden aramızda görmek isteriz",
-      "body": "Merhaba {{first_name}},\n\nSana küçük bir selam göndermek istedik.\n\nMağazamıza yeniden göz atmak istersen kapımız sana her zaman açık. Ürünlerimizi rahatça inceleyebilir, tarzına ve ihtiyacına uygun olanları keşfedebilirsin.\n\nBeğendiklerini sepetine ekleyip alışverişini dilediğin gibi tamamlayabilirsin.\n\nSeni yeniden aramızda görmek bizi mutlu eder.\n\nSevgiler",
+      "subject": "Yeni bir şeyler keşfetmeye ne dersin?",
+      "body": "Merhaba {{first_name}},\n\nSeni yeniden aramızda görmek bizi çok mutlu eder.\n\nMağazamıza göz atmak, tarzına ve ihtiyacına uygun ürünleri keşfetmek istersen seni bekliyoruz. Beğendiklerini sepetine ekleyebilir, seçimini gönlünce yapabilirsin.\n\nAklına takılan bir şey olursa bu e-postayı yanıtlayarak bize yazabilirsin.\n\nSevgiyle,\nMağaza ekibin",
       "findings": []
     }
   ],
@@ -226,6 +227,6 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 12.718809441,
+  "seconds": 11.603793648,
   "failures": []
 }

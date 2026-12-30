@@ -1,7 +1,7 @@
 {
   "case": "15-ilk-100",
   "run": 1,
-  "on": "2026-12-30",
+  "on": "2026-12-31",
   "model": "claude-opus-5-6",
   "brief": "Son 1 yılda en çok harcayan ilk 100 müşterimize ücretsiz kargo verelim",
   "calls": [
@@ -10,7 +10,7 @@
       "asked": {
         "Brief": "Son 1 yılda en çok harcayan ilk 100 müşterimize ücretsiz kargo verelim",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -93,14 +93,14 @@
         "unused": []
       },
       "model": "claude-opus-5-6",
-      "seconds": 2.115783443
+      "seconds": 2.106113025
     },
     {
       "what": "sms",
       "asked": {
         "Brief": "Son 1 yılda en çok harcayan ilk 100 müşterimize ücretsiz kargo verelim",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "ücretsiz kargo",
         "NoDiscount": false,
@@ -114,17 +114,17 @@
       },
       "text": {
         "subject": "",
-        "body": "Merhaba {{first_name}}, sana ücretsiz kargo hediye ediyoruz! Beğendiğin ürünleri sepetine ekle, kargon bizden olsun."
+        "body": "Merhaba {{first_name}}, sana ücretsiz kargo hediye ediyoruz. Beğendiğin ürünleri sepetine ekle, kargosu bizden olsun!"
       },
       "model": "claude-opus-5-6",
-      "seconds": 1.296751961
+      "seconds": 1.231848741
     },
     {
       "what": "sms",
       "asked": {
         "Brief": "Son 1 yılda en çok harcayan ilk 100 müşterimize ücretsiz kargo verelim",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "ücretsiz kargo",
         "NoDiscount": false,
@@ -133,22 +133,22 @@
         "Feedback": "The text promises \"hediye\", which the brief does not. Remove it.",
         "Draft": {
           "subject": "",
-          "body": "Merhaba {{first_name}}, sana ücretsiz kargo hediye ediyoruz! Beğendiğin ürünleri sepetine ekle, kargon bizden olsun."
+          "body": "Merhaba {{first_name}}, sana ücretsiz kargo hediye ediyoruz. Beğendiğin ürünleri sepetine ekle, kargosu bizden olsun!"
         }
       },
       "text": {
         "subject": "",
-        "body": "Merhaba {{first_name}}, sana ücretsiz kargo sunuyoruz! Beğendiğin ürünleri sepetine ekle, kargon bizden olsun."
+        "body": "Merhaba {{first_name}}, sana ücretsiz kargo sunuyoruz. Beğendiğin ürünleri sepetine ekle, kargosu bizden olsun!"
       },
       "model": "claude-opus-5-6",
-      "seconds": 1.233256142
+      "seconds": 1.265982863
     },
     {
       "what": "email",
       "asked": {
         "Brief": "Son 1 yılda en çok harcayan ilk 100 müşterimize ücretsiz kargo verelim",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "ücretsiz kargo",
         "NoDiscount": false,
@@ -161,11 +161,11 @@
         }
       },
       "text": {
-        "subject": "Siparişlerinde kargo bizden",
-        "body": "Merhaba {{first_name}},\n\nSana güzel bir haberimiz var: ücretsiz kargo seni bekliyor.\n\nBeğendiğin ürünleri sepetine ekle, kargo ücretini düşünmeden alışverişinin keyfini çıkar. Kargo bizden, seçim senden.\n\nMağazamıza göz at, sana en çok yakışanları keşfet.\n\nBizi tercih ettiğin için sana teşekkür ederiz.\n\nSevgiler"
+        "subject": "Siparişlerinde kargo ücretsiz",
+        "body": "Merhaba {{first_name}},\n\nBizi tercih ettiğin için sana teşekkür etmek istiyoruz: ücretsiz kargo senin için hazır.\n\nBeğendiğin ürünleri sepetine ekle, siparişini tamamla, kargo ücretini sen ödeme.\n\nMağazamızda seni görmekten mutluluk duyarız.\n\nSevgiler"
       },
       "model": "claude-opus-5-6",
-      "seconds": 3.392387956
+      "seconds": 2.883878784
     }
   ],
   "said": [],
@@ -198,13 +198,13 @@
     {
       "channel": "sms",
       "subject": "",
-      "body": "Merhaba {{first_name}}, sana ücretsiz kargo sunuyoruz! Beğendiğin ürünleri sepetine ekle, kargon bizden olsun.",
+      "body": "Merhaba {{first_name}}, sana ücretsiz kargo sunuyoruz. Beğendiğin ürünleri sepetine ekle, kargosu bizden olsun!",
       "findings": []
     },
     {
       "channel": "email",
-      "subject": "Siparişlerinde kargo bizden",
-      "body": "Merhaba {{first_name}},\n\nSana güzel bir haberimiz var: ücretsiz kargo seni bekliyor.\n\nBeğendiğin ürünleri sepetine ekle, kargo ücretini düşünmeden alışverişinin keyfini çıkar. Kargo bizden, seçim senden.\n\nMağazamıza göz at, sana en çok yakışanları keşfet.\n\nBizi tercih ettiğin için sana teşekkür ederiz.\n\nSevgiler",
+      "subject": "Siparişlerinde kargo ücretsiz",
+      "body": "Merhaba {{first_name}},\n\nBizi tercih ettiğin için sana teşekkür etmek istiyoruz: ücretsiz kargo senin için hazır.\n\nBeğendiğin ürünleri sepetine ekle, siparişini tamamla, kargo ücretini sen ödeme.\n\nMağazamızda seni görmekten mutluluk duyarız.\n\nSevgiler",
       "findings": []
     }
   ],
@@ -234,6 +234,6 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 1,
-  "seconds": 8.4824112,
+  "seconds": 7.996200271,
   "failures": []
 }

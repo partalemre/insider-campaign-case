@@ -1,7 +1,7 @@
 {
   "case": "05-istanbul-haric",
   "run": 1,
-  "on": "2026-12-30",
+  "on": "2026-12-31",
   "model": "claude-opus-5-6",
   "brief": "İstanbul hariç herkese duyur",
   "calls": [
@@ -10,7 +10,7 @@
       "asked": {
         "Brief": "İstanbul hariç herkese duyur",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -63,19 +63,19 @@
         "unused": [
           {
             "phrase": "duyur",
-            "why": "Yalnızca mesaj gönderme isteğini söylüyor; kime gideceğini ya da ne vaat edildiğini değiştirmiyor."
+            "why": "Yalnızca mesaj gönderme isteğini belirtiyor; kime gideceğini ya da ne vaat edildiğini değiştirmiyor."
           }
         ]
       },
       "model": "claude-opus-5-6",
-      "seconds": 2.115606217
+      "seconds": 2.007353029
     },
     {
       "what": "sms",
       "asked": {
         "Brief": "İstanbul hariç herkese duyur",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -92,14 +92,14 @@
         "body": "Merhaba {{first_name}}, sana bir selam göndermek istedik. Seni yeniden aramızda görmek bizi mutlu eder."
       },
       "model": "claude-opus-5-6",
-      "seconds": 2.93421092
+      "seconds": 2.505206525
     },
     {
       "what": "email",
       "asked": {
         "Brief": "İstanbul hariç herkese duyur",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -113,10 +113,10 @@
       },
       "text": {
         "subject": "Sana bir merhaba demek istedik",
-        "body": "Merhaba {{first_name}},\n\nSana kısa bir selam göndermek istedik. Aramızda olduğun için sana teşekkür ederiz.\n\nDilediğin zaman mağazamıza göz atabilir, sana uygun ürünleri keyifle inceleyebilirsin. Aklına takılan bir şey olursa bize yazabilirsin.\n\nSevgilerimizle"
+        "body": "Merhaba {{first_name}},\n\nSana kısa bir selam göndermek istedik. Aramızda olduğun için sana teşekkür ederiz.\n\nMağazamıza dilediğin zaman göz atabilir, ürünlerimizi kendi zevkine göre keşfedebilirsin. Aklına takılan bir şey olursa bize yazabilirsin.\n\nSeni aramızda görmek bizi mutlu ediyor.\n\nSevgiler"
       },
       "model": "claude-opus-5-6",
-      "seconds": 3.7416409919999998
+      "seconds": 4.196270279
     }
   ],
   "said": [],
@@ -137,7 +137,8 @@
   "unused": [
     {
       "phrase": "duyur",
-      "why": "Yalnızca mesaj gönderme isteğini söylüyor; kime gideceğini ya da ne vaat edildiğini değiştirmiyor."
+      "why": "Bu söz kimin seçileceğini değiştirmedi.",
+      "unconfirmed": false
     }
   ],
   "texts": [
@@ -150,7 +151,7 @@
     {
       "channel": "email",
       "subject": "Sana bir merhaba demek istedik",
-      "body": "Merhaba {{first_name}},\n\nSana kısa bir selam göndermek istedik. Aramızda olduğun için sana teşekkür ederiz.\n\nDilediğin zaman mağazamıza göz atabilir, sana uygun ürünleri keyifle inceleyebilirsin. Aklına takılan bir şey olursa bize yazabilirsin.\n\nSevgilerimizle",
+      "body": "Merhaba {{first_name}},\n\nSana kısa bir selam göndermek istedik. Aramızda olduğun için sana teşekkür ederiz.\n\nMağazamıza dilediğin zaman göz atabilir, ürünlerimizi kendi zevkine göre keşfedebilirsin. Aklına takılan bir şey olursa bize yazabilirsin.\n\nSeni aramızda görmek bizi mutlu ediyor.\n\nSevgiler",
       "findings": []
     }
   ],
@@ -180,6 +181,6 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 9.347965477,
+  "seconds": 9.304146336,
   "failures": []
 }
