@@ -17,8 +17,8 @@ Sayfa http://localhost:8080 adresinde açılır ve yalnız bu bilgisayardan eri�
 Denemek için:
 
 1. "Bir örnekle başla" altındaki ilk cümleye, sonra "Hazırla"ya basın. Sağdaki her nokta bir müşteridir.
-2. **Kitle:** sistem isteği okur. Kitleyi belirleyen her sözün altında, o sözden çıkan kural ve ondan sonra kaç kişi kaldığı yazar; noktalar da kural kural azalır. Bir noktaya basın ya da ok tuşlarıyla gezin: o kişi ve neden seçildiği görünür. "Elenenleri göster" deyince elenen bir kişinin hangi kurala takıldığı da yazar.
-3. **Mesajlar:** metinler siz "Mesajlara geç" deyince yazılmaya başlar ve ekrana akarak gelir; SMS telefonda, e-posta gelen kutusunda göründüğü gibi durur. Noktalar kime ne gideceğine göre renklenir: sarı SMS, mavi e-posta, içi boş halka mesaj almayacak kişi.
+2. **Kitle:** sistem isteği okur. Kitleyi belirleyen her sözün altında, o sözden çıkan kural ve ondan sonra kaç kişi kaldığı yazar; noktalar da kural kural azalır. Bir noktanın üzerine gelin, tıklayın ya da ok tuşlarıyla gezin: çevresi büyüteç gibi büyür, altta o kişinin kim olduğu ve her kural için kendi kaydı ile kurala uyup uymadığı yazar. "Elenenleri göster" deyince elenen birinin hangi kurallara uymadığı da görünür. Kampanya burada sizi bekler.
+3. **Mesajlar:** metinler siz "Mesajlara geç" deyince yazılmaya başlar ve ekrana akarak gelir; SMS telefonda, e-posta gelen kutusunda göründüğü gibi durur. Noktalar kime ne gideceğine göre renklenir: sarı SMS, mavi e-posta, içi boş halka mesaj almayacak kişi. Bir noktayı seçince iki metin o kişinin adıyla görünür; o kanaldan mesaj alamayacaksa metin soluk durur ve nedeni yazar.
 4. **Onay:** kime, ne, kaç mesaj ve kaç kişinin neden almayacağı tek ekranda. Düğmeye basınca gönderim başlar.
 5. **Gönderim:** sunucuda sürer; sayfayı yenileseniz de kapatıp açsanız da kampanya kaldığı adımda görünür. Üstteki adımlardan biten adıma dönebilirsiniz.
 6. Bitince http://localhost:8080/ledger sayfasına bakın: gönderim servisinin kendi kayıt defteri. Kaç mesajı kabul ettiğini ve aynı mesajın iki kez gelip gelmediğini orada görürsünüz. Sayı ekrandakiyle aynı olmalı.
@@ -53,7 +53,7 @@ Yalnız make ve Docker gerekir; bilgisayarda Go, Node ya da başka bir araç kur
 3. Her serviste kontrol eder: yalnız sunucunun portu açık ve yalnız `127.0.0.1`'e bağlı, öbür servislerin hiçbir portu açık değil, programlar root olmayan kullanıcıyla çalışıyor.
 4. Backend testlerini gerçek database'e karşı koşar (`gofmt`, `go vet`, `go test`). Her test kendi boş database'inde çalışır.
 5. Frontend'in type kontrolünü ve testlerini koşar (`vue-tsc`, `vitest`).
-6. Browser testlerini gerçek bir Chromium ile, açtığı uygulamaya karşı koşar (Playwright). Test isteği yazar, beş adımı sırayla geçer, onaylar, gönderimin bitmesini bekler ve gönderim servisinin kayıt defterindeki sayıyı ekrandakiyle karşılaştırır. Yol üstünde noktaları klavyeyle ve fareyle seçer, 1440 ve 390 genişlikte yana taşma olmadığına ve API'nin tarayıcıya telefon ya da e-posta adresi yollamadığına bakar. Hiçbir cevap taklit edilmez.
+6. Browser testlerini gerçek bir Chromium ile, açtığı uygulamaya karşı koşar (Playwright). Test isteği yazar, beş adımı sırayla geçer, onaylar, gönderimin bitmesini bekler ve gönderim servisinin kayıt defterindeki sayıyı ekrandakiyle karşılaştırır. Yol üstünde düğmeye basılmadan metin yazılmadığına ve basınca metnin parça parça geldiğine bakar; noktaları klavyeyle, fareyle ve dokunarak seçer; elenen birinde uymadığı her kuralın, Mesajlar'da seçilen kişinin adının metinde göründüğüne, 1440 ve 390 genişlikte yana taşma olmadığına ve API'nin tarayıcıya telefon ya da e-posta adresi yollamadığına bakar. Hiçbir cevap taklit edilmez.
 7. Açtığı her şeyi kapatır ve siler. Bir adım düşerse `make test` de düşer; silmeden önce her servisin durumunu ve son 20 log satırını yazar, böylece neden düştüğü kaybolmaz.
 
 İkinci bir komut daha var:
@@ -101,7 +101,7 @@ Bir istek şöyle ilerler:
 3. Kitle belli olunca kampanya pazarlamacıyı bekler. "Mesajlara geç" denince `server` iki metni ister; aynı istek kaç kez gelirse gelsin metinler bir kez yazılır. Metinler yazılırken database'e yazılır; ekran her şeyi oradan okur. Bitince JSON sıkıca denetlenir.
 4. Onay tek bir transaction'dır: kampanya onaylandı diye işaretlenir ve her alıcı için bir mesaj kuyruğa yazılır; ya ikisi de olur ya hiçbiri. Onay, ekranda görülen sürümü ve iki sayıyı taşır; biri değiştiyse hiçbir şey yazılmaz. Mesaj alacak kimse yoksa kampanya onaylanamaz: ekran nedenini yazar, sunucu da reddeder.
 5. `worker` mesajları alır ve yollar. Her mesajın değişmeyen kimliği gönderim servisine idempotency key olarak gider.
-6. Sayfa canlı bilgiyi SSE ile alır; her olay kampanyanın tam görünümüdür. Noktaların ardındaki kişiler görünümde değildir: sayfa onları iki ayrı adresten ister. Bu cevaplarda telefon ve e-posta adresi yoktur.
+6. Sayfa canlı bilgiyi SSE ile alır; her olay kampanyanın tam görünümüdür. Noktaların ardındaki kişiler görünümde değildir: sayfa onları ayrı adreslerden ister (müşteriler, kampanyanın her kişi için kararı, seçilen kişinin alacağı metinler). Bu cevaplarda telefon ve e-posta adresi yoktur.
 
 Klasörler:
 

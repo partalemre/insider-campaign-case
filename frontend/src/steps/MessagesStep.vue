@@ -1,22 +1,57 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import type { Campaign, Channel } from '../api'
+import { computed, ref, watch } from 'vue'
+import { getPersonTexts, type Campaign, type Channel, type Person, type PersonTexts } from '../api'
+import { blockedLine } from '../campaign'
 import { titleOf, type StepName } from '../steps'
 
 // Step 3: what. The SMS as it looks on a phone and the e-mail as it looks in
 // an inbox. While a text is being written it grows with every event of the
-// stream. The body is shown as the server filled it in, for a recipient with
-// a name or for one with no name on record.
-const props = defineProps<{ campaign: Campaign }>()
-const emit = defineEmits<{ go: [step: StepName] }>()
+// stream. The body is shown as the server filled it in: for a recipient with
+// a name, for one with no name on record, or for the person whose dot the
+// marketer pinned. A channel that is closed to that person is shown faint,
+// with the reason.
+const props = defineProps<{
+  campaign: Campaign
+  // The person whose dot is pinned; null for none.
+  person: Person | null
+}>()
+const emit = defineEmits<{ go: [step: StepName]; release: [] }>()
 
-const named = ref(true)
+// Whose message is shown: a sample with a name, one without, or the pinned person.
+const whose = ref<'named' | 'nameless' | 'person'>('named')
+// The texts as the pinned person gets them, as the server says.
+const theirs = ref<PersonTexts | null>(null)
+watch(
+  // Asked again when the texts change, so a text that is still being written grows here too.
+  [() => props.person?.id, () => JSON.stringify(props.campaign.texts.map((one) => [one.subject, one.body]))],
+  async ([id]) => {
+    if (id === undefined) {
+      theirs.value = null
+      if (whose.value === 'person') whose.value = 'named'
+      return
+    }
+    whose.value = 'person'
+    const got = await getPersonTexts(props.campaign.id, id as number).catch(() => null)
+    if (props.person?.id === id) theirs.value = got
+  },
+  { immediate: true },
+)
+// Another choice than the pinned person lets their dot go.
+function choose(sample: 'named' | 'nameless') {
+  whose.value = sample
+  if (props.person) emit('release')
+}
+
 const text = (channel: Channel) => props.campaign.texts.find((one) => one.channel === channel)
 const email = computed(() => text('email'))
+const shown = computed(() => (whose.value === 'person' ? theirs.value : null))
 const body = (channel: Channel) => {
+  if (shown.value) return shown.value[channel].body
   const one = text(channel)
-  return one ? (named.value ? one.body_named : one.body_nameless) : ''
+  return one ? (whose.value === 'nameless' ? one.body_nameless : one.body_named) : ''
 }
+const blocked = (channel: Channel) =>
+  shown.value && props.person ? blockedLine(props.person.first_name, channel, shown.value[channel].blocked) : ''
 // The texts are written one after the other: this is the one being written now.
 const beingWritten = computed(() => props.campaign.texts.find((one) => one.status === 'writing')?.channel)
 const waits = (channel: Channel) => text(channel)?.status === 'writing' && beingWritten.value !== channel
@@ -34,28 +69,37 @@ const ready = computed(() => props.campaign.status === 'ready' || sent.value)
     <div class="texts">
       <div>
         <p class="channel"><i class="sms"></i>SMS<span v-if="beingWritten === 'sms'">yazılıyor</span></p>
-        <div class="phone">
+        <div class="phone" :class="{ closed: blocked('sms') }">
           <p class="from">Mağazan</p>
           <p class="bubble" data-test="sms">{{ body('sms') }}<span v-if="beingWritten === 'sms'" class="caret"></span></p>
         </div>
+        <p v-if="blocked('sms')" class="blocked" data-test="blocked-sms">{{ blocked('sms') }}</p>
       </div>
       <div>
         <p class="channel">
           <i class="email"></i>E-posta<span v-if="beingWritten === 'email'">yazılıyor</span
           ><span v-else-if="waits('email')">SMS'ten sonra</span>
         </p>
-        <div class="mail">
+        <div class="mail" :class="{ closed: blocked('email') }">
           <p class="subject" data-test="subject">{{ email?.subject }}</p>
           <p class="letter" data-test="email">{{ body('email') }}<span v-if="beingWritten === 'email'" class="caret"></span></p>
         </div>
+        <p v-if="blocked('email')" class="blocked" data-test="blocked-email">{{ blocked('email') }}</p>
       </div>
     </div>
 
     <fieldset class="whose">
       <legend>Kime böyle görünür?</legend>
-      <label><input v-model="named" type="radio" name="whose" :value="true" />Adı kayıtlı biri</label>
-      <label><input v-model="named" type="radio" name="whose" :value="false" />Adı kayıtlı olmayan biri</label>
+      <label><input type="radio" name="whose" :checked="whose === 'named'" @change="choose('named')" />Adı kayıtlı biri</label>
+      <label>
+        <input type="radio" name="whose" :checked="whose === 'nameless'" @change="choose('nameless')" />Adı kayıtlı olmayan biri
+      </label>
+      <label v-if="person">
+        <input type="radio" name="whose" :checked="whose === 'person'" />{{ person.first_name || 'Adı kayıtlı olmayan biri' }}
+        (noktadan seçtin)
+      </label>
     </fieldset>
+    <p class="quiet-note">Sağdaki bir noktayı seç, o kişiye gidecek mesajı gör.</p>
   </div>
 
   <div class="actions">

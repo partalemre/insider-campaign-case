@@ -1,7 +1,7 @@
 // What the screens say and show, as plain functions: the components only
 // place these on the page, so a test can read every sentence without a
 // browser (decision 11).
-import type { Audience, Campaign, CampaignStatus, Channel, Counts, Part, Rule, Summary } from './api'
+import type { Audience, Campaign, CampaignStatus, Channel, ChannelText, Counts, Part, Rule, Summary } from './api'
 
 // One label per status. A status without a label does not compile, and
 // api.test.ts compares the keys with the contract.
@@ -191,4 +191,19 @@ export function laneNote(counts: Counts): string {
   if (counts.sent === counts.total) return 'Hepsi gönderildi.'
   const rest = SENDING_STATES.filter((state) => state !== 'sent' && state !== 'total' && counts[state] > 0)
   return rest.map((state) => `${sendingStateLabel[state]}: ${count(counts[state])}`).join(' · ')
+}
+
+// --- The texts as one person gets them ---
+
+// Why a person gets nothing on a channel, in a sentence; empty when they do.
+// The reason is the server's; this only words it.
+export function blockedLine(firstName: string, channel: Channel, blocked: ChannelText['blocked']): string {
+  if (blocked === '') return ''
+  const what = channel === 'sms' ? 'SMS' : 'e-posta'
+  const why = {
+    refused: 'izin vermemiş',
+    no_consent: 'izin kaydı yok',
+    no_address: channel === 'sms' ? 'telefon numarası kayıtlı değil' : 'e-posta adresi kayıtlı değil',
+  }[blocked]
+  return `${firstName || 'Bu kişi'} ${what} almayacak: ${why}.`
 }

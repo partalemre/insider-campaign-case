@@ -42,14 +42,20 @@ Open http://localhost:8090/ and:
    kastettin?". With the seed of the repository the sample brief leaves
    1.927, then 1.333, then 426 people, on the day of the installation only
    (see below).
-4. Click a dot, or focus the dots and press an arrow key: a card shows the
-   person. The first dot is "Ece", "Seçildi: 3 kuralın hepsine uyuyor".
-   "Elenenleri göster" brings back all 5,000; the End key lands on someone
-   with "Elendi. Uymadığı kural: …".
+4. Move the pointer over a dot, click one, or focus the dots and press an
+   arrow key: its neighbourhood grows as under a lens, its name stands by
+   it, and the strip under the dots says who the person is. The first dot
+   is "Ece", with a tick on each of the three rules and "Seçildi".
+   "Elenenleri göster" brings back all 5,000; the dot of "Oğuz" (the fourth
+   after the 426 who fit) has a tick on the cart rule and a cross on "Son
+   siparişini 12 gün önce verdi" and on "Şehri Ankara". "Bırak" or Escape
+   lets a person go.
 5. The campaign waits here, and a reload opens this step again. "Mesajlara
    geç" starts the texts: "Mesajlar yazılıyor", the SMS growing in a phone,
    then the e-mail in an inbox, then "Mesajları oku". The dots are in four
-   groups: 197, 102, 81 and 46.
+   groups: 197, 102, 81 and 46. A dot chosen here shows both texts with that
+   person's name; for "Mert", the first blue dot, the SMS is faint and
+   "Mert SMS almayacak: izin vermemiş." stands under it.
 6. "Son kontrole geç": 426 people, 299 SMS, 278 e-mails, 46 people who get
    nothing. Reload the page: the same step, the same numbers.
 7. Click "577 mesajı gönder". The step ends on "Gönderim bitti" with
@@ -82,8 +88,8 @@ docker compose -p cc-dev stop worker
 
 Take a new campaign to the approval and send it: the last step stays on
 "Mesajlar gidiyor" with "0 / 299 gönderildi" and "Sırada: 299" (278 for the
-e-mail), every dot is faint, and the first dot's card says "SMS: Sırada.
-E-posta: Sırada".
+e-mail), every dot is faint, and with the first dot chosen the strip says
+"SMS: Sırada" and "E-posta: Sırada".
 
 ```
 docker compose -p cc-dev start worker

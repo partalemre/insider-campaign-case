@@ -1,24 +1,48 @@
 <script setup lang="ts">
 import { nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
-import { cardText, dotAt, gridOf, moveTo, spotOf, type Card, type Fill, type Grid, type Scene } from './crowd'
+import {
+  bleedFor,
+  dotAt,
+  gridOf,
+  inCanvas,
+  LENS_RADIUS,
+  moveTo,
+  powerFor,
+  RING,
+  spotOf,
+  tagSpot,
+  throughLens,
+  type Fill,
+  type Grid,
+  type Scene,
+} from './crowd'
 import { still } from './motion'
 
 // Draws the dots of a scene on a canvas and lets one be chosen, with the
-// pointer or with the arrow keys. Which dots, in what order and how they are
-// painted is decided in crowd.ts; this component only moves them there.
+// pointer, a finger or the arrow keys. Which dots, in what order and how they
+// are painted, and how the lens bends them, is decided in crowd.ts; this
+// component only moves them there.
 //
-// A dot moves only when its place or its paint changed, and not at all when
-// the person asked for less motion. Everything the dots say is also written
-// beside them by the parent; the chosen person is read out from here.
+// The neighbourhood of the chosen dot is enlarged as under a lens, and only
+// its name is written beside it: who the person is stands in a strip under
+// the dots, which the parent draws, always in the same place.
+//
+// A dot moves only when its place or its paint changed, and the lens does
+// not glide at all when the person asked for less motion.
 const props = defineProps<{
   scene: Scene
   // How many people there are; `scene.paint` has one entry for each.
   people: number
-  card: (person: number) => Card
+  // The name written beside a chosen dot.
+  name: (person: number) => string
 }>()
+// The chosen person: their place in the list of people, -1 for nobody. A
+// click, a tap or a key pins them; a pointer that only passes over does not.
+const chosen = defineModel<number>('chosen', { required: true })
+const pinned = defineModel<boolean>('pinned', { required: true })
 
 const MINT = '#A9E5CF'
-const RING = '#9DBDB2'
+const RING_GREY = '#9DBDB2'
 const colour: Record<'sms' | 'email' | 'bad', string> = { sms: '#FFC145', email: '#8EC5FF', bad: '#FF8A5B' }
 // How strongly a half is filled while its message still waits.
 const WAITING = 0.2
@@ -36,32 +60,30 @@ interface Dot {
 
 const box = useTemplateRef<HTMLDivElement>('box')
 const canvas = useTemplateRef<HTMLCanvasElement>('canvas')
-const cardBox = useTemplateRef<HTMLDivElement>('cardBox')
+const tag = useTemplateRef<HTMLSpanElement>('tag')
 const dots: Dot[] = []
 let grid: Grid = { cell: 0, cols: 1 }
 let width = 0
 let height = 0
+let bleed = 0
 let placed = false
 let moving = false
-
-// The chosen person: their place in `people`, -1 for nobody. A click or a
-// key pins the card; a pointer that only passes over does not.
-const chosen = ref(-1)
-const pinned = ref(false)
-const shown = ref<Card | null>(null)
-const cardAt = ref({ left: '0px', top: '0px' })
-// What a screen reader hears when a person is chosen.
-const spoken = ref('')
+// The lens as it is drawn now: it glides to the chosen dot and opens.
+const lens = { x: 0, y: 0, power: 0, open: 0 }
+// The number of dots in a row, for whoever walks them by key.
+const cols = ref(1)
+const tagAt = ref({ transform: 'translate(0, 0)' })
 
 const strength = (fill: Fill | null) => (fill === null ? 0 : fill === 'dim' ? WAITING : 1)
 
-// Gives every dot its target. The first time, and whenever motion is not
-// wanted, the dots are put there at once.
+// Gives every dot its target. The first time, and after the box changed its
+// size, the dots are put there at once.
 function lay() {
   const { list, paint } = props.scene
   while (dots.length < props.people) dots.push({ x: 0, y: 0, r: 0, a: 0, s: 0, e: 0, to: { x: 0, y: 0, r: 0, a: 0, s: 0, e: 0 } })
   if (!width || !height) return
   grid = gridOf(list.length, width, height)
+  cols.value = grid.cols
   const drawn = new Uint8Array(props.people)
   list.forEach((person, nth) => {
     Object.assign(dots[person]!.to, spotOf(nth, grid))
@@ -75,32 +97,44 @@ function lay() {
   })
   if (!placed) for (const dot of dots) Object.assign(dot, { x: dot.to.x, y: dot.to.y, r: dot.to.r })
   placed = true
-  if (!moving) {
-    moving = true
-    requestAnimationFrame(frame)
-  }
+  redraw()
 }
 
 function frame() {
   const ctx = canvas.value?.getContext('2d')
   if (!ctx) return void (moving = false)
-  const ease = still.value ? 1 : 0.13
   let unsettled = false
-  ctx.clearRect(0, 0, width, height)
+  const settle = (now: number, to: number, ease: number) => {
+    if (Math.abs(to - now) < 0.01) return to
+    unsettled = true
+    return now + (to - now) * ease
+  }
+  const ease = still.value ? 1 : 0.13
+  const glide = still.value ? 1 : 0.24
+  // The lens goes to the chosen dot; with nobody chosen it closes where it is.
+  const centre = dots[chosen.value]
+  if (centre) {
+    if (lens.open < 0.02) Object.assign(lens, { x: centre.to.x, y: centre.to.y })
+    lens.x = settle(lens.x, centre.to.x, glide)
+    lens.y = settle(lens.y, centre.to.y, glide)
+    lens.power = settle(lens.power, powerFor(centre.to.r), glide)
+  }
+  lens.open = settle(lens.open, centre ? 1 : 0, glide)
+  const through = { x: lens.x, y: lens.y, power: lens.power * lens.open, radius: LENS_RADIUS }
+
+  ctx.clearRect(-bleed, -bleed, width + 2 * bleed, height + 2 * bleed)
+  let ring: { x: number; y: number; r: number } | null = null
   dots.forEach((dot, person) => {
-    for (const key of ['x', 'y', 'r', 'a', 's', 'e'] as const) {
-      const gap = dot.to[key] - dot[key]
-      if (Math.abs(gap) < 0.01) dot[key] = dot.to[key]
-      else {
-        dot[key] += gap * ease
-        unsettled = true
-      }
-    }
+    for (const key of ['x', 'y', 'r', 'a', 's', 'e'] as const) dot[key] = settle(dot[key], dot.to[key], ease)
     const look = props.scene.paint[person]
     if (dot.a < 0.02 || !look) return
-    const arc = (from: number, to: number, radius = dot.r) => {
+    const at = through.power > 0 ? throughLens(dot, through) : dot
+    if (person === chosen.value) ring = at
+    // A neighbour the lens pushed half out of the canvas is not drawn half.
+    else if (at !== dot && !inCanvas(at, width, height, bleed)) return
+    const arc = (from: number, to: number, radius = at.r) => {
       ctx.beginPath()
-      ctx.arc(dot.x, dot.y, radius, from, to)
+      ctx.arc(at.x, at.y, radius, from, to)
     }
     if (look.kind === 'plain') {
       ctx.globalAlpha = dot.a
@@ -109,9 +143,9 @@ function frame() {
       ctx.fill()
     } else if (look.kind === 'hollow') {
       ctx.globalAlpha = dot.a * 0.8
-      ctx.strokeStyle = RING
+      ctx.strokeStyle = RING_GREY
       ctx.lineWidth = 1.2
-      arc(0, 7, dot.r * 0.8)
+      arc(0, 7, at.r * 0.8)
       ctx.stroke()
     } else {
       // Two channels share the dot: the SMS takes the left half, the e-mail the right.
@@ -131,12 +165,12 @@ function frame() {
     }
   })
   ctx.globalAlpha = 1
-  const ringed = dots[chosen.value]
-  if (ringed) {
+  if (ring) {
+    const { x, y, r } = ring as { x: number; y: number; r: number }
     ctx.strokeStyle = '#fff'
     ctx.lineWidth = 2.5
     ctx.beginPath()
-    ctx.arc(ringed.x, ringed.y, ringed.r + 4, 0, 7)
+    ctx.arc(x, y, r + RING, 0, 7)
     ctx.stroke()
   }
   if (unsettled) requestAnimationFrame(frame)
@@ -149,74 +183,71 @@ function redraw() {
   requestAnimationFrame(frame)
 }
 
-async function open(person: number, pin: boolean) {
+function choose(person: number, pin: boolean) {
   chosen.value = person
   pinned.value = pin
-  shown.value = props.card(person)
-  if (pin) spoken.value = cardText(shown.value)
-  redraw()
-  await nextTick()
-  // Beside the dot, on the side that has room, and never outside the pane.
-  const card = cardBox.value
-  const to = dots[person]?.to
-  if (!card || !to) return
-  const w = card.offsetWidth
-  const h = card.offsetHeight
-  const left = to.x + 16 + w > width ? to.x - w - 16 : to.x + 16
-  cardAt.value = {
-    left: `${Math.max(0, Math.min(width - w, left))}px`,
-    // A card taller than the dots (on a phone) grows upwards, over the number.
-    top: `${Math.max(Math.min(0, height - h), Math.min(height - h, to.y - h / 2))}px`,
-  }
 }
-
-function close() {
+function release() {
   if (chosen.value < 0) return
-  chosen.value = -1
-  pinned.value = false
-  shown.value = null
-  spoken.value = ''
-  redraw()
+  choose(-1, false)
 }
 
-// The person whose dot is under the pointer; -1 for none, or for a dot that is not drawn.
+// The name stands by the chosen dot, and the lens opens over it.
+watch(chosen, async (person) => {
+  redraw()
+  if (person < 0) return
+  await nextTick()
+  const to = dots[person]?.to
+  if (!tag.value || !to) return
+  const at = tagSpot(to, tag.value.offsetWidth, width, bleed)
+  tagAt.value = { transform: `translate(${at.x}px, ${at.y}px)` }
+})
+
+// The person whose dot is under the pointer; -1 for none. The dots are
+// looked for where they stand without the lens, so the one under the
+// pointer does not change while the lens moves the picture.
 function under(event: MouseEvent): number {
-  const edge = canvas.value!.getBoundingClientRect()
+  const edge = box.value!.getBoundingClientRect()
   const nth = dotAt(event.clientX - edge.left, event.clientY - edge.top, props.scene.list.length, grid)
   return nth < 0 ? -1 : props.scene.list[nth]!
 }
 
+// Between two dots the last person stays: they leave only when the pointer
+// leaves the dots altogether.
 function onMove(event: PointerEvent) {
   if (pinned.value || event.pointerType === 'touch') return
   const person = under(event)
-  if (person < 0) close()
-  else if (person !== chosen.value) open(person, false)
+  if (person >= 0 && person !== chosen.value) choose(person, false)
 }
 
 function onClick(event: MouseEvent) {
   const person = under(event)
-  if (person < 0 || (pinned.value && person === chosen.value)) close()
-  else open(person, true)
+  if (person < 0 || (pinned.value && person === chosen.value)) release()
+  else choose(person, true)
 }
 
 function onKey(event: KeyboardEvent) {
-  if (event.key === 'Escape') return close()
+  if (event.key === 'Escape') return release()
   const { list } = props.scene
   const nth = moveTo(event.key, list.indexOf(chosen.value), list.length, grid.cols)
   if (nth === null) return
   event.preventDefault()
-  open(list[nth]!, true)
+  choose(list[nth]!, true)
+}
+
+// The focus may go on to the strip or to the step beside the dots: the
+// person stays chosen there. Anywhere else lets them go.
+function onBlur(event: FocusEvent) {
+  if (!(event.relatedTarget as Element | null)?.closest?.('.foot, .work')) release()
 }
 
 // A new scene moves the dots. The chosen person stays chosen while their dot
-// is still drawn, and their card says what is true now.
+// is still drawn.
 watch(
   () => props.scene,
   (scene) => {
     lay()
-    if (chosen.value < 0) return
-    if (scene.list.includes(chosen.value)) open(chosen.value, pinned.value)
-    else close()
+    if (chosen.value >= 0 && !scene.list.includes(chosen.value)) release()
   },
 )
 
@@ -227,18 +258,24 @@ onMounted(() => {
     if (edge.width === width && edge.height === height) return
     width = edge.width
     height = edge.height
+    // The canvas is larger than the box by the bleed on every side, and its
+    // origin is the corner of the box: a dot on the edge has room to grow.
+    bleed = bleedFor(window.innerWidth)
+    box.value!.style.setProperty('--bleed', `${bleed}px`)
     const ratio = window.devicePixelRatio || 1
-    canvas.value!.width = width * ratio
-    canvas.value!.height = height * ratio
-    canvas.value!.getContext('2d')!.setTransform(ratio, 0, 0, ratio, 0, 0)
+    canvas.value!.width = (width + 2 * bleed) * ratio
+    canvas.value!.height = (height + 2 * bleed) * ratio
+    canvas.value!.getContext('2d')!.setTransform(ratio, 0, 0, ratio, bleed * ratio, bleed * ratio)
     // A new size is a new place for every dot, not a journey.
     placed = false
+    lens.open = 0
     lay()
-    if (chosen.value >= 0) open(chosen.value, pinned.value)
   })
   sizes.observe(box.value!)
 })
 onUnmounted(() => sizes?.disconnect())
+
+defineExpose({ focus: () => box.value?.focus() })
 </script>
 
 <template>
@@ -247,27 +284,17 @@ onUnmounted(() => sizes?.disconnect())
     class="dots"
     tabindex="0"
     role="application"
-    aria-label="Müşteri noktaları. Ok tuşlarıyla gez, Home ve End ile ilk ve son noktaya git, Escape ile kapat."
+    aria-label="Müşteri noktaları. Ok tuşlarıyla gez, Home ve End ile ilk ve son noktaya git, Escape ile bırak. Seçilen kişinin bilgisi noktaların altında yazar."
     data-test="dots"
     :data-dots="scene.list.length"
+    :data-cols="cols"
     @pointermove="onMove"
-    @pointerleave="pinned || close()"
+    @pointerleave="pinned || release()"
     @click="onClick"
     @keydown="onKey"
-    @blur="close"
+    @blur="onBlur"
   >
     <canvas ref="canvas" aria-hidden="true"></canvas>
-    <div v-if="shown" ref="cardBox" class="card" :style="cardAt" data-test="card">
-      <b>{{ shown.name }}</b>
-      <span class="who">{{ shown.who }}</span>
-      <dl>
-        <template v-for="[what, value] in shown.facts" :key="what">
-          <dt>{{ what }}</dt>
-          <dd>{{ value }}</dd>
-        </template>
-      </dl>
-      <p v-if="shown.verdict" class="verdict">{{ shown.verdict }}</p>
-    </div>
-    <p class="hidden" aria-live="polite">{{ spoken }}</p>
+    <span v-if="chosen >= 0" ref="tag" class="tag" :style="tagAt" data-test="tag">{{ name(chosen) }}</span>
   </div>
 </template>

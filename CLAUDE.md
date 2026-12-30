@@ -58,8 +58,8 @@ Packages under `backend/internal/`:
   they stream, and are checked strictly when complete.
 - `campaign`: the plan (`Build` checks the model's answer against the brief),
   the audience query, `PrepareLoop`, `StartWriting`, `Approve` and `Enqueue`, `Load`, which
-  builds the view the screen gets, and `ListPeople` and `Verdicts`, the
-  people behind the dots. `api.go` holds the API types.
+  builds the view the screen gets, and `ListPeople`, `Verdicts` and
+  `TextsFor`, the people behind the dots. `api.go` holds the API types.
 - `web`: the routes. `send`: the worker. `provider`, `mockllm`: the two mocks.
 
 Rules of this code:
@@ -71,9 +71,10 @@ Rules of this code:
   each SSE event is the whole view. Do not add state that lives only in memory.
   The one exception to "the whole view" is the people behind the dots: a row
   per customer does not belong in something sent at every change, so they
-  come from `ListPeople` and `Verdicts`, which also read only the database.
-- Who matches, how many are left after each rule and which rule put a person
-  out are all asked with the same conditions (`conditions` in
+  come from `ListPeople`, `Verdicts` and `TextsFor`, which also read only
+  the database.
+- Who matches, how many are left after each rule and which rules a person
+  does not fit are all asked with the same conditions (`conditions` in
   `campaign/audience.go`). Do not write a second query for one of them.
 - No phone number or e-mail address goes to the browser through the API:
   `ListPeople` names its columns one by one. (`/ledger` is the provider's own
@@ -106,6 +107,8 @@ Frontend and tests:
   the sentences that depend on the campaign are plain functions (`steps.ts`,
   `crowd.ts`, `campaign.ts`) with their tests beside them. Put new logic
   there, not in a component.
+- Whether a person fits a rule, and why a channel is closed to them, is
+  said by the server. The screen only puts their record into a sentence.
 - A colour means one thing everywhere: yellow is SMS, blue is e-mail, mint is
   a customer. Nothing is said by colour alone: it is also written.
 - The step is in the address (`#/kampanya/12/kitle`), never in the database.

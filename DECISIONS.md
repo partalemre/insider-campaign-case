@@ -176,11 +176,11 @@ Bu karar 30 Aralık'ta yeniden yazıldı: ilk halindeki "yeşil yalnız söz ile
   - Linkler, ikincil düğmeler ve klavye odağı renk taşımaz: metin rengindedir.
 - **Elenen:**
   - **İlk karar: yeşil yalnız bağda, turuncu yalnız soruda; başka renk yok.** Noktalar üç şeyi bir bakışta ayırmak zorunda: müşteri, SMS, e-posta. Tek vurgu rengiyle "kime ne gidecek" okunmuyor, yine sayı okumak gerekiyordu.
-  - Mavi alt çizgi (link sanılır), hazır bir paletin grisi, krem ile kiremit ya da koyu zemin ile neon gibi çok görülen kalıplar, gradient ve süs ikonları. Bunlar ilk karardan aynen kalıyor. Gölge yalnız kişi kartında var: kart noktaların üstünde durur.
+  - Mavi alt çizgi (link sanılır), hazır bir paletin grisi, krem ile kiremit ya da koyu zemin ile neon gibi çok görülen kalıplar, gradient ve süs ikonları. Gölge de yok. Bunlar ilk karardan aynen kalıyor.
 - **Neden:** Sarı ile mavi birbirinin karşıtıdır ve kırmızı-yeşil renk körlüğünde de ayrılır; ikisi de koyu zeminde okunur.
-- **Bedeli:** Sarı ile mavinin parlaklığı neredeyse aynı (oran 1,1): gri tonlamada ya da hiç renk görmeyen biri için ayrılmazlar. Bu yüzden hiçbir bilgi yalnız renkte durmaz: iki kanallı noktada SMS hep sol yarı, e-posta hep sağ yarıdır; mesaj almayacak kişinin noktası içi boş halkadır; noktaların altında dört grup sayısıyla yazar; seçilen kişinin kartı ne alacağını yazıyla söyler.
+- **Bedeli:** Sarı ile mavinin parlaklığı neredeyse aynı (oran 1,1): gri tonlamada ya da hiç renk görmeyen biri için ayrılmazlar. Bu yüzden hiçbir bilgi yalnız renkte durmaz: iki kanallı noktada SMS hep sol yarı, e-posta hep sağ yarıdır; mesaj almayacak kişinin noktası içi boş halkadır; noktaların altında dört grup sayısıyla yazar; seçilen kişinin şeridi ne alacağını yazıyla söyler; kurala uyup uymadığı renkle değil işaretle (tik, çarpı) ve ekran okuyucuda sözle söylenir.
 - **Ne olursa değiştiririz:** Ürüne ait marka renkleri verilirse.
-- **Koruyan:** Renkleri test korumuyor. Hesaplanan kontrastlar: metin beyazda 16,9; ikincil metin beyazda 7,3, açık zeminde 6,6; beyaz yazı koyu çamda 12,4; koyu çam üstünde nane 8,8, sarı 7,7, mavi 6,9, turuncu 5,3, halka 6,1; turuncu yazı beyazda 6,2. `frontend/src/crowd.test.ts` yazılı karşılığı korur: noktaların altındaki satırlar ve kişi kartı.
+- **Koruyan:** Renkleri test korumuyor. Hesaplanan kontrastlar: metin beyazda 16,9; ikincil metin beyazda 7,3, açık zeminde 6,6; beyaz yazı koyu çamda 12,4; koyu çam üstünde nane 8,8, sarı 7,7, mavi 6,9, turuncu 5,3, halka 6,1; turuncu yazı beyazda 6,2. `frontend/src/crowd.test.ts` yazılı karşılığı korur: noktaların altındaki satırlar ve kişinin şeridi.
 
 ## 16. Yazı tipleri: Source Serif 4 ve Public Sans
 
@@ -198,7 +198,7 @@ Bu karar 30 Aralık'ta yeniden yazıldı: ilk halindeki "yeşil yalnız söz ile
 
 - **Seçilen, ölçülebilenler:**
   - Durum adları sabit bir listedir: "Gönderildi", "Sırada", "Yeniden denenecek", "Sonucu bilinmiyor", "Gönderilemedi", "İzni geri çekildi, gönderilmedi". "Ulaştı" diye bir durum yoktur; ekran "Gönderildi"nin ne demek olduğunu yazar: gönderim servisi mesajı kabul etti (ilke 2).
-  - Gönderim adımında her kanalın bir şeridi var: kaçının gönderildiği ve toplamı, altında boş olmayan öbür durumların her biri adıyla ve sayısıyla. Bir şeridin sayıları toplamına eşittir. Seçilen kişinin kartı da kendi mesajının durumunu aynı adlarla yazar.
+  - Gönderim adımında her kanalın bir şeridi var: kaçının gönderildiği ve toplamı, altında boş olmayan öbür durumların her biri adıyla ve sayısıyla. Bir şeridin sayıları toplamına eşittir. Seçilen kişinin şeridi de kendi mesajının durumunu aynı adlarla yazar.
   - Metinleri kimin yazdığı her ekranda, üstte görünür. API key yokken "Claude bağlı değil" yazar (ilke 2).
   - Kurala uyan kişi sayısı ile mesaj alacak kişi sayısı ayrı yazılır; mesaj almayacak kişi sayısı da nedeniyle yazılır.
   - Arkası olmayan düğme yoktur.
@@ -211,7 +211,7 @@ Bu karar 30 Aralık'ta yeniden yazıldı: ilk halindeki "yeşil yalnız söz ile
 - **Neden:** İlk üç ilkenin ekrandaki karşılığı. Çizim iki ayrı incelemeden geçti ve bu kuralların her biri orada bulunan somut bir hatadan çıktı.
 - **Bedeli:** Son iki kuralı test koruyamaz; ekran her değiştiğinde okuyarak bakmak gerekir.
 - **Ne olursa değiştiririz:** Bir kural gerçek kullanımda pazarlamacıyı yavaşlatıyorsa.
-- **Koruyan:** `frontend/src/campaign.test.ts`: sabit adlar ve sıraları, şeridin satırı (sayılar toplamı tutar), üstteki yazan satırı. `frontend/src/crowd.test.ts`: kartın durum cümlesi. `e2e/tests/campaign.spec.ts`: yazan satırı boş ekranda; her adımda tek ana düğme. Yasak sözler ve okuyarak bakılan iki kural testsiz.
+- **Koruyan:** `frontend/src/campaign.test.ts`: sabit adlar ve sıraları, şeridin satırı (sayılar toplamı tutar), üstteki yazan satırı. `frontend/src/crowd.test.ts`: şeridin durum satırları. `e2e/tests/campaign.spec.ts`: yazan satırı boş ekranda; her adımda tek ana düğme. Yasak sözler ve okuyarak bakılan iki kural testsiz.
 
 ## 18. CI: her push'ta ayrı işler, cache yok
 
@@ -356,29 +356,43 @@ Bu karar 30 Aralık'ta yeniden yazıldı: ilk halindeki "yeşil yalnız söz ile
 ## 30. Noktalar: kişiler görünümün dışında, kendi adreslerinden; telefon ve e-posta tarayıcıya gitmez
 
 - **Seçilen:**
-  - Her nokta bir müşteridir. İstekteki her kural kalabalığı daraltır, izinler noktaları renklendirir, gönderimde aynı noktalar dolar. Bir nokta seçilince o kişi görünür: ad, yaş, cinsiyet, şehir, son sepet, sipariş sayısı, son sipariş, mesaj izni ve neden seçildiği ya da hangi kurala takıldığı.
-  - Sayıları ve nedenleri backend verir, ekran hesaplamaz: her kuraldan sonra kalan kişi ve dört izin grubu (ikisi de, yalnız SMS, yalnız e-posta, hiçbiri) tek sorgudan çıkar. Kimin uyduğu, kuyruğa kimin yazıldığı, kuraldan sonra kaç kişi kaldığı ve bir kişinin hangi kurala takıldığı aynı koşullardan kurulur (`campaign/audience.go`).
-  - Bir kişinin neden elendiği, backend'in o kural için yazdığı cümleyle söylenir; ekranda ikinci bir cümle seti yoktur.
-  - Kişiler kampanyanın görünümünde (SSE) değil, iki ayrı adrestedir: `GET /api/people` müşterinin gösterilebilen bilgisini bir kez verir; `GET /api/campaigns/{id}/people` her kişi için takıldığı kuralı ve mesajlarının durumunu verir, gönderim sürerken yeniden istenir.
-  - Bu iki sorgu sütunlarını tek tek adlandırır; telefon ve e-posta adresi hiç seçilmez.
-  - "Mesaj izni" bir kanal için hem izin hem adres demektir: izni olup telefonu olmayan kişiye SMS gidemez, o kişi "yalnız e-posta" ya da "yok" grubundadır. Ekran son grubu "izni ya da adresi yok" diye yazar.
+  - Her nokta bir müşteridir. İstekteki her kural kalabalığı daraltır, izinler noktaları renklendirir, gönderimde aynı noktalar dolar.
+  - **Seçilen noktanın çevresi büyüteç gibi büyür,** komşuları kenara açılır; seçilen nokta yerinden oynamaz ve yanında yalnız adı yazar. Tuval, noktaların kutusundan her yana taşar (geniş ekranda 30, telefonda 16 piksel); böylece kenardaki ve köşedeki nokta da kesilmeden büyür. Büyütecin kenara ittiği ve tuvale sığmayan komşu yarım çizilmez.
+  - **Kişinin bilgisi noktaların altında, hep aynı yerde duran bir şeritte yazar.** Şerit, yerinde durduğu açıklama satırlarıyla aynı yüksekliktedir; noktalar arasında gezerken hiçbir şey zıplamaz. İki nokta arasındaki boşlukta son kişi kalır; işaretçi noktalardan çıkınca bırakılır.
+  - Şeritte üç şey var: kişi (ad, yaş, cinsiyet, şehir); **her kural için o kişinin kendi kaydı ve kurala uyup uymadığı** ("Son siparişini 12 gün önce verdi", uymuyor); SMS ve e-posta alacak mı, gönderimde mesajının durumu ne.
+  - Bir kişinin hangi kurallara uymadığını backend söyler, yalnız ilkini değil hepsini; kuralın kişinin kaydında neye baktığını da backend söyler. Ekran yalnız o kaydı cümleye döker, uyup uymadığını kendisi hesaplamaz.
+  - Mesajlar adımında bir nokta seçilince SMS ve e-posta o kişinin adıyla görünür. Adı metne sunucu koyar, worker'ın gönderirken kullandığı fonksiyonla (`campaign.Render`). O kanaldan mesaj gidemeyecekse metin soluk ve üstü çizili durur, altında nedeni yazar: izin vermemiş, izin kaydı yok ya da telefonu (e-posta adresi) kayıtlı değil.
+  - Tıklanan, dokunulan ya da ok tuşuyla seçilen kişi sabit kalır; Escape ya da "Bırak" ile bırakılır. Seçilen kişi ekran okuyucuya okunur; kuralın tutup tutmadığı orada işaretle değil sözle söylenir.
+  - Sayıları backend verir, ekran hesaplamaz: her kuraldan sonra kalan kişi ve dört izin grubu tek sorgudan çıkar. Kimin uyduğu, kuyruğa kimin yazıldığı, kuraldan sonra kaç kişi kaldığı ve bir kişinin hangi kurallara uymadığı aynı koşullardan kurulur (`campaign/audience.go`).
+  - Kişiler kampanyanın görünümünde (SSE) değil, üç ayrı adrestedir: `GET /api/people` müşterinin gösterilebilen bilgisini bir kez verir; `GET /api/campaigns/{id}/people` her kişi için uymadığı kuralları ve mesajlarının durumunu verir, gönderim sürerken yeniden istenir; `GET /api/campaigns/{id}/people/{kişi}` metinleri o kişinin alacağı hâliyle ve kanalın neden kapalı olduğunu verir.
+  - Bu sorgular sütunlarını tek tek adlandırır; telefon ve e-posta adresi hiç seçilmez.
+  - "Mesaj izni" bir kanal için hem izin hem adres demektir: izni olup telefonu olmayan kişiye SMS gidemez. Noktalar ve gruplar bunu "izni ya da adresi yok" diye yazar; kesin nedeni Mesajlar'da seçilen kişinin metninin altında yazar.
   - Müşteri 5.000'den çoksa sunucu en çok 5.000 nokta yollar (numara sırasıyla her k'inci kişi) ve bir noktanın kaç kişi olduğunu söyler; ekran bunu yazar. Sayılar yine bütün müşterilerden hesaplanır.
-  - Hareket yalnız bir şey değişince olur; "hareketi azalt" açıksa hiç olmaz. Kuralların tek tek okunması yalnız o ekranın az önce oluşturduğu kampanyada gösterilir; yenilenen ya da listeden açılan kampanya olduğu gibi görünür.
-  - Noktaların anlattığı her şey yazıyla da durur: büyük sayı ve satırı, noktaların altındaki gruplar, daralma satırları. Noktalar ok tuşlarıyla gezilir; seçilen kişi ekran okuyucuya okunur.
+  - Hareket yalnız bir şey değişince olur; "hareketi azalt" açıksa kurallar tek tek okunmaz, büyüteç de kayarak değil bir anda açılır. Kuralların tek tek okunması yalnız o ekranın az önce oluşturduğu kampanyada gösterilir.
+  - Noktaların anlattığı her şey yazıyla da durur: büyük sayı ve satırı, noktaların altındaki gruplar, daralma satırları, kişinin şeridi.
 - **Elenen:**
+  - **Noktanın yanında gezen kart.** İlk hali buydu. Kart incelenen noktaların üstünü kapatıyordu, fareyle birlikte zıplıyordu ve 5.000 noktanın içinde istenen noktayı seçmek zordu. Yalnız takıldığı ilk kuralı yazıyordu; öbür kurallara uyup uymadığı belli değildi.
   - Kişileri görünüme koymak. Görünüm her değişiklikte baştan yollanır ve açık her ekran için saniyede dört kez okunur; 5.000 satır oraya konmaz.
-  - İzin gruplarını ve "neden elendi"yi tarayıcıda hesaplamak. Aynı kuralın iki ayrı yerde yorumlanması demekti; biri değişince ekran başka bir kitle gösterirdi.
+  - İzin gruplarını ve kurala uyup uymadığını tarayıcıda hesaplamak. Aynı kuralın iki ayrı yerde yorumlanması demekti; biri değişince ekran başka bir kitle gösterirdi.
+  - Kişinin adını metne tarayıcıda koymak. Adsız kişinin kuralı ("Merhaba," ) iki yerde yazılmış olurdu.
   - Kural koşulunu her müşteri için ayrı sormak. İlk yazımda böyleydi: görünüm 200 ms, kişi listesi 2 saniye sürdü. Olayı yapan müşteriler bir kez listelenince 22 ms ve 33 ms oldu.
   - 5.000'den çok müşteride herkesi yollamak. Hem çizim hem cevap müşteri sayısıyla büyürdü.
-- **Neden:** Pazarlamacı kaç kişiye gittiğini okumak yerine görsün; yanlış kitleyi sayıya bakarak değil, birkaç kişiye bakarak yakalasın.
+- **Neden:** Pazarlamacı kaç kişiye gittiğini okumak yerine görsün; yanlış kitleyi sayıya bakarak değil, birkaç kişiye bakarak yakalasın. Elenen birinde hangi kuralın tuttuğunu, hangisinin tutmadığını görmek, kuralın yanlış okunduğunu fark etmenin en kısa yolu.
 - **Bedeli:**
   - Kişi listesi bir kez iner: 5.000 kişi için yaklaşık 700 KB, sıkıştırılmadan.
+  - Mesajlar'da seçilen her kişi için sunucuya bir istek gider.
+  - Büyüteç açıkken hangi noktanın işaretçinin altında olduğu, noktaların büyüteçsiz yerine göre bulunur; büyüyen komşuya tam üstünden değil, asıl yerinden basılır.
+  - Telefonda şerit kendi yüksekliğini alır; bir kişi seçilince altındaki adım aşağı kayar. Geniş ekranda kaymaz.
   - Bu seed'de tam 5.000 müşteri var; bir noktanın birden çok kişi olduğu durum ekranda görülemez, yalnız testte görülür.
   - Onaydan günler sonra açılan bir kampanyada kitle sayıları o günün verisiyle yeniden hesaplanır; giden mesajlar ise onay anındakilerdir. Gönderim adımında noktalar mesajlardan gelir, ama Kitle adımındaki sayılar o gün başka çıkabilir.
   - `/ledger` gönderim servisinin kendi sayfasıdır ve mesajın gittiği adresi bilerek gösterir; "adres tarayıcıya gitmez" uygulamanın API'si için geçerlidir.
   - Gönderim şu an hız sınırı olmadan çok kısa sürüyor (577 mesaj bir saniyeden az); noktaların dolduğu neredeyse görülmüyor. Hız sınırı gelince görünecek.
 - **Ne olursa değiştiririz:** Müşteri sayısı on binleri geçerse noktalar örnek yerine sunucuda gruplanır (şehir ya da izin grubu başına bir nokta kümesi).
-- **Koruyan:** `backend/internal/campaign/campaign_test.go`: `TestTheQueryAgreesWithAPlainCountOverTheWholeSeed` (sayılar ve grupların toplamı, 5.000 kişi üzerinde düz bir döngüyle karşılaştırılır), `TestThePeopleBehindTheDotsAddUpToTheNumbers` (kişiler tek tek sayılınca aynı sayılar), `TestAPersonIsShownWithoutPhoneOrAddress`, `TestMoreCustomersThanDotsShareADot`. `frontend/src/crowd.test.ts`: hangi noktalar, sıraları, boyaları, ızgara, ok tuşları, kart, yazılı karşılık. `e2e/tests/campaign.spec.ts`: nokta sayısı kitleyle aynı; klavyeyle ve fareyle seçilen kişi; elenenin takıldığı kural; API'nin tarayıcıya yolladığı hiçbir cevapta `@` ya da `+90` yok; "hareketi azalt" açıkken kurallar tek tek okunmuyor ve hiçbir CSS canlandırması çalışmıyor. Aynı ayarda noktaların ve büyük sayının yerine bir anda gelmesi (canvas) testte ölçülmüyor.
+- **Koruyan:**
+  - `backend/internal/campaign/campaign_test.go`: `TestTheQueryAgreesWithAPlainCountOverTheWholeSeed` (sayılar ve grupların toplamı, 5.000 kişi üzerinde düz bir döngüyle karşılaştırılır), `TestThePeopleBehindTheDotsAddUpToTheNumbers` (kişiler tek tek sayılınca aynı sayılar; her kişinin uymadığı kuralların hepsi düz bir bakışla aynı), `TestAPersonIsShownWithoutPhoneOrAddress`, `TestMoreCustomersThanDotsShareADot`, `TestTheTextsOfOnePerson` (ad, adsız kişi, üç ayrı neden; kanal, noktaların dediğiyle aynı kişilere açık).
+  - `frontend/src/crowd.test.ts`: hangi noktalar, sıraları, boyaları, ızgara, ok tuşları; büyüteç (seçilen nokta yerinde, komşular sırasıyla dışarı, kenarda değişim yok), köşedeki noktanın tuvale sığması, ad etiketinin yeri; şeridin her satırı ve ekran okuyucuya okunan cümle.
+  - `e2e/tests/campaign.spec.ts`: nokta sayısı kitleyle aynı; klavyeyle, fareyle ve telefonda dokunarak seçilen kişi; şeridin açıklamanın yerinde ve aynı boyda durması; elenen birinde uymadığı iki kural ve uyduğu kural; Mesajlar'da seçilen kişinin adının iki metne girmesi ve izni olmayanın soluk metni ile nedeni; API'nin tarayıcıya yolladığı hiçbir cevapta `@` ya da `+90` yok; "hareketi azalt" açıkken kurallar tek tek okunmuyor ve hiçbir CSS canlandırması çalışmıyor.
+  - Ölçülmeyenler: büyütecin ve noktaların tuvaldeki görüntüsü (yalnız hesabı test edilir), "hareketi azalt" açıkken büyütecin bir anda açılması.
 
 ## 31. Metinler, pazarlamacı "Mesajlara geç" deyince yazılır
 

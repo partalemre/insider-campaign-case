@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import { eventsPath, getCampaign, getPeople, getVerdicts, type Campaign, type People, type Verdict } from './api'
 import { useBond } from './bond'
 import { count, writerLine } from './campaign'
-import { cardOf, headlineOf, legendOf, sceneOf } from './crowd'
+import { headlineOf, legendOf, sceneOf, stripOf, stripText } from './crowd'
 import Crowd from './Crowd.vue'
 import { still } from './motion'
 import { hashOf, placeInHash, stepsOf, stepToShow, type StepName } from './steps'
@@ -173,8 +173,25 @@ const scene = computed(() =>
     showOut: showOut.value,
   }),
 )
-const card = (person: number) =>
-  cardOf(people.value!.people[person]!, verdicts.value?.[person] ?? null, step.value, campaign.value?.rules ?? [])
+// The chosen dot: the person's place in the list, and whether they are
+// pinned. Who they are is written in the strip under the dots, which is
+// always there, so nothing jumps while the pointer walks the dots.
+const picked = ref(-1)
+const pinned = ref(false)
+const crowd = useTemplateRef<{ focus: () => void }>('crowd')
+const person = computed(() => people.value?.people[picked.value] ?? null)
+const strip = computed(() =>
+  person.value ? stripOf(person.value, verdicts.value?.[picked.value] ?? null, step.value, campaign.value?.rules ?? []) : null,
+)
+const nameOf = (place: number) => people.value?.people[place]?.first_name || 'Adsız'
+function release() {
+  picked.value = -1
+  pinned.value = false
+}
+function letGo() {
+  release()
+  crowd.value?.focus()
+}
 
 // How many customers there are; null until the server has said it. The pane
 // shows no number before that: "0 customers" would be a claim.
@@ -253,7 +270,13 @@ const steps = computed(() => stepsOf(campaign.value, step.value))
           @go="go"
           @asked="(asked) => ((campaign?.status === 'chosen' && (campaign = asked)), go('mesajlar'))"
         />
-        <MessagesStep v-else-if="step === 'mesajlar'" :campaign="campaign" @go="go" />
+        <MessagesStep
+          v-else-if="step === 'mesajlar'"
+          :campaign="campaign"
+          :person="pinned ? person : null"
+          @go="go"
+          @release="release"
+        />
         <ApprovalStep
           v-else-if="step === 'onay'"
           :campaign="campaign"
@@ -278,11 +301,46 @@ const steps = computed(() => stepsOf(campaign.value, step.value))
           {{ showOut ? 'Elenenleri gizle' : 'Elenenleri göster' }}
         </button>
       </div>
-      <Crowd v-if="people" :scene="scene" :people="people.people.length" :card="card" />
+      <Crowd
+        v-if="people"
+        ref="crowd"
+        v-model:chosen="picked"
+        v-model:pinned="pinned"
+        :scene="scene"
+        :people="people.people.length"
+        :name="nameOf"
+      />
       <p v-else class="no-dots">{{ peopleProblem ? 'Müşteri noktaları yüklenemedi; sayılar yine doğru.' : '' }}</p>
-      <ul class="legend">
-        <li v-for="key in legend" :key="key.text"><i :class="key.swatch"></i><span><b v-if="key.n">{{ key.n }}</b> {{ key.text }}</span></li>
-      </ul>
+      <div class="foot">
+        <div v-if="strip" class="person" data-test="person">
+          <div>
+            <b>{{ strip.name }}</b>
+            <span class="who">{{ strip.who }}<br />{{ strip.where }}</span>
+          </div>
+          <ul class="lines">
+            <li v-for="line in strip.lines" :key="line.text" :class="{ fits: line.fits === true, fails: line.fits === false }">
+              <svg v-if="line.fits !== null" viewBox="0 0 16 16" aria-hidden="true">
+                <path :d="line.fits ? 'M2.5 8.5l3.5 3.5 7.5-8' : 'M3.5 3.5l9 9m0-9l-9 9'" />
+              </svg>
+              <span v-else></span>
+              <span><span v-if="line.fits !== null" class="hidden">{{ line.fits ? 'Uyuyor: ' : 'Uymuyor: ' }}</span>{{ line.text }}</span>
+            </li>
+          </ul>
+          <div>
+            <p class="status">{{ strip.status }}</p>
+            <ul class="gets">
+              <li v-for="channel in strip.channels" :key="channel.text"><i :class="channel.swatch"></i><span>{{ channel.text }}</span></li>
+            </ul>
+            <span v-if="strip.note" class="who">{{ strip.note }}</span>
+          </div>
+          <button v-if="pinned" type="button" class="release" @click="letGo">Bırak</button>
+        </div>
+        <ul v-else class="legend">
+          <li v-for="key in legend" :key="key.text"><i :class="key.swatch"></i><span><b v-if="key.n">{{ key.n }}</b> {{ key.text }}</span></li>
+        </ul>
+      </div>
+      <!-- A pinned person is read out; one the pointer only passes over is not. -->
+      <p class="hidden" aria-live="polite">{{ pinned && strip ? stripText(strip) : '' }}</p>
     </aside>
   </main>
 </template>

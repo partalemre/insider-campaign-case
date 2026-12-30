@@ -7,7 +7,8 @@ const BRIEF =
 // The widths the screen is checked at: a laptop and a phone.
 const WIDE = { width: 1440, height: 790 }
 const PHONE = { width: 390, height: 844 }
-test.use({ viewport: WIDE })
+// A finger can be put on the screen too: the phone part of the first test taps.
+test.use({ viewport: WIDE, hasTouch: true })
 
 // The screen writes numbers the Turkish way: 4.212.
 const numberOf = async (where: Locator) => Number((await where.innerText()).replace(/\./g, ''))
@@ -41,7 +42,18 @@ test('a brief goes step by step to "done", and the provider got exactly what the
 
   const stage = page.locator('[data-step]')
   const dots = page.locator('[data-test="dots"]')
-  const card = page.locator('[data-test="card"]')
+  // The strip under the dots says who the chosen person is; only their name
+  // stands by the dot.
+  const person = page.locator('[data-test="person"]')
+  const tag = page.locator('[data-test="tag"]')
+  // Walks the dots by key to the nth one: down the rows, then along the row.
+  const walkTo = async (nth: number) => {
+    const cols = Number(await dots.getAttribute('data-cols'))
+    await dots.focus()
+    await page.keyboard.press('Home')
+    for (let row = 0; row < Math.floor(nth / cols); row++) await page.keyboard.press('ArrowDown')
+    for (let col = 0; col < nth % cols; col++) await page.keyboard.press('ArrowRight')
+  }
   const step = (name: string) => page.getByRole('list', { name: 'Adımlar' }).getByRole('button', { name })
 
   // Step 1, the brief. Who writes the texts is said before anything is
@@ -87,25 +99,62 @@ test('a brief goes step by step to "done", and the provider got exactly what the
   await expect(dots).toHaveAttribute('data-dots', String(matching))
 
   // A dot is a person. With the keyboard: the first dot is the first witness
-  // of the seed, who fits all three rules.
+  // of the seed. Every rule has a line with her own record, and she fits all.
+  const foot = await page.locator('.foot').boundingBox()
   await dots.focus()
   await page.keyboard.press('ArrowRight')
-  await expect(card).toContainText('Ece')
-  await expect(card).toContainText('36 yaşında, kadın, İstanbul')
-  await expect(card).toContainText('Seçildi: 3 kuralın hepsine uyuyor')
+  await expect(tag).toHaveText('Ece')
+  await expect(person).toContainText('36 yaşında, kadın')
+  await expect(person.locator('.lines li')).toHaveText([
+    'Uyuyor: Sepetine en son 3 gün önce ürün ekledi',
+    'Uyuyor: Hiç sipariş vermedi',
+    'Uyuyor: Şehri İstanbul',
+  ])
+  await expect(person.locator('.lines li.fits')).toHaveCount(3)
+  await expect(person).toContainText('Seçildi')
+  await expect(person.locator('.gets li')).toHaveText(['SMS alacak', 'E-posta alacak'])
+  // The second witness refused the SMS.
   await page.keyboard.press('ArrowRight')
-  await expect(card).toContainText('Mert')
+  await expect(tag).toHaveText('Mert')
+  await expect(person.locator('.gets li')).toHaveText(['SMS almayacak: izni ya da adresi yok', 'E-posta alacak'])
+  // The strip stands where the legend stood, and is as tall: nothing jumped.
+  expect(await page.locator('.foot').boundingBox()).toEqual(foot)
+  // A person chosen by key stays until they are let go, by Escape or by "Bırak".
   await page.keyboard.press('Escape')
-  await expect(card).toHaveCount(0)
-  // With the pointer: the same first dot.
-  await dots.click({ position: { x: 8, y: 8 } })
-  await expect(card).toContainText('Ece')
-  // The people the rules put out can be shown, each with the rule they did not fit.
+  await expect(person).toHaveCount(0)
+  await expect(tag).toHaveCount(0)
+
+  // With the pointer: passing over a dot shows the person, and leaving the
+  // dots lets them go; a click keeps them.
+  const first = (await dots.boundingBox())!
+  await page.mouse.move(first.x + 3, first.y + 3)
+  await expect(tag).toHaveText('Ece')
+  await expect(person.getByRole('button', { name: 'Bırak' })).toHaveCount(0)
+  await page.mouse.move(first.x - 60, first.y + 3)
+  await expect(person).toHaveCount(0)
+  await dots.click({ position: { x: 3, y: 3 } })
+  await page.mouse.move(first.x - 60, first.y + 3)
+  await expect(tag).toHaveText('Ece')
+  await person.getByRole('button', { name: 'Bırak' }).click()
+  await expect(person).toHaveCount(0)
+
+  // The people the rules put out can be shown. The eleventh person of the
+  // seed put a product in the cart 17 days ago, bought 12 days ago and lives
+  // in Ankara: both rules he does not fit are marked, and the one he fits.
+  // He stands after the matching people and the three witnesses put out
+  // before him (8, 9 and 10).
   await page.getByRole('button', { name: 'Elenenleri göster' }).click()
   await expect(dots).toHaveAttribute('data-dots', '5000')
-  await dots.focus()
-  await page.keyboard.press('End')
-  await expect(card).toContainText('Elendi. Uymadığı kural: ')
+  await walkTo(matching + 3)
+  await expect(tag).toHaveText('Oğuz')
+  await expect(person.locator('.lines li')).toHaveText([
+    'Uyuyor: Sepetine en son 17 gün önce ürün ekledi',
+    'Uymuyor: Son siparişini 12 gün önce verdi',
+    'Uymuyor: Şehri Ankara',
+  ])
+  await expect(person.locator('.lines li.fails')).toHaveCount(2)
+  await expect(person).toContainText('Seçilmedi')
+  await page.keyboard.press('Escape')
 
   // Step 3, the messages: the SMS on a phone, the e-mail in an inbox. They
   // are written now, and arrive piece by piece: every length the two texts
@@ -133,7 +182,7 @@ test('a brief goes step by step to "done", and the provider got exactly what the
     'Merhaba Ece, sepetindeki ürünler seni bekliyor. Alışverişini tamamlarsan %30 indirim senin.',
   )
   await expect(page.locator('.mail [data-test="subject"]')).toHaveText('Sepetindeki ürünler için %30 indirim')
-  await page.getByLabel('Adı kayıtlı olmayan biri').check()
+  await page.getByLabel('Adı kayıtlı olmayan biri', { exact: true }).check()
   await expect(page.locator('[data-test="sms"]')).toHaveText(/^Merhaba, sepetindeki/)
   // The dots are coloured by what each person may be sent: the four groups
   // are written under them and add up to the audience.
@@ -142,6 +191,30 @@ test('a brief goes step by step to "done", and the provider got exactly what the
   expect(groups.reduce((sum, n) => sum + n, 0)).toBe(matching)
   await expect(page.locator('.main')).toHaveCount(1)
   await fitsTheWindow(page, 'the messages')
+
+  // A dot chosen here shows the two texts as that person gets them. The
+  // third dot is Ali (after Ece and the witness with no name): his name is
+  // in both texts, put there by the server.
+  await dots.focus()
+  for (let press = 0; press < 3; press++) await page.keyboard.press('ArrowRight')
+  await expect(tag).toHaveText('Ali')
+  await expect(page.locator('[data-test="sms"]')).toHaveText(/^Merhaba Ali, sepetindeki/)
+  await expect(page.locator('[data-test="email"]')).toHaveText(/^Merhaba Ali,/)
+  await expect(page.getByLabel('Ali (noktadan seçtin)')).toBeChecked()
+  await expect(page.locator('.closed')).toHaveCount(0)
+  // Mert refused the SMS: he is the first of those who get only the e-mail.
+  // His SMS is there, faint, with the reason; his e-mail is as it will go.
+  await walkTo(groups[0]! + groups[1]!)
+  await expect(tag).toHaveText('Mert')
+  await expect(page.locator('.phone')).toHaveClass(/closed/)
+  await expect(page.locator('[data-test="blocked-sms"]')).toHaveText('Mert SMS almayacak: izin vermemiş.')
+  await expect(page.locator('.mail')).not.toHaveClass(/closed/)
+  await expect(page.locator('[data-test="email"]')).toHaveText(/^Merhaba Mert,/)
+  // Choosing a sample again lets the dot go.
+  await page.getByLabel('Adı kayıtlı biri', { exact: true }).check()
+  await expect(person).toHaveCount(0)
+  await expect(page.locator('[data-test="sms"]')).toHaveText(/^Merhaba Ece, sepetindeki/)
+  await expect(page.locator('.closed')).toHaveCount(0)
 
   // Step 4, the approval: to whom, what, how many, and who gets nothing.
   await page.getByRole('button', { name: 'Son kontrole geç' }).click()
@@ -189,7 +262,8 @@ test('a brief goes step by step to "done", and the provider got exactly what the
   await expect(dots).toHaveAttribute('data-dots', String(matching))
   await dots.focus()
   await page.keyboard.press('Home')
-  await expect(card).toContainText('SMS: Gönderildi. E-posta: Gönderildi')
+  await expect(person.locator('.gets li')).toHaveText(['SMS: Gönderildi', 'E-posta: Gönderildi'])
+  await page.keyboard.press('Escape')
   await expect(page.locator('.main')).toHaveCount(1)
   await fitsTheWindow(page, 'the sending')
 
@@ -225,6 +299,17 @@ test('a brief goes step by step to "done", and the provider got exactly what the
     await fitsTheWindow(page, `${name} on a phone`)
     await expect(page.locator('.main')).toBeInViewport()
     await expect(dots).toBeVisible()
+    // A tap on the dot in the corner chooses it. Its name is whole on the
+    // screen, the strip opens under the dots, and still nothing is wider
+    // than the window.
+    await dots.tap({ position: { x: 3, y: 3 } })
+    await expect(person.getByRole('button', { name: 'Bırak' })).toBeVisible()
+    const label = (await tag.boundingBox())!
+    expect(label.x).toBeGreaterThanOrEqual(0)
+    expect(label.x + label.width).toBeLessThanOrEqual(PHONE.width)
+    await fitsTheWindow(page, `${name} with a person chosen on a phone`)
+    await person.getByRole('button', { name: 'Bırak' }).tap()
+    await expect(person).toHaveCount(0)
   }
   await page.locator('.new').click()
   await fitsTheWindow(page, 'the start on a phone')

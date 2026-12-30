@@ -3,6 +3,7 @@ import contract from '../../contract/api.json'
 import type { Campaign, Counts, Part, Rule } from './api'
 import {
   ASKED,
+  blockedLine,
   count,
   emptiedBy,
   funnelOf,
@@ -207,4 +208,12 @@ test('the bar is full only when everything was sent', () => {
   expect(sentShare(counts({ sent: 999, total: 1000 }))).toBe(99)
   expect(sentShare(counts({ sent: 259, total: 259 }))).toBe(100)
   expect(sentShare(counts({}))).toBe(0)
+})
+
+test('a channel that is closed to a person says why, with the name when there is one', () => {
+  expect(blockedLine('Mert', 'sms', '')).toBe('')
+  expect(blockedLine('Mert', 'sms', 'refused')).toBe('Mert SMS almayacak: izin vermemiş.')
+  expect(blockedLine('Zeynep', 'email', 'no_consent')).toBe('Zeynep e-posta almayacak: izin kaydı yok.')
+  expect(blockedLine('Ali', 'sms', 'no_address')).toBe('Ali SMS almayacak: telefon numarası kayıtlı değil.')
+  expect(blockedLine('', 'email', 'no_address')).toBe('Bu kişi e-posta almayacak: e-posta adresi kayıtlı değil.')
 })

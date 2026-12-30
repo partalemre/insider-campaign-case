@@ -1,6 +1,7 @@
 // The dots: every dot is a customer. These plain functions decide which dots
 // a step shows, in what order and how each is painted, where a dot stands,
-// which dot is under the pointer, and what the screen says about one person.
+// which dot is under the pointer, how the lens over the chosen dot bends its
+// neighbourhood, and what the screen says about one person.
 // The component only draws what they return (decision 11).
 import type { Campaign, MessageState, Person, Rule, Verdict } from './api'
 import { count, sendingStateLabel } from './campaign'
@@ -139,15 +140,82 @@ export function moveTo(key: string, at: number, n: number, cols: number): number
   return at + by >= 0 && at + by < n ? at + by : at
 }
 
+// --- The lens: the neighbourhood of the chosen dot, enlarged ---
+
+// A lens over the dots. `power` 0 is no lens; with power p the dot at its
+// centre is drawn p + 1 times as large.
+export interface Lens {
+  x: number
+  y: number
+  power: number
+  radius: number
+}
+
+export interface Spot {
+  x: number
+  y: number
+  r: number
+}
+
+export const LENS_RADIUS = 66
+// How large the chosen dot is drawn, and the ring around it.
+export const CHOSEN_RADIUS = 11
+export const RING = 4
+// How far the canvas reaches past the box of the dots on each side, so that
+// a dot on the edge or in a corner can grow without being cut. A phone has
+// less room beside the dots.
+export const bleedFor = (width: number) => (width < 480 ? 16 : 30)
+
+// The power a lens needs over a dot of radius r: the chosen dot becomes
+// CHOSEN_RADIUS large, and grows by a quarter at least.
+export const powerFor = (r: number) => Math.max(0.25, CHOSEN_RADIUS / r - 1)
+
+// Where a dot is drawn under the lens. The dot at the centre stays where it
+// is and grows; its neighbours move outwards and grow less the further they
+// are; at the rim nothing changes, so the dots outside do not jump.
+export function throughLens(dot: Spot, lens: Lens): Spot {
+  const dx = dot.x - lens.x
+  const dy = dot.y - lens.y
+  const far = Math.hypot(dx, dy)
+  if (lens.power <= 0 || far >= lens.radius) return dot
+  const squeeze = (lens.power * far) / lens.radius + 1
+  const push = (lens.power + 1) / squeeze
+  return { x: lens.x + dx * push, y: lens.y + dy * push, r: dot.r * Math.max(1, push / squeeze) }
+}
+
+// Whether a dot lies wholly inside the canvas. A neighbour that the lens
+// pushed half out of it is not drawn at all.
+export const inCanvas = (dot: Spot, width: number, height: number, bleed: number) =>
+  dot.x - dot.r >= -bleed && dot.x + dot.r <= width + bleed && dot.y - dot.r >= -bleed && dot.y + dot.r <= height + bleed
+
+// Where the name of the chosen dot stands: centred above it, below when
+// there is no room above, and never outside the canvas.
+export function tagSpot(dot: Spot, tagWidth: number, width: number, bleed: number): { x: number; y: number } {
+  const clear = Math.max(dot.r * 1.25, CHOSEN_RADIUS) + 9
+  const above = dot.y - clear - 28
+  return {
+    x: Math.max(4 - bleed, Math.min(width + bleed - 4 - tagWidth, dot.x - tagWidth / 2)),
+    y: above < -bleed - 4 ? dot.y + clear : above,
+  }
+}
+
 // --- What the screen says about one person ---
 
-export interface Card {
+// The strip under the dots. It always has the same three parts, so nothing
+// jumps while the pointer walks from dot to dot.
+export interface Strip {
   name: string
   who: string
-  facts: [string, string][]
-  // Why they are in or out, or what happened to their messages. Empty while
-  // nobody has been chosen.
-  verdict: string
+  where: string
+  // One line for every rule that decides who: the person's own record, and
+  // whether it fits the rule. `fits` is null before there are rules: then
+  // the lines are just their record.
+  lines: { fits: boolean | null; text: string }[]
+  // Chosen or not, in two words.
+  status: string
+  // What goes to them on each channel, or went.
+  channels: { swatch: Key['swatch']; text: string }[]
+  note: string
 }
 
 const ago = (days: number) => (days < 0 ? 'kaydı yok' : days === 0 ? 'bugün' : `${days} gün önce`)
@@ -156,51 +224,98 @@ const genderName: Record<Person['gender'], string> = {
   male: 'erkek',
   unspecified: 'cinsiyeti kayıtlı değil',
 }
-const MAY_GET = ['SMS ve e-posta', 'yalnız SMS', 'yalnız e-posta', 'yok']
 // A channel counts only with a consent and an address, so "none" is said so.
-export const GETS_NOTHING = 'Mesaj almayacak: izni ya da adresi yok'
+export const NO_WAY = 'izni ya da adresi yok'
+export const GETS_NOTHING = `Mesaj almayacak: ${NO_WAY}`
 
-// The sentence about one person and one campaign. The reason someone is out
-// is the server's own reading of the rule; there is no second wording here.
-export function verdictOf(person: Person, verdict: Verdict | null, step: StepName, rules: Rule[]): string {
-  if (!verdict || step === 'istek') return ''
-  if (step === 'gonderim' && (verdict.sms || verdict.email)) {
-    const said = [
-      verdict.sms && `SMS: ${sendingStateLabel[verdict.sms]}`,
-      verdict.email && `E-posta: ${sendingStateLabel[verdict.email]}`,
-    ]
-    return said.filter(Boolean).join('. ')
+// What a rule looks at, as this person's record has it. The server says what
+// the rule is about and whether the person fits; this only writes the record.
+export function factOf(person: Person, about: Rule['about']): string {
+  switch (about) {
+    case 'cart':
+      return person.cart_days < 0 ? 'Sepetine hiç ürün eklemedi' : `Sepetine en son ${ago(person.cart_days)} ürün ekledi`
+    case 'order':
+      return person.order_days < 0 ? 'Hiç sipariş vermedi' : `Son siparişini ${ago(person.order_days)} verdi`
+    case 'city':
+      return `Şehri ${person.city}`
+    default:
+      return ''
   }
-  if (verdict.failed.length > 0) return `Elendi. Uymadığı kural: ${rules[verdict.failed[0]! - 1]?.reading ?? ''}`
-  if (step === 'kitle') {
-    const n = rules.filter((rule) => rule.scope === 'audience').length
-    return n === 1 ? 'Seçildi: kurala uyuyor' : `Seçildi: ${n} kuralın hepsine uyuyor`
-  }
-  return [
-    'SMS ve e-posta alacak',
-    'Yalnız SMS alacak',
-    'Yalnız e-posta alacak',
-    GETS_NOTHING,
-  ][groupOf(person.sms, person.email)]!
 }
 
-export function cardOf(person: Person, verdict: Verdict | null, step: StepName, rules: Rule[]): Card {
-  return {
+export function stripOf(person: Person, verdict: Verdict | null, step: StepName, rules: Rule[]): Strip {
+  const strip: Strip = {
     name: person.first_name || 'Adı kayıtlı değil',
-    who: `${person.age} yaşında, ${genderName[person.gender]}, ${person.city}`,
-    facts: [
-      ['Sepete son ekleme', ago(person.cart_days)],
-      ['Sipariş sayısı', count(person.orders)],
-      ['Son sipariş', ago(person.order_days)],
-      ['Mesaj izni', MAY_GET[groupOf(person.sms, person.email)]!],
-    ],
-    verdict: verdictOf(person, verdict, step, rules),
+    who: `${person.age} yaşında, ${genderName[person.gender]}`,
+    where: person.city,
+    lines: [],
+    status: '',
+    channels: [],
+    note: '',
   }
+  const names = [
+    ['SMS', person.sms, verdict?.sms ?? '', 'sms'],
+    ['E-posta', person.email, verdict?.email ?? '', 'email'],
+  ] as const
+
+  // Nobody has been chosen yet: their record, and what may reach them.
+  if (!verdict || step === 'istek') {
+    strip.lines = [
+      `Sepetine son ekleme: ${ago(person.cart_days)}`,
+      `Sipariş sayısı: ${count(person.orders)}`,
+      `Son sipariş: ${ago(person.order_days)}`,
+    ].map((text) => ({ fits: null, text }))
+    strip.status = 'Mesaj izni'
+    strip.channels = names.map(([name, may, , swatch]) =>
+      may ? { swatch, text: `${name}: izni var` } : { swatch: 'hollow', text: `${name}: ${NO_WAY}` },
+    )
+    return strip
+  }
+
+  strip.lines = rules.flatMap((rule, i) =>
+    rule.scope === 'audience' ? [{ fits: !verdict.failed.includes(i + 1), text: factOf(person, rule.about) }] : [],
+  )
+  // After the approval the messages that were written speak for themselves,
+  // each in its fixed name (decision 17).
+  if (step === 'gonderim' && (verdict.sms || verdict.email)) {
+    strip.status = 'Seçildi'
+    strip.channels = names.map(([name, , state, swatch]) =>
+      state === ''
+        ? { swatch: 'hollow', text: `${name} gitmedi: ${NO_WAY}` }
+        : {
+            swatch: state === 'unknown' || state === 'failed' || state === 'consent_withdrawn' ? 'bad' : swatch,
+            text: `${name}: ${sendingStateLabel[state]}`,
+          },
+    )
+    return strip
+  }
+  if (verdict.failed.length > 0) {
+    strip.status = 'Seçilmedi'
+    strip.note = 'Mesaj almayacak.'
+    return strip
+  }
+  strip.status = person.sms || person.email ? 'Seçildi' : 'Seçildi, ama mesaj alamaz'
+  const [will, wont] = step === 'gonderim' ? ['gitti', 'gitmedi'] : ['alacak', 'almayacak']
+  strip.channels = names.map(([name, may, , swatch]) =>
+    may ? { swatch, text: `${name} ${will}` } : { swatch: 'hollow', text: `${name} ${wont}: ${NO_WAY}` },
+  )
+  return strip
 }
 
-// The card as one sentence, for a screen reader.
-export const cardText = (card: Card) =>
-  [card.name, card.who, ...card.facts.map(([what, value]) => `${what}: ${value}`), card.verdict].filter(Boolean).join(', ')
+// The strip as one sentence, for a screen reader: whether a rule fits is
+// said in words there, not by a tick.
+export const stripText = (strip: Strip) =>
+  [
+    strip.name,
+    strip.who,
+    strip.where,
+    ...strip.lines.map((line) => (line.fits === null ? line.text : `${line.fits ? 'Uyuyor' : 'Uymuyor'}: ${line.text}`)),
+    strip.status,
+    ...strip.channels.map((channel) => channel.text),
+    strip.note,
+  ]
+    .filter(Boolean)
+    .join(', ')
 
 // --- What the pane says in words: the dots tell nothing that is not written ---
 
@@ -240,8 +355,8 @@ export interface Key {
 export function legendOf(step: StepName, campaign: Campaign | null, perDot: number): Key[] {
   const dot: Key =
     perDot > 1
-      ? { swatch: 'plain', n: '', text: `Her nokta yaklaşık ${count(perDot)} müşteri. Birini seç, o noktadaki kişilerden birini gör.` }
-      : { swatch: 'plain', n: '', text: 'Her nokta bir müşteri. Birini seç, kim olduğunu gör.' }
+      ? { swatch: 'plain', n: '', text: `Her nokta yaklaşık ${count(perDot)} müşteri. Üzerine gel ya da seç, o noktadaki kişilerden birini gör.` }
+      : { swatch: 'plain', n: '', text: 'Her nokta bir müşteri. Üzerine gel ya da seç, kim olduğunu gör.' }
   const audience = campaign?.audience
   if (!campaign || !audience || step === 'istek' || step === 'kitle') return [dot]
   const { both, sms_only, email_only, neither } = audience.groups

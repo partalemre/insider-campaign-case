@@ -2,18 +2,26 @@ import { expect, test } from 'vitest'
 import contract from '../../contract/api.json'
 import type { Campaign, Person, Verdict } from './api'
 import {
-  cardOf,
-  cardText,
+  bleedFor,
+  CHOSEN_RADIUS,
   dotAt,
-  GETS_NOTHING,
+  factOf,
   gridOf,
   groupOf,
   headlineOf,
+  inCanvas,
   legendOf,
+  LENS_RADIUS,
   moveTo,
   OUT,
+  powerFor,
+  RING,
   sceneOf,
   spotOf,
+  stripOf,
+  stripText,
+  tagSpot,
+  throughLens,
   type Showing,
 } from './crowd'
 
@@ -165,50 +173,176 @@ test('the arrow keys walk the dots, Home and End jump, and nothing leaves the li
   expect(moveTo('End', -1, 0, 4)).toBeNull()
 })
 
+// --- The lens ---
+
+const lensOver = (spot: { x: number; y: number; r: number }) => ({ x: spot.x, y: spot.y, power: powerFor(spot.r), radius: LENS_RADIUS })
+
+test('under the lens the chosen dot stays where it is and grows; the rim and beyond do not move', () => {
+  const grid = gridOf(5000, 700, 500)
+  const chosen = spotOf(2000, grid)
+  const lens = lensOver(chosen)
+  const seen = throughLens(chosen, lens)
+  expect([seen.x, seen.y]).toEqual([chosen.x, chosen.y])
+  expect(seen.r).toBeCloseTo(CHOSEN_RADIUS)
+  // A dot that is already large grows by a quarter, not to a fixed size.
+  expect(throughLens({ x: 0, y: 0, r: 10 }, lensOver({ x: 0, y: 0, r: 10 })).r).toBeCloseTo(12.5)
+
+  const onRim = { x: chosen.x + LENS_RADIUS, y: chosen.y, r: chosen.r }
+  expect(throughLens(onRim, lens)).toBe(onRim)
+  const justInside = throughLens({ ...onRim, x: onRim.x - 0.01 }, lens)
+  expect(justInside.x).toBeCloseTo(onRim.x, 0)
+  expect(justInside.r).toBeCloseTo(chosen.r)
+  // No lens, no change.
+  expect(throughLens(onRim, { ...lens, power: 0 })).toBe(onRim)
+})
+
+test('the neighbours open outwards in their order, stay inside the lens and never shrink', () => {
+  const grid = gridOf(5000, 700, 500)
+  const chosen = spotOf(2000, grid)
+  const lens = lensOver(chosen)
+  let before = 0
+  for (let step = 1; step * grid.cell < LENS_RADIUS; step++) {
+    const neighbour = { x: chosen.x + step * grid.cell, y: chosen.y, r: chosen.r }
+    const seen = throughLens(neighbour, lens)
+    const far = seen.x - chosen.x
+    expect(far).toBeGreaterThan(step * grid.cell)
+    expect(far).toBeGreaterThan(before)
+    expect(far).toBeLessThan(LENS_RADIUS)
+    expect(seen.r).toBeGreaterThanOrEqual(neighbour.r)
+    before = far
+  }
+})
+
+test('a dot in the corner grows whole: the canvas reaches far enough past the dots', () => {
+  // On a phone and on a wide screen, with all 5,000 dots and with a few.
+  for (const [n, width, height, window] of [
+    [5000, 354, 200, 390],
+    [426, 354, 200, 390],
+    [5000, 620, 480, 1440],
+    [7, 620, 480, 1440],
+  ] as const) {
+    const grid = gridOf(n, width, height)
+    const bleed = bleedFor(window)
+    for (const nth of [0, grid.cols - 1, n - 1]) {
+      const corner = spotOf(nth, grid)
+      const seen = throughLens(corner, lensOver(corner))
+      expect(inCanvas({ ...seen, r: seen.r + RING }, width, height, bleed), `dot ${nth} of ${n} at ${width}`).toBe(true)
+    }
+  }
+  // A neighbour pushed half out of the canvas is not in it.
+  expect(inCanvas({ x: -20, y: 50, r: 8 }, 354, 200, 16)).toBe(false)
+  expect(inCanvas({ x: 5, y: 50, r: 8 }, 354, 200, 16)).toBe(true)
+})
+
+test('the name stands above the chosen dot, below it at the top edge, and inside the canvas', () => {
+  const dot = { x: 300, y: 200, r: 3 }
+  expect(tagSpot(dot, 60, 620, 30)).toEqual({ x: 270, y: 200 - 20 - 28 })
+  // At the top there is no room above.
+  expect(tagSpot({ ...dot, y: 2 }, 60, 620, 30).y).toBe(22)
+  // At the sides the name is kept in.
+  expect(tagSpot({ ...dot, x: 1 }, 60, 620, 30).x).toBe(-26)
+  expect(tagSpot({ ...dot, x: 619 }, 60, 620, 30).x).toBe(620 + 30 - 4 - 60)
+})
+
+// --- The strip under the dots ---
+
 const ece = contract.people.people[0] as Person
 const nameless = contract.people.people[1] as Person
+// Oğuz has a cart in the last 30 days, bought 12 days ago and lives in Ankara.
+const oguz: Person = { ...ece, id: 11, first_name: 'Oğuz', city: 'Ankara', age: 34, gender: 'male', cart_days: 17, orders: 1, order_days: 12, email: false }
+const fails = (id: number, failed: number[], sms: Verdict['sms'] = '', email: Verdict['email'] = ''): Verdict => ({ id, failed, sms, email })
 
-test('the card says who a person is, and never guesses a name', () => {
-  expect(cardOf(ece, null, 'istek', [])).toEqual({
+test("a rule's line is the person's own record", () => {
+  expect(factOf(ece, 'cart')).toBe('Sepetine en son 3 gün önce ürün ekledi')
+  expect(factOf({ ...ece, cart_days: 0 }, 'cart')).toBe('Sepetine en son bugün ürün ekledi')
+  expect(factOf({ ...ece, cart_days: -1 }, 'cart')).toBe('Sepetine hiç ürün eklemedi')
+  expect(factOf(ece, 'order')).toBe('Hiç sipariş vermedi')
+  expect(factOf(oguz, 'order')).toBe('Son siparişini 12 gün önce verdi')
+  expect(factOf(oguz, 'city')).toBe('Şehri Ankara')
+  expect(factOf(oguz, '')).toBe('')
+})
+
+test('before anybody is chosen the strip is the record of the person, and never guesses a name', () => {
+  expect(stripOf(ece, null, 'istek', [])).toEqual({
     name: 'Ece',
-    who: '36 yaşında, kadın, İstanbul',
-    facts: [
-      ['Sepete son ekleme', '3 gün önce'],
-      ['Sipariş sayısı', '0'],
-      ['Son sipariş', 'kaydı yok'],
-      ['Mesaj izni', 'SMS ve e-posta'],
+    who: '36 yaşında, kadın',
+    where: 'İstanbul',
+    lines: [
+      { fits: null, text: 'Sepetine son ekleme: 3 gün önce' },
+      { fits: null, text: 'Sipariş sayısı: 0' },
+      { fits: null, text: 'Son sipariş: kaydı yok' },
     ],
-    verdict: '',
+    status: 'Mesaj izni',
+    channels: [
+      { swatch: 'sms', text: 'SMS: izni var' },
+      { swatch: 'email', text: 'E-posta: izni var' },
+    ],
+    note: '',
   })
-  const other = cardOf({ ...nameless, cart_days: 0, orders: 2, order_days: 12 }, null, 'istek', [])
-  expect(other.name).toBe('Adı kayıtlı değil')
-  expect(other.who).toBe('36 yaşında, cinsiyeti kayıtlı değil, İstanbul')
-  expect(other.facts.map(([, value]) => value)).toEqual(['bugün', '2', '12 gün önce', 'yalnız SMS'])
+  const other = stripOf(nameless, null, 'kitle', sample.rules)
+  expect([other.name, other.who]).toEqual(['Adı kayıtlı değil', '36 yaşında, cinsiyeti kayıtlı değil'])
+  expect(other.channels[1]).toEqual({ swatch: 'hollow', text: 'E-posta: izni ya da adresi yok' })
+  // The rules are known but this view was opened on the first step: still the record.
+  expect(stripOf(ece, fails(1, []), 'istek', sample.rules).lines.every((line) => line.fits === null)).toBe(true)
 })
 
-test('the card says why a person is in or out, in the words of the rule itself', () => {
-  const says = (who: Person, v: Verdict, step: Showing['step']) => cardOf(who, v, step, sample.rules).verdict
-  expect(says(ece, verdict(1, 0), 'kitle')).toBe('Seçildi: 3 kuralın hepsine uyuyor')
-  expect(says(ece, verdict(1, 2), 'kitle')).toBe('Elendi. Uymadığı kural: Son 30 günde hiç sipariş vermedi')
-  expect(says(ece, verdict(1, 3), 'onay')).toBe('Elendi. Uymadığı kural: Şehri İstanbul')
-  expect(cardOf(ece, verdict(1, 0), 'kitle', sample.rules.slice(2, 3)).verdict).toBe('Seçildi: kurala uyuyor')
-  expect(says(ece, verdict(1, 0), 'mesajlar')).toBe('SMS ve e-posta alacak')
-  expect(says(nameless, verdict(4, 0), 'onay')).toBe('Yalnız SMS alacak')
-  expect(says({ ...ece, sms: false }, verdict(1, 0), 'onay')).toBe('Yalnız e-posta alacak')
-  expect(says({ ...ece, sms: false, email: false }, verdict(1, 0), 'onay')).toBe(GETS_NOTHING)
+test('every rule has its line with the record, and whether the person fits it as the server said', () => {
+  const chosen = stripOf(ece, fails(1, []), 'kitle', sample.rules)
+  expect(chosen.lines).toEqual([
+    { fits: true, text: 'Sepetine en son 3 gün önce ürün ekledi' },
+    { fits: true, text: 'Hiç sipariş vermedi' },
+    { fits: true, text: 'Şehri İstanbul' },
+  ])
+  expect([chosen.status, chosen.note]).toEqual(['Seçildi', ''])
+  expect(chosen.channels.map((channel) => channel.text)).toEqual(['SMS alacak', 'E-posta alacak'])
+
+  // Not only the first rule a person does not fit: all of them.
+  const out = stripOf(oguz, fails(11, [2, 3]), 'kitle', sample.rules)
+  expect(out.lines).toEqual([
+    { fits: true, text: 'Sepetine en son 17 gün önce ürün ekledi' },
+    { fits: false, text: 'Son siparişini 12 gün önce verdi' },
+    { fits: false, text: 'Şehri Ankara' },
+  ])
+  expect([out.status, out.note, out.channels]).toEqual(['Seçilmedi', 'Mesaj almayacak.', []])
+  // What the server says decides, not the record: the screen works out nothing.
+  expect(stripOf(ece, fails(1, [1]), 'kitle', sample.rules).lines[0]).toEqual({
+    fits: false,
+    text: 'Sepetine en son 3 gün önce ürün ekledi',
+  })
 })
 
-test('while sending the card names the state of each message with the fixed names', () => {
-  const says = (v: Verdict) => cardOf(ece, v, 'gonderim', sample.rules).verdict
-  expect(says(verdict(1, 0, 'sent', 'queued'))).toBe('SMS: Gönderildi. E-posta: Sırada')
-  expect(says(verdict(1, 0, '', 'unknown'))).toBe('E-posta: Sonucu bilinmiyor')
-  expect(says(verdict(1, 0, 'consent_withdrawn'))).toBe('SMS: İzni geri çekildi, gönderilmedi')
-  expect(cardOf({ ...ece, sms: false, email: false }, verdict(1, 0), 'gonderim', sample.rules).verdict).toBe(GETS_NOTHING)
+test('beside the rules the strip says what the person gets on each channel', () => {
+  const gets = (who: Person, v: Verdict, step: Showing['step']) => {
+    const strip = stripOf(who, v, step, sample.rules)
+    return [strip.status, ...strip.channels.map((channel) => `${channel.swatch} ${channel.text}`)]
+  }
+  expect(gets(oguz, fails(11, []), 'mesajlar')).toEqual(['Seçildi', 'sms SMS alacak', 'hollow E-posta almayacak: izni ya da adresi yok'])
+  expect(gets({ ...ece, sms: false, email: false }, fails(1, []), 'onay')).toEqual([
+    'Seçildi, ama mesaj alamaz',
+    'hollow SMS almayacak: izni ya da adresi yok',
+    'hollow E-posta almayacak: izni ya da adresi yok',
+  ])
+  // After the approval: the state of each message, in the fixed names.
+  expect(gets(ece, fails(1, [], 'sent', 'queued'), 'gonderim')).toEqual(['Seçildi', 'sms SMS: Gönderildi', 'email E-posta: Sırada'])
+  expect(gets(ece, fails(1, [], '', 'unknown'), 'gonderim')).toEqual([
+    'Seçildi',
+    'hollow SMS gitmedi: izni ya da adresi yok',
+    'bad E-posta: Sonucu bilinmiyor',
+  ])
+  expect(gets(ece, fails(1, [], 'consent_withdrawn', 'failed'), 'gonderim')).toEqual([
+    'Seçildi',
+    'bad SMS: İzni geri çekildi, gönderilmedi',
+    'bad E-posta: Gönderilemedi',
+  ])
+  expect(gets({ ...ece, sms: false, email: false }, fails(1, []), 'gonderim')[1]).toBe('hollow SMS gitmedi: izni ya da adresi yok')
 })
 
-test('a screen reader hears the whole card as one sentence', () => {
-  expect(cardText(cardOf(ece, verdict(1, 0), 'kitle', sample.rules))).toBe(
-    'Ece, 36 yaşında, kadın, İstanbul, Sepete son ekleme: 3 gün önce, Sipariş sayısı: 0, Son sipariş: kaydı yok, Mesaj izni: SMS ve e-posta, Seçildi: 3 kuralın hepsine uyuyor',
+test('a screen reader hears the whole strip, and hears in words whether a rule fits', () => {
+  expect(stripText(stripOf(oguz, fails(11, [2, 3]), 'kitle', sample.rules))).toBe(
+    'Oğuz, 34 yaşında, erkek, Ankara, Uyuyor: Sepetine en son 17 gün önce ürün ekledi, Uymuyor: Son siparişini 12 gün önce verdi, Uymuyor: Şehri Ankara, Seçilmedi, Mesaj almayacak.',
+  )
+  expect(stripText(stripOf(ece, null, 'istek', []))).toBe(
+    'Ece, 36 yaşında, kadın, İstanbul, Sepetine son ekleme: 3 gün önce, Sipariş sayısı: 0, Son sipariş: kaydı yok, Mesaj izni, SMS: izni var, E-posta: izni var',
   )
 })
 
@@ -231,7 +365,7 @@ test('the big number is the number of the step, with a line that says what it co
 
 test('the legend writes what the colours say, and its groups are the audience', () => {
   expect(legendOf('kitle', ready, 1)).toEqual([
-    { swatch: 'plain', n: '', text: 'Her nokta bir müşteri. Birini seç, kim olduğunu gör.' },
+    { swatch: 'plain', n: '', text: 'Her nokta bir müşteri. Üzerine gel ya da seç, kim olduğunu gör.' },
   ])
   expect(legendOf('onay', ready, 1).map((key) => [key.swatch, key.n, key.text])).toEqual([
     ['both', '190', 'kişi ikisini de alacak'],
@@ -249,7 +383,7 @@ test('the legend writes what the colours say, and its groups are the audience', 
 
 test('with more customers than dots the screen says how many people a dot stands for', () => {
   expect(legendOf('istek', null, 3)[0]!.text).toBe(
-    'Her nokta yaklaşık 3 müşteri. Birini seç, o noktadaki kişilerden birini gör.',
+    'Her nokta yaklaşık 3 müşteri. Üzerine gel ya da seç, o noktadaki kişilerden birini gör.',
   )
   expect(legendOf('onay', ready, 3)).toHaveLength(5)
   expect(legendOf('onay', ready, 3)[0]!.text).toContain('yaklaşık 3 müşteri')

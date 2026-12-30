@@ -96,7 +96,7 @@ async function ask() {
   <div class="actions">
     <template v-if="canAsk">
       <button type="button" class="second" @click="emit('go', 'istek')">İsteği düzelt</button>
-      <p :role="refusal ? 'alert' : undefined">{{ refusal || 'Mesajlar, sen geçince yazılmaya başlar.' }}</p>
+      <p :role="refusal ? 'alert' : undefined">{{ refusal || 'Mesajlar sen geçince yazılır.' }}</p>
       <button type="button" class="main" :disabled="asking" @click="ask">Mesajlara geç</button>
     </template>
     <template v-else-if="canGoOn">
