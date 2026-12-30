@@ -330,10 +330,14 @@ func (w *Worker) deliver(ctx context.Context, m message, subject, text string, p
 
 // spent says why a message is closed without another try.
 func (m message) spent(w *Worker) string {
-	if m.late {
-		return fmt.Sprintf("not sent within %s of the approval; the last try: %s", w.Deadline, m.problem)
+	last := "; the last try: " + m.problem
+	if m.problem == "" {
+		last = "; no try was made, its channel was closed"
 	}
-	return fmt.Sprintf("not sent in %d tries; the last one: %s", m.attempts, m.problem)
+	if m.late {
+		return fmt.Sprintf("not sent within %s of the approval", w.Deadline) + last
+	}
+	return fmt.Sprintf("not sent in %d tries", m.attempts) + last
 }
 
 // close ends a message that gets no further try. A message in doubt is not

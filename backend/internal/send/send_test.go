@@ -243,6 +243,34 @@ func TestAnAnswerThatComesTooLateIsTriedAgainWithTheSameKey(t *testing.T) {
 	eachTryIsOneRequest(t, pool, p)
 }
 
+// A message that could not go out within a day of the approval is closed,
+// with the reason. None of these ever left, so nobody needs to be asked:
+// they are "failed", and the campaign is done.
+func TestAMessageThatCouldNotGoWithinADayIsClosedWithTheReason(t *testing.T) {
+	pool, p := sending(t), startProvider(t)
+	w := worker(pool, p)
+	p.Stop()
+	run(t, func() bool { return one[int](t, pool, "SELECT count(*) FROM channels WHERE reason = 'down'") == 2 }, w)
+	do(t, pool, "UPDATE messages SET created_at = created_at - interval '25 hours'")
+	finish(t, pool, w)
+
+	status, got := progress(t, pool)
+	if status != campaign.Done || got.SMS != (campaign.Counts{Failed: 6, Total: 6}) || got.Email != (campaign.Counts{Failed: 8, Total: 8}) {
+		t.Errorf("status %q, %+v; want done with all 14 failed", status, got)
+	}
+	// Those that were tried say what the try came to; the others waited
+	// behind a closed channel and were never tried.
+	if told := one[int](t, pool, `SELECT count(*) FROM messages WHERE error LIKE 'not sent within 24h0m0s of the approval; %'
+		AND (error LIKE '%could not be reached%' OR error LIKE '%no try was made%')`); told != 14 {
+		t.Errorf("%d messages say that their day is over and why, want all 14", told)
+	}
+	p.Start()
+	if _, err := w.Once(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	p.onceEach(0)
+}
+
 // silent puts a provider in front of the real one that takes the message
 // with this key and never answers, and that does not answer the question
 // about it either unless it may.
