@@ -13,34 +13,34 @@ Scoring weights (`CASE:68`): LLM integration 25%, architecture and decisions 20%
 
 | ID | Requirement | Source | Verified by |
 |---|---|---|---|
-| FLOW-1 | A marketer writes a brief in natural language and gets through one unbroken flow: audience, messages, approval, sending, live status. Frontend and backend work together end to end. | CASE:6,13-17; MAIL:132-133,151 | |
+| FLOW-1 | A marketer writes a brief in natural language and gets through one unbroken flow: audience, messages, approval, sending, live status. Frontend and backend work together end to end. | CASE:6,13-17; MAIL:132-133,151 | `e2e/tests/campaign.spec.ts`: the first test writes the sample brief and reaches "done" (with the mock LLM) |
 | FLOW-2 | The marketer previews the result, can edit it, and approves it. Nothing is sent before approval. | CASE:15 | |
-| FLOW-3 | No real person is messaged. Recipients are seeded fake users and sending goes to the mock provider. | CASE:18 | |
-| FLOW-4 | Earlier campaigns are listed with their status, and a click opens one. | Owner | |
-| FLOW-5 | Preparation and sending continue on the server; the screen only watches. After a reload, or after the page is closed and opened again, the campaign shows where it is. Live information reaches the screen by SSE. | Owner | |
-| FLOW-6 | A POST that comes from another site is rejected, and so is an overlong brief. | Owner | |
+| FLOW-3 | No real person is messaged. Recipients are seeded fake users and sending goes to the mock provider. | CASE:18 | `e2e/tests/campaign.spec.ts`: every message of the campaign is found in the mock provider's ledger; the recipients are seeded people |
+| FLOW-4 | Earlier campaigns are listed with their status, and a click opens one. | Owner | `e2e/tests/campaign.spec.ts`: the last step of the first test opens the campaign from the list |
+| FLOW-5 | Preparation and sending continue on the server; the screen only watches. After a reload, or after the page is closed and opened again, the campaign shows where it is. Live information reaches the screen by SSE. | Owner | `e2e/tests/campaign.spec.ts`: the page is reloaded before the approval and is never told when sending ends; `backend/internal/web/api_test.go`: `TestTheLiveStreamSendsTheViewAndThenEveryChange`; `backend/internal/campaign/campaign_test.go`: `TestACampaignLeftInTheMiddleOfWritingIsFinished` |
+| FLOW-6 | A POST that comes from another site is rejected, and so is an overlong brief. | Owner | `backend/internal/web/api_test.go`: `TestAPostFromAnotherSiteOrAnOverlongBriefIsRejected` |
 
 ## Audience
 
 | ID | Requirement | Source | Verified by |
 |---|---|---|---|
 | AUD-1 | Claude turns the brief into a segment rule. | CASE:13 | |
-| AUD-2 | The segment rule is validated in the backend and is never executed as SQL. | CASE:22; MAIL:103-105 | |
-| AUD-3 | The UI shows how many people the campaign will go to. | CASE:13 | |
+| AUD-2 | The segment rule is validated in the backend and is never executed as SQL. | CASE:22; MAIL:103-105 | `backend/internal/campaign/campaign_test.go`: `TestAPlanThatDoesNotFitTheBriefIsRefusedOrAsked`; `backend/internal/campaign/audience.go` builds the query from a closed list and passes every value as a parameter |
+| AUD-3 | The UI shows how many people the campaign will go to. | CASE:13 | `e2e/tests/campaign.spec.ts`: the matching people and the recipients of each channel are on the screen before the approval |
 | AUD-4 | The rule matches the meaning of the brief, not only the expected shape. A rule that selects buyers when the brief says non-buyers must not pass. When the match cannot be established, the user is asked; the system does not guess silently. | MAIL:109-110; Owner | |
-| AUD-5 | A user without consent for a channel gets no message on that channel. | CASE:23; MAIL:114-115 | |
+| AUD-5 | A user without consent for a channel gets no message on that channel. | CASE:23; MAIL:114-115 | `backend/internal/campaign/campaign_test.go`: `TestApprovingWritesOneMessageForEveryoneWhoMayGetOne`; `e2e/tests/campaign.spec.ts`: the two people without consent are not in the provider's ledger |
 | AUD-6 | If a user withdraws consent after the campaign is approved, messages not yet sent to them on that channel are not sent. | MAIL:116-117 | |
-| AUD-7 | Every rule carries the exact words of the brief it came from, and one phrase can belong to two rules. The screen gets the brief split into parts, each with the rules it is tied to (decision 14). | Owner | |
-| AUD-8 | The consent condition is added by code, never by Claude. A person with a refused consent, or with no consent record at all, is not on the list of that channel. | CASE:23; Owner | |
+| AUD-7 | Every rule carries the exact words of the brief it came from, and one phrase can belong to two rules. The screen gets the brief split into parts, each with the rules it is tied to (decision 14). | Owner | `backend/internal/campaign/campaign_test.go`: `TestThePlanIsTheBriefInPiecesTiedToTheirRules`, `TestAPhraseIsPlacedWhereItIsFree`; `frontend/src/campaign.test.ts`: the tests about parts, rows and what lights what |
+| AUD-8 | The consent condition is added by code, never by Claude. A person with a refused consent, or with no consent record at all, is not on the list of that channel. | CASE:23; Owner | `backend/internal/campaign/campaign_test.go`: `TestWhoTheSampleBriefReaches`, `TestTheQueryAgreesWithAPlainCountOverTheWholeSeed` |
 
 ## Content
 
 | ID | Requirement | Source | Verified by |
 |---|---|---|---|
 | CON-1 | Claude writes the SMS and the email for the campaign. | CASE:14 | |
-| CON-2 | Content streams to the screen while it is generated: the text appears piece by piece, not as one block at the end. This holds together with AI-1 (structured, validated output). | CASE:14,38; Owner | |
+| CON-2 | Content streams to the screen while it is generated: the text appears piece by piece, not as one block at the end. This holds together with AI-1 (structured, validated output). | CASE:14,38; Owner | With the mock LLM only: `backend/internal/mockllm/mockllm_test.go`: `TestTextsPassTheClientsCheckAndPromiseOnlyWhatTheBriefDoes` (the text reaches the client in at least 8 stages); `backend/internal/llm/llm_test.go`: `TestPartialReadsUnfinishedJSON`. Not tested with Claude |
 | CON-3 | Content fits the channel limits: SMS at most 160 characters, email subject at most 80. The limit counts the final text the recipient gets, with the name filled in. The rules for the name are listed under the table. | CASE:26,27; Owner | |
-| CON-4 | Personalization variables such as `{{first_name}}` are supported. | CASE:27 | |
+| CON-4 | Personalization variables such as `{{first_name}}` are supported. | CASE:27 | `backend/internal/send/send_test.go`: `TestRender`, `TestEveryQueuedMessageIsSentOnceAndTheCampaignIsDone` |
 | CON-5 | Content promises nothing the brief does not. A discount, offer or claim that is missing from the brief, or differs from it, does not reach a recipient. When this cannot be established, the user is asked. | MAIL:109-110; Owner | |
 
 CON-3, the name and the limit:
@@ -57,51 +57,51 @@ CON-3, the name and the limit:
 
 | ID | Requirement | Source | Verified by |
 |---|---|---|---|
-| DEL-1 | Sending is asynchronous: messages go through a queue to the mock provider. | CASE:16,30 | |
+| DEL-1 | Sending is asynchronous: messages go through a queue to the mock provider. | CASE:16,30 | `backend/internal/send/send_test.go`: `TestEveryQueuedMessageIsSentOnceAndTheCampaignIsDone`; `e2e/tests/campaign.spec.ts`: the messages reach the provider through the worker, a separate process |
 | DEL-2 | At most 100 messages per second per channel, also when several workers run. | CASE:30; MAIL:121-122 | |
-| DEL-3 | The same message never reaches the same person twice: not when the same approval arrives twice, not with several workers, not through a retry. | CASE:31; MAIL:119-121 | |
+| DEL-3 | The same message never reaches the same person twice: not when the same approval arrives twice, not with several workers, not through a retry. | CASE:31; MAIL:119-121 | Approval and workers: `backend/internal/campaign/campaign_test.go`: `TestTheSameApprovalManyTimesWritesTheMessagesOnce`; `backend/internal/send/send_test.go`: `TestTwoWorkersAtOnceSendEachMessageOnceAndFinishTheCampaign`; `e2e/tests/campaign.spec.ts`: the ledger has no key twice. There is no retry yet |
 | DEL-4 | There is a designed retry strategy for provider errors and delays. | CASE:31; MAIL:124-125 | |
 | DEL-5 | A 429 is retried according to its `Retry-After` header, which may be in seconds or an HTTP date. | MAIL:125-127 | |
-| DEL-6 | When the provider accepts a message but the connection drops before the response arrives, the design handles it and no second delivery follows. | MAIL:129-130 | |
-| DEL-7 | Approving and writing to the queue are one transaction: both happen or neither. The approval carries the campaign version and the SMS and e-mail counts the user saw; if any of them changed, nothing is written. | Owner | |
-| DEL-8 | The database refuses a second message for the same campaign, person and channel. The id of a message never changes and is its idempotency key. Only the worker that still holds a message can write its result. | Owner | |
-| DEL-9 | A message whose result is not known (a request that timed out or broke off, or a worker that stopped while holding it) becomes "result unknown". It is not sent again. | Owner | |
+| DEL-6 | When the provider accepts a message but the connection drops before the response arrives, the design handles it and no second delivery follows. | MAIL:129-130 | `backend/internal/send/send_test.go`: `TestWhatTheProviderSaysDecidesTheState` (the provider got the message, no answer arrived in time: "result unknown", not sent again) |
+| DEL-7 | Approving and writing to the queue are one transaction: both happen or neither. The approval carries the campaign version and the SMS and e-mail counts the user saw; if any of them changed, nothing is written. | Owner | `backend/internal/campaign/campaign_test.go`: `TestApprovingWritesNothingWhenWhatWasSeenIsNoLongerTrue`, `TestTheSameApprovalManyTimesWritesTheMessagesOnce`; `backend/internal/web/api_test.go`: `TestApprovingThroughTheAPI` |
+| DEL-8 | The database refuses a second message for the same campaign, person and channel. The id of a message never changes and is its idempotency key. Only the worker that still holds a message can write its result. | Owner | `backend/internal/campaign/campaign_test.go`: `TestTheSameApprovalManyTimesWritesTheMessagesOnce` (the unique constraint); `backend/internal/send/send_test.go`: `TestAMessageWhoseWorkerStoppedBecomesUnknownAndOnlyItsHolderMayWrite` |
+| DEL-9 | A message whose result is not known (a request that timed out or broke off, or a worker that stopped while holding it) becomes "result unknown". It is not sent again. | Owner | `backend/internal/send/send_test.go`: `TestWhatTheProviderSaysDecidesTheState`, `TestAMessageWhoseWorkerStoppedBecomesUnknownAndOnlyItsHolderMayWrite` |
 
 ## Mock provider and seed data
 
 | ID | Requirement | Source | Verified by |
 |---|---|---|---|
-| MOCK-1 | A simple mock SMS/email provider imitates a real service. | CASE:45 | |
+| MOCK-1 | A simple mock SMS/email provider imitates a real service. | CASE:45 | `backend/internal/provider/provider_test.go`; `e2e/tests/campaign.spec.ts` |
 | MOCK-2 | From time to time it returns errors, delays and 429. A 429 carries `Retry-After`, in seconds or as an HTTP date. | CASE:45; MAIL:124-127 | |
-| MOCK-3 | The provider is a separate process and keeps the messages it accepted in its own persistent ledger, not in the app's tables, one row per acceptance. The ledger page is shown through the server's own port and tells how many messages were accepted and how many idempotency keys were accepted more than once. | Owner | |
-| SEED-1 | Seed data of a few thousand fake users with the fields the flow needs (name, email, phone, city, purchase history, channel consents). | CASE:44 | |
-| SEED-2 | Every installation gets the same people. Event dates are written relative to the day of the first start, do not change on later starts, and none is in the future. Days are counted in the Istanbul calendar, so the numbers are the same early in the morning, late at night or a week later. The people include some with no name, some with no consent and some who share a phone number. | Owner | |
+| MOCK-3 | The provider is a separate process and keeps the messages it accepted in its own persistent ledger, not in the app's tables, one row per acceptance. The ledger page is shown through the server's own port and tells how many messages were accepted and how many idempotency keys were accepted more than once. | Owner | `backend/internal/provider/provider_test.go`: `TestAcceptedMessageIsOneLineAndIsCounted`, `TestSameKeyTwiceIsAcceptedTwice`, `TestCountsSurviveARestart`; `e2e/tests/campaign.spec.ts`: the ledger is read through the server's port |
+| SEED-1 | Seed data of a few thousand fake users with the fields the flow needs (name, email, phone, city, purchase history, channel consents). | CASE:44 | `backend/internal/db/seed_test.go`: `TestThePeopleAreTheSameOnEveryInstallation` |
+| SEED-2 | Every installation gets the same people. Event dates are written relative to the day of the first start, do not change on later starts, and none is in the future. Days are counted in the Istanbul calendar, so the numbers are the same early in the morning, late at night or a week later. The people include some with no name, some with no consent and some who share a phone number. | Owner | `backend/internal/db/seed_test.go`: all five tests |
 
 ## Tracking
 
 | ID | Requirement | Source | Verified by |
 |---|---|---|---|
-| TRK-1 | A dashboard shows the sending status live. | CASE:17,34 | |
+| TRK-1 | A dashboard shows the sending status live. | CASE:17,34 | `e2e/tests/campaign.spec.ts`: the screen goes from "ready" to "done" with no reload, and its numbers equal the provider's |
 | TRK-2 | A metrics endpoint exists. | CASE:34 | |
 | TRK-3 | A health check endpoint exists: `/healthz` says the program is alive. | CASE:34 | `backend/internal/web/web_test.go`: `TestHealthzAnswersWithoutTheDatabase` |
 | TRK-4 | `/readyz` says whether the program can reach the database. It answers within 2 seconds, also when the database is stopped or frozen. | CASE:34; Owner | `backend/internal/web/web_test.go`: `TestReadyzSaysReadyWithTheRealDatabase`, `TestReadyzSaysNotReadyWhenTheDatabaseIsStopped`, `TestReadyzAnswersInTimeWhenTheDatabaseFreezesAndRecovers` |
 | TRK-5 | The page asks `/readyz` regularly and never shows "ready" before an answer has arrived. A question that gets no answer is given up within 4 seconds, so the page does not keep showing "ready" for a server that has stopped answering. | Owner | `e2e/tests/readiness.spec.ts`: all three tests; `frontend/src/readiness.test.ts` |
-| TRK-6 | A message is in exactly one of six states: sent, queued, will be retried, result unknown, failed, consent withdrawn. The total always equals the sum of the six (decision 17). | Owner | |
+| TRK-6 | A message is in exactly one of six states: sent, queued, will be retried, result unknown, failed, consent withdrawn. The total always equals the sum of the six (decision 17). | Owner | `backend/internal/db/migrations/0001_init.sql`: the CHECK on the state of a message; `backend/internal/send/send_test.go`: `TestWhatTheProviderSaysDecidesTheState`; `frontend/src/campaign.test.ts`: the sending table has the fixed names in the fixed order |
 
 ## AI
 
 | ID | Requirement | Source | Verified by |
 |---|---|---|---|
-| AI-1 | Claude's output is structured (JSON) and checked in the backend. | CASE:38 | |
+| AI-1 | Claude's output is structured (JSON) and checked in the backend. | CASE:38 | `backend/internal/llm/llm_test.go`: `TestACompleteAnswerIsCheckedStrictly`; `backend/internal/campaign/campaign_test.go`: `TestAPlanThatDoesNotFitTheBriefIsRefusedOrAsked` |
 | AI-2 | The brief is treated as untrusted input. How prompt injection is handled is implemented and explained. | MAIL:105-107 | |
 | AI-3 | The accuracy of the rule and of the content is measured and shown, for example with a small eval set of briefs and expected results. | MAIL:109-112 | |
 | AI-4 | With `ANTHROPIC_API_KEY` set the app calls Claude. Without it a mock LLM runs the whole flow end to end. | CASE:42; MAIL:28-29 | |
-| AI-5 | The mock LLM understands common brief patterns, not only the sample brief, and it is not a second AI. Words it does not understand are shown to the user and asked about. | Owner; MAIL:28-29 | |
-| AI-6 | Tests run against a mock LLM, without a real API key. | CASE:39; MAIL:150 | |
+| AI-5 | The mock LLM understands common brief patterns, not only the sample brief, and it is not a second AI. Words it does not understand are shown to the user and asked about. | Owner; MAIL:28-29 | `backend/internal/mockllm/mockllm_test.go`: `TestVariationChangesOnlyItsOwnValues`, `TestWordsNotUnderstoodBecomeQuestionsAndNoRule`; `e2e/tests/campaign.spec.ts`: the second test |
+| AI-6 | Tests run against a mock LLM, without a real API key. | CASE:39; MAIL:150 | `make test` has no key; the browser tests run against the `llm` service of `compose.yaml` |
 | AI-7 | Trying the real Claude API is optional. If it is tried, the README says so and the evidence (outputs, logs or the session record) is in the repository. | MAIL:156-159 | |
-| AI-8 | Who wrote the texts is visible on every screen, the empty one included. | Owner | |
-| AI-9 | The mock LLM is a separate process that uses the address, the streaming events and the error shape of the Messages API. The app has no "if mock" branch: moving to Claude changes only the address and the key. | Owner | |
-| AI-10 | The plan comes through the API's JSON schema. The SMS and the e-mail are also JSON, asked for in the instruction and not through a schema, so the text reaches the screen while it is written; when it is complete the backend checks the JSON strictly. | CASE:14,38; Owner | |
+| AI-8 | Who wrote the texts is visible on every screen, the empty one included. | Owner | `e2e/tests/campaign.spec.ts`: the first test reads the writer's line on the empty screen; `frontend/src/campaign.test.ts`: the bar names Claude only when Claude writes |
+| AI-9 | The mock LLM is a separate process that uses the address, the streaming events and the error shape of the Messages API. The app has no "if mock" branch: moving to Claude changes only the address and the key. | Owner | `backend/internal/mockllm/mockllm_test.go`: the mock is driven through the app's own client (`TestSampleSentenceGivesThePlanOfTheCase`, `TestStreamIsTheEventFlowOfTheAPI`, `TestErrorsHaveTheShapeOfTheAPI`). Not compared with the real API |
+| AI-10 | The plan comes through the API's JSON schema. The SMS and the e-mail are also JSON, asked for in the instruction and not through a schema, so the text reaches the screen while it is written; when it is complete the backend checks the JSON strictly. | CASE:14,38; Owner | `backend/internal/llm/llm_test.go`: both tests; `backend/internal/mockllm/mockllm_test.go`: `TestTextsPassTheClientsCheckAndPromiseOnlyWhatTheBriefDoes` |
 
 ## Stack, setup and tests
 
@@ -109,7 +109,7 @@ CON-3, the name and the limit:
 |---|---|---|---|
 | STK-1 | Backend is Go or PHP. | CASE:4,48; MAIL:22 | `backend/go.mod` |
 | STK-2 | Frontend is Vue.js. Conflict: MAIL:22-23 leaves the frontend framework open. Resolution: Vue satisfies both. | CASE:4,48; MAIL:22-23 | `frontend/package.json` |
-| SET-1 | `docker compose up` starts everything with one command, seed data and mock provider included, with no `.env` file. Conflict: CASE:42 reads the key from `.env`. Resolution: `.env` is optional. | CASE:42,52; MAIL:27-29,282-283 | |
+| SET-1 | `docker compose up` starts everything with one command, seed data and mock provider included, with no `.env` file. Conflict: CASE:42 reads the key from `.env`. Resolution: `.env` is optional. | CASE:42,52; MAIL:27-29,282-283 | `.github/workflows/ci.yml`: the `start` job waits until the five services are healthy, with no `.env` |
 | SET-2 | The key is read from `ANTHROPIC_API_KEY`, and the repository has a `.env.example`. | CASE:42 | |
 | SET-3 | Following the README steps installs the app with no extra intervention. | MAIL:148-149 | |
 | SET-4 | The app can be opened only from the machine it runs on. The database port is not published at all. | Owner | `Makefile`: the `local-only-port` and `db-port-closed` checks of `make test` |
@@ -119,18 +119,18 @@ CON-3, the name and the limit:
 | SET-8 | The app container runs as a non-root user. | Owner | `Makefile`: the `non-root-user` check of `make test` |
 | SET-9 | `.env`, `.git`, `.claude`, `ai-sessions` and `mockups` never enter a Docker image. | Owner | |
 | SET-10 | Text files are checked out with LF line endings on every machine, so `make test` does not fail for someone who downloads the repository on Windows. Nothing under `ai-sessions/` is converted. | Owner | |
-| SET-11 | Every service follows the rules of `server`: a published port is on `127.0.0.1` only, the user is not root, a crashed service comes back, each has its own health check, and every call between services has a timeout. | Owner | |
-| SET-12 | Table changes are numbered migration files, applied at start by one process. Until the database is ready the API answers 503, and the health check asks `/readyz`. | Owner | |
-| TST-1 | `make test` runs and passes on a clean machine that has only Docker: no Go, Node, PHP, Python or Playwright on the host, and no API key. | CASE:53; MAIL:30-32,146-147 | |
+| SET-11 | Every service follows the rules of `server`: a published port is on `127.0.0.1` only, the user is not root, a crashed service comes back, each has its own health check, and every call between services has a timeout. | Owner | `Makefile`: the port and user checks of `make test` on every service, and `up --wait` on every health check. Coming back after a crash and the timeouts are not tested |
+| SET-12 | Table changes are numbered migration files, applied at start by one process. Until the database is ready the API answers 503, and the health check asks `/readyz`. | Owner | `backend/internal/db/seed_test.go`: `TestReadyOnlyAfterMigrationsAndSeed`; `backend/internal/web/api_test.go`: `TestTheAPIAnswers503UntilTheDatabaseIsPrepared`; `Dockerfile`: the health check asks `/readyz` |
+| TST-1 | `make test` runs and passes on a clean machine that has only Docker: no Go, Node, PHP, Python or Playwright on the host, and no API key. | CASE:53; MAIL:30-32,146-147 | `.github/workflows/ci.yml`: the `test` job |
 | TST-2 | Tests cover the core flows and the critical scenarios, the reliability rows above included, with both positive and negative cases. | MAIL:143-145 | |
 | TST-3 | `make test` runs the backend, frontend and browser tests. A failing test is never swallowed: it makes `make test` fail. | MAIL:30-32; Owner | `Makefile`: each group has its own `docker compose run` and a failed one ends `make test` with exit code 1 |
 | TST-4 | A test that needs the database fails when the database cannot be reached. It is never skipped. | Owner | `backend/internal/web/web_test.go`: `realDatabaseURL` fails the test when there is no database |
 | TST-5 | `make test` also starts the `compose.yaml` the evaluator starts, so a broken `compose.yaml` fails the tests. | Owner | `Makefile`: the `start` step of `make test` |
 | TST-6 | When a step fails, `make test` prints the state and the last log lines of every service before it removes them, so the reason is not lost. | Owner | |
 | TST-7 | `make test` takes at most 5 minutes on its first run on a clean machine; the time is measured in CI. Heavy load tests, if they are added, go to a separate command that CI also runs. | Owner | `.github/workflows/ci.yml`: the `make test` step fails when it took more than 300 seconds |
-| TST-8 | Every backend test runs in its own empty database, so a running worker never touches test data. | Owner | |
-| TST-9 | The API type is written by hand in Go and in TypeScript; a test fails when the two drift apart. | Owner | |
-| TST-10 | Every test group of `make test` prints how long it took. | Owner | |
+| TST-8 | Every backend test runs in its own empty database, so a running worker never touches test data. | Owner | `backend/internal/db/dbtest/dbtest.go`: every test that needs the database gets it from `dbtest.New` |
+| TST-9 | The API type is written by hand in Go and in TypeScript; a test fails when the two drift apart. | Owner | `backend/internal/campaign/contract_test.go`: `TestTheGoTypesMatchTheContract`; `frontend/src/api.test.ts`: the TypeScript types say what `contract/api.json` says, key for key |
+| TST-10 | Every test group of `make test` prints how long it took. | Owner | `Makefile`: the `took N seconds` line of every group |
 
 ## Code
 

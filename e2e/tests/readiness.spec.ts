@@ -2,11 +2,10 @@ import { expect, test } from '@playwright/test'
 
 // The texts a person reads on the page (frontend/src/readiness.ts).
 const CHECKING = 'Sunucu kontrol ediliyor…'
-const READY = 'Sunucu ve database hazır.'
 const DATABASE_UNREACHABLE = 'Sunucu çalışıyor ama database’e ulaşamıyor.'
 const NO_ANSWER = 'Sunucudan cevap alınamıyor.'
 
-test('says "ready" only after the server and the database really answered', async ({ page }) => {
+test('shows the app only after the server and the database really answered', async ({ page }) => {
   // Hold the answer back for a moment. It is still the server's own answer.
   await page.route('**/readyz', async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 1500))
@@ -14,9 +13,13 @@ test('says "ready" only after the server and the database really answered', asyn
   })
   await page.goto('/')
 
+  // Until the answer is there the page shows no screen, only that it is asking.
   const status = page.getByRole('status')
   await expect(status).toHaveText(CHECKING)
-  await expect(status).toHaveText(READY)
+  await expect(page.getByLabel('İsteğin')).toHaveCount(0)
+
+  await expect(page.getByLabel('İsteğin')).toBeVisible()
+  await expect(status).toHaveCount(0)
 })
 
 test('says so when the database is really unreachable', async ({ page }) => {
@@ -29,12 +32,13 @@ test('says so when the database is really unreachable', async ({ page }) => {
   await expect(page.getByRole('status')).toHaveText(DATABASE_UNREACHABLE)
 })
 
-test('keeps asking, and stops saying "ready" when answers stop coming', async ({ page }) => {
+test('keeps asking, and says so above the app when answers stop coming', async ({ page }) => {
   await page.goto('/')
-  const status = page.getByRole('status')
-  await expect(status).toHaveText(READY)
+  await expect(page.getByLabel('İsteğin')).toBeVisible()
 
   // From now on the requests fail, as if the server were gone. No reload.
   await page.route('**/readyz', (route) => route.abort())
-  await expect(status).toHaveText(NO_ANSWER, { timeout: 10_000 })
+  await expect(page.getByRole('status')).toHaveText(NO_ANSWER, { timeout: 10_000 })
+  // What the marketer was looking at stays.
+  await expect(page.getByLabel('İsteğin')).toBeVisible()
 })
