@@ -72,6 +72,15 @@ test('letters are typed one after the other, and never more than two seconds beh
   expect(rateOf(400, 0)).toBe(TYPING_RATE)
 })
 
+test('the typing never goes back, whatever the clock says', () => {
+  // The time of a frame may lie before the moment the typing was asked for.
+  for (const ms of [-900, -7.9, -0.1, 0]) {
+    expect(typedOn(0, 0, TYPING_RATE, ms)).toBe(0)
+    expect(typedOn(16, 16, TYPING_RATE, ms)).toBe(16)
+    expect(typedOn(16, 40, TYPING_RATE, ms)).toBe(16)
+  }
+})
+
 test('the caret stands in the first piece that is not finished: the subject before the body', () => {
   const letters = (text: string) => Array.from(text)
   const sms = { letters: letters('Merhaba Ece'), whole: true }
