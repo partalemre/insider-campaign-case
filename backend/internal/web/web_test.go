@@ -42,7 +42,7 @@ func handlerFor(t *testing.T, dbURL string) http.Handler {
 		t.Fatalf("open database: %v", err)
 	}
 	t.Cleanup(pool.Close)
-	return web.Handler(pool, pageDir)
+	return web.Handler(web.App{DB: pool, PageDir: pageDir, Prepared: func() bool { return true }, Now: time.Now})
 }
 
 const pageMarker = "<title>the built page</title>"

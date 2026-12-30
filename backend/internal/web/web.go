@@ -2,11 +2,24 @@
 package web
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"strconv"
+	"strings"
 	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"campaign/internal/campaign"
 )
 
 // readyTimeout is the longest /readyz waits for the database. Without it a
@@ -14,14 +27,26 @@ import (
 // "not ready".
 const readyTimeout = 2 * time.Second
 
-// Database is the one thing the health checks need from the database.
-type Database interface {
-	Ping(ctx context.Context) error
+// MaxBriefLength is the longest brief the app takes, in characters.
+const MaxBriefLength = 1000
+
+// App is what the routes need.
+type App struct {
+	DB *pgxpool.Pool
+	// Prepared says whether the migrations and the seed are done.
+	Prepared func() bool
+	// PageDir is the folder of the built frontend.
+	PageDir string
+	// Writer is the name of the model that writes the texts.
+	Writer string
+	// Provider is the address of the sending service, whose ledger pages
+	// are shown through this server. Nil when there is none.
+	Provider *url.URL
+	Now      func() time.Time
 }
 
-// Handler returns the routes of the app. The built frontend is served from
-// the folder pageDir.
-func Handler(db Database, pageDir string) http.Handler {
+// Handler returns the routes of the app.
+func Handler(app App) http.Handler {
 	mux := http.NewServeMux()
 
 	// Alive: answers as long as the program runs. It never asks the database.
@@ -29,27 +54,229 @@ func Handler(db Database, pageDir string) http.Handler {
 		writeStatus(w, http.StatusOK, "alive")
 	})
 
-	// Ready: 200 only when the database answered a ping in time.
+	// Ready: 200 only when the database answered a ping in time and the
+	// migrations and the seed are done.
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), readyTimeout)
 		defer cancel()
-		if err := db.Ping(ctx); err != nil {
+		if err := app.DB.Ping(ctx); err != nil {
 			log.Printf("readyz: database unreachable: %v", err)
 			writeStatus(w, http.StatusServiceUnavailable, "database unreachable")
+			return
+		}
+		if !app.Prepared() {
+			writeStatus(w, http.StatusServiceUnavailable, "starting")
 			return
 		}
 		writeStatus(w, http.StatusOK, "ready")
 	})
 
-	// Everything else is a file of the built frontend.
-	mux.Handle("GET /", http.FileServer(http.Dir(pageDir)))
+	api := http.NewServeMux()
+	api.HandleFunc("GET /api/app", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, campaign.AppInfo{Writer: app.Writer})
+	})
+	api.HandleFunc("GET /api/campaigns", app.list)
+	api.HandleFunc("POST /api/campaigns", app.create)
+	api.HandleFunc("GET /api/campaigns/{id}", app.show)
+	api.HandleFunc("GET /api/campaigns/{id}/events", app.events)
+	api.HandleFunc("POST /api/campaigns/{id}/approve", app.approve)
+	mux.Handle("/api/", app.whenPrepared(ownSiteOnly(api)))
 
+	// The provider's own pages, through this server's port.
+	if app.Provider != nil {
+		proxy := httputil.NewSingleHostReverseProxy(app.Provider)
+		proxy.Transport = &http.Transport{ResponseHeaderTimeout: 5 * time.Second}
+		for _, path := range []string{"/ledger", "/ledger.json", "/ledger/entries.json"} {
+			mux.Handle("GET "+path, proxy)
+		}
+	}
+
+	// Everything else is a file of the built frontend.
+	mux.Handle("/", http.FileServer(http.Dir(app.PageDir)))
 	return mux
 }
 
-func writeStatus(w http.ResponseWriter, code int, status string) {
+// whenPrepared answers 503 until the database is ready for the API.
+func (app App) whenPrepared(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !app.Prepared() {
+			fail(w, http.StatusServiceUnavailable, "Sunucu hazırlanıyor, birazdan yeniden dene.")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// ownSiteOnly rejects a POST that another site made the browser send. A
+// browser names the sending site in Origin, and says in Sec-Fetch-Site
+// whether it is this one. A POST must also be JSON, which a plain form on
+// another site cannot send.
+func ownSiteOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			origin, err := url.Parse(r.Header.Get("Origin"))
+			site := r.Header.Get("Sec-Fetch-Site")
+			switch {
+			case site != "" && site != "same-origin",
+				r.Header.Get("Origin") != "" && (err != nil || origin.Host != r.Host):
+				fail(w, http.StatusForbidden, "Bu istek başka bir siteden geldi.")
+				return
+			case !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json"):
+				fail(w, http.StatusUnsupportedMediaType, "İstek JSON olmalı.")
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (app App) list(w http.ResponseWriter, r *http.Request) {
+	list, err := campaign.List(r.Context(), app.DB)
+	if err != nil {
+		unexpected(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+func (app App) create(w http.ResponseWriter, r *http.Request) {
+	var request struct {
+		Brief string `json:"brief"`
+	}
+	if !readJSON(w, r, &request) {
+		return
+	}
+	brief := strings.TrimSpace(request.Brief)
+	switch {
+	case brief == "":
+		fail(w, http.StatusBadRequest, "İstek boş.")
+		return
+	case utf8.RuneCountInString(brief) > MaxBriefLength:
+		fail(w, http.StatusBadRequest, fmt.Sprintf("İstek en çok %d karakter olabilir.", MaxBriefLength))
+		return
+	}
+	id, err := campaign.Create(r.Context(), app.DB, brief)
+	if err != nil {
+		unexpected(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]int64{"id": id})
+}
+
+func (app App) show(w http.ResponseWriter, r *http.Request) {
+	if view, ok := app.load(w, r); ok {
+		writeJSON(w, http.StatusOK, view)
+	}
+}
+
+func (app App) approve(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	var seen campaign.Approval
+	if err != nil {
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+		return
+	}
+	if !readJSON(w, r, &seen) {
+		return
+	}
+	switch err := campaign.Approve(r.Context(), app.DB, id, seen, app.Now()); {
+	case errors.Is(err, campaign.ErrNotFound):
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+	case errors.Is(err, campaign.ErrChanged):
+		fail(w, http.StatusConflict, "Onayladığın sayılar artık geçerli değil. Hiçbir şey gönderilmedi; yeni sayılara bakıp yeniden onayla.")
+	case err != nil:
+		unexpected(w, err)
+	default:
+		app.show(w, r)
+	}
+}
+
+// events is the live view of a campaign, as server-sent events. Each event
+// is the complete view, sent when it differs from the last one sent. A
+// browser that reconnects, or a page that is reloaded, gets the current view
+// first and needs nothing replayed.
+func (app App) events(w http.ResponseWriter, r *http.Request) {
+	view, ok := app.load(w, r)
+	if !ok {
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-store")
+	flusher := w.(http.Flusher)
+
+	look := time.NewTicker(250 * time.Millisecond)
+	defer look.Stop()
+	// A comment line now and then keeps idle connections from being closed.
+	breathe := time.NewTicker(15 * time.Second)
+	defer breathe.Stop()
+	var sent []byte
+	for {
+		if data, _ := json.Marshal(view); !bytes.Equal(data, sent) {
+			fmt.Fprintf(w, "event: campaign\ndata: %s\n\n", data)
+			flusher.Flush()
+			sent = data
+		}
+		select {
+		case <-r.Context().Done():
+			return
+		case <-breathe.C:
+			io.WriteString(w, ": still here\n\n")
+			flusher.Flush()
+			continue
+		case <-look.C:
+		}
+		// When the database does not answer, the last view stays and the next look tries again.
+		if next, err := campaign.Load(r.Context(), app.DB, view.ID, app.Now()); err == nil {
+			view = next
+		}
+	}
+}
+
+// load reads the campaign the path names, and answers itself when it cannot.
+func (app App) load(w http.ResponseWriter, r *http.Request) (campaign.View, bool) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+		return campaign.View{}, false
+	}
+	view, err := campaign.Load(r.Context(), app.DB, id, app.Now())
+	if errors.Is(err, campaign.ErrNotFound) {
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+		return campaign.View{}, false
+	} else if err != nil {
+		unexpected(w, err)
+		return campaign.View{}, false
+	}
+	return view, true
+}
+
+// readJSON reads a small JSON body with only the known keys.
+func readJSON(w http.ResponseWriter, r *http.Request, into any) bool {
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(into); err != nil {
+		fail(w, http.StatusBadRequest, "İstek okunamadı ya da çok uzun.")
+		return false
+	}
+	return true
+}
+
+func unexpected(w http.ResponseWriter, err error) {
+	log.Printf("api: %v", err)
+	fail(w, http.StatusInternalServerError, "Sunucuda beklenmeyen bir hata oldu.")
+}
+
+func fail(w http.ResponseWriter, code int, message string) {
+	writeJSON(w, code, campaign.Failure{Error: message})
+}
+
+func writeJSON(w http.ResponseWriter, code int, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(code)
-	fmt.Fprintf(w, "{\"status\":%q}\n", status)
+	json.NewEncoder(w).Encode(value)
+}
+
+func writeStatus(w http.ResponseWriter, code int, status string) {
+	writeJSON(w, code, map[string]string{"status": status})
 }

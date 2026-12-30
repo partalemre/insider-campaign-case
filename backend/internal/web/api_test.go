@@ -1,0 +1,178 @@
+package web_test
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"campaign/internal/campaign"
+	"campaign/internal/db"
+	"campaign/internal/db/dbtest"
+	"campaign/internal/web"
+)
+
+// api is the app's routes over a test database with the ten witnesses.
+func api(t *testing.T, prepared bool) (http.Handler, *pgxpool.Pool) {
+	t.Helper()
+	pool := dbtest.New(t)
+	if err := db.SeedPeople(context.Background(), pool, time.Now(), db.People()[:10]); err != nil {
+		t.Fatal(err)
+	}
+	return web.Handler(web.App{DB: pool, PageDir: t.TempDir(), Writer: "test-model",
+		Prepared: func() bool { return prepared }, Now: time.Now}), pool
+}
+
+func post(handler http.Handler, path, body string, headers map[string]string) *httptest.ResponseRecorder {
+	request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	for name, value := range headers {
+		request.Header.Set(name, value)
+	}
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+	return recorder
+}
+
+func TestABriefBecomesACampaignInTheList(t *testing.T) {
+	handler, _ := api(t, true)
+	created := post(handler, "/api/campaigns", `{"brief":"  İstanbul'daki kullanıcılara haber ver.  "}`, nil)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("POST = %d %s, want 201", created.Code, created.Body)
+	}
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/campaigns", nil))
+	var list []campaign.Summary
+	json.Unmarshal(recorder.Body.Bytes(), &list)
+	if len(list) != 1 || list[0].Brief != "İstanbul'daki kullanıcılara haber ver." || list[0].Status != campaign.Understanding {
+		t.Errorf("the list: %s", recorder.Body)
+	}
+}
+
+func TestAPostFromAnotherSiteOrAnOverlongBriefIsRejected(t *testing.T) {
+	handler, pool := api(t, true)
+	long := `{"brief":"` + strings.Repeat("ş", web.MaxBriefLength+1) + `"}`
+	for name, try := range map[string]struct {
+		body    string
+		headers map[string]string
+		want    int
+	}{
+		"another site, by Origin":         {`{"brief":"x"}`, map[string]string{"Origin": "https://evil.example"}, 403},
+		"another site, by Sec-Fetch-Site": {`{"brief":"x"}`, map[string]string{"Sec-Fetch-Site": "cross-site"}, 403},
+		"a form, not JSON":                {`brief=x`, map[string]string{"Content-Type": "application/x-www-form-urlencoded"}, 415},
+		"a brief one character too long":  {long, nil, 400},
+		"a body far too large":            {`{"brief":"` + strings.Repeat("x", 20<<10) + `"}`, nil, 400},
+		"an empty brief":                  {`{"brief":"   "}`, nil, 400},
+		"an unknown field":                {`{"brief":"x","status":"ready"}`, nil, 400},
+	} {
+		if got := post(handler, "/api/campaigns", try.body, try.headers); got.Code != try.want {
+			t.Errorf("%s: %d %s, want %d", name, got.Code, got.Body, try.want)
+		}
+	}
+	var count int
+	pool.QueryRow(context.Background(), "SELECT count(*) FROM campaigns").Scan(&count)
+	if count != 0 {
+		t.Errorf("%d campaigns were created by rejected requests", count)
+	}
+	// The app's own page, and a brief of exactly the longest length, pass.
+	ok := post(handler, "/api/campaigns", `{"brief":"`+strings.Repeat("ş", web.MaxBriefLength)+`"}`,
+		map[string]string{"Origin": "http://example.com", "Sec-Fetch-Site": "same-origin"})
+	if ok.Code != http.StatusCreated {
+		t.Errorf("the app's own request: %d %s, want 201", ok.Code, ok.Body)
+	}
+}
+
+func TestTheAPIAnswers503UntilTheDatabaseIsPrepared(t *testing.T) {
+	handler, _ := api(t, false)
+	for _, path := range []string{"/api/app", "/api/campaigns", "/readyz"} {
+		if code, _ := get(handler, path); code != http.StatusServiceUnavailable {
+			t.Errorf("%s = %d before the database is prepared, want 503", path, code)
+		}
+	}
+	if code, _ := get(handler, "/healthz"); code != http.StatusOK {
+		t.Errorf("/healthz = %d, want 200 also while preparing", code)
+	}
+}
+
+// The live stream sends the whole view, and sends it again only when it changed.
+func TestTheLiveStreamSendsTheViewAndThenEveryChange(t *testing.T) {
+	handler, pool := api(t, true)
+	server := httptest.NewServer(handler)
+	defer server.Close()
+	id, err := campaign.Create(context.Background(), pool, "İstanbul'daki kullanıcılara haber ver.")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, stop := context.WithTimeout(context.Background(), 10*time.Second)
+	defer stop()
+	request, _ := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+"/api/campaigns/1/events", nil)
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if got := response.Header.Get("Content-Type"); got != "text/event-stream" {
+		t.Fatalf("Content-Type %q", got)
+	}
+	lines := bufio.NewScanner(response.Body)
+	next := func() campaign.View {
+		for lines.Scan() {
+			if data, found := strings.CutPrefix(lines.Text(), "data: "); found {
+				var view campaign.View
+				if err := json.Unmarshal([]byte(data), &view); err != nil {
+					t.Fatal(err)
+				}
+				return view
+			}
+		}
+		t.Fatalf("the stream ended: %v", lines.Err())
+		return campaign.View{}
+	}
+	if first := next(); first.ID != id || first.Status != campaign.Understanding {
+		t.Fatalf("the first event: %+v", first)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE campaigns SET status = 'failed', error = 'deneme' WHERE id = $1", id); err != nil {
+		t.Fatal(err)
+	}
+	if second := next(); second.Status != campaign.Failed || second.Error != "deneme" {
+		t.Fatalf("the second event: %+v", second)
+	}
+}
+
+func TestApprovingThroughTheAPI(t *testing.T) {
+	handler, pool := api(t, true)
+	ctx := context.Background()
+	// A campaign that waits for approval, written straight into the tables.
+	plan := `{"parts":[],"questions":[],"rules":[{"kind":"city","city":"İstanbul"}]}`
+	if _, err := pool.Exec(ctx, `INSERT INTO campaigns (brief, status, plan) VALUES ('İstanbul', 'ready', $1);
+		`, plan); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO texts (campaign_id, channel, subject, body, status) VALUES
+		(1, 'sms', '', 'Merhaba {{first_name}},', 'ready'), (1, 'email', 'Konu', 'Merhaba {{first_name}},', 'ready')`); err != nil {
+		t.Fatal(err)
+	}
+	// Nine witnesses live in İstanbul: 7 may get the SMS, 8 the e-mail.
+	if got := post(handler, "/api/campaigns/1/approve", `{"version":1,"sms":7,"email":9}`, nil); got.Code != http.StatusConflict {
+		t.Fatalf("numbers that are not true: %d %s, want 409", got.Code, got.Body)
+	}
+	approved := post(handler, "/api/campaigns/1/approve", `{"version":1,"sms":7,"email":8}`, nil)
+	var view campaign.View
+	json.Unmarshal(approved.Body.Bytes(), &view)
+	if approved.Code != http.StatusOK || view.Status != campaign.Sending || view.Sending.SMS.Total != 7 || view.Sending.Email.Queued != 8 {
+		t.Fatalf("approval: %d %s", approved.Code, approved.Body)
+	}
+	if again := post(handler, "/api/campaigns/1/approve", `{"version":1,"sms":7,"email":8}`, nil); again.Code != http.StatusOK {
+		t.Errorf("the same approval again: %d %s, want 200", again.Code, again.Body)
+	}
+	if missing := post(handler, "/api/campaigns/99/approve", `{"version":1,"sms":0,"email":0}`, nil); missing.Code != http.StatusNotFound {
+		t.Errorf("a campaign that does not exist: %d, want 404", missing.Code)
+	}
+}
