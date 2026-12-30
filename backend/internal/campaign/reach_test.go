@@ -153,10 +153,13 @@ func TestACampaignOnOneChannelPreparesOnlyThatChannel(t *testing.T) {
 		t.Errorf("%d SMS and %d e-mails were queued, want 4 and none", sms, email)
 	}
 
-	// A channel rule that cites no word of the marketer is dropped.
-	_, own := planFor(t, pool, "İstanbul'dakilere haber ver.", inIstanbul, llm.Rule{Kind: "channel", Channel: db.Email})
-	if own.Audience.SMS != 4 || own.Audience.Email != 4 {
-		t.Errorf("a channel the model chose by itself changed the audience: %+v", own.Audience)
+	// A channel rule that cites no word of the marketer, or words that do
+	// not name the channel, is dropped.
+	for _, cited := range [][]string{nil, {"haber ver"}} {
+		_, own := planFor(t, pool, "İstanbul'dakilere haber ver.", inIstanbul, llm.Rule{Kind: "channel", Channel: db.Email, Phrases: cited})
+		if own.Audience.SMS != 4 || own.Audience.Email != 4 {
+			t.Errorf("a channel the model chose by itself (citing %q) changed the audience: %+v", cited, own.Audience)
+		}
 	}
 }
 

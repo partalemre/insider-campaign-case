@@ -205,14 +205,15 @@ func TestTheMarketersOwnTextIsCheckedAndTheirDatesOnlyWarn(t *testing.T) {
 	if err := change(db.SMS, "ignored for an SMS", "  Merhaba {{first_name}}, sepetin seni bekliyor.\r\nYarına kadar %30 indirim senin.  "); err != nil {
 		t.Fatal(err)
 	}
-	if err := change(db.Email, "Sepetin için son gün", "Merhaba {{first_name}},\n\nSepetin seni bekliyor."); err != nil {
+	// A date is something the marketer knows: it is no phone number.
+	if err := change(db.Email, "Sepetin için son gün", "Merhaba {{first_name}},\n\nSepetin 31.12.2026'ya kadar seni bekliyor."); err != nil {
 		t.Fatal(err)
 	}
 	view, _ = campaign.Load(ctx, pool, id, noon)
 	sms, email := view.Texts[0], view.Texts[1]
 	if sms.Body != "Merhaba {{first_name}}, sepetin seni bekliyor.\nYarına kadar %30 indirim senin." || sms.Subject != "" || !sms.Edited ||
 		len(sms.Findings) != 1 || sms.Findings[0].Code != "time" || sms.Findings[0].Stops ||
-		email.Subject != "Sepetin için son gün" || len(email.Findings) != 1 || email.Findings[0].Stops {
+		email.Subject != "Sepetin için son gün" || len(email.Findings) != 2 || email.Findings[0].Stops || email.Findings[1].Stops {
 		t.Fatalf("the marketer's texts are stored as %+v and %+v", sms, email)
 	}
 	// An empty text, and a text for a channel the campaign has not, are nothing.

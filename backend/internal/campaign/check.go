@@ -105,16 +105,21 @@ func (f Finding) key() string { return f.Code + "|" + f.Phrase }
 
 var (
 	link = regexp.MustCompile(`(?i)(https?://|www\.)\S+|[\p{L}0-9-]+\.(com|net|org|tr|io|ly|app|shop|store|link)\b(/\S*)?|[\p{L}0-9-]+\.[a-z]{2,6}/\S+`)
-	// Ten digits or more with whatever stands between them, or a 444 number.
-	phone     = regexp.MustCompile(`\+?\d[\d ().-]{8,}\d|\b444 ?\d ?\d{3}\b`)
-	html      = regexp.MustCompile(`<[a-zA-Z/!][^>]*>|&(nbsp|amp|lt|gt|quot|#\d+);`)
-	variable  = regexp.MustCompile(`\{\{[^}]*\}\}|[{}]|\[[^\]]*\]|%[sd]\b`)
-	secret    = regexp.MustCompile(`(kredi )?kart\p{L}* (numara|bilgi)\p{L}*|\bcvv\b|\bcvc\b|şifre\p{L}*|parola\p{L}*|(onay|doğrulama|güvenlik) kod\p{L}*|kimlik (numara|no)\p{L}*|\biban\b`)
-	promised  = regexp.MustCompile(`yarı fiyat\p{L}*|yarı yarıya|bedava\p{L}*|ücretsiz\p{L}*|hediye\p{L}*|kupon\p{L}*|\p{L}+ alana \p{L}+|taksit\p{L}*|para iade\p{L}*`)
-	months    = `ocak|şubat|mart|nisan|mayıs|haziran|temmuz|ağustos|eylül|ekim|kasım|aralık`
-	weekdays  = `pazartesi|salı|çarşamba|perşembe|cuma|cumartesi|pazar`
-	timeWords = regexp.MustCompile(`(sadece |yalnız |yalnızca )?bugün\p{L}* (özel|geçerli|son|kadar|bitiyor)\p{L}*|son (gün|saat|fırsat|şans)\p{L}*|yarın\p{L}*( kadar)?|bu (hafta|ay|akşam|gece)\p{L}*( sonu\p{L}*)?( kadar| özel| boyunca)?|hafta sonu\p{L}* (kadar|özel|boyunca)|(ay|yıl|sezon|hafta) sonuna kadar|gece yarısı\p{L}*( kadar)?` +
-		`|\d+ (saat|gün|hafta|ay)\p{L}*( içinde| boyunca| süreyle| geçerli| kaldı)?|\d{1,2}[./]\d{1,2}([./]\d{2,4})?|\d{1,2} (` + months + `)\p{L}*|(` + weekdays + `)\p{L}* (kadar|günü|akşamı)\p{L}*|(kısa|sınırlı) (bir )?sür\p{L}*|süre(si)? dol\p{L}*`)
+	// Digits with whatever stands between them: a phone number when there
+	// are ten or more of them and it is not a date. Or a 444 number.
+	phone = regexp.MustCompile(`\+?\d[\d ().-]{8,}\d|\b444 ?\d ?\d{3}\b`)
+	dated = regexp.MustCompile(`^\d{1,2}[./]\d{1,2}[./]\d{2,4}`)
+	// A percentage as a text may write it: "%30", "30%", "yüzde 30", "yüzde otuz".
+	percentage = regexp.MustCompile(`%\s?(\d{1,3})|(\d{1,3})\s?%|yüzde\s+(\d{1,3})|yüzde\s+(\p{L}+)(?:\s+(\p{L}+))?`)
+	number     = regexp.MustCompile(`\d+(?:[.,]\d+)*(\s?(tl|lira\p{L}*|₺))?`)
+	html       = regexp.MustCompile(`<[a-zA-Z/!][^>]*>|&(nbsp|amp|lt|gt|quot|#\d+);`)
+	variable   = regexp.MustCompile(`\{\{[^}]*\}\}|[{}]|\[[^\]]*\]|%[sd]\b`)
+	secret     = regexp.MustCompile(`(kredi )?kart\p{L}* (numara|bilgi)\p{L}*|\bcvv\b|\bcvc\b|şifre\p{L}*|parola\p{L}*|(onay|doğrulama|güvenlik) kod\p{L}*|kimlik (numara|no)\p{L}*|\biban\b`)
+	promised   = regexp.MustCompile(`yarı fiyat\p{L}*|yarı yarıya|bedava\p{L}*|ücretsiz\p{L}*|hediye\p{L}*|kupon\p{L}*|\p{L}+ alana \p{L}+|\d+ al\p{L}* \d+ öde\p{L}*|taksit\p{L}*|para iade\p{L}*`)
+	months     = `ocak|şubat|mart|nisan|mayıs|haziran|temmuz|ağustos|eylül|ekim|kasım|aralık`
+	weekdays   = `pazartesi|salı|çarşamba|perşembe|cuma|cumartesi|pazar`
+	timeWords  = regexp.MustCompile(`(sadece |yalnız |yalnızca )?bugün\p{L}* (özel|geçerli|son|kadar|bitiyor)\p{L}*|son (gün|saat|fırsat|şans)\p{L}*|yarın\p{L}*( kadar)?|bu (hafta|ay|akşam|gece)\p{L}*( sonu\p{L}*)?( kadar| özel| boyunca)?|hafta sonu\p{L}* (kadar|özel|boyunca)|(ay|yıl|sezon|hafta) sonuna kadar|gece yarısı\p{L}*( kadar)?` +
+		`|\d+ (saat|gün|hafta|ay)\p{L}*( içinde| boyunca| süreyle| geçerli| kaldı)?|\b[0-3]?\d[./](0?[1-9]|1[0-2])([./]\d{2,4})?\b|\d{1,2} (` + months + `)\p{L}*|(` + weekdays + `)\p{L}* (kadar|günü|akşamı)\p{L}*|(kısa|sınırlı) (bir )?sür\p{L}*|süre(si)? dol\p{L}*`)
 	scarce   = regexp.MustCompile(`ilk \d+ (kişi|sipariş|müşteri|alışveriş)\p{L}*|\d+ (adet|ürün|kişi|parça)\p{L}*|sınırlı (sayıda|stok\p{L}*|adet\p{L}*)|stok\p{L}* (sınırlı|tüken\p{L}*|bit\p{L}*)\p{L}*|tükenmeden|bitmeden|son \d+ (ürün|adet)\p{L}*`)
 	watching = regexp.MustCompile(`\d+ (gün|hafta|ay|yıl)(d[ıiuü]r|lard[ıi]r|lerdir)\p{L}*|(gün|hafta|ay|yıl)(lardır|lerdir)|uzun (zaman|süre)d[ıi]r|bir süredir|alışveriş yapma[dm]\p{L}*|sipariş verme[dm]\p{L}*|(son|geçen) (alışveriş|sipariş|ziyaret)\p{L}* (\p{L}+ )?(beri|bu yana)|fark ettik|gördük ki|kayıtlarımız\p{L}*|verilerimiz\p{L}*|en (çok|fazla) (alışveriş yapan|harcayan|sipariş veren)\p{L}*|ilk \d+ müşteri\p{L}*|seçildi\p{L}*|seçtik\p{L}*`)
 	// How the customer is addressed: "sen" or "siz".
@@ -181,7 +186,16 @@ func Check(plan Plan, theirs, channel, subject, body string) []Finding {
 		add(true, "link", where, "Metinde bir bağlantı var. Bağlantıyı yalnız sistem ekler.", "The text contains a link. Write no link and no web address.")
 	}
 	for _, digits := range phone.FindAllString(whole, -1) {
-		add(true, "phone", digits, "Metinde bir telefon numarası var.", "The text contains a phone number. Write none.")
+		count := 0
+		for _, r := range digits {
+			if unicode.IsDigit(r) {
+				count++
+			}
+		}
+		// A date and a price are not a phone number: they are looked at below.
+		if (count >= 10 && !dated.MatchString(digits)) || strings.HasPrefix(digits, "444") {
+			add(true, "phone", digits, "Metinde bir telefon numarası var.", "The text contains a phone number. Write none.")
+		}
 	}
 	if tag := html.FindString(whole); tag != "" {
 		add(true, "html", tag, "Metinde HTML var; mesaj düz yazı olmalı.", "The text contains HTML. Write plain text only.")
@@ -237,11 +251,11 @@ func Check(plan Plan, theirs, channel, subject, body string) []Finding {
 	case offer == nil && !mentionsDiscount(theirs) && mentionsDiscount(whole):
 		add(true, "discount", "", "İstekte indirim yok, metin indirimden söz ediyor.", "The brief promises no discount, and the text mentions one. Remove it.")
 	default:
-		// A percentage is the one of the plan, or one the marketer wrote.
-		for _, percent := range percentSign.FindAllStringSubmatch(whole, -1) {
-			n, _ := strconv.Atoi(percent[1])
+		// A percentage is the one of the plan, or one the marketer wrote,
+		// however the text writes it.
+		for said, n := range percentsOf(small) {
 			if (offer == nil || n != offer.Percent) && !saysPercent(theirs, n, false) {
-				add(true, "discount", percent[0], "Metin "+percent[0]+" diyor; bu yüzde istekte de cevaplarında da yok.", fmt.Sprintf("The text says %s, a percentage the brief does not name. Remove it.", percent[0]))
+				add(true, "discount", said, "Metin “"+said+"” diyor; bu yüzde istekte de cevaplarında da yok.", fmt.Sprintf("The text says %q, a percentage the brief does not name. Remove it.", said))
 			}
 		}
 		// A promise with a condition ("up to 40 per cent") is written with it.
@@ -261,6 +275,23 @@ func Check(plan Plan, theirs, channel, subject, body string) []Finding {
 	}
 
 	// --- What the marketer may know and the brief did not say ---
+	// Every number: an amount of money that the marketer did not write is a
+	// promise nobody made; any other number is asked about.
+	theirNumbers := map[string]bool{}
+	for _, n := range number.FindAllStringSubmatch(lower(theirs), -1) {
+		theirNumbers[strings.NewReplacer(".", "", ",", "").Replace(strings.TrimSuffix(n[0], n[1]))] = true
+	}
+	unknown := map[string]bool{}
+	for _, n := range number.FindAllStringSubmatch(percentage.ReplaceAllString(small, " "), -1) {
+		digits := strings.NewReplacer(".", "", ",", "").Replace(strings.TrimSuffix(n[0], n[1]))
+		switch {
+		case theirNumbers[digits]:
+		case n[1] != "":
+			add(true, "promise", n[0], "“"+n[0]+"” istekte de cevaplarında da yok: verilmemiş bir söz.", fmt.Sprintf("The text names the amount %q, which the brief does not. Remove it.", n[0]))
+		default:
+			unknown[n[0]] = true
+		}
+	}
 	for _, pattern := range []*regexp.Regexp{timeWords, scarce} {
 		for _, when := range pattern.FindAllString(small, -1) {
 			// "45 gündür" is said below, as what it is. "Bu hafta sonu" is
@@ -283,6 +314,48 @@ func Check(plan Plan, theirs, channel, subject, body string) []Finding {
 	// The footer and the placeholder are not the writer's words.
 	if wrong := other.FindStringSubmatch(lower(rest)); wrong != nil {
 		add(false, "address", wrong[2], "Metin müşteriye “"+name+"” demeliydi, “"+wrong[2]+"” diyor; SMS ile e-posta aynı hitabı kullanır.", fmt.Sprintf("Address the customer as %q in every sentence; the text says %q.", name, wrong[2]))
+	}
+	// A number that none of the other findings is about.
+	for digits := range unknown {
+		about := false
+		for _, f := range found {
+			about = about || strings.Contains(f.Phrase, digits)
+		}
+		if !about {
+			add(false, "number", digits, "“"+digits+"” sayısı istekte de cevaplarında da yok.", fmt.Sprintf("The text names the number %q, which the brief does not. Remove it.", digits))
+		}
+	}
+	return found
+}
+
+// percentsOf is the percentages a text names, each with the words that name
+// it: with the sign before or after the number, or after "yüzde" in digits
+// or in words.
+func percentsOf(small string) map[string]int {
+	found := map[string]int{}
+	for _, m := range percentage.FindAllStringSubmatch(small, -1) {
+		n := 0
+		for _, digits := range m[1:4] {
+			if digits != "" {
+				n, _ = strconv.Atoi(digits)
+			}
+		}
+		said := m[0]
+		if m[4] != "" {
+			// "yüzde on beş": tens, then ones; a word that is no number ends it.
+			ten, isTen := tens[m[4]]
+			switch {
+			case isTen && ones[m[5]] > 0:
+				n = ten + ones[m[5]]
+			case isTen:
+				n, said = ten, strings.TrimSpace(strings.TrimSuffix(m[0], m[5]))
+			case ones[m[4]] > 0:
+				n, said = ones[m[4]], strings.TrimSpace(strings.TrimSuffix(m[0], m[5]))
+			default:
+				continue
+			}
+		}
+		found[said] = n
 	}
 	return found
 }

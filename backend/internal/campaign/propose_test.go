@@ -431,6 +431,7 @@ func TestWhatTheModelAddedByItselfIsMarked(t *testing.T) {
 		"a promise in the marketer's words":           {unconfirmed(offer(0, "Kargo bedava", "Kargo bedava")), false},
 		"their promise, with an assumption beside it": {unconfirmed(widened), false},
 		"a promise the model pinned on other words":   {unconfirmed(offer(0, "Ücretsiz kargo", "kampanya yapalım")), true},
+		"their promise, with a second one beside it":  {unconfirmed(offer(0, "Kargo bedava ve hediye çeki", "Kargo bedava")), true},
 		"their promise in other words needs one tap":  {unconfirmed(offer(0, "Ücretsiz kargo", "Kargo bedava")), true},
 		"a promise with no number, as an assumption":  {unconfirmed(assumed), true},
 		"that promise, after it was accepted":         {unconfirmed(assumed, "Ücretsiz kargo"), false},

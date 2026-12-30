@@ -538,7 +538,11 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 			if r.Channel != db.SMS && r.Channel != db.Email {
 				return Plan{}, fmt.Errorf("unknown channel %q", r.Channel)
 			}
-			if len(r.Phrases) == 0 || oneChannel != "" {
+			// The words it cites must name the channel: "kısa olsun" is no
+			// choice of SMS.
+			names := map[string][]string{db.SMS: {"sms", "kısa mesaj"}, db.Email: {"posta", "mail"}}[r.Channel]
+			cited := lower(strings.Join(r.Phrases, " "))
+			if oneChannel != "" || !slices.ContainsFunc(names, func(name string) bool { return strings.Contains(cited, name) }) {
 				continue
 			}
 			rule.Channel, oneChannel = r.Channel, r.Channel
@@ -605,6 +609,13 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 						rule.Unconfirmed = true
 					}
 					added = added || !slices.Contains(theirs, word)
+				}
+				// A second promise beside theirs ("ücretsiz kargo ve hediye
+				// çeki") is not theirs.
+				for _, more := range promised.FindAllString(lower(rule.Text), -1) {
+					if !saidBy(theirs, words(more)) {
+						rule.Unconfirmed = true
+					}
 				}
 				// What the model put beside their words ("on every order") is
 				// shown as an assumption, also when the model gave none.
@@ -918,12 +929,16 @@ func saysTheOpposite(rule Rule, phrases []string) error {
 }
 
 // holds says whether the words have the name in them, one word after the
-// other. A word of five letters or more may carry an ending ("Ankaralı").
+// other. A word may carry one of the endings a place takes ("Ankaralı",
+// "Ankarada"); "aydınlık" is not the city of Aydın.
 func holds(all, name []string) bool {
+	endings := []string{"lı", "li", "lu", "lü", "lılar", "liler", "lular", "lüler", "da", "de", "ta", "te", "daki", "deki", "taki", "teki",
+		"dan", "den", "tan", "ten", "a", "e", "ya", "ye", "ı", "i", "u", "ü", "yı", "yi", "yu", "yü", "ın", "in", "un", "ün", "nın", "nin", "nun", "nün"}
 	for at := 0; len(name) > 0 && at+len(name) <= len(all); at++ {
 		fits := true
 		for i, word := range name {
-			fits = fits && (all[at+i] == word || (len(word) >= 5 && strings.HasPrefix(all[at+i], word)))
+			rest, has := strings.CutPrefix(all[at+i], word)
+			fits = fits && has && (rest == "" || slices.Contains(endings, rest))
 		}
 		if fits {
 			return true

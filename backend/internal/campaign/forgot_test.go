@@ -66,6 +66,18 @@ func TestAPlanThatTurnsTheBriefAroundOrForgetsHalfOfItIsRefused(t *testing.T) {
 	if err != nil || len(plan.Unused) != 1 || plan.Unused[0].Phrase != "alışveriş" {
 		t.Errorf("\"did not buy\" covered by nothing: %v, unused %+v", err, plan.Unused)
 	}
+	// A city is a word of its own, with the endings a place takes: a brief
+	// about bright colours does not name the city of Aydın.
+	aydin := map[string]bool{"Aydın": true, "İstanbul": true}
+	everyone := llm.Plan{Rules: []llm.Rule{{Kind: "everyone", Phrases: []string{"Herkese"}}}}
+	if _, err := campaign.Build("Herkese aydınlık renkleri duyur.", everyone, nil, aydin); err != nil {
+		t.Errorf("\"aydınlık\" was read as the city: %v", err)
+	}
+	for _, brief := range []string{"Herkese Aydın mağazamızı duyur.", "Herkese Aydınlı müşterilerimizi anlat.", "Herkese Aydın'daki mağazayı duyur."} {
+		if _, err := campaign.Build(brief, everyone, nil, aydin); err == nil {
+			t.Errorf("%q names a city that no rule uses, and passed", brief)
+		}
+	}
 	// A plan with no audience at all claims nothing: who is asked.
 	if plan, err := campaign.Build(sampleBrief, llm.Plan{Rules: samplePlan().Rules[3:]}, nil, cities); err != nil || len(plan.Questions) != 1 {
 		t.Errorf("a plan with no audience: %v, questions %+v", err, plan.Questions)

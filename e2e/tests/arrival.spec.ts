@@ -98,7 +98,7 @@ for (const [name, viewport] of [
     if (viewport === PHONE) {
       await expect(stage).toHaveAttribute('data-reading', /\d/, { timeout: 20_000 })
       const touched = Date.now()
-      await page.getByRole('heading', { name: 'İsteğin okunuyor' }).click()
+      await page.locator('.brief').click()
       await expect(question).toBeVisible()
       await expect(page.locator('.funnel li')).toHaveCount(2)
       expect(Date.now() - touched, 'a touch did not end the reading at once').toBeLessThan(1000)
