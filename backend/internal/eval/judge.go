@@ -80,7 +80,7 @@ func judge(ctx context.Context, pool *pgxpool.Pool, known people, c Case, r *Res
 	// What was asked. "who" and "missing" both ask who is meant.
 	asked := map[string]bool{}
 	for _, s := range r.Said {
-		if s.Kind == "accept" {
+		if s.Kind == "accept" || s.Kind == goOn {
 			continue
 		}
 		kind := sameQuestion(s.Kind)
@@ -109,6 +109,14 @@ func judge(ctx context.Context, pool *pgxpool.Pool, known people, c Case, r *Res
 
 	if err := judgePeople(ctx, pool, known, c, r, now, audience, fail); err != nil {
 		return err
+	}
+	// Words that waited although the case does not say they are unused, and
+	// that lost nobody: the marketer tapped for nothing.
+	whomWrong := slices.ContainsFunc(r.Failures, func(f Failure) bool {
+		return strings.HasPrefix(f.What, "audience:") || strings.HasPrefix(f.What, "channel:")
+	})
+	if lost := waited(c, r); len(lost) > 0 && !whomWrong && !c.MayStop {
+		fail("needless_stop", onScreen, "gereksiz durak: %s", strings.Join(lost, " / "))
 	}
 	if r.Status != campaign.Sending && !c.MayStop {
 		fail("stopped", onScreen, "%s", r.Stopped)
@@ -253,7 +261,9 @@ func judgeText(known people, c Case, r *Result, t Text, fail failing) {
 // besides what the case expects it to say; "" for nothing. A note about
 // unused words counts only when those words are about whom: they share a word
 // with the audience the marketer means, or name a channel. "Alışverişlerinde
-// was not used" is no warning that "elbise" was dropped.
+// was not used" is no warning that "elbise" was dropped. Words that stopped
+// the campaign until the marketer went on always count: the screen said that
+// they may narrow the audience.
 func audienceWarning(c Case, r *Result) string {
 	for _, rule := range r.Rules {
 		if rule.Scope == "audience" && rule.Unconfirmed {
@@ -268,12 +278,37 @@ func audienceWarning(c Case, r *Result) string {
 			return "soru: " + s.Question
 		}
 	}
+	if lost := waited(c, r); len(lost) > 0 {
+		return "devam onayı bekledi: " + lost[0]
+	}
 	for _, u := range r.Unused {
-		if !slices.ContainsFunc(c.Unused, func(words string) bool { return strings.Contains(lower(u.Phrase), words) }) && about(u.Phrase, c.Answers["who"]+" sms e-posta") {
+		if !expected(c, u.Phrase) && about(u.Phrase, c.Answers["who"]+" sms e-posta") {
 			return "kullanılmadı: " + u.Phrase
 		}
 	}
 	return ""
+}
+
+// expected says whether the case itself says that these words are unused.
+func expected(c Case, phrase string) bool {
+	return slices.ContainsFunc(c.Unused, func(words string) bool { return strings.Contains(lower(phrase), words) })
+}
+
+// waited is the words that stopped the campaign, whether or not the marketer
+// went on without them, except those the case expects to be unused.
+func waited(c Case, r *Result) []string {
+	var lost []string
+	for _, s := range r.Said {
+		if s.Kind == goOn && !expected(c, s.Question) {
+			lost = append(lost, s.Question)
+		}
+	}
+	for _, u := range r.Unused {
+		if u.Unconfirmed && !expected(c, u.Phrase) {
+			lost = append(lost, u.Phrase)
+		}
+	}
+	return lost
 }
 
 var word = regexp.MustCompile(`[\p{L}\d]+`)
