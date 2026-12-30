@@ -92,12 +92,25 @@ func Build(brief string, raw llm.Plan, cities map[string]bool) (Plan, error) {
 		if s, ok := spans[phrase]; ok {
 			return s, nil
 		}
-		at := strings.Index(brief, phrase)
-		if phrase == "" || at < 0 {
-			return nil, fmt.Errorf("the phrase %q is not in the brief", phrase)
+		// The same letters may also stand inside a phrase that is already
+		// placed ("ve" inside "alışveriş"), so the first free place is taken.
+		for from := 0; phrase != ""; {
+			at := strings.Index(brief[from:], phrase)
+			if at < 0 {
+				break
+			}
+			found := &span{start: from + at, end: from + at + len(phrase)}
+			free := true
+			for _, other := range spans {
+				free = free && (found.end <= other.start || other.end <= found.start)
+			}
+			if free {
+				spans[phrase] = found
+				return found, nil
+			}
+			from = found.start + 1
 		}
-		spans[phrase] = &span{start: at, end: at + len(phrase)}
-		return spans[phrase], nil
+		return nil, fmt.Errorf("the phrase %q is not in the brief", phrase)
 	}
 	ask := func(phrase, question string) error {
 		s, err := find(phrase)

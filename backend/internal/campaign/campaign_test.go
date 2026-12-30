@@ -97,6 +97,33 @@ func TestAPlanThatDoesNotFitTheBriefIsRefusedOrAsked(t *testing.T) {
 	}
 }
 
+// "ve" also stands inside "alışveriş". The question is about the word that
+// stands alone, not about those two letters of an earlier phrase.
+func TestAPhraseIsPlacedWhereItIsFree(t *testing.T) {
+	brief := "Son 30 günde alışveriş yapmayan ve İstanbul'daki kullanıcılara haber ver."
+	plan, err := campaign.Build(brief, llm.Plan{
+		Rules: []llm.Rule{
+			{Kind: "event", Event: "purchase", Negated: true, Days: 30, Phrases: []string{"Son 30 günde", "alışveriş yapmayan"}},
+			{Kind: "city", City: "İstanbul", Phrases: []string{"İstanbul'daki kullanıcılara"}},
+		},
+		Questions: []llm.Question{{Phrase: "ve", Question: "Ve ne?"}},
+	}, cities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var asked []string
+	var joined strings.Builder
+	for _, part := range plan.Parts {
+		joined.WriteString(part.Text)
+		if part.Question > 0 {
+			asked = append(asked, part.Text)
+		}
+	}
+	if joined.String() != brief || len(asked) != 1 || asked[0] != "ve" || !strings.Contains(joined.String(), "yapmayan ve İstanbul") {
+		t.Errorf("asked parts %q, joined %q", asked, joined.String())
+	}
+}
+
 // witnessed is a database with only the ten hand-written people.
 func witnessed(t *testing.T) *pgxpool.Pool {
 	t.Helper()
