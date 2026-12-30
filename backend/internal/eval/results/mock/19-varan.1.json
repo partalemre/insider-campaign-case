@@ -1,7 +1,7 @@
 {
   "case": "19-varan",
   "run": 1,
-  "on": "2026-12-30",
+  "on": "2026-12-31",
   "model": "mock-llm",
   "brief": "%40'a varan kış indirimini tüm müşterilere duyur",
   "calls": [
@@ -10,7 +10,7 @@
       "asked": {
         "Brief": "%40'a varan kış indirimini tüm müşterilere duyur",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -87,52 +87,20 @@
             "text": "%40 indirim",
             "percent": 40,
             "channel": ""
-          },
-          {
-            "kind": "topic",
-            "phrases": [
-              "'a varan kış indirimini"
-            ],
-            "assumed": "",
-            "alternatives": [],
-            "event": "",
-            "negated": false,
-            "period": {
-              "all_time": false,
-              "from_days_ago": 0,
-              "to_days_ago": 0
-            },
-            "min_count": 0,
-            "max_count": 0,
-            "categories": null,
-            "price": "",
-            "min_total": 0,
-            "max_total": 0,
-            "by": "",
-            "people": 0,
-            "cities": null,
-            "excluded": false,
-            "gender": "",
-            "min": 0,
-            "max": 0,
-            "when": "",
-            "text": "",
-            "percent": 0,
-            "channel": ""
           }
         ],
         "questions": [],
         "unused": []
       },
       "model": "mock-llm",
-      "seconds": 0.307460582
+      "seconds": 0.187991139
     },
     {
       "what": "plan",
       "asked": {
         "Brief": "%40'a varan kış indirimini tüm müşterilere duyur",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -209,52 +177,20 @@
             "text": "%40 indirim",
             "percent": 40,
             "channel": ""
-          },
-          {
-            "kind": "topic",
-            "phrases": [
-              "'a varan kış indirimini"
-            ],
-            "assumed": "",
-            "alternatives": [],
-            "event": "",
-            "negated": false,
-            "period": {
-              "all_time": false,
-              "from_days_ago": 0,
-              "to_days_ago": 0
-            },
-            "min_count": 0,
-            "max_count": 0,
-            "categories": null,
-            "price": "",
-            "min_total": 0,
-            "max_total": 0,
-            "by": "",
-            "people": 0,
-            "cities": null,
-            "excluded": false,
-            "gender": "",
-            "min": 0,
-            "max": 0,
-            "when": "",
-            "text": "",
-            "percent": 0,
-            "channel": ""
           }
         ],
         "questions": [],
         "unused": []
       },
       "model": "mock-llm",
-      "seconds": 0.305352977
+      "seconds": 0.185781551
     },
     {
       "what": "plan",
       "asked": {
         "Brief": "%40'a varan kış indirimini tüm müşterilere duyur",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -331,45 +267,13 @@
             "text": "%40 indirim",
             "percent": 40,
             "channel": ""
-          },
-          {
-            "kind": "topic",
-            "phrases": [
-              "'a varan kış indirimini"
-            ],
-            "assumed": "",
-            "alternatives": [],
-            "event": "",
-            "negated": false,
-            "period": {
-              "all_time": false,
-              "from_days_ago": 0,
-              "to_days_ago": 0
-            },
-            "min_count": 0,
-            "max_count": 0,
-            "categories": null,
-            "price": "",
-            "min_total": 0,
-            "max_total": 0,
-            "by": "",
-            "people": 0,
-            "cities": null,
-            "excluded": false,
-            "gender": "",
-            "min": 0,
-            "max": 0,
-            "when": "",
-            "text": "",
-            "percent": 0,
-            "channel": ""
           }
         ],
         "questions": [],
         "unused": []
       },
       "model": "mock-llm",
-      "seconds": 0.305091136
+      "seconds": 0.183782368
     }
   ],
   "said": [],
@@ -383,7 +287,7 @@
   "asked_again": 0,
   "plans_refused": 2,
   "texts_refused": 0,
-  "seconds": 1.11893596,
+  "seconds": 0.664345342,
   "failures": [
     {
       "what": "stopped",

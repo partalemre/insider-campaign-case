@@ -1,7 +1,7 @@
 {
   "case": "01-ornek",
   "run": 1,
-  "on": "2026-12-30",
+  "on": "2026-12-31",
   "model": "mock-llm",
   "brief": "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun.",
   "calls": [
@@ -10,7 +10,7 @@
       "asked": {
         "Brief": "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun.",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -225,14 +225,14 @@
         "unused": []
       },
       "model": "mock-llm",
-      "seconds": 0.310119457
+      "seconds": 0.306391915
     },
     {
       "what": "sms",
       "asked": {
         "Brief": "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun.",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "%30 indirim",
         "NoDiscount": false,
@@ -249,14 +249,14 @@
         "body": "Merhaba {{first_name}}, sepetindeki ürünler seni bekliyor. Alışverişini tamamlarsan %30 indirim senin."
       },
       "model": "mock-llm",
-      "seconds": 0.670866273
+      "seconds": 0.670777059
     },
     {
       "what": "email",
       "asked": {
         "Brief": "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun.",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "%30 indirim",
         "NoDiscount": false,
@@ -273,7 +273,7 @@
         "body": "Merhaba {{first_name}},\n\nSepetine eklediğin ürünler seni bekliyor. Alışverişini tamamlarsan %30 indirim uygulanacak."
       },
       "model": "mock-llm",
-      "seconds": 0.913682838
+      "seconds": 0.91264161
     }
   ],
   "said": [],
@@ -382,6 +382,6 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 2.230703948,
+  "seconds": 2.408119033,
   "failures": []
 }
