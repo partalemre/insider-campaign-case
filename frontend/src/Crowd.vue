@@ -180,7 +180,7 @@ function layMap(): MapView {
 function lensOver(person: number) {
   under = person
   const nth = view.value === 'harita' && map ? map.of.indexOf(person) : -1
-  loupe = nth < 0 ? null : loupeOf(map!, nth)
+  loupe = nth < 0 ? null : loupeOf(map!, nth, width, height)
 }
 
 function drawMap(ctx: CanvasRenderingContext2D) {
@@ -225,9 +225,10 @@ function frame() {
   // The lens goes to its dot; with nobody chosen it closes where it is.
   const centre = chosen.value < 0 ? undefined : dots[under]
   if (centre) {
-    if (lens.open < 0.02) Object.assign(lens, { x: centre.to.x, y: centre.to.y })
-    lens.x = settle(lens.x, centre.to.x, glide)
-    lens.y = settle(lens.y, centre.to.y, glide)
+    const { x, y } = loupe ?? centre.to
+    if (lens.open < 0.02) Object.assign(lens, { x, y })
+    lens.x = settle(lens.x, x, glide)
+    lens.y = settle(lens.y, y, glide)
     lens.power = settle(lens.power, powerFor(centre.to.r), glide)
   }
   lens.open = settle(lens.open, centre ? 1 : 0, glide)
@@ -249,7 +250,7 @@ function frame() {
   // The lens of the map lies over everything else.
   if (loupe && map && lens.open > 0) {
     const { x, y } = lens
-    const now = { x, y, zoom: 1 + (loupe.zoom - 1) * lens.open, reach: loupe.reach * lens.open }
+    const now = { ...loupe, x, y, zoom: 1 + (loupe.zoom - 1) * lens.open, reach: loupe.reach * lens.open }
     ctx.globalAlpha = 1
     ctx.fillStyle = PINE
     ctx.strokeStyle = RING_GREY

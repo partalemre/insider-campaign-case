@@ -350,8 +350,11 @@ export function spotAt(x: number, y: number, spots: Spot[]): number {
 // disc are not shown on it.
 export interface Loupe {
   town: Town
+  // The middle of the disc.
   x: number
   y: number
+  // The dot that is shown there.
+  over: { x: number; y: number }
   zoom: number
   // The radius of the disc: as large as the province needs, and no larger
   // than the other lens.
@@ -363,20 +366,23 @@ const APART = 13
 // How much larger than the others the chosen one is drawn there.
 export const CHOSEN = 1.4
 
-// The lens over a dot.
-export function loupeOf({ towns, spots }: MapView, nth: number): Loupe | null {
+// The lens over a dot. Over a province at the edge the disc moves in, so that
+// all of it is inside the pane.
+export function loupeOf({ towns, spots }: MapView, nth: number, width: number, height: number): Loupe | null {
   const spot = spots[nth]
   const town = towns.find((one) => one.list.includes(nth))
   if (!spot || !town) return null
   const { x, y, r } = spot
   const zoom = Math.max(1.25, (APART * 0.34) / r)
   const edge = Math.max(...town.list.map((i) => Math.hypot(spots[i]!.x - x, spots[i]!.y - y)))
-  return { town, x, y, zoom, reach: Math.min(LENS_RADIUS, (edge + r) * zoom + 9) }
+  const reach = Math.min(LENS_RADIUS, (edge + r) * zoom + 9)
+  const inside = (at: number, size: number) => (size < 2 * reach ? size / 2 : Math.max(reach, Math.min(size - reach, at)))
+  return { town, x: inside(x, width), y: inside(y, height), over: { x, y }, zoom, reach }
 }
 
 // Where the lens shows a dot of its province; null for one it has no room for.
-export function underLoupe(spot: Spot, { x, y, zoom, reach }: Pick<Loupe, 'x' | 'y' | 'zoom' | 'reach'>): Spot | null {
-  const at = { x: x + (spot.x - x) * zoom, y: y + (spot.y - y) * zoom, r: spot.r * zoom }
+export function underLoupe(spot: Spot, { x, y, over, zoom, reach }: Loupe): Spot | null {
+  const at = { x: x + (spot.x - over.x) * zoom, y: y + (spot.y - over.y) * zoom, r: spot.r * zoom }
   return Math.hypot(at.x - x, at.y - y) + at.r <= reach - 2 ? at : null
 }
 

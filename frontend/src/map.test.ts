@@ -268,9 +268,12 @@ test('the same person is behind their dot in both views, with the same paint', (
 test.each(PANES)('under the lens in %i by %i the dot that is seen is the one chosen, and the lens stays', (width, height) => {
   const map = mapOf(everybody, width, height)
   for (const town of map.towns) {
-    const loupe = loupeOf(map, town.list[Math.floor(town.list.length / 3)]!)!
+    const loupe = loupeOf(map, town.list[Math.floor(town.list.length / 3)]!, width, height)!
     expect(loupe.town).toBe(town)
     expect(loupe.reach).toBeLessThanOrEqual(LENS_RADIUS)
+    // The whole disc is in the pane, and the dot it is over is in its middle.
+    expect(Math.min(loupe.x, loupe.y, width - loupe.x, height - loupe.y), town.name).toBeGreaterThanOrEqual(loupe.reach)
+    expect(underLoupe(map.spots[town.list[Math.floor(town.list.length / 3)]!]!, loupe)).toMatchObject({ x: loupe.x, y: loupe.y })
     const open = town.list.flatMap((nth) => {
       const at = underLoupe(map.spots[nth]!, loupe)
       return at ? [{ nth, ...at }] : []
@@ -291,13 +294,13 @@ test.each(PANES)('under the lens in %i by %i the dot that is seen is the one cho
 test('outside the lens the pointer means the dot that stands there, and the lens goes to it', () => {
   const map = mapOf(everybody, 640, 420)
   const town = (name: string) => map.towns.find((one) => one.name === name)!
-  const loupe = loupeOf(map, town('Muğla').list[0]!)!
+  const loupe = loupeOf(map, town('Muğla').list[0]!, 640, 420)!
   const ankara = town('Ankara')
   expect(pointAt(map, loupe, ankara.x, ankara.y)).toEqual({ nth: ankara.list[0], moves: true })
   expect(pointAt(map, null, 320, 5)).toEqual({ nth: -1, moves: true })
   // A city wider than the lens: near the rim the lens goes on in it.
   const istanbul = town('İstanbul')
-  const over = loupeOf(map, istanbul.list[0]!)!
+  const over = loupeOf(map, istanbul.list[0]!, 640, 420)!
   const next = pointAt(map, over, over.x - 55, over.y)
   expect(next.moves).toBe(true)
   expect(istanbul.list).toContain(next.nth)
@@ -305,10 +308,10 @@ test('outside the lens the pointer means the dot that stands there, and the lens
 
 test('a city with few people gets a lens no larger than they need', () => {
   const map = mapOf([...from('Konya', 3), ...from('Ankara', 2)], 640, 420)
-  const loupe = loupeOf(map, 0)!
+  const loupe = loupeOf(map, 0, 640, 420)!
   expect(loupe.town.list.map((nth) => underLoupe(map.spots[nth]!, loupe) !== null)).toEqual([true, true, true])
   expect(loupe.reach).toBeLessThan(40)
-  expect(loupeOf(map, -1)).toBeNull()
+  expect(loupeOf(map, -1, 640, 420)).toBeNull()
 })
 
 test.each(PANES)('with 5,000 people in %i by %i an arrow goes its own way, to the nearest there, and out of every city', (width, height) => {
