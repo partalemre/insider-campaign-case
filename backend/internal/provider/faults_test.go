@@ -73,8 +73,13 @@ func TestEveryFaultOnPurpose(t *testing.T) {
 
 				// It happened once. The same key is taken now, as one message.
 				accept(t, h, "k", sms)
-				if got := counts(t, h, "/ledger.json").Accepted; got != 1 {
-					t.Errorf("the ledger has %d messages, want 1", got)
+				// A key that was turned away did not come before; a taken one did.
+				want := provider.Counts{Accepted: 1, SMS: 1, Keys: 1}
+				if c.accepted {
+					want.RepeatedKeys = 1
+				}
+				if got := counts(t, h, "/ledger.json"); got != want {
+					t.Errorf("the ledger: got %+v, want %+v", got, want)
 				}
 			})
 		})
