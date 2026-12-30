@@ -100,7 +100,7 @@ func Load(ctx context.Context, pool *pgxpool.Pool, id int64, now time.Time) (Vie
 			if alternatives == nil {
 				alternatives = []string{}
 			}
-			view.Rules = append(view.Rules, RuleView{Scope: scope, Reading: r.Reading(), About: r.About(), Span: r.Span(),
+			view.Rules = append(view.Rules, RuleView{Scope: scope, Reading: r.Reading(), About: r.About(), Span: r.Counted(),
 				Assumed: r.Assumed, Alternatives: alternatives, Answer: r.Answer, Unconfirmed: r.Unconfirmed})
 		}
 		// While a question about who is open nobody knows who the campaign is for.

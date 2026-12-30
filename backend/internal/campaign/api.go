@@ -59,8 +59,9 @@ type RuleView struct {
 	// "order", "city", "gender", "age", "birthday", "spend", "top_orders",
 	// "top_spend" or "joined"; "" for a rule that shapes the text. The screen writes that fact of a person beside the rule.
 	About string `json:"about"`
-	// The period of a rule that counts something, as a sentence begins with
-	// it ("Son 30 günde"); "" otherwise.
+	// What a rule counts, as a sentence about one person begins with it: the
+	// period ("Son 30 günde"), and the categories and the price when the
+	// rule has them; "" for a rule that counts nothing.
 	Span string `json:"span"`
 	// What the model chose because the brief did not say, and up to three
 	// things the marketer may choose instead. "" and none when the brief said it.

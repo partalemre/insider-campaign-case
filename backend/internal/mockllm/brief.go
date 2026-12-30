@@ -275,7 +275,12 @@ func understand(brief string, answers, cities []string) understood {
 				value = inWord[digits] + inWord[g[3]] // "yüzde on beş"
 			}
 		}
+		// The words of the brief are the promise when they end in "indirim":
+		// "%40'a varan indirim" is not "%40 indirim".
 		u.offer = fmt.Sprintf("%%%d indirim", value)
+		if strings.HasSuffix(phrase, " indirim") {
+			u.offer = phrase
+		}
 		add(rule{Kind: "offer", Text: u.offer, Percent: value, Phrases: []string{phrase}})
 	} else if phrase, _ := look(freeCargo, false); phrase != "" {
 		u.offer = "ücretsiz kargo"

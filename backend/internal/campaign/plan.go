@@ -214,6 +214,24 @@ func (r Rule) Span() string {
 	return fmt.Sprintf("%d ile %d gün önce arasında", p.FromDaysAgo, p.ToDaysAgo)
 }
 
+// Counted is what a rule counts, as a sentence about one person begins with
+// it: the period, and for an event also its categories and whether only
+// orders at a discount, or at full price, count. "" for a rule that counts
+// nothing.
+func (r Rule) Counted() string {
+	counted := r.Span()
+	if len(r.Categories) > 0 {
+		counted += " " + strings.Join(r.Categories, " ya da ") + " kategorisinden"
+	}
+	switch r.Price {
+	case "discounted_only":
+		counted += " indirimli olarak"
+	case "full_price_only":
+		counted += " indirimsiz olarak"
+	}
+	return counted
+}
+
 // least is how many times an event rule asks for at least.
 func (r Rule) least() int { return max(1, r.MinCount) }
 
@@ -477,10 +495,21 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 				return Plan{}, fmt.Errorf("an offer out of range: %q, %d", r.Text, r.Percent)
 			}
 			// The gate below looks at the percentage, and the screen and the
-			// writer of the texts get the text: for a percentage the text is
-			// written here from the number, so the two cannot say different things.
+			// writer of the texts get the text, so the two must say the same
+			// thing. The model's text is kept when it names that percentage
+			// and no number the marketer did not write ("%40'a varan
+			// indirim" is less than "%40 indirim"); otherwise code writes it.
 			if rule.Percent > 0 {
-				rule.Text = fmt.Sprintf("%%%d indirim", rule.Percent)
+				theirs := words(strings.Join(r.Phrases, " ") + " " + answered)
+				kept := saysPercent(rule.Text, rule.Percent, false)
+				for _, word := range words(rule.Text) {
+					if _, err := strconv.Atoi(word); err == nil && !slices.Contains(theirs, word) {
+						kept = false
+					}
+				}
+				if !kept {
+					rule.Text = fmt.Sprintf("%%%d indirim", rule.Percent)
+				}
 			}
 		case KindTopic, KindTone:
 		default:

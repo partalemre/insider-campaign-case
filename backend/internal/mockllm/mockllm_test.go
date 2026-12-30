@@ -167,7 +167,7 @@ func TestTheMockProposesAndAsksOnlyWhoAndHowMuch(t *testing.T) {
 		{"Bugün kadınlar günü. Kadın müşterilere %10 indirim.", nil, `female; offer "%10 indirim" 10`},
 		{"Erkek müşterilere babalar günü için ayakkabıda %15 indirim duyur.", nil, `male; offer "%15 indirim" 15`},
 		{"Haftasonuna özel herkese %20 indirim.", nil, `everyone; offer "%20 indirim" 20`},
-		{"Black Friday başladı, tüm müşterilere duyur, %40'a varan indirim.", nil, `everyone; offer "%40 indirim" 40`},
+		{"Black Friday başladı, tüm müşterilere duyur, %40'a varan indirim.", nil, `everyone; offer "%40'a varan indirim" 40`},
 		{"İzmir ve Ankara'daki 25 yaş altı müşterilere yeni sezonu duyur.", nil, "age 0-24; Ankara+İzmir"},
 		{"30-45 yaş arası kadınlara elbise koleksiyonunu tanıt.", nil, "female; age 30-45"},
 		{"İstanbul hariç herkese ücretsiz kargo kampanyasını duyur.", nil, `everyone; not İstanbul; offer "Ücretsiz kargo" 0`},

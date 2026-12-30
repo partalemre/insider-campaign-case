@@ -36,8 +36,9 @@ export interface Rule {
   // What the rule looks at in a customer's record; "" for a rule that
   // shapes the text.
   about: 'everyone' | 'cart' | 'order' | 'city' | 'gender' | 'age' | 'birthday' | 'spend' | 'top_orders' | 'top_spend' | 'joined' | ''
-  // The period of a rule that counts something, as a sentence begins with
-  // it ("Son 30 günde"); "" otherwise.
+  // What a rule counts, as a sentence about one person begins with it: the
+  // period ("Son 30 günde"), with the categories and the price when the
+  // rule has them; "" for a rule that counts nothing.
   span: string
   // What the model chose because the brief did not say, and what may be
   // chosen instead with one tap. "" and none when the brief said it.

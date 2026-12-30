@@ -278,7 +278,7 @@ const steps = computed(() => stepsOf(campaign.value, step.value))
           :revealed="revealed"
           @go="go"
           @asked="(asked) => ((campaign?.status === 'chosen' && (campaign = asked)), go('mesajlar'))"
-          @said="(now) => (campaign = now)"
+          @said="(now) => (!campaign || now.version > campaign.version) && (campaign = now)"
         />
         <MessagesStep
           v-else-if="step === 'mesajlar'"

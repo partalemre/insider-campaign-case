@@ -282,6 +282,17 @@ func TestTheOwnersBriefsEndInAProposalOrOneRoundOfReadyAnswers(t *testing.T) {
 	t.Logf("of the %d briefs %d were a proposal at once and %d after one round of ready answers", len(briefs), proposed, asked)
 }
 
+// The model is told the categories that the seed has: the two lists are one.
+func TestTheCategoriesOfTheModelAreThoseOfTheData(t *testing.T) {
+	var data []string
+	for _, category := range db.Categories {
+		data = append(data, category.Name)
+	}
+	if !reflect.DeepEqual(data, llm.Categories) {
+		t.Errorf("the data has %q, the model is told %q", data, llm.Categories)
+	}
+}
+
 // A plan stored before periods, lists of cities and ready answers still loads.
 func TestAPlanStoredBeforeTheNewRulesStillLoads(t *testing.T) {
 	var plan campaign.Plan
@@ -505,8 +516,24 @@ func TestAnAnswerMakesThePlanAgainAndIsNotAskedTwice(t *testing.T) {
 		view.Audience == nil || view.Audience.Matching != 10 || view.Rules[1].Reading != "Mesajda verilecek söz: %15 indirim" || view.Rules[1].Unconfirmed {
 		t.Fatalf("after both answers: %q, questions %q, answers %+v, rules %+v", view.Status, questions(view), view.Answers, view.Rules)
 	}
-	// A percentage's text is written by code from the number: a model that
-	// says 15 and writes "%50" cannot get the 50 on the screen or into a text.
+	// What a promise is called on the screen and for the writer of the texts
+	// is the model's text only when it names the percentage and no number
+	// the marketer did not write: "up to 40 per cent" stays, and is less
+	// than "40 per cent"; a text with another number is written by code.
+	for text, want := range map[string]string{
+		"%40'a varan indirim":             "%40'a varan indirim",
+		"Tüm ürünlerde %40 indirim":       "Tüm ürünlerde %40 indirim",
+		"%50 indirim":                     "%40 indirim",
+		"3 al 2 öde ve %40 indirim":       "%40 indirim",
+		"Büyük indirim":                   "%40 indirim",
+		"%40 indirim, 500 TL üzeri kargo": "%40 indirim",
+	} {
+		plan, err := campaign.Build("Herkese %40'a varan indirim.", llm.Plan{Rules: []llm.Rule{{Kind: "offer", Percent: 40, Text: text, Phrases: []string{"%40'a varan indirim"}}}}, nil, cities)
+		if err != nil || plan.Rules[0].Text != want || plan.Rules[0].Unconfirmed {
+			t.Errorf("a promise of 40 per cent called %q is shown as %+v (%v), want %q", text, plan.Rules, err, want)
+		}
+	}
+	// A model that says 15 and writes "%50" cannot get the 50 on the screen or into a text.
 	if plan, err := campaign.Build("yüzde on beş", llm.Plan{Rules: []llm.Rule{{Kind: "everyone"}, {Kind: "offer", Percent: 15, Text: "%50 indirim", Phrases: []string{"yüzde on beş"}}}}, nil, cities); err != nil || plan.Rules[1].Text != "%15 indirim" {
 		t.Errorf("a promise of 15 per cent with another text: %+v, %v", plan.Rules, err)
 	}
