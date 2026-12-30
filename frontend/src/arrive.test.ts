@@ -30,8 +30,7 @@ test('a row is the same row while it reads the same and came from the same words
 // The text as the server sends it: at these milliseconds this many letters
 // have arrived in all. Returns, for every letter, how long after its arrival
 // it was typed, and the largest number of letters typed in one frame.
-function type(arrivals: [at: number, letters: number][]) {
-  const frame = 1000 / 60
+function type(arrivals: [at: number, letters: number][], frame = 1000 / 60) {
   const arrivedAt: number[] = []
   const late: number[] = []
   let shown = 0
@@ -65,6 +64,10 @@ test('letters are typed one after the other, and never more than two seconds beh
   // More arrives while it is still catching up.
   const piling = type([[0, 140], [900, 400], [1300, 900]])
   expect(piling.late).toBeLessThanOrEqual(BEHIND_MS)
+  // On a machine that draws four frames a second the letters come in larger
+  // steps, and the text is still not behind: a frame more at the most.
+  const held = type([[0, 140], [900, 400], [1300, 900]], 250)
+  expect(held.late).toBeLessThanOrEqual(BEHIND_MS + 250)
   // With nothing waiting it types calmly again.
   expect(rateOf(400, 0)).toBe(TYPING_RATE)
 })

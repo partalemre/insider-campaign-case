@@ -100,7 +100,10 @@ function type(now: number) {
   if (typed.value === null) return
   if (still.value) return void (typed.value = null)
   rate = rateOf(rate, arrived.value - typed.value)
-  typed.value = typedOn(typed.value, arrived.value, rate, Math.min(100, now - last))
+  // The whole time since the last frame, however late this one is: on a
+  // machine that is held up the letters come in larger steps, and the text
+  // still is not behind what has arrived.
+  typed.value = typedOn(typed.value, arrived.value, rate, now - last)
   last = now
   // Done when everything is whole and typed.
   if (pieces.value.every((piece) => piece.whole) && typed.value >= arrived.value) return void (typed.value = null)
