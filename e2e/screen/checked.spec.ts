@@ -11,9 +11,10 @@ const SMS_FOOTER = "Ret için RET yaz 0000'a gönder."
 test('one channel only, a finding that must be accepted before the approval, and a text the marketer writes', async ({ page, request }) => {
   test.setTimeout(60_000)
   await page.goto('/')
-  // Formal, and SMS only. The mock writes "sen" all the same, so the check
-  // has something to find: the texts were asked to say "siz".
-  await page.getByLabel('İsteğin').fill('Kadın müşterilere yeni sezonu duyur. Sadece SMS olsun. Resmi bir dil kullan.')
+  // Formal, and SMS only. "[mock: acele]" makes the mock end its SMS in
+  // "Son gün yarın!", also when it is asked again, so the check has
+  // something to find that only the marketer can settle.
+  await page.getByLabel('İsteğin').fill('Kadın müşterilere yeni sezonu duyur. Sadece SMS olsun. Resmi bir dil kullan. [mock: acele]')
   await page.getByRole('button', { name: 'Hazırla' }).click()
   const stage = page.locator('[data-step]')
   await expect(stage).toHaveAttribute('data-status', 'chosen', { timeout: 20_000 })
@@ -37,21 +38,25 @@ test('one channel only, a finding that must be accepted before the approval, and
 
   // What the check found, and what it does: the approval does not open.
   const found = page.locator('[data-test="checked-sms"] .findings li')
-  await expect(found).toHaveCount(1)
-  await expect(found).toContainText('Metin müşteriye “siz” demeliydi, “seni” diyor')
-  await expect(page.locator('[data-test="stops"]')).toHaveText('1 bulgu bekliyor: kabul et ya da düzelt.')
-  // The finding stands above the text it is about, in view, and while it
-  // stands in the way the button of the step leads to it, not on.
-  await expect(found).toBeInViewport()
-  expect((await found.boundingBox())!.y).toBeLessThan((await page.locator('.phone').boundingBox())!.y)
+  // The mock was asked for "siz" and wrote it; the two words about time
+  // came back three times and are left to the marketer.
+  await expect(page.locator('[data-test="sms"]')).toHaveText('Merhaba Ece, yeni sezon için mağazamızda sizi bekleyen yenilikler var. İyi alışverişler! Son gün yarın!')
+  await expect(found).toHaveCount(2)
+  await expect(found.first()).toContainText('“son gün” istekte de cevaplarında da yok')
+  await expect(found.last()).toContainText('“yarın” istekte de cevaplarında da yok')
+  await expect(page.locator('[data-test="stops"]')).toHaveText('2 bulgu bekliyor: kabul et ya da düzelt.')
+  // The findings stand above the text they are about, in view, and while
+  // one stands in the way the button of the step leads to it, not on.
+  await expect(found.first()).toBeInViewport()
+  expect((await found.last().boundingBox())!.y).toBeLessThan((await page.locator('.phone').boundingBox())!.y)
   await expect(page.getByRole('button', { name: 'Son kontrole geç' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Bekleyen bulguyu göster' }).click()
-  await expect(found.getByRole('button', { name: 'Kabul et' })).toBeFocused()
+  await expect(found.first().getByRole('button', { name: 'Kabul et' })).toBeFocused()
   // The last step can still be opened by its address; it does not send.
   await page.evaluate((id) => (location.hash = `#/kampanya/${id}/onay`), id)
   const send = page.getByRole('button', { name: /mesajı gönder$/ })
   await expect(send).toBeDisabled()
-  await expect(page.locator('[data-test="nobody"]')).toHaveText('1 bulgu bekliyor: kabul et ya da düzelt.')
+  await expect(page.locator('[data-test="nobody"]')).toHaveText('2 bulgu bekliyor: kabul et ya da düzelt.')
   await expect(page.locator('[data-test="no-email"]')).toHaveText('Bu kampanyada e-posta yok.')
   // The server refuses too, whatever the screen does.
   const view = await (await request.get(`/api/campaigns/${id}`)).json()
@@ -61,11 +66,13 @@ test('one channel only, a finding that must be accepted before the approval, and
   // One tap accepts it, for this text; then the campaign could be sent. The
   // acceptance lives on the server: after a reload it is still there.
   await page.getByRole('button', { name: 'Mesajlara dön' }).click()
-  await found.getByRole('button', { name: 'Kabul et' }).click()
-  await expect(found.locator('b')).toHaveText('Kabul ettin')
+  await found.first().getByRole('button', { name: 'Kabul et' }).click()
+  await expect(page.locator('[data-test="stops"]')).toHaveText('1 bulgu bekliyor: kabul et ya da düzelt.')
+  await found.last().getByRole('button', { name: 'Kabul et' }).click()
+  await expect(found.locator('b')).toHaveText(['Kabul ettin', 'Kabul ettin'])
   await expect(page.locator('[data-test="stops"]')).toHaveText('')
   await page.reload()
-  await expect(found.locator('b')).toHaveText('Kabul ettin')
+  await expect(found.locator('b')).toHaveText(['Kabul ettin', 'Kabul ettin'])
   await page.getByRole('button', { name: 'Son kontrole geç' }).click()
   await expect(send).toBeEnabled()
   await page.getByRole('button', { name: 'Mesajlara dön' }).click()
