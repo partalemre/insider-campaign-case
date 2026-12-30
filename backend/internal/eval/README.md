@@ -45,7 +45,7 @@ Yanlış olan her sonuç için ekranın o konuda bir şey söyleyip söylemediğ
 
 | Yanlış olan | Uyarı sayılan |
 |---|---|
-| Kitle ya da kanal | Kitleye ait bir varsayım ya da kabul bekleyen kural; kitle sorusu; örneğin beklemediği bir "kullanılmadı" notu |
+| Kitle ya da kanal | Kitleye ait bir varsayım ya da kabul bekleyen kural; beklenmeyen bir kitle sorusu; örneğin beklemediği bir "kullanılmadı" notu |
 | Metin | Denetçinin o metindeki, onayı durduran bulgusu |
 | Sorulması gereken sorulmadı, beklenen not ya da varsayım yok | Kitleye ait bir varsayım ya da kabul bekleyen kural; beklenmeyen bir "kullanılmadı" notu |
 | Kampanya hazırlanamadı, onaya ulaşmadı, fazladan soru | Kendisi ekrandadır, sessiz sayılmaz |
