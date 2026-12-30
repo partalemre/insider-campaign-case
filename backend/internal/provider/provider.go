@@ -66,20 +66,21 @@ func Handler(l *Ledger) http.Handler {
 	})
 
 	mux.HandleFunc("GET /ledger.json", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, Count(asked(l, r)))
+		// One tag is answered with the counts only: the browser tests compare
+		// that answer as a whole. The rest is in the full answer, by campaign.
+		if r.URL.Query().Has("tag") {
+			writeJSON(w, http.StatusOK, Count(asked(l, r)))
+			return
+		}
+		writeJSON(w, http.StatusOK, lookAtAll(l))
 	})
 	mux.HandleFunc("GET /ledger/entries.json", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, asked(l, r))
 	})
 	mux.HandleFunc("GET /ledger", func(w http.ResponseWriter, r *http.Request) {
-		entries := l.Entries()
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
-		err := page.Execute(w, struct {
-			Total Counts
-			Tags  []TagCounts
-		}{Count(entries), CountByTag(entries)})
-		if err != nil {
+		if err := page.Execute(w, lookAtAll(l)); err != nil {
 			log.Printf("ledger page: %v", err)
 		}
 	})
@@ -89,6 +90,18 @@ func Handler(l *Ledger) http.Handler {
 		writeError(w, http.StatusNotFound, "not found")
 	})
 	return mux
+}
+
+// overview is the whole ledger in figures: /ledger.json and the page.
+type overview struct {
+	Figures
+	Campaigns []TagFigures  `json:"campaigns"`
+	Repeated  []RepeatedKey `json:"repeated"`
+}
+
+func lookAtAll(l *Ledger) overview {
+	entries := l.Entries()
+	return overview{Look(entries), LookByTag(entries), RepeatedKeys(entries)}
 }
 
 // readMessage reads the body of a request to /messages and checks it.
@@ -161,18 +174,29 @@ thead th { font-weight: bold; }
 <h1>Gönderim servisinin kayıt defteri</h1>
 <p>Bu defter gönderim servisinin kendi kaydıdır, uygulamanın veritabanı değildir: servisin kabul ettiği her mesaj buraya bir satır olarak yazılır. Aynı anahtarla yeniden gelen istek ikinci bir mesaj sayılmaz.</p>
 <table>
-<tr><th scope="row">Kabul edilen mesaj</th><td>{{.Total.Accepted}}</td></tr>
-<tr><th scope="row">SMS</th><td>{{.Total.SMS}}</td></tr>
-<tr><th scope="row">E-posta</th><td>{{.Total.Email}}</td></tr>
-<tr><th scope="row">Farklı anahtar</th><td>{{.Total.Keys}}</td></tr>
-<tr><th scope="row">Birden çok kez gelen anahtar</th><td>{{.Total.RepeatedKeys}}</td></tr>
+<tr><th scope="row">Kabul edilen mesaj</th><td>{{.Accepted}}</td></tr>
+<tr><th scope="row">SMS</th><td>{{.SMS}}</td></tr>
+<tr><th scope="row">E-posta</th><td>{{.Email}}</td></tr>
+<tr><th scope="row">Farklı anahtar</th><td>{{.Keys}}</td></tr>
+<tr><th scope="row">Birden çok kez gelen anahtar</th><td>{{.RepeatedKeys}}</td></tr>
+<tr><th scope="row">Aynı anahtarla yeniden gelen istek</th><td>{{.Repeats}}</td></tr>
+<tr><th scope="row">Aynı kampanyada aynı adrese ikinci mesaj</th><td>{{.SecondMessages}}</td></tr>
+<tr><th scope="row">En yoğun saniyede kabul edilen</th><td>{{.BusiestSecond.All.Accepted}}</td></tr>
+<tr><th scope="row">En yoğun saniyede SMS</th><td>{{.BusiestSecond.SMS.Accepted}}</td></tr>
+<tr><th scope="row">En yoğun saniyede e-posta</th><td>{{.BusiestSecond.Email.Accepted}}</td></tr>
 </table>
-{{if .Tags}}<table>
-<thead><tr><th scope="col">Kampanya</th><th scope="col">Kabul edilen</th><th scope="col">SMS</th><th scope="col">E-posta</th><th scope="col">Birden çok kez gelen anahtar</th></tr></thead>
+{{if .Campaigns}}<table>
+<thead><tr><th scope="col">Kampanya</th><th scope="col">Kabul edilen</th><th scope="col">SMS</th><th scope="col">E-posta</th><th scope="col">Birden çok kez gelen anahtar</th><th scope="col">Aynı adrese ikinci mesaj</th><th scope="col">En yoğun saniye</th></tr></thead>
 <tbody>
-{{range .Tags}}<tr><td>{{if .Tag}}{{.Tag}}{{else}}(etiketsiz){{end}}</td><td>{{.Accepted}}</td><td>{{.SMS}}</td><td>{{.Email}}</td><td>{{.RepeatedKeys}}</td></tr>
+{{range .Campaigns}}<tr><td>{{if .Tag}}{{.Tag}}{{else}}(etiketsiz){{end}}</td><td>{{.Accepted}}</td><td>{{.SMS}}</td><td>{{.Email}}</td><td>{{.RepeatedKeys}}</td><td>{{.SecondMessages}}</td><td>{{.BusiestSecond.All.Accepted}}</td></tr>
 {{end}}</tbody>
 </table>{{else}}<p>Henüz kabul edilen mesaj yok.</p>{{end}}
+{{if .Repeated}}<table>
+<thead><tr><th scope="col">Birden çok kez gelen anahtar</th><th scope="col">Kampanya</th><th scope="col">Kaç kez geldi</th></tr></thead>
+<tbody>
+{{range .Repeated}}<tr><td>{{.Key}}</td><td>{{if .Tag}}{{.Tag}}{{else}}(etiketsiz){{end}}</td><td>{{.Came}}</td></tr>
+{{end}}</tbody>
+</table>{{end}}
 </body>
 </html>
 `))

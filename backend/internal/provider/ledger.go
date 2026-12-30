@@ -13,6 +13,7 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -73,10 +74,46 @@ type Counts struct {
 	RepeatedKeys int `json:"repeated_keys"`
 }
 
-// TagCounts is the Counts of the entries that carry one tag.
-type TagCounts struct {
-	Tag string
+// Figures is Counts and what a second look at the ledger tells.
+type Figures struct {
 	Counts
+	// Repeats is how many times a key came again, over all keys.
+	Repeats int `json:"repeats"`
+	// SecondMessages is how many messages went to an address that the same
+	// campaign had already sent one to under another key.
+	SecondMessages int     `json:"second_messages"`
+	BusiestSecond  Busiest `json:"busiest_second"`
+}
+
+// Busiest has the busiest second of all messages and of each channel. They
+// need not be the same second.
+type Busiest struct {
+	All   Second `json:"all"`
+	SMS   Second `json:"sms"`
+	Email Second `json:"email"`
+}
+
+// Second is the one second in which the most messages were accepted. It
+// starts at any moment and not at a full second of the clock: a hundred
+// messages at the end of one and a hundred at the start of the next are two
+// hundred within a second.
+type Second struct {
+	Accepted int       `json:"accepted"`
+	From     time.Time `json:"from,omitzero"`
+}
+
+// TagFigures is the Figures of the entries that carry one tag, which is the
+// number of the campaign.
+type TagFigures struct {
+	Tag string `json:"tag"`
+	Figures
+}
+
+// RepeatedKey is a key that came more than once.
+type RepeatedKey struct {
+	Key  string `json:"key"`
+	Tag  string `json:"tag"`
+	Came int    `json:"came"`
 }
 
 // Ledger owns the ledger file. Lines are only ever added to it.
@@ -278,11 +315,75 @@ func Count(entries []Entry) Counts {
 	return c
 }
 
-// CountByTag sums up the entries of every tag, the newest tag first: the one
-// whose first entry came last.
+// Look works out the figures of the entries.
+func Look(entries []Entry) Figures {
+	f := Figures{Counts: Count(entries)}
+	for _, k := range RepeatedKeys(entries) {
+		f.Repeats += k.Came - 1
+	}
+	type place struct{ tag, to string }
+	type use struct {
+		place
+		key string
+	}
+	places, uses := map[place]bool{}, map[use]bool{}
+	var all, sms, email []time.Time
+	for _, e := range entries {
+		at := place{e.Tag, strings.ToLower(e.To)}
+		if u := (use{at, e.Key}); !uses[u] {
+			uses[u] = true
+			if places[at] {
+				f.SecondMessages++
+			}
+			places[at] = true
+		}
+		all = append(all, e.AcceptedAt)
+		if e.Channel == "sms" {
+			sms = append(sms, e.AcceptedAt)
+		} else {
+			email = append(email, e.AcceptedAt)
+		}
+	}
+	f.BusiestSecond = Busiest{busiest(all), busiest(sms), busiest(email)}
+	return f
+}
+
+// busiest finds the second that holds the most of the times.
+func busiest(times []time.Time) Second {
+	// The clock of the machine may have been set back in between.
+	slices.SortFunc(times, time.Time.Compare)
+	var most Second
+	start := 0
+	for i, t := range times {
+		for t.Sub(times[start]) >= time.Second {
+			start++
+		}
+		if n := i - start + 1; n > most.Accepted {
+			most = Second{n, times[start]}
+		}
+	}
+	return most
+}
+
+// RepeatedKeys lists the keys that came more than once, in the order they
+// were accepted.
+func RepeatedKeys(entries []Entry) []RepeatedKey {
+	keys := []RepeatedKey{}
+	seen := map[string]bool{}
+	for _, e := range entries {
+		if e.Came > 1 && !seen[e.Key] {
+			keys = append(keys, RepeatedKey{e.Key, e.Tag, e.Came})
+		}
+		seen[e.Key] = true
+	}
+	return keys
+}
+
+// LookByTag works out the figures of every tag, the newest tag first: the
+// one whose first entry came last.
 // The order comes from the ledger and not from the tag's text, where "9"
 // would sort after "10".
-func CountByTag(entries []Entry) []TagCounts {
+func LookByTag(entries []Entry) []TagFigures {
 	var tags []string
 	byTag := map[string][]Entry{}
 	for _, e := range entries {
@@ -291,9 +392,9 @@ func CountByTag(entries []Entry) []TagCounts {
 		}
 		byTag[e.Tag] = append(byTag[e.Tag], e)
 	}
-	rows := make([]TagCounts, 0, len(tags))
+	rows := make([]TagFigures, 0, len(tags))
 	for _, tag := range slices.Backward(tags) {
-		rows = append(rows, TagCounts{tag, Count(byTag[tag])})
+		rows = append(rows, TagFigures{tag, Look(byTag[tag])})
 	}
 	return rows
 }

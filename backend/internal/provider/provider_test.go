@@ -8,9 +8,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"campaign/internal/provider"
@@ -538,6 +540,11 @@ func TestFailedWriteAnswers500AndIsNotCounted(t *testing.T) {
 }
 
 func TestLedgerPageShowsTotalsAndEscapesTags(t *testing.T) {
+	// With a made-up clock all of it happens within one second.
+	synctest.Test(t, ledgerPage)
+}
+
+func ledgerPage(t *testing.T) {
 	h := open(t, newLedgerPath(t))
 	accept(t, h, "a", sms)
 	accept(t, h, "a", sms)
@@ -561,9 +568,15 @@ func TestLedgerPageShowsTotalsAndEscapesTags(t *testing.T) {
 		`<th scope="row">E-posta</th><td>1</td>`,
 		`<th scope="row">Farklı anahtar</th><td>4</td>`,
 		`<th scope="row">Birden çok kez gelen anahtar</th><td>1</td>`,
-		`<th scope="col">Kampanya</th><th scope="col">Kabul edilen</th><th scope="col">SMS</th><th scope="col">E-posta</th><th scope="col">Birden çok kez gelen anahtar</th>`,
-		`<tr><td>12</td><td>2</td><td>1</td><td>1</td><td>1</td></tr>`,
-		`<tr><td>&lt;b&gt;9&lt;/b&gt;</td><td>1</td><td>1</td><td>0</td><td>0</td></tr>`,
+		`<th scope="col">Kampanya</th><th scope="col">Kabul edilen</th><th scope="col">SMS</th><th scope="col">E-posta</th><th scope="col">Birden çok kez gelen anahtar</th><th scope="col">Aynı adrese ikinci mesaj</th><th scope="col">En yoğun saniye</th>`,
+		`<th scope="row">Aynı anahtarla yeniden gelen istek</th><td>1</td>`,
+		`<th scope="row">Aynı kampanyada aynı adrese ikinci mesaj</th><td>0</td>`,
+		`<th scope="row">En yoğun saniyede kabul edilen</th><td>4</td>`,
+		`<th scope="row">En yoğun saniyede SMS</th><td>3</td>`,
+		`<th scope="row">En yoğun saniyede e-posta</th><td>1</td>`,
+		`<tr><td>12</td><td>2</td><td>1</td><td>1</td><td>1</td><td>0</td><td>2</td></tr>`,
+		`<tr><td>a</td><td>12</td><td>2</td></tr>`,
+		`<tr><td>&lt;b&gt;9&lt;/b&gt;</td><td>1</td><td>1</td><td>0</td><td>0</td><td>0</td><td>1</td></tr>`,
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("the page has no %s", want)
@@ -580,6 +593,125 @@ func TestLedgerPageShowsTotalsAndEscapesTags(t *testing.T) {
 	newest, middle, oldest := strings.Index(html, "<td>10</td>"), strings.Index(html, "<td>&lt;b&gt;"), strings.Index(html, "<td>12</td>")
 	if newest < 0 || !(newest < middle && middle < oldest) {
 		t.Errorf("tag rows are not newest first: 10 at %d, <b>9</b> at %d, 12 at %d", newest, middle, oldest)
+	}
+}
+
+// message is the body of a message to one address in one campaign.
+func message(channel, to, tag string) string {
+	subject := ""
+	if channel == "email" {
+		subject = "Selam"
+	}
+	b, _ := json.Marshal(provider.Message{Channel: channel, To: to, Subject: subject, Body: "Merhaba", Tag: tag})
+	return string(b)
+}
+
+// figures is the full answer of /ledger.json.
+type figures struct {
+	provider.Figures
+	Campaigns []provider.TagFigures
+	Repeated  []provider.RepeatedKey
+}
+
+func look(t *testing.T, h http.Handler) figures {
+	t.Helper()
+	var f figures
+	decode(t, request(h, "GET", "/ledger.json", "", ""), &f)
+	return f
+}
+
+func TestASecondMessageToOneAddressInOneCampaignIsSeen(t *testing.T) {
+	const phone, other = "+905550000001", "+905550000002"
+	type sent struct{ key, channel, to, tag string }
+	for name, c := range map[string]struct {
+		sent []sent
+		want int
+	}{
+		"another address":             {[]sent{{"a", "sms", phone, "12"}, {"b", "sms", other, "12"}}, 0},
+		"another campaign":            {[]sent{{"a", "sms", phone, "12"}, {"b", "sms", phone, "13"}}, 0},
+		"the same key again":          {[]sent{{"a", "sms", phone, "12"}, {"a", "sms", phone, "12"}}, 0},
+		"another key":                 {[]sent{{"a", "sms", phone, "12"}, {"b", "sms", phone, "12"}}, 1},
+		"two more keys":               {[]sent{{"a", "sms", phone, "12"}, {"b", "sms", phone, "12"}, {"c", "sms", phone, "12"}}, 2},
+		"an e-mail in capitals":       {[]sent{{"a", "email", "a@example.test", "12"}, {"b", "email", "A@Example.test", "12"}}, 1},
+		"an SMS and an e-mail to one": {[]sent{{"a", "sms", phone, "12"}, {"b", "email", "a@example.test", "12"}}, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := open(t, newLedgerPath(t))
+			for _, m := range c.sent {
+				accept(t, h, m.key, message(m.channel, m.to, m.tag))
+			}
+			if got := look(t, h).SecondMessages; got != c.want {
+				t.Errorf("second messages: got %d, want %d", got, c.want)
+			}
+		})
+	}
+}
+
+func TestTheBusiestSecondIsAnySecondAndNotOneOfTheClock(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) { // the clock is a made-up one, which starts at a full second
+		h := open(t, newLedgerPath(t))
+		key := 0
+		burst := func(n int, channel string) time.Time {
+			for range n {
+				key++
+				to := map[string]string{"sms": "+905550000001", "email": "a@example.test"}[channel]
+				accept(t, h, fmt.Sprint(key), message(channel, to, "12"))
+			}
+			return time.Now()
+		}
+		burst(4, "email")
+		time.Sleep(1900 * time.Millisecond)
+		from := burst(3, "sms") // at 1.9
+		time.Sleep(200 * time.Millisecond)
+		burst(3, "sms") // at 2.1: within a second of the first three
+		time.Sleep(800 * time.Millisecond)
+		burst(2, "sms") // at 2.9: exactly a second after them, so not with them
+
+		got := look(t, h).BusiestSecond
+		if got.All.Accepted != 6 || !got.All.From.Equal(from) || got.SMS != got.All || got.Email.Accepted != 4 {
+			t.Errorf("busiest second: got %+v, want 6 SMS from %v and 4 e-mails", got, from)
+		}
+	})
+}
+
+func TestLedgerJSONGivesTheFiguresOfEveryCampaign(t *testing.T) {
+	path := newLedgerPath(t)
+	h := open(t, path)
+	empty := strings.TrimSpace(request(h, "GET", "/ledger.json", "", "").Body.String())
+	none := `{"accepted":0}`
+	if want := `{"accepted":0,"sms":0,"email":0,"keys":0,"repeated_keys":0,"repeats":0,"second_messages":0,` +
+		`"busiest_second":{"all":` + none + `,"sms":` + none + `,"email":` + none + `},"campaigns":[],"repeated":[]}`; empty != want {
+		t.Errorf("an empty ledger:\n got %s\nwant %s", empty, want)
+	}
+
+	accept(t, h, "a", message("sms", "+905550000001", "12"))
+	accept(t, h, "a", message("sms", "+905550000001", "12"))
+	accept(t, h, "a", message("sms", "+905550000001", "12"))
+	accept(t, h, "b", message("sms", "+905550000001", "12"))
+	accept(t, h, "c", message("email", "a@example.test", "13"))
+
+	for name, h := range map[string]http.Handler{"before": h, "after": open(t, path)} {
+		got := look(t, h)
+		if got.Counts != (provider.Counts{Accepted: 3, SMS: 2, Email: 1, Keys: 3, RepeatedKeys: 1}) || got.Repeats != 2 || got.SecondMessages != 1 {
+			t.Errorf("all, %s a restart: got %+v", name, got.Figures)
+		}
+		if want := []provider.RepeatedKey{{Key: "a", Tag: "12", Came: 3}}; !slices.Equal(got.Repeated, want) {
+			t.Errorf("repeated, %s a restart: got %+v, want %+v", name, got.Repeated, want)
+		}
+		if len(got.Campaigns) != 2 || got.Campaigns[0].Tag != "13" || got.Campaigns[1].Tag != "12" {
+			t.Fatalf("campaigns, %s a restart: got %+v, want 13 and 12", name, got.Campaigns)
+		}
+		if c := got.Campaigns[0]; c.Counts != (provider.Counts{Accepted: 1, Email: 1, Keys: 1}) || c.Repeats != 0 || c.SecondMessages != 0 || c.BusiestSecond.Email.Accepted != 1 {
+			t.Errorf("campaign 13, %s a restart: got %+v", name, c)
+		}
+		if c := got.Campaigns[1]; c.Counts != (provider.Counts{Accepted: 2, SMS: 2, Keys: 2, RepeatedKeys: 1}) || c.Repeats != 2 || c.SecondMessages != 1 || c.BusiestSecond.SMS.Accepted < 1 {
+			t.Errorf("campaign 12, %s a restart: got %+v", name, c)
+		}
+	}
+
+	// The browser tests compare this answer as a whole.
+	if got := strings.TrimSpace(request(h, "GET", "/ledger.json?tag=12", "", "").Body.String()); got != `{"accepted":2,"sms":2,"email":0,"keys":2,"repeated_keys":1}` {
+		t.Errorf("one tag: got %s", got)
 	}
 }
 
