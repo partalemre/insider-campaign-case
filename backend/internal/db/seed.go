@@ -194,6 +194,11 @@ func witnesses() []Person {
 // Seed loads the people on the first start and does nothing on a later one.
 // The day of the first start is stored, and every event is dated from it.
 func Seed(ctx context.Context, pool *pgxpool.Pool, now time.Time) error {
+	return SeedPeople(ctx, pool, now, People())
+}
+
+// SeedPeople is Seed with a chosen list of people. Tests use it with a few.
+func SeedPeople(ctx context.Context, pool *pgxpool.Pool, now time.Time, people []Person) error {
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", startLock); err != nil {
 			return err
@@ -208,7 +213,7 @@ func Seed(ctx context.Context, pool *pgxpool.Pool, now time.Time) error {
 		}
 
 		var customers, consents, events [][]any
-		for _, p := range People() {
+		for _, p := range people {
 			customers = append(customers, []any{p.ID, orNull(p.FirstName), p.City, p.BirthDate, p.Gender, orNull(p.Phone), orNull(p.Email)})
 			for channel, status := range p.Consents {
 				consents = append(consents, []any{p.ID, channel, status, installedOn.AddDate(0, 0, -100)})

@@ -1,0 +1,183 @@
+package campaign
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"campaign/internal/db"
+)
+
+var (
+	ErrNotFound = errors.New("no such campaign")
+	// ErrChanged means that what the marketer approved is no longer what
+	// would be sent.
+	ErrChanged = errors.New("the campaign changed since it was seen")
+)
+
+// Create stores a brief. Preparing it starts by itself: PrepareLoop finds it.
+func Create(ctx context.Context, pool *pgxpool.Pool, brief string) (int64, error) {
+	var id int64
+	err := pool.QueryRow(ctx, "INSERT INTO campaigns (brief) VALUES ($1) RETURNING id", brief).Scan(&id)
+	return id, err
+}
+
+// List returns every campaign, the newest first.
+func List(ctx context.Context, pool *pgxpool.Pool) ([]Summary, error) {
+	rows, err := pool.Query(ctx, "SELECT id, brief, status, created_at FROM campaigns ORDER BY id DESC")
+	if err != nil {
+		return nil, err
+	}
+	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (s Summary, err error) {
+		return s, row.Scan(&s.ID, &s.Brief, &s.Status, &s.CreatedAt)
+	})
+	if list == nil {
+		list = []Summary{}
+	}
+	return list, err
+}
+
+// Load builds the view of one campaign from the database alone. Whatever the
+// screen shows comes from here, so a reload shows the same thing.
+func Load(ctx context.Context, pool *pgxpool.Pool, id int64, now time.Time) (View, error) {
+	view := View{ID: id, Rules: []RuleView{}, Questions: []string{}, Texts: []TextView{}}
+	var plan *Plan
+	err := pool.QueryRow(ctx, "SELECT brief, status, version, error, created_at, written_by, plan FROM campaigns WHERE id = $1", id).
+		Scan(&view.Brief, &view.Status, &view.Version, &view.Error, &view.CreatedAt, &view.WrittenBy, &plan)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return View{}, ErrNotFound
+	} else if err != nil {
+		return View{}, err
+	}
+	view.CreatedAt = view.CreatedAt.UTC()
+	view.Parts = []Part{{Text: view.Brief, Rules: []int{}}}
+
+	if plan != nil {
+		view.Parts, view.Questions = plan.Parts, plan.Questions
+		for _, r := range plan.Rules {
+			scope := "message"
+			if r.Audience() {
+				scope = "audience"
+			}
+			view.Rules = append(view.Rules, RuleView{Scope: scope, Reading: r.Reading()})
+		}
+		// While a question is open nobody knows who the campaign is for.
+		if len(plan.Questions) == 0 {
+			audience, err := Count(ctx, pool, plan.Rules, now)
+			if err != nil {
+				return View{}, err
+			}
+			view.Audience = &audience
+		}
+	}
+
+	rows, err := pool.Query(ctx, `SELECT id, channel, language, variant, subject, body, status, written_by
+		FROM texts WHERE campaign_id = $1 ORDER BY id`, id)
+	if err != nil {
+		return View{}, err
+	}
+	texts, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (t TextView, err error) {
+		return t, row.Scan(&t.ID, &t.Channel, &t.Language, &t.Variant, &t.Subject, &t.Body, &t.Status, &t.WrittenBy)
+	})
+	if err != nil {
+		return View{}, err
+	}
+	view.Texts = append(view.Texts, texts...)
+
+	if view.Status == Sending || view.Status == Done {
+		progress, err := progressOf(ctx, pool, id)
+		if err != nil {
+			return View{}, err
+		}
+		view.Sending = &progress
+	}
+	return view, nil
+}
+
+// progressOf counts the messages by channel and state. Nothing is stored as
+// a counter: the total is the sum of the rows, so it cannot disagree.
+func progressOf(ctx context.Context, pool *pgxpool.Pool, id int64) (Progress, error) {
+	rows, err := pool.Query(ctx, "SELECT channel, status, count(*) FROM messages WHERE campaign_id = $1 GROUP BY channel, status", id)
+	if err != nil {
+		return Progress{}, err
+	}
+	var progress Progress
+	var channel, status string
+	var count int
+	_, err = pgx.ForEachRow(rows, []any{&channel, &status, &count}, func() error {
+		counts := &progress.SMS
+		if channel == db.Email {
+			counts = &progress.Email
+		}
+		switch status {
+		case "queued":
+			counts.Queued = count
+		case "retrying":
+			counts.Retrying = count
+		case "unknown":
+			counts.Unknown = count
+		case "sent":
+			counts.Sent = count
+		case "failed":
+			counts.Failed = count
+		case "consent_withdrawn":
+			counts.ConsentWithdrawn = count
+		}
+		counts.Total += count
+		return nil
+	})
+	return progress, err
+}
+
+// Approve starts the sending. Marking the campaign approved and writing its
+// messages to the queue are one transaction: both happen or neither.
+//
+// seen is what the marketer was looking at. If the campaign has another
+// version by now, or the number of recipients on a channel is not what they
+// saw, nothing is written and ErrChanged comes back. The same approval
+// arriving a second time changes nothing and is not an error.
+func Approve(ctx context.Context, pool *pgxpool.Pool, id int64, seen Approval, now time.Time) error {
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE campaigns SET status = 'sending', approved_at = $3, approved_version = version
+			WHERE id = $1 AND status = 'ready' AND version = $2`, id, seen.Version, now)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			var approved *int
+			err := tx.QueryRow(ctx, "SELECT approved_version FROM campaigns WHERE id = $1", id).Scan(&approved)
+			switch {
+			case errors.Is(err, pgx.ErrNoRows):
+				return ErrNotFound
+			case err != nil:
+				return err
+			case approved != nil && *approved == seen.Version:
+				return nil // already approved, by this same click arriving twice
+			}
+			return ErrChanged
+		}
+		sms, email, err := Enqueue(ctx, tx, id, now)
+		if err != nil {
+			return err
+		}
+		if sms != seen.SMS || email != seen.Email {
+			return ErrChanged // rolls the approval back too
+		}
+		return nil
+	})
+}
+
+// Cities returns the cities that exist in the data.
+func Cities(ctx context.Context, pool *pgxpool.Pool) (map[string]bool, error) {
+	rows, err := pool.Query(ctx, "SELECT DISTINCT city FROM customers")
+	if err != nil {
+		return nil, err
+	}
+	cities := map[string]bool{}
+	var city string
+	_, err = pgx.ForEachRow(rows, []any{&city}, func() error { cities[city] = true; return nil })
+	return cities, err
+}
