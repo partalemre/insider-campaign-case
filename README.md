@@ -95,9 +95,9 @@ Her branch'e yapılan her push'ta GitHub Actions üç ayrı iş koşar (`.github
 Bir istek şöyle ilerler:
 
 1. Sayfa isteği `server`'a yollar; `server` kaydeder ve hemen cevap verir.
-2. `server` arkada modelden planı ister. Plan, API'nin JSON şemasıyla gelir. Backend her kuralın dayandığı sözü istekte harfi harfine arar; bulamazsa planı reddeder. Sorguyu kapalı bir kural listesinden kod kurar; modelin yazdığı hiçbir şey SQL olarak çalışmaz. İzin koşulunu da kod ekler.
+2. `server` arkada modelden planı ister. Plan, API'nin JSON şemasıyla gelir. Backend her kuralın dayandığı sözü istekte harfi harfine arar; bulamazsa planı reddeder. İki kuralın sözleri üst üste binebilir; ortak kelimeler iki kurala birden bağlanır. Sorguyu kapalı bir kural listesinden kod kurar; modelin yazdığı hiçbir şey SQL olarak çalışmaz. İzin koşulunu da kod ekler.
 3. `server` iki metni ister. Metinler yazılırken database'e yazılır; ekran her şeyi oradan okur. Bitince JSON sıkıca denetlenir.
-4. Onay tek bir transaction'dır: kampanya onaylandı diye işaretlenir ve her alıcı için bir mesaj kuyruğa yazılır; ya ikisi de olur ya hiçbiri. Onay, ekranda görülen sürümü ve iki sayıyı taşır; biri değiştiyse hiçbir şey yazılmaz.
+4. Onay tek bir transaction'dır: kampanya onaylandı diye işaretlenir ve her alıcı için bir mesaj kuyruğa yazılır; ya ikisi de olur ya hiçbiri. Onay, ekranda görülen sürümü ve iki sayıyı taşır; biri değiştiyse hiçbir şey yazılmaz. Mesaj alacak kimse yoksa kampanya onaylanamaz: ekran nedenini yazar, sunucu da reddeder.
 5. `worker` mesajları alır ve yollar. Her mesajın değişmeyen kimliği gönderim servisine idempotency key olarak gider.
 6. Sayfa canlı bilgiyi SSE ile alır; her olay kampanyanın tam görünümüdür.
 

@@ -70,6 +70,10 @@ Rules of this code:
   each SSE event is the whole view. Do not add state that lives only in memory.
 - A message is in exactly one of six states; counts are grouped rows, never
   stored counters. "Being sent" is the lease columns, not a state.
+- An approval that would write no message is refused (`ErrNobody`): a
+  campaign never becomes "done" with nothing sent.
+- Two phrases of a plan may share words. `Build` cuts the brief at every
+  phrase boundary and refuses only a phrase that is nowhere in the brief.
 - Approval and enqueue are one transaction; only the worker that holds a
   message writes its result; a message with no known result becomes
   `unknown` and is not sent again.
