@@ -31,9 +31,24 @@ type Entry struct {
 	Key string `json:"key"`
 	Message
 	AcceptedAt time.Time `json:"accepted_at"`
+	// Came is how often the key has come. It changes, so it is not part of
+	// the line: Entries fills it in.
+	Came int `json:"-"`
 }
 
-// Counts sums up a set of entries.
+// note is any other line of the ledger file: something that happened to a
+// key and is not a message.
+type note struct {
+	Event string    `json:"event"`
+	Key   string    `json:"key"`
+	At    time.Time `json:"at"`
+}
+
+// repeated is the event of a key that came again after it was accepted.
+const repeated = "repeated"
+
+// Counts sums up a set of entries. RepeatedKeys is how many keys came more
+// than once.
 type Counts struct {
 	Accepted     int `json:"accepted"`
 	SMS          int `json:"sms"`
@@ -54,6 +69,8 @@ type Ledger struct {
 	file    *os.File
 	size    int64
 	entries []Entry
+	first   map[string]Entry // the acceptance of each key
+	came    map[string]int   // how often each accepted key has come
 }
 
 // Open reads the ledger file at path, creating it when it is missing, so the
@@ -75,15 +92,29 @@ func Open(path string) (*Ledger, error) {
 		}
 	}
 	// Not nil, so an empty ledger is sent as [] and not as null.
-	l := &Ledger{size: int64(good), entries: []Entry{}}
+	l := &Ledger{size: int64(good), entries: []Entry{}, first: map[string]Entry{}, came: map[string]int{}}
+	read := 0
 	for line := range bytes.Lines(data[:good]) {
-		var e Entry
+		read++
+		var e struct {
+			Event string `json:"event"`
+			Entry
+		}
 		// A complete line that cannot be read means the file was changed by
 		// something else. Skipping it would make the witness lie.
 		if err := json.Unmarshal(line, &e); err != nil {
-			return nil, fmt.Errorf("ledger %s, line %d: %w", path, len(l.entries)+1, err)
+			return nil, fmt.Errorf("ledger %s, line %d: %w", path, read, err)
 		}
-		l.entries = append(l.entries, e)
+		switch e.Event {
+		case "":
+			// An older version accepted a repeated key as one more message.
+			// Those lines stay what they were: messages it accepted.
+			l.add(e.Entry)
+		case repeated:
+			l.came[e.Key]++
+		default:
+			return nil, fmt.Errorf("ledger %s, line %d: unknown event %q", path, read, e.Event)
+		}
 	}
 	l.file, err = os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
@@ -99,36 +130,63 @@ func (l *Ledger) Close() error {
 	return l.file.Close()
 }
 
-// Accept writes one line for the message and returns it. The key is not
-// compared with earlier ones: a repeated key is recorded again, because the
-// ledger has to show that the app sent it twice.
+// Accept writes one line for the message and returns it. A key that was
+// accepted before is not a second message: that it came again is written
+// down, and the first acceptance is returned.
 func (l *Ledger) Accept(key string, m Message) (Entry, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	e := Entry{N: len(l.entries) + 1, Key: key, Message: m, AcceptedAt: time.Now().UTC()}
-	line, err := json.Marshal(e)
-	if err != nil {
+	now := time.Now().UTC()
+	if first, ok := l.first[key]; ok {
+		if err := l.write(note{repeated, key, now}); err != nil {
+			return Entry{}, err
+		}
+		l.came[key]++
+		return first, nil
+	}
+	e := Entry{N: len(l.entries) + 1, Key: key, Message: m, AcceptedAt: now}
+	if err := l.write(e); err != nil {
 		return Entry{}, err
+	}
+	l.add(e)
+	return e, nil
+}
+
+// add takes an acceptance that is in the file into memory.
+func (l *Ledger) add(e Entry) {
+	l.entries = append(l.entries, e)
+	if _, ok := l.first[e.Key]; !ok {
+		l.first[e.Key] = e
+	}
+	l.came[e.Key]++
+}
+
+// write adds one line to the file. The caller holds the lock.
+func (l *Ledger) write(v any) error {
+	line, err := json.Marshal(v)
+	if err != nil {
+		return err
 	}
 	// The line and its newline go out in one write, so a crash leaves either
 	// the whole line or a tail without a newline, which Open cuts off.
 	if _, err := l.file.Write(append(line, '\n')); err != nil {
 		// Part of the line may be in the file; the next one must not be glued to it.
 		_ = l.file.Truncate(l.size)
-		return Entry{}, err
+		return err
 	}
 	l.size += int64(len(line)) + 1
-	l.entries = append(l.entries, e)
-	return e, nil
+	return nil
 }
 
 // Entries returns what was accepted so far, in acceptance order.
 func (l *Ledger) Entries() []Entry {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	// No copy is needed: an entry is never changed once it is in the slice,
-	// and the capped capacity keeps a caller's append out of the ledger's memory.
-	return slices.Clip(l.entries)
+	entries := slices.Clone(l.entries)
+	for i := range entries {
+		entries[i].Came = l.came[entries[i].Key]
+	}
+	return entries
 }
 
 // WithTag keeps the entries that carry the tag.
@@ -145,7 +203,7 @@ func WithTag(entries []Entry, tag string) []Entry {
 // Count sums up the entries.
 func Count(entries []Entry) Counts {
 	var c Counts
-	times := map[string]int{}
+	seen := map[string]bool{}
 	for _, e := range entries {
 		c.Accepted++
 		if e.Channel == "sms" {
@@ -153,12 +211,12 @@ func Count(entries []Entry) Counts {
 		} else {
 			c.Email++
 		}
-		times[e.Key]++
-		if times[e.Key] == 2 {
+		if !seen[e.Key] && e.Came > 1 {
 			c.RepeatedKeys++
 		}
+		seen[e.Key] = true
 	}
-	c.Keys = len(times)
+	c.Keys = len(seen)
 	return c
 }
 

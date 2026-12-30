@@ -139,16 +139,16 @@ thead th { font-weight: bold; }
 </head>
 <body>
 <h1>Gönderim servisinin kayıt defteri</h1>
-<p>Bu defter gönderim servisinin kendi kaydıdır, uygulamanın veritabanı değildir: servisin kabul ettiği her istek buraya bir satır olarak yazılır.</p>
+<p>Bu defter gönderim servisinin kendi kaydıdır, uygulamanın veritabanı değildir: servisin kabul ettiği her mesaj buraya bir satır olarak yazılır. Aynı anahtarla yeniden gelen istek ikinci bir mesaj sayılmaz.</p>
 <table>
 <tr><th scope="row">Kabul edilen mesaj</th><td>{{.Total.Accepted}}</td></tr>
 <tr><th scope="row">SMS</th><td>{{.Total.SMS}}</td></tr>
 <tr><th scope="row">E-posta</th><td>{{.Total.Email}}</td></tr>
 <tr><th scope="row">Farklı anahtar</th><td>{{.Total.Keys}}</td></tr>
-<tr><th scope="row">Birden çok kez kabul edilen anahtar</th><td>{{.Total.RepeatedKeys}}</td></tr>
+<tr><th scope="row">Birden çok kez gelen anahtar</th><td>{{.Total.RepeatedKeys}}</td></tr>
 </table>
 {{if .Tags}}<table>
-<thead><tr><th scope="col">Kampanya</th><th scope="col">Kabul edilen</th><th scope="col">SMS</th><th scope="col">E-posta</th><th scope="col">Birden çok kez kabul edilen anahtar</th></tr></thead>
+<thead><tr><th scope="col">Kampanya</th><th scope="col">Kabul edilen</th><th scope="col">SMS</th><th scope="col">E-posta</th><th scope="col">Birden çok kez gelen anahtar</th></tr></thead>
 <tbody>
 {{range .Tags}}<tr><td>{{if .Tag}}{{.Tag}}{{else}}(etiketsiz){{end}}</td><td>{{.Accepted}}</td><td>{{.SMS}}</td><td>{{.Email}}</td><td>{{.RepeatedKeys}}</td></tr>
 {{end}}</tbody>

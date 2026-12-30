@@ -162,29 +162,70 @@ func TestEmptyLedgerAnswersZeroesAndAnEmptyList(t *testing.T) {
 	}
 }
 
-func TestSameKeyTwiceIsAcceptedTwice(t *testing.T) {
+func TestARepeatedKeyIsAnsweredAsTheFirstWasAndIsNoSecondMessage(t *testing.T) {
 	path := newLedgerPath(t)
 	h := open(t, path)
 
 	first := accept(t, h, "same-key", sms)
-	second := accept(t, h, "same-key", sms)
-	if first == second {
-		t.Errorf("both acceptances got id %q", first)
+	accept(t, h, "other-key", email)
+	for range 2 {
+		if again := accept(t, h, "same-key", sms); again != first {
+			t.Errorf("the repeated key got id %q, the first got %q", again, first)
+		}
 	}
 
-	if got := lines(t, path); len(got) != 2 {
-		t.Errorf("ledger file: got %d lines, want 2", len(got))
+	// One repeated key, however often it came; and the same after a restart.
+	want := provider.Counts{Accepted: 2, SMS: 1, Email: 1, Keys: 2, RepeatedKeys: 1}
+	for name, h := range map[string]http.Handler{"before": h, "after": open(t, path)} {
+		if got := counts(t, h, "/ledger.json"); got != want {
+			t.Errorf("counts %s a restart: got %+v, want %+v", name, got, want)
+		}
+		if got := entries(t, h, "/ledger/entries.json"); len(got) != 2 {
+			t.Errorf("entries %s a restart: got %d, want 2", name, len(got))
+		}
 	}
+	after := open(t, path)
+	if id := accept(t, after, "same-key", sms); id != first {
+		t.Errorf("after a restart the repeated key got id %q, want %q", id, first)
+	}
+	if id := accept(t, after, "third-key", sms); id != "3" {
+		t.Errorf("the next new message got id %q, want 3", id)
+	}
+}
+
+func TestTheSameKeyManyTimesAtOnceIsOneMessage(t *testing.T) {
+	h := open(t, newLedgerPath(t))
+	var wg sync.WaitGroup
+	for range 50 {
+		wg.Go(func() {
+			w := request(h, "POST", "/messages", "same-key", sms)
+			if w.Code != http.StatusAccepted || !strings.Contains(w.Body.String(), `"id":"1"`) {
+				t.Errorf("got %d %s, want 202 with id 1", w.Code, w.Body)
+			}
+		})
+	}
+	wg.Wait()
+	want := provider.Counts{Accepted: 1, SMS: 1, Keys: 1, RepeatedKeys: 1}
+	if got := counts(t, h, "/ledger.json"); got != want {
+		t.Errorf("counts: got %+v, want %+v", got, want)
+	}
+}
+
+// The ledger of an installation from before a repeated key was recognized:
+// it really accepted the message twice, and keeps saying so.
+func TestAnOlderLedgerStillOpens(t *testing.T) {
+	path := newLedgerPath(t)
+	line := `{"n":%d,"key":"a","channel":"sms","to":"+905550000001","subject":"","body":"b","tag":"12","accepted_at":"2026-12-01T10:00:00Z"}` + "\n"
+	if err := os.WriteFile(path, fmt.Appendf(nil, line+line, 1, 2), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h := open(t, path)
 	want := provider.Counts{Accepted: 2, SMS: 2, Keys: 1, RepeatedKeys: 1}
 	if got := counts(t, h, "/ledger.json"); got != want {
 		t.Errorf("counts: got %+v, want %+v", got, want)
 	}
-
-	// A third time is still one repeated key, not two.
-	accept(t, h, "same-key", sms)
-	want = provider.Counts{Accepted: 3, SMS: 3, Keys: 1, RepeatedKeys: 1}
-	if got := counts(t, h, "/ledger.json"); got != want {
-		t.Errorf("counts after the third: got %+v, want %+v", got, want)
+	if id := accept(t, h, "a", sms); id != "1" {
+		t.Errorf("the old key got id %q, want 1", id)
 	}
 }
 
@@ -238,8 +279,8 @@ func TestTagRestrictsCountsAndEntries(t *testing.T) {
 	accept(t, h, "d", `{"channel":"sms","to":"1","body":"b"}`)
 
 	for target, want := range map[string]provider.Counts{
-		"/ledger.json":        {Accepted: 5, SMS: 4, Email: 1, Keys: 4, RepeatedKeys: 1},
-		"/ledger.json?tag=12": {Accepted: 3, SMS: 2, Email: 1, Keys: 2, RepeatedKeys: 1},
+		"/ledger.json":        {Accepted: 4, SMS: 3, Email: 1, Keys: 4, RepeatedKeys: 1},
+		"/ledger.json?tag=12": {Accepted: 2, SMS: 1, Email: 1, Keys: 2, RepeatedKeys: 1},
 		"/ledger.json?tag=13": {Accepted: 1, SMS: 1, Keys: 1},
 		"/ledger.json?tag=":   {Accepted: 1, SMS: 1, Keys: 1},
 		"/ledger.json?tag=99": {},
@@ -253,11 +294,11 @@ func TestTagRestrictsCountsAndEntries(t *testing.T) {
 	for _, e := range entries(t, h, "/ledger/entries.json?tag=13") {
 		got = append(got, e.N)
 	}
-	if fmt.Sprint(got) != "[4]" {
-		t.Errorf("entries of tag 13: got %v, want [4]", got)
+	if fmt.Sprint(got) != "[3]" {
+		t.Errorf("entries of tag 13: got %v, want [3]", got)
 	}
-	if got := len(entries(t, h, "/ledger/entries.json")); got != 5 {
-		t.Errorf("all entries: got %d, want 5", got)
+	if got := len(entries(t, h, "/ledger/entries.json")); got != 4 {
+		t.Errorf("all entries: got %d, want 4", got)
 	}
 }
 
@@ -275,8 +316,8 @@ func TestCountsSurviveARestart(t *testing.T) {
 	if got, want := fmt.Sprint(entries(t, after, "/ledger/entries.json")), fmt.Sprint(entries(t, before, "/ledger/entries.json")); got != want {
 		t.Errorf("entries after the restart:\n got %s\nwant %s", got, want)
 	}
-	if id := accept(t, after, "c", sms); id != "4" {
-		t.Errorf("first id after the restart: got %q, want 4", id)
+	if id := accept(t, after, "c", sms); id != "3" {
+		t.Errorf("first id after the restart: got %q, want 3", id)
 	}
 }
 
@@ -437,13 +478,13 @@ func TestLedgerPageShowsTotalsAndEscapesTags(t *testing.T) {
 	for _, want := range []string{
 		`<html lang="tr">`,
 		`<h1>Gönderim servisinin kayıt defteri</h1>`,
-		`<th scope="row">Kabul edilen mesaj</th><td>5</td>`,
-		`<th scope="row">SMS</th><td>4</td>`,
+		`<th scope="row">Kabul edilen mesaj</th><td>4</td>`,
+		`<th scope="row">SMS</th><td>3</td>`,
 		`<th scope="row">E-posta</th><td>1</td>`,
 		`<th scope="row">Farklı anahtar</th><td>4</td>`,
-		`<th scope="row">Birden çok kez kabul edilen anahtar</th><td>1</td>`,
-		`<th scope="col">Kampanya</th><th scope="col">Kabul edilen</th><th scope="col">SMS</th><th scope="col">E-posta</th><th scope="col">Birden çok kez kabul edilen anahtar</th>`,
-		`<tr><td>12</td><td>3</td><td>2</td><td>1</td><td>1</td></tr>`,
+		`<th scope="row">Birden çok kez gelen anahtar</th><td>1</td>`,
+		`<th scope="col">Kampanya</th><th scope="col">Kabul edilen</th><th scope="col">SMS</th><th scope="col">E-posta</th><th scope="col">Birden çok kez gelen anahtar</th>`,
+		`<tr><td>12</td><td>2</td><td>1</td><td>1</td><td>1</td></tr>`,
 		`<tr><td>&lt;b&gt;9&lt;/b&gt;</td><td>1</td><td>1</td><td>0</td><td>0</td></tr>`,
 	} {
 		if !strings.Contains(html, want) {
