@@ -5,7 +5,7 @@ import { keysOf } from '../arrive'
 import type { Bond } from '../bond'
 import BriefText from '../BriefText.vue'
 import { still } from '../motion'
-import { acceptLabel, count, emptiedBy, funnelOf, unreachableReason, waitsForYou } from '../campaign'
+import { acceptLabel, count, emptiedBy, funnelOf, saidAbout, unreachableReason, unusedTitle, waitsForYou } from '../campaign'
 import { furthest, titleOf, type StepName } from '../steps'
 
 // Step 2: who. The brief, and under it one row for every phrase that decides
@@ -61,8 +61,9 @@ const again = computed(() => props.campaign.status === 'understanding' && props.
 // Answers and choices can change until the texts are asked for.
 const open = computed(() => props.campaign.status === 'asking' || props.campaign.status === 'chosen')
 // A proposal of the model that has not been accepted stands in the way; so
-// does an audience none of whom can be sent a message.
-const waitsFor = computed(() => waitsForYou(props.campaign.rules) || unreachableReason(props.campaign.audience))
+// do words that nothing used until the marketer goes on without them, and an
+// audience none of whom can be sent a message.
+const waitsFor = computed(() => waitsForYou(props.campaign.rules, props.campaign.unused) || unreachableReason(props.campaign.audience))
 // The audience is known and somebody is in it: the texts can be asked for.
 const canAsk = computed(() => props.campaign.status === 'chosen' && (props.campaign.audience?.matching ?? 0) > 0)
 
@@ -183,7 +184,7 @@ const ruleOf = (place: object) => ('rule' in place ? (place.rule as number) : 0)
     <!-- What the marketer answered or chose: it stays, and can be changed with a tap. -->
     <ul v-if="campaign.answers.length > 0" class="said" data-test="said">
       <li v-for="(one, i) in campaign.answers" :key="i">
-        <span>{{ one.kind === 'accept' ? 'Kabul ettin:' : one.kind === 'choice' ? 'Senin seçimin:' : one.question }}</span>
+        <span>{{ saidAbout(one) }}</span>
         <template v-if="one.options.length > 0">
           <button
             v-for="option in one.options"
@@ -226,9 +227,12 @@ const ruleOf = (place: object) => ('rule' in place ? (place.rule as number) : 0)
     </form>
 
     <ul v-if="campaign.unused.length > 0" class="notused" data-test="unused">
-      <li v-for="one in campaign.unused" :key="one.phrase + one.why">
-        <b>Kullanılmadı<template v-if="one.phrase">: “{{ one.phrase }}”</template></b>
+      <li v-for="(one, i) in campaign.unused" :key="i">
+        <b>{{ unusedTitle(one) }}</b>
         {{ one.why }}
+        <div v-if="one.unconfirmed" class="assumed">
+          <button type="button" class="accept" :disabled="busy || !open" @click="tell({ unused: i + 1 })">Böyle devam et</button>
+        </div>
       </li>
     </ul>
     </div>

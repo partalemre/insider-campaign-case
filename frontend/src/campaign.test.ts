@@ -25,6 +25,8 @@ import {
   statusLabel,
   summaryLine,
   timeOf,
+  saidAbout,
+  unusedTitle,
   waitsForYou,
   writerLine,
   type Plan,
@@ -110,6 +112,9 @@ test('the underline says what kind of phrase it is', () => {
   expect(kindOf(part('a', [2, 1]), rules)).toBe('who')
   expect(kindOf(part('a', [], 1), rules)).toBe('ask')
   expect(kindOf(part('a', [], 0, 1), rules)).toBe('unused')
+  // The model put the words into the topic, and code found that they chose nobody.
+  expect(kindOf(part('a', [2], 0, 1), rules)).toBe('unused')
+  expect(kindOf(part('a', [1], 0, 1), rules)).toBe('who')
   expect(kindOf(part('a'), rules)).toBeNull()
 })
 
@@ -264,12 +269,27 @@ test('a row carries what was chosen for the marketer, and a promise has a row to
 })
 
 test('a proposal that is not accepted stands in the way, and is said so', () => {
-  expect(waitsForYou(sample.rules)).toBe('')
-  expect(waitsForYou(proposal.rules)).toBe('İstekte yazmayan bir öneri var: kabul et ya da değiştir.')
-  expect(waitsForYou([...proposal.rules, rule('audience', 'Bütün müşteriler', 'everyone', { unconfirmed: true })])).toBe(
+  expect(waitsForYou(sample.rules, [])).toBe('')
+  expect(waitsForYou(proposal.rules, [])).toBe('İstekte yazmayan bir öneri var: kabul et ya da değiştir.')
+  expect(waitsForYou([...proposal.rules, rule('audience', 'Bütün müşteriler', 'everyone', { unconfirmed: true })], [])).toBe(
     'İstekte yazmayan 2 öneri var: kabul et ya da değiştir.',
   )
   expect([acceptLabel(rule('audience')), acceptLabel(rule('offer'))]).toEqual(['Herkese gönder', 'Bu sözü ver'])
+})
+
+test('words that nothing used stand in the way until the marketer goes on without them', () => {
+  const lost = { phrase: 'sadece 1 ürün almış', why: 'Neden.', unconfirmed: true }
+  const known = { phrase: 'Yarın', why: 'Neden.', unconfirmed: false }
+  expect(waitsForYou(sample.rules, [known])).toBe('')
+  expect(waitsForYou(sample.rules, [known, lost])).toBe('Kullanmadığım bir söz var: böyle devam et ya da isteği düzelt.')
+  expect(waitsForYou(sample.rules, [lost, lost])).toBe('Kullanmadığım 2 söz var: böyle devam et ya da isteği düzelt.')
+  // A proposal comes first: it is the longer way to a wrong message.
+  expect(waitsForYou(proposal.rules, [lost])).toContain('öneri var')
+  expect([lost, known, { ...known, phrase: '' }].map(unusedTitle)).toEqual(['Bunu kullanmadım: “sadece 1 ürün almış”', 'Kullanılmadı: “Yarın”', 'Kullanılmadı'])
+  const answer = { kind: 'accept' as const, about: 'unused', question: 'Yarın', options: [], answer: 'Bu söz olmadan devam et' }
+  expect([answer, { ...answer, about: '' }, { ...answer, kind: 'choice' as const }, { ...answer, kind: 'question' as const }].map(saidAbout)).toEqual([
+    '“Yarın”:', 'Kabul ettin:', 'Senin seçimin:', 'Yarın',
+  ])
 })
 
 test('the pane says how many people the phrase under the pointer put out', () => {
