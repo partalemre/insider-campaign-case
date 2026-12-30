@@ -15,8 +15,9 @@
 //	load outage ID SECS   watches a campaign while the provider is away:
 //	                      nothing may be sent, failed or unknown
 //	load check ID PEOPLE  waits until the campaign is done and compares both sides
-//	load quiet ID         waits a little and fails if anything more reaches
-//	                      the provider: a done campaign sends nothing
+//	load requests ID      prints how many requests the provider took so far
+//	load quiet ID COUNT   waits a little and fails if it took more than those:
+//	                      a campaign that is done sends nothing
 package main
 
 import (
@@ -74,8 +75,8 @@ func run(args []string) error {
 	var numbers [2]int
 	for i, arg := range args[min(1, len(args)):] {
 		n, err := strconv.Atoi(arg)
-		if err != nil || n < 1 || i >= len(numbers) {
-			return fmt.Errorf("%q is not a number above 0 that is expected here", arg)
+		if err != nil || n < 0 || i >= len(numbers) {
+			return fmt.Errorf("%q is not a number that is expected here", arg)
 		}
 		numbers[i] = n
 	}
@@ -92,7 +93,7 @@ func run(args []string) error {
 	if len(args) > 0 {
 		verb = args[0]
 	}
-	needs := map[string]int{"start": 1, "midway": 1, "held": 1, "open": 1, "quiet": 1, "outage": 2, "check": 2}[verb]
+	needs := map[string]int{"start": 1, "midway": 1, "held": 1, "open": 1, "requests": 1, "quiet": 2, "outage": 2, "check": 2}[verb]
 	if needs == 0 || len(args) != needs+1 {
 		return fmt.Errorf("unknown request %q", args)
 	}
@@ -107,8 +108,14 @@ func run(args []string) error {
 		return l.open(ctx, id)
 	case "outage":
 		return l.outage(ctx, id, time.Duration(second)*time.Second)
+	case "requests":
+		count, err := l.requests(ctx, id)
+		if err == nil {
+			fmt.Println(count)
+		}
+		return err
 	case "quiet":
-		return l.quiet(ctx, id)
+		return l.quiet(ctx, id, second)
 	default:
 		return l.check(ctx, id, second)
 	}
@@ -372,22 +379,24 @@ func (l *load) explain(ctx context.Context, id int64, states ...string) {
 	}
 }
 
+// requests is how many requests of a campaign the provider took. A key that
+// comes again counts too, though the provider takes it for no second message.
+func (l *load) requests(ctx context.Context, id int64) (int, error) {
+	p, err := l.ledger(ctx, id)
+	return p.Accepted + p.Repeats, err
+}
+
 // quiet is asked after a frozen worker was let go on, when the campaign is
-// done: whatever it held was sent by another, so it must send nothing. A
-// key that comes again counts too, though the provider takes it for no
-// second message: the worker should have looked before it sent.
-func (l *load) quiet(ctx context.Context, id int64) error {
-	before, err := l.ledger(ctx, id)
-	if err != nil {
-		return err
-	}
+// done: whatever it held was sent by another, so it must send nothing. The
+// count is from before it was let go on: what it sends, it sends at once.
+func (l *load) quiet(ctx context.Context, id int64, before int) error {
 	time.Sleep(10 * time.Second)
-	after, err := l.ledger(ctx, id)
+	after, err := l.requests(ctx, id)
 	if err != nil {
 		return err
 	}
-	if more := after.Accepted + after.Repeats - before.Accepted - before.Repeats; more != 0 {
-		return fmt.Errorf("WRONG: %d requests reached the provider after campaign %d was done", more, id)
+	if after != before {
+		return fmt.Errorf("WRONG: %d requests reached the provider after campaign %d was done", after-before, id)
 	}
 	log.Printf("campaign %d: nothing more reached the provider", id)
 	return nil

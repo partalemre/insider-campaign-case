@@ -71,8 +71,9 @@ freeze_a_worker() {
 	result=0
 	stop_a_holder pause unpause || result=1
 	load check "$id" "$chaos" || result=1
+	before=$(load requests "$id") || result=1
 	docker unpause "$victim" || result=1
-	load quiet "$id" || result=1
+	load quiet "$id" "$before" || result=1
 	load check "$id" "$chaos" || result=1
 	return $result
 }
