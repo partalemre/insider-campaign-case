@@ -498,7 +498,7 @@ func TestAnOlderCopyWithACampaignInItIsOpenedAndItsQueueIsSent(t *testing.T) {
 	do(t, pool, "DROP TABLE channels")
 	do(t, pool, "DROP INDEX messages_waiting, messages_open")
 	do(t, pool, "ALTER TABLE messages DROP COLUMN attempts, DROP COLUMN doubt, DROP COLUMN next_try_at")
-	do(t, pool, "DELETE FROM schema_migrations WHERE version = 20")
+	do(t, pool, "DELETE FROM schema_migrations WHERE version = 11")
 	do(t, pool, "UPDATE messages SET status = 'unknown', error = 'the worker that held it stopped' WHERE address = $1 AND channel = 'sms'", ece)
 	do(t, pool, "UPDATE messages SET status = 'sent', sent_at = now() WHERE address = $1 AND channel = 'sms'", nameless)
 	do(t, pool, "UPDATE messages SET locked_by = gen_random_uuid(), locked_until = now() - interval '1 hour' WHERE address = '+905550000007'")
