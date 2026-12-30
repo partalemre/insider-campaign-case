@@ -122,8 +122,10 @@ func Ready(ctx context.Context, pool *pgxpool.Pool) (bool, error) {
 	}
 	var version int
 	var seeded bool
+	// The seed's version is read through JSON, so that the question can be
+	// asked of a database that does not have the column yet.
 	err = pool.QueryRow(ctx, `SELECT (SELECT coalesce(max(version), 0) FROM schema_migrations),
-		EXISTS (SELECT 1 FROM installation)`).Scan(&version, &seeded)
+		EXISTS (SELECT 1 FROM installation i WHERE coalesce((to_jsonb(i)->>'seed_version')::int, 1) >= $1)`, SeedVersion).Scan(&version, &seeded)
 	if err != nil {
 		return false, err
 	}

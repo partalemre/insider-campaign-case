@@ -203,7 +203,9 @@ const ruleOf = (place: object) => ('rule' in place ? (place.rule as number) : 0)
     </template>
     <template v-else-if="campaign.status === 'asking'">
       <button type="button" class="second" @click="emit('go', 'istek')">İsteği düzelt</button>
-      <p :role="refusal ? 'alert' : undefined">{{ refusal || 'Cevap verince kitle burada görünür.' }}</p>
+      <p :role="refusal ? 'alert' : undefined">
+        {{ refusal || (campaign.audience ? 'Soruyu cevaplayınca mesajlara geçebilirsin.' : 'Cevap verince kitle burada görünür.') }}
+      </p>
       <button type="button" class="main" disabled>Mesajlara geç</button>
     </template>
     <template v-else>

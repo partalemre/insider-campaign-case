@@ -35,7 +35,7 @@ export interface Rule {
   reading: string
   // What the rule looks at in a customer's record; "" for a rule that
   // shapes the text.
-  about: 'everyone' | 'cart' | 'order' | 'city' | 'gender' | 'age' | 'birthday' | ''
+  about: 'everyone' | 'cart' | 'order' | 'city' | 'gender' | 'age' | 'birthday' | 'spend' | 'top_orders' | 'top_spend' | 'joined' | ''
   // The period of a rule that counts something, as a sentence begins with
   // it ("Son 30 günde"); "" otherwise.
   span: string
@@ -141,6 +141,10 @@ export interface Person {
   email: boolean
   // The month and the day they were born, "05-17".
   birthday: string
+  // What they spent in the last 365 days, in TL.
+  spent_year: number
+  // Days since they became a member; -1 when the day is not on record.
+  joined_days: number
 }
 
 // The state of one message; "" when the person has none on that channel.

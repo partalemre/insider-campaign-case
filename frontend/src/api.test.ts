@@ -35,8 +35,8 @@ const people: People = {
   total: 5000,
   per_dot: 1,
   people: [
-    { id: 1, first_name: 'Ece', city: 'İstanbul', age: 36, gender: 'female', cart_days: 3, orders: 0, order_days: -1, sms: true, email: true, birthday: '05-17' },
-    { id: 4, first_name: '', city: 'İstanbul', age: 36, gender: 'unspecified', cart_days: 3, orders: 0, order_days: -1, sms: true, email: false, birthday: '05-17' },
+    { id: 1, first_name: 'Ece', city: 'İstanbul', age: 36, gender: 'female', cart_days: 3, orders: 0, order_days: -1, sms: true, email: true, birthday: '05-17', spent_year: 0, joined_days: 400 },
+    { id: 4, first_name: '', city: 'İstanbul', age: 36, gender: 'unspecified', cart_days: 3, orders: 0, order_days: -1, sms: true, email: false, birthday: '05-17', spent_year: 4250, joined_days: -1 },
   ],
 }
 const verdicts: Verdict[] = [

@@ -328,7 +328,7 @@ const steps = computed(() => stepsOf(campaign.value, step.value))
         <div v-if="strip" class="person" data-test="person">
           <div>
             <b>{{ strip.name }}</b>
-            <span class="who">{{ strip.who }}<br />{{ strip.where }}</span>
+            <span class="who">{{ strip.who }}<br />{{ strip.where }}<br />{{ strip.shop }}</span>
           </div>
           <ul class="lines">
             <li v-for="(line, i) in strip.lines" :key="i" :class="{ fits: line.fits === true, fails: line.fits === false }">

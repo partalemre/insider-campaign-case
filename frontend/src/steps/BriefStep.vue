@@ -12,13 +12,14 @@ const props = defineProps<{ campaign: Campaign | null }>()
 const emit = defineEmits<{ go: [step: StepName]; created: [campaign: number] }>()
 
 // Four different campaigns, in sentences the mock LLM reads too: the sample
-// of the case, one by gender, one by city and age, and one that leaves open
-// who it is for, so that it is asked.
+// of the case; the hundred best customers, with a period that is proposed
+// and a discount that is asked; the loyal ones, where "loyal" is proposed;
+// and one by gender that needs nothing more.
 const EXAMPLES = [
   "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun.",
+  'En çok alışveriş yapan ilk 100 müşterimize özel, güzel bir indirim yapalım.',
+  'Sadık müşterilerimize güzel bir mesaj at.',
   'Bugün kadınlar günü. Kadın müşterilere %10 indirim.',
-  "İzmir ve Ankara'daki 25 yaş altı müşterilere yeni sezonu duyur.",
-  'Hafta sonuna özel %20 indirim.',
 ]
 
 const brief = ref(props.campaign?.brief ?? '')

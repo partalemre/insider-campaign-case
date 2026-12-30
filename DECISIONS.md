@@ -260,7 +260,7 @@ Bu karar 30 Aralık'ta yeniden yazıldı: ilk halindeki "yeşil yalnız söz ile
 
 ## 22. Kuralı model önerir, sorguyu kod kurar; izni kod ekler
 
-- **Seçilen:** Model yalnız kapalı bir listeden kural türü seçer (herkes; bir dönemde, belli sayıda yapılan ya da yapılmayan sepete ekleme ve sipariş; bir ya da birkaç şehir, ya da şehir hariç; cinsiyet; yaş; doğum günü; vaat; konu; ton) ve her kural için istekten ya da bir cevaptan aynen alınmış sözleri verir. Backend sözü harfi harfine arar; bulamazsa planı reddeder. Kayıtlarda müşterisi olmayan şehir sayılmaz ve bu ekrana yazılır. Kime gideceğini söyleyen kural yoksa backend hazır cevaplarla sorar (karar 32). Sorguyu kod kurar, her değer parametre olarak gider. İzin ve adres koşulunu her kanal için kod ekler: reddetmiş olan da, hiç izin kaydı olmayan da listeye girmez.
+- **Seçilen:** Model yalnız kapalı bir listeden kural türü seçer (herkes; bir dönemde, belli sayıda, istenirse belli kategoride ve indirimli ya da indirimsiz yapılan ya da yapılmayan sepete ekleme ve sipariş; toplam harcama; üyelik tarihi; en çok alan ya da harcayan ilk N kişi ya da %N; bir ya da birkaç şehir, ya da şehir hariç; cinsiyet; yaş; doğum günü; vaat; konu; ton) ve her kural için istekten ya da bir cevaptan aynen alınmış sözleri verir. Backend sözü harfi harfine arar; bulamazsa planı reddeder. Kayıtlarda müşterisi olmayan şehir sayılmaz ve bu ekrana yazılır. Kime gideceğini söyleyen kural yoksa backend hazır cevaplarla sorar (karar 32). Sorguyu kod kurar, her değer parametre olarak gider. İzin ve adres koşulunu her kanal için kod ekler: reddetmiş olan da, hiç izin kaydı olmayan da listeye girmez.
 - **Elenen:** Modelin SQL ya da serbest biçimli filtre yazması; izin koşulunu modelin eklemesi.
 - **Neden:** Case modelin çıktısının SQL olarak çalıştırılmamasını istiyor. İzin bir güvenlik koşulu; modelin unutabileceği bir şeye bırakılamaz.
 - **Bedeli:** Listede olmayan bir istek ("son siparişi 500 liradan büyük olanlar") bugün kurala dönmez, "kullanılmadı" diye yazılır; yeni kural türü kod ister. Kuralların hepsi birlikte tutmalıdır: "ya da" yalnız şehirler arasında var.
@@ -280,7 +280,7 @@ Bu karar 30 Aralık'ta yeniden yazıldı: ilk halindeki "yeşil yalnız söz ile
 
 ## 24. Mock LLM, Messages API'yi konuşan ayrı bir program
 
-- **Seçilen:** Mock, Claude'un Messages API'siyle aynı adresi (`POST /v1/messages`), aynı streaming olaylarını ve aynı hata gövdesini kullanır. Uygulama ona resmî Go SDK'sıyla, adresi ayardan okuyarak konuşur; kodda "mock ise" diye bir ayrım yoktur. Mock bir kalıp okuyucudur: herkese, kadın ve erkek, yaş, şehirler ve "hariç", "son N günde aldı / almadı", "hiç", sepette bekleyenler ve indirim söyleyişlerini anlar. Gerçek model gibi davranır: açık kalan dönemi varsayar ve seçenek verir, yalnız "kime" ve "indirim ne kadar" diye hazır cevaplarla sorar, kullanmadığı sözü nedeniyle yazar (karar 32). Metinleri iki hazır kalıptan yazar: sepet hatırlatması ve geri kalan her şey. Metni kimin yazdığı ekranda görünür.
+- **Seçilen:** Mock, Claude'un Messages API'siyle aynı adresi (`POST /v1/messages`), aynı streaming olaylarını ve aynı hata gövdesini kullanır. Uygulama ona resmî Go SDK'sıyla, adresi ayardan okuyarak konuşur; kodda "mock ise" diye bir ayrım yoktur. Mock bir kalıp okuyucudur: herkese, kadın ve erkek, yaş, şehirler ve "hariç", "son N günde aldı / almadı", "hiç", "en az N kez", sepette bekleyenler, "en çok alan (ya da harcayan) ilk N", "sadık müşteri" ve indirim söyleyişlerini anlar. Kategori, harcama ve üyelik kurallarını mock üretmez; onları yalnız gerçek model seçebilir. Gerçek model gibi davranır: açık kalan dönemi varsayar ve seçenek verir, yalnız "kime" ve "indirim ne kadar" diye hazır cevaplarla sorar, kullanmadığı sözü nedeniyle yazar (karar 32). Metinleri iki hazır kalıptan yazar: sepet hatırlatması ve geri kalan her şey. Metni kimin yazdığı ekranda görünür.
 - **Elenen:**
   - Uygulamanın içinde ikinci bir yazıcı (interface'in mock hali). Gerçek yol test edilmeden kalırdı.
   - Mock olarak ikinci bir AI. Testler tekrarlanamaz olurdu.
@@ -449,7 +449,7 @@ Bu karar 30 Aralık'ta yeniden yazıldı: ilk halindeki "yeşil yalnız söz ile
     - sorunun bir türü var (`who`, `discount`, `missing`), kod cevaplanmışı düşürebilsin diye;
     - bugünün tarihi talimatta sabit değil, uygulamanın saatinden gelir; iller de verilir;
     - hiçbir kurala girmeyen söz de "kullanılmadı"ya yazılır;
-    - kanal, kategori, harcama, üyelik ve "ilk N" kuralları bu parçada yok (kategori, harcama, üyelik ve "ilk N" ikinci parçada gelir).
+    - kanal kuralı yok ("kullanılmadı" olur); "ilk N" için tek sıralama ve "en son sorulur" kuralı kodda.
 - **Ne olursa değiştiririz:** Gerçek Claude'da soru oranı ölçümdekinden (40'ta 8) belirgin kötü çıkarsa talimat düzeltilir; kod denetimleri aynı kalır.
 - **Koruyan:**
   - `backend/internal/campaign/propose_test.go`: `TestWhatTheModelAddedByItselfIsMarked` (hangi söz "herkes" ve hangi sayı sayılır; varsayım, seçenek ve soru sınırları), `TestAProposalOfTheModelDoesNotPassUntilItIsAccepted` (kabul edilmeden metin yazılmaz), `TestAnAnswerMakesThePlanAgainAndIsNotAskedTwice` (cevap, değiştirme, geri alma; aynı anda gelen sekiz dokunuştan biri sayılır; metinlerden sonra değişmez).
@@ -468,5 +468,31 @@ Bu karar 30 Aralık'ta yeniden yazıldı: ilk halindeki "yeşil yalnız söz ile
 | Telefon, e-posta adresi | Yalnız gönderim | Tarayıcıya ve modele gitmez; yalnız gönderim servisine gider |
 | İzin (kanal başına) | Kime gönderilebileceği | Koşulu kod ekler; model izin hakkında karar vermez, istekte yazsa da kullanılmaz |
 | Sepete ekleme ve sipariş, tarihiyle | "Son N günde aldı / almadı", "hiç", "kaç kez" kuralları | Tarayıcıya kişinin sayıları gider |
+| Ürün kategorisi (sepet ve sipariş) | "Ayakkabı alanlar" gibi kurallar | Modele kategori adları gider; tarayıcıya kişinin o kuraldaki sayısı gider |
+| Sipariş tutarı ve indirimli mi | Toplam harcama, "indirimli alanlar", "en çok harcayan ilk N" | Tarayıcıya kişinin son 1 yıldaki harcaması ve kuraldaki tutarı gider |
+| Üyelik günü | "Yeni üye", "üyeliğinin 1. yılı" | Tarayıcıya kaç gün önce üye olduğu gider |
 
 Tutmadıklarımız: **sağlık, hamilelik, din, siyasi görüş, etnik köken, gelir.** Bunlar özel nitelikli ya da mağazanın bilmesi gerekmeyen bilgiler; kayıtlarda yok ve alışverişten tahmin de edilmez (talimat bunu söyler; istenirse soru türü `missing` olur ve en yakın, daha geniş grup önerilir). **İlçe ve açık adres** de tutulmaz: kitle için il yeter.
+
+## 33. Seed'in ikinci sürümü: bir giyim mağazasının iki yıllık geçmişi; eski kurulum açılışta güncellenir
+
+- **Seçilen:**
+  - Her müşterinin bir üyelik günü var; her sepete ekleme ve siparişin bir kategorisi (elbise, üst giyim, alt giyim, dış giyim, ayakkabı, çanta, aksesuar, spor, çocuk); her siparişin TL tutarı ve indirimli alınıp alınmadığı.
+  - 90 günden eski, iki yıla uzanan siparişler eklendi. Çoğu müşteri az, birkaçı çok alıyor: 5.000 kişinin 625'i hiç almamış, 2.492'si bir ile üç, 444'ü on ve üzeri sipariş vermiş; en çok alan 30 sipariş vermiş; toplam 19.343 sipariş. Kişinin iki sevdiği kategorisi ve indirimli alma eğilimi var.
+  - **Bugünkü kişiler ve son 90 günde yaptıkları aynen duruyor.** Yeni alanlar yeni alan numaralarından türetildi, eklenen her olay 90 günden eski. Örnek istek yine 1.927, 1.333 ve 426 kişi veriyor; gruplar yine 197, 102, 81 ve 46.
+  - Seed'in sürümü database'de yazıyor. Eski sürümle kurulmuş bir kopya, yeni program ilk açıldığında güncellenir: müşterilere üyelik günü yazılır, olaylar kurulum gününe göre baştan yazılır. Kampanyalar, metinler ve mesajlar yerinde kalır. Güncelleme bitene kadar `/readyz` "hazır" demez.
+  - Bununla gelen kurallar: kategori, indirimli ya da indirimsiz alanlar, toplam harcama, üyelik tarihi, en çok alan ya da harcayan ilk N kişi ya da ilk %N.
+  - **"İlk N" en son sorulur:** öbür kurallara uyan ve o dönemde en az bir siparişi olan kişiler arasında sıralanır; puanı eşit iki kişiden müşteri numarası küçük olan öndedir; yüzde yukarı yuvarlanır (üç kişinin %10'u bir kişidir). Bir planda yalnız bir sıralama olabilir. Sıralama da öbür koşullarla aynı sorgudan çıkar.
+- **Elenen:**
+  - Eski kopyada volume'u sildirmek. Sahibinin çalışan kopyalarındaki kampanyalar giderdi.
+  - Yeni olayları son 90 güne de yaymak. "Sadık müşteri" daha kolay dolardı, ama bugünkü sayılar ve testlerin tanıdığı kişiler değişirdi.
+  - Yalnız eksik olayları eklemek. Var olan olaylara kategori ve tutar yazmak için onları tek tek eşlemek gerekirdi; olaylar yalnız seed'den geldiği için hepsini baştan yazmak aynı sonucu verir ve daha kısa.
+- **Bedeli:**
+  - Uygulama müşteri olayı üretmeye başlarsa (bugün üretmiyor) güncelleme onları silerdi; o gün bu yol değişmeli.
+  - "Sadık" için mock'un önerdiği "son 1 yılda en az 3 alışveriş" 1.882 kişi veriyor; mağazaya göre az ya da çok olabilir, yanındaki seçenekle değişir.
+  - Kişi listesi 700 KB'den 990 KB'ye çıktı (harcama ve üyelik eklendi). Ölçülen süreler: kampanya görünümü 8–23 ms, bir kampanyanın kişileri 14–21 ms, kişi listesi 58 ms.
+- **Ne olursa değiştiririz:** Gerçek bir mağazanın verisi gelirse seed yalnız testlerde kalır.
+- **Koruyan:**
+  - `db/seed_test.go`: `TestThePeopleAreTheSameOnEveryInstallation` (ilk sürümün parmak izi, bugünkü kişilerin o günkü alanlarından yeniden hesaplanır ve aynı çıkar), `TestTheHistoryIsThatOfAShop` (dağılım; kimse üye olmadan alışveriş yapmamış), `TestAnOlderSeedIsBroughtUpToDate` (güncellenen eski kopya, sıfırdan kurulanla aynı; kampanyası duruyor).
+  - `campaign/propose_test.go`: `TestEveryKindOfRuleChoosesWhomAPlainLookChooses` (yeni kurallar ve dört ayrı sıralama, düz bir sayımla ve aynı eşitlik kuralıyla).
+  - `campaign/campaign_test.go`: örnek isteğin sayıları (`TestTheQueryAgreesWithAPlainCountOverTheWholeSeed`).

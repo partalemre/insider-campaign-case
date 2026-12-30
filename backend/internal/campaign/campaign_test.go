@@ -389,8 +389,9 @@ func TestAPersonIsShownWithoutPhoneOrAddress(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Born on 17 May 1990, so 36 on 30 December 2026.
-	ece := campaign.Person{ID: 1, FirstName: "Ece", City: "İstanbul", Age: 36, Gender: "female", CartDays: 3, Orders: 0, OrderDays: -1, SMS: true, Email: true, Birthday: "05-17"}
-	deniz := campaign.Person{ID: 9, FirstName: "Deniz", City: "İstanbul", Age: 36, Gender: "unspecified", CartDays: 3, Orders: 1, OrderDays: 2, SMS: true, Email: true, Birthday: "05-17"}
+	ece := campaign.Person{ID: 1, FirstName: "Ece", City: "İstanbul", Age: 36, Gender: "female", CartDays: 3, Orders: 0, OrderDays: -1, SMS: true, Email: true, Birthday: "05-17", JoinedDays: 400}
+	deniz := campaign.Person{ID: 9, FirstName: "Deniz", City: "İstanbul", Age: 36, Gender: "unspecified", CartDays: 3, Orders: 1, OrderDays: 2, SMS: true, Email: true, Birthday: "05-17", JoinedDays: 400,
+		SpentYear: db.People()[8].Events[1].Amount}
 	if people.People[0] != ece || people.People[8] != deniz || people.People[3].FirstName != "" ||
 		people.People[1].SMS || !people.People[1].Email || people.People[2].SMS || people.People[2].Email {
 		t.Errorf("the witnesses: %+v", people.People)

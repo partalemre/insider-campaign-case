@@ -207,6 +207,8 @@ export interface Strip {
   name: string
   who: string
   where: string
+  // How much they shop: their orders, and what they spent in a year.
+  shop: string
   // One line for every rule that decides who: the person's own record, and
   // whether it fits the rule. `fits` is null before there are rules: then
   // the lines are just their record.
@@ -240,7 +242,13 @@ export function factOf(person: Person, rule: Pick<Rule, 'about' | 'span'>, value
     case 'cart':
       return value > 0 ? `${rule.span} sepetine ${count(value)} kez ürün ekledi` : `${rule.span} sepetine ürün eklemedi`
     case 'order':
+    case 'top_orders':
       return value > 0 ? `${rule.span} ${count(value)} sipariş verdi` : `${rule.span} sipariş vermedi`
+    case 'spend':
+    case 'top_spend':
+      return value > 0 ? `${rule.span} ${count(value)} TL harcadı` : `${rule.span} harcaması yok`
+    case 'joined':
+      return person.joined_days < 0 ? 'Üyelik günü kayıtlı değil' : `${count(person.joined_days)} gün önce üye oldu`
     case 'city':
       return `Şehri ${person.city}`
     case 'gender':
@@ -259,6 +267,7 @@ export function stripOf(person: Person, verdict: Verdict | null, step: StepName,
     name: person.first_name || 'Adı kayıtlı değil',
     who: `${person.age} yaşında, ${genderName[person.gender]}`,
     where: person.city,
+    shop: `${count(person.orders)} sipariş, son 1 yılda ${count(person.spent_year)} TL`,
     lines: [],
     status: '',
     channels: [],
@@ -278,7 +287,7 @@ export function stripOf(person: Person, verdict: Verdict | null, step: StepName,
     strip.lines = [
       `Sepetine son ekleme: ${ago(person.cart_days)}`,
       `Sipariş sayısı: ${count(person.orders)}`,
-      `Son sipariş: ${ago(person.order_days)}`,
+      `Son 1 yılda harcadığı: ${count(person.spent_year)} TL`,
     ].map((text) => ({ fits: null, text }))
     strip.status = 'Mesaj izni'
     strip.channels = names.map(([name, may, , swatch]) =>
@@ -329,6 +338,7 @@ export const stripText = (strip: Strip) =>
     strip.name,
     strip.who,
     strip.where,
+    strip.shop,
     ...strip.lines.map((line) => (line.fits === null ? line.text : `${line.fits ? 'Uyuyor' : 'Uymuyor'}: ${line.text}`)),
     strip.status,
     ...strip.channels.map((channel) => channel.text),

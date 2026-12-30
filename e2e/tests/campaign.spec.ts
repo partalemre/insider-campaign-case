@@ -473,6 +473,61 @@ test('what the brief leaves open is asked on the same screen with ready answers,
   await expect(page.getByLabel('İsteğin')).toHaveValue('Kadın müşterilere güzel bir indirim yapalım.')
 })
 
+// One of the eleven briefs the owner wrote when every one of them stopped at
+// a question: now it is a proposal with one question that has ready answers.
+test('the hundred best customers: the period is proposed and can be changed with a tap, the discount is asked, and a dot shows what its person spent', async ({ page }) => {
+  await page.goto('/')
+  // It is the second of the four examples on the first screen.
+  await expect(page.locator('.examples button')).toHaveCount(4)
+  await page.locator('.examples button').nth(1).click()
+  await expect(page.getByLabel('İsteğin')).toHaveValue('En çok alışveriş yapan ilk 100 müşterimize özel, güzel bir indirim yapalım.')
+  await page.getByRole('button', { name: 'Hazırla' }).click()
+
+  const stage = page.locator('[data-step]')
+  const dots = page.locator('[data-test="dots"]')
+  const assumed = page.locator('[data-test="assumed"]')
+  const question = page.locator('[data-test="question"]')
+  const reading = page.locator('.funnel b').first()
+  await expect(stage).toHaveAttribute('data-status', 'asking', { timeout: 20_000 })
+  // The hundred are chosen and drawn while the discount is asked.
+  await expect(reading).toHaveText('Son 1 yılda en çok sipariş veren 100 kişi')
+  await expect(page.locator('[data-test="headline"]')).toHaveText('100')
+  await expect(dots).toHaveAttribute('data-dots', '100')
+  await expect(assumed.locator('p')).toHaveText('Dönemi yazmadın, son 1 yılı aldım.')
+  await expect(assumed.getByRole('button')).toHaveText(['Son 30 gün', 'Son 90 gün'])
+  await expect(question.locator('p')).toHaveText('İndirim ne kadar olsun?')
+  await expect(question.getByRole('button')).toHaveText(['%10', '%15', '%20'])
+
+  // A dot of one of them: the strip says how much they shop, and beside
+  // the rule stands the number the server counted for them. Everybody among
+  // the hundred has an order in the year.
+  await dots.focus()
+  const person = page.locator('[data-test="person"]')
+  for (let dot = 0; dot < 2; dot++) {
+    await page.keyboard.press('ArrowRight')
+    await expect(person.locator('.who').first()).toContainText(/\d+ sipariş, son 1 yılda [\d.]+ TL/)
+    await expect(person.locator('.lines li')).toHaveText([/^Uyuyor: Son 1 yılda \d+ sipariş verdi$/])
+    expect(Number((await person.locator('.lines li').innerText()).match(/(\d+) sipariş/)![1])).toBeGreaterThan(0)
+  }
+  await page.keyboard.press('Escape')
+
+  // Another period with one tap: still a hundred people, other people.
+  await assumed.getByRole('button', { name: 'Son 30 gün' }).click()
+  await expect(reading).toHaveText('Son 30 günde en çok sipariş veren 100 kişi', { timeout: 20_000 })
+  await expect(assumed).toHaveCount(0)
+  await expect(dots).toHaveAttribute('data-dots', '100')
+  // The question is still there, and one tap answers it: nothing more is asked.
+  await question.getByRole('button', { name: '%15' }).click()
+  await expect(stage).toHaveAttribute('data-status', 'chosen', { timeout: 20_000 })
+  await expect(question).toHaveCount(0)
+  // The rule that ranks is asked last, so its row is the last one.
+  await expect(page.locator('.funnel b')).toHaveText(['Mesajda verilecek söz: %15 indirim', 'Son 30 günde en çok sipariş veren 100 kişi'])
+  await expect(page.getByRole('button', { name: 'Mesajlara geç' })).toBeEnabled()
+  await fitsTheWindow(page, 'the hundred best customers')
+  await page.setViewportSize(PHONE)
+  await fitsTheWindow(page, 'the hundred best customers on a phone')
+})
+
 // In the seed nobody in Eskişehir did this in the last day, on any day. The
 // person asked for less motion here: nothing on the screen may move.
 test('a campaign that would reach nobody stops at the audience, says which phrase emptied it, and moves nothing for a person who asked for less motion', async ({ page, request }) => {

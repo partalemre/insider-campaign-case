@@ -94,13 +94,10 @@ export interface Row {
   unconfirmed: boolean
 }
 
-// A question has no rule yet. Its row says so and promises nothing.
-export const ASKED = 'Tahmin edilmedi, soruldu.'
-
-// The rows under the brief: the rules that decide who gets the message, what
-// the message promises, and the questions asked about a phrase, because an
-// open question is about the audience. A question about no phrase ("the brief does not say who") has no
-// row; the question box asks it.
+// The rows under the brief: the rules that decide who gets the message, and
+// what the message promises. A question has no row: it has no rule yet, and
+// its box, with the answers to tap, stands under the rows and lights up with
+// its words in the brief.
 export function rowsOf(plan: Plan): Row[] {
   // The pieces of one rule, with "…" where the brief has other words between
   // them. Two neighbours are one phrase, cut because another rule shares
@@ -126,12 +123,6 @@ export function rowsOf(plan: Plan): Row[] {
       alternatives: rule.alternatives,
       unconfirmed: rule.unconfirmed,
     })
-  })
-  plan.questions.forEach((_question, i) => {
-    const asked = words((part) => part.question === i + 1)
-    if (asked) {
-      rows.push({ place: { question: i + 1 }, kind: 'ask', words: asked, reading: ASKED, assumed: '', alternatives: [], unconfirmed: false })
-    }
   })
   return rows
 }

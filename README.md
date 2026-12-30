@@ -12,18 +12,18 @@ Yalnız Docker gerekir. `.env` dosyası ve API key gerekmez.
 docker compose up
 ```
 
-Sayfa http://localhost:8080 adresinde açılır ve yalnız bu bilgisayardan erişilebilir. İlk açılışta 5.000 uydurma müşteri yüklenir; her kurulumda aynı kişiler gelir.
+Sayfa http://localhost:8080 adresinde açılır ve yalnız bu bilgisayardan erişilebilir. İlk açılışta bir giyim mağazasının 5.000 uydurma müşterisi, iki yıllık alışveriş geçmişiyle yüklenir; her kurulumda aynı kişiler gelir. Eski sürümle kurulmuş bir kopya ilk açılışta kendini günceller, kampanyaları yerinde kalır.
 
 Denemek için:
 
-1. "Bir örnekle başla" altındaki ilk cümleye, sonra "Hazırla"ya basın. Sağdaki her nokta bir müşteridir. Öbür üç örnek başka kampanyalardır; sonuncusu kime gideceğini yazmaz ve size sorulur.
+1. "Bir örnekle başla" altındaki ilk cümleye, sonra "Hazırla"ya basın. Sağdaki her nokta bir müşteridir. Öbür üç örnek başka kampanyalardır: "en çok alışveriş yapan ilk 100 müşteri" dönemi kendisi önerir ve indirimin ne kadar olacağını sorar; "sadık müşteriler" kime sadık dediğini önerir; "kadınlar günü" hiçbir şey sormaz.
 2. **Kitle:** sistem isteği okur. Kitleyi belirleyen her sözün altında, o sözden çıkan kural ve ondan sonra kaç kişi kaldığı yazar; noktalar da kural kural azalır. Bir noktanın üzerine gelin, tıklayın ya da ok tuşlarıyla gezin: çevresi büyüteç gibi büyür, altta o kişinin kim olduğu ve her kural için kendi kaydı ile kurala uyup uymadığı yazar. "Elenenleri göster" deyince elenen birinin hangi kurallara uymadığı da görünür. Kampanya burada sizi bekler. Bir sözün ya da satırının üzerine gelince o söz koyulaşır, sağda kaç kişiyi elediği yazar. İsteğin açık bıraktığı bir şey varsa satırda "Dönemi yazmadın, son 7 günü aldım" gibi yazar; yanındaki seçeneklere dokununca kitle yeniden hesaplanır. Bir soru varsa hazır cevaplardan birine dokunun ya da kendi cevabınızı yazın; isteğiniz olduğu gibi kalır, cevabı sonradan değiştirebilirsiniz. İstekte yazmayan bir "herkese gönder" ya da indirim, siz kabul etmeden Mesajlar'a geçirmez.
 3. **Mesajlar:** metinler siz "Mesajlara geç" deyince yazılmaya başlar ve ekrana akarak gelir; SMS telefonda, e-posta gelen kutusunda göründüğü gibi durur. Noktalar kime ne gideceğine göre renklenir: sarı SMS, mavi e-posta, içi boş halka mesaj almayacak kişi. Bir noktayı seçince iki metin o kişinin adıyla görünür; o kanaldan mesaj alamayacaksa metin soluk durur ve nedeni yazar.
 4. **Onay:** kime, ne, kaç mesaj ve kaç kişinin neden almayacağı tek ekranda. Düğmeye basınca gönderim başlar.
 5. **Gönderim:** sunucuda sürer; sayfayı yenileseniz de kapatıp açsanız da kampanya kaldığı adımda görünür. Üstteki adımlardan biten adıma dönebilirsiniz.
 6. Bitince http://localhost:8080/ledger sayfasına bakın: gönderim servisinin kendi kayıt defteri. Kaç mesajı kabul ettiğini ve aynı mesajın iki kez gelip gelmediğini orada görürsünüz. Sayı ekrandakiyle aynı olmalı.
 
-Metinleri şu an Claude değil, ayrı çalışan bir mock LLM yazıyor; ekranın üstünde de böyle yazar. Mock bir model değil, kalıp okuyucudur: herkese, kadın ve erkek, yaş, şehirler, "son N günde aldı / almadı", sepette bekleyenler ve indirim söyleyişlerini anlar. İsteğin açık bıraktığını varsayar ve yanına seçenek koyar; yalnız kime gideceği ya da indirimin ne kadar olduğu yazmıyorsa, hazır cevaplarla sorar.
+Metinleri şu an Claude değil, ayrı çalışan bir mock LLM yazıyor; ekranın üstünde de böyle yazar. Mock bir model değil, kalıp okuyucudur: herkese, kadın ve erkek, yaş, şehirler, "son N günde aldı / almadı", sepette bekleyenler, "en çok alan ilk N", "sadık müşteri" ve indirim söyleyişlerini anlar. İsteğin açık bıraktığını varsayar ve yanına seçenek koyar; yalnız kime gideceği ya da indirimin ne kadar olduğu yazmıyorsa, hazır cevaplarla sorar.
 
 Port doluysa başka bir portla açın:
 

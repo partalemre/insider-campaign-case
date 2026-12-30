@@ -2,7 +2,6 @@ import { expect, test } from 'vitest'
 import contract from '../../contract/api.json'
 import type { Campaign, Counts, Part, Rule } from './api'
 import {
-  ASKED,
   acceptLabel,
   blockedLine,
   count,
@@ -129,15 +128,11 @@ test('a phrase that shares words with another is whole again in its row', () => 
   expect(rowsOf(shared).map((row) => row.words)).toEqual(['özel bir indirim', 'indirim bir şey … yapalım'])
 })
 
-test('an asked phrase has a row that claims no rule', () => {
-  expect(rowsOf(asked)).toEqual([
-    { place: { question: 1 }, kind: 'ask', words: 'Eski müşterilerimize', reading: ASKED, assumed: '', alternatives: [], unconfirmed: false },
-  ])
-})
-
-test('a question about no phrase of the brief has no row', () => {
-  const noWho: Plan = { ...asked, parts: [part('Yeni sezonu haber ver.', [1])], questions: [question('Kime gitsin?')] }
-  expect(rowsOf(noWho)).toEqual([])
+test('a question has no row: its box stands under the rows, and lights up with its words', () => {
+  expect(rowsOf(asked)).toEqual([])
+  expect(lights(asked.parts, { part: 0 }, { question: 1 })).toBe(true)
+  expect(lights(asked.parts, { question: 1 }, { part: 0 })).toBe(true)
+  expect(lights(asked.parts, { question: 1 }, { part: 2 })).toBe(false)
 })
 
 test('the funnel has the number left after each rule and a bar as wide as its share', () => {
@@ -147,7 +142,6 @@ test('the funnel has the number left after each rule and a bar as wide as its sh
     ['Şehri İstanbul', 371, 7, false],
   ])
   // A question narrows nothing, and before the audience is known no row has a number.
-  expect(funnelOf({ ...asked, audience: null }).map((row) => [row.left, row.share])).toEqual([[null, 0]])
   expect(funnelOf({ ...sample, audience: null }).every((row) => row.left === null)).toBe(true)
 })
 
@@ -247,7 +241,6 @@ test('a row carries what was chosen for the marketer, and a promise has a row to
     ['who', 'Sepetinde ürün bekleyenlere', '', [], false],
     ['who', 'Sepetinde ürün bekleyenlere', 'Sepeti bekleyen, almamış demektir; alanları çıkardım.', ['Alanlar da kalsın'], false],
     ['what', '', 'İstekte yazmıyordu, bunu ben ekledim.', [], true],
-    ['ask', 'güzel bir indirim', '', [], false],
   ])
   const fromAnAnswer: Plan = { parts: [part('Hafta sonu indirimi')], rules: [rule('audience', 'Bütün müşteriler', 'everyone', { answer: 'Herkese' })], questions: [] }
   expect(rowsOf(fromAnAnswer)[0]!.words).toBe('Herkese')
@@ -255,7 +248,6 @@ test('a row carries what was chosen for the marketer, and a promise has a row to
   expect(funnelOf({ ...proposal, audience: { ...sample.audience!, steps: sample.audience!.steps.slice(0, 2) } }).map((row) => row.left)).toEqual([
     1927,
     1333,
-    null,
     null,
   ])
 })

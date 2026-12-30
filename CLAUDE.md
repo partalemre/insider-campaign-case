@@ -53,7 +53,11 @@ Five services in `compose.yaml`, one image for the four programs of `backend/cmd
 Packages under `backend/internal/`:
 - `db`: numbered migrations (`migrations/NNNN_*.sql`, applied in order at
   start), the seed, and `dbtest`, which gives every test its own database.
-  A schema change is a new numbered file; never edit an applied one.
+  A schema change is a new numbered file; never edit an applied one. The
+  seed has a version (`SeedVersion`, stored in `installation`): a change to
+  it is a new version that an older installation is brought up to at start,
+  with new field numbers, so that nobody who was there changes. The first
+  fingerprint in `seed_test.go` proves that; do not replace it.
 - `llm`: the three calls to the model. Each is given the brief and what the
   marketer answered since (`Asked`); the plan call also gets today's date
   and the names of the cities, and nothing else about the customers. The
@@ -109,6 +113,10 @@ Rules of this code:
   made again from the brief and the list. Never patch a stored plan.
 - A rule's reading, and the number beside a person, are written by code
   from the rule (`Rule.Reading`, `conditions`), never taken from the model.
+- A rule that ranks people ("the first 100") is asked last, among those who
+  fit every other rule, and it too comes out of `conditions` and `from`.
+  Every new kind of rule gets a row in
+  `TestEveryKindOfRuleChoosesWhomAPlainLookChooses`.
 - Approval and enqueue are one transaction; only the worker that holds a
   message writes its result; a message with no known result becomes
   `unknown` and is not sent again.

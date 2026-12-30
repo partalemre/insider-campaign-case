@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -24,6 +25,10 @@ type querier interface {
 type query struct {
 	args  []any
 	joins []string
+	// The conditions as they are asked inside from, and the number of the
+	// rule that ranks people; 0 when none does.
+	inner []condition
+	top   int
 }
 
 func (q *query) arg(value any) string {
@@ -31,9 +36,30 @@ func (q *query) arg(value any) string {
 	return fmt.Sprintf("$%d", len(q.args))
 }
 
-// from is the customers c with what the conditions look at joined on.
+// from is the customers c with, for every condition, whether they fit it
+// (f1, f2, ...) and the number it looks at (v1, v2, ...) as columns. The
+// conditions that conditions returns read those columns, so every statement
+// built on it asks the same thing.
+//
+// A rule that ranks people needs a second step: the rank is taken among the
+// customers who fit every other rule and have a score above 0, the highest
+// score first and, of two with the same score, the lower number first.
 func (q *query) from(customers string) string {
-	return customers + " " + strings.Join(q.joins, " ")
+	columns, pool := "", []string{"true"}
+	for _, c := range q.inner {
+		columns += fmt.Sprintf(", %s AS v%d, (%s) AS f%d", c.value, c.rule, c.sql, c.rule)
+		if c.rule != q.top {
+			pool = append(pool, "("+c.sql+")")
+		} else {
+			pool = append(pool, c.value+" > 0")
+		}
+	}
+	source := fmt.Sprintf("(SELECT c.*%s, (%s) AS pool FROM %s %s) c", columns, strings.Join(pool, " AND "), customers, strings.Join(q.joins, " "))
+	if q.top == 0 {
+		return source
+	}
+	return fmt.Sprintf(`(SELECT c.*, CASE WHEN c.pool THEN row_number() OVER (PARTITION BY c.pool ORDER BY c.v%d DESC, c.id) END AS place,
+		count(*) OVER (PARTITION BY c.pool) AS pooled FROM %s) c`, q.top, source)
 }
 
 // condition is what one audience rule asks of a customer c.
@@ -56,33 +82,62 @@ type condition struct {
 // asked with these same conditions. Call it once for a statement.
 func (q *query) conditions(rules []Rule, now time.Time) []condition {
 	today := db.DayStart(now, 0)
-	var conditions []condition
+	date := func(daysAgo int) string { return q.arg(db.DayStart(now, daysAgo).Format(time.DateOnly)) + "::date" }
+	// events joins what the customers did in a period, counted or summed
+	// once for all of them, and returns the customer's own number. Asked
+	// inside an expression for every customer, a lookup took 40 times longer.
+	events := func(n int, what, kind string, p *Period, more string) string {
+		when := ""
+		if p != nil && !p.AllTime {
+			when = " AND e.occurred_at >= " + q.arg(db.DayStart(now, p.FromDaysAgo))
+			if p.ToDaysAgo > 0 {
+				when += " AND e.occurred_at < " + q.arg(db.DayStart(now, p.ToDaysAgo-1))
+			}
+		}
+		q.joins = append(q.joins, fmt.Sprintf(`LEFT JOIN (SELECT e.customer_id, %s AS n FROM customer_events e
+			WHERE e.kind = %s%s%s GROUP BY e.customer_id) r%d ON r%d.customer_id = c.id`, what, q.arg(kind), when, more, n, n))
+		return fmt.Sprintf("coalesce(r%d.n, 0)", n)
+	}
+	between := func(value string, least, most int) string {
+		if most > 0 {
+			return fmt.Sprintf("%s BETWEEN %d AND %d", value, least, most)
+		}
+		return fmt.Sprintf("%s >= %d", value, least)
+	}
+	q.inner, q.top = nil, 0
 	for i, r := range rules {
 		c := condition{rule: i + 1, value: "0"}
 		switch r.Kind {
 		case KindEveryone:
 			c.sql = "true"
 		case KindEvent:
-			// The customers who did it are counted once, and joined on: asked
-			// inside an expression for every customer, a lookup took 40 times longer.
-			when := ""
-			if p := r.Period; p != nil && !p.AllTime {
-				when = " AND e.occurred_at >= " + q.arg(db.DayStart(now, p.FromDaysAgo))
-				if p.ToDaysAgo > 0 {
-					when += " AND e.occurred_at < " + q.arg(db.DayStart(now, p.ToDaysAgo-1))
-				}
+			more := ""
+			if len(r.Categories) > 0 {
+				more += " AND e.category = ANY(" + q.arg(r.Categories) + ")"
 			}
-			did := fmt.Sprintf("r%d", i+1)
-			q.joins = append(q.joins, fmt.Sprintf(`LEFT JOIN (SELECT e.customer_id, count(*) AS n FROM customer_events e
-				WHERE e.kind = %s%s GROUP BY e.customer_id) %s ON %s.customer_id = c.id`, q.arg(r.Event), when, did, did))
-			c.value = fmt.Sprintf("coalesce(%s.n, 0)", did)
-			switch {
-			case r.Negated:
+			if r.Price != "" {
+				more += fmt.Sprintf(" AND e.discounted = %t", r.Price == "discounted_only")
+			}
+			c.value = events(c.rule, "count(*)", r.Event, r.Period, more)
+			if c.sql = between(c.value, r.least(), r.MaxCount); r.Negated {
 				c.sql = fmt.Sprintf("%s < %d", c.value, r.least())
-			case r.MaxCount > 0:
-				c.sql = fmt.Sprintf("%s BETWEEN %d AND %d", c.value, r.least(), r.MaxCount)
-			default:
-				c.sql = fmt.Sprintf("%s >= %d", c.value, r.least())
+			}
+		case KindSpend:
+			// Somebody who spent nothing is not "up to 500 TL": at least 1.
+			c.value = events(c.rule, "sum(e.amount)", db.Purchase, r.Period, "")
+			c.sql = between(c.value, max(1, r.MinTotal), r.MaxTotal)
+		case KindTop:
+			what := "count(*)"
+			if r.By == "spend" {
+				what = "sum(e.amount)"
+			}
+			c.value = events(c.rule, what, db.Purchase, r.Period, "")
+			c.sql = "true" // asked outside, where the rank is known
+			q.top = c.rule
+		case KindJoined:
+			c.sql = "c.joined_on IS NOT NULL"
+			if p := r.Period; p != nil && !p.AllTime {
+				c.sql += fmt.Sprintf(" AND c.joined_on BETWEEN %s AND %s", date(p.FromDaysAgo), date(p.ToDaysAgo))
 			}
 		case KindCity:
 			c.sql = fmt.Sprintf("c.city = ANY(%s)", q.arg(append([]string{}, r.Cities...)))
@@ -92,7 +147,7 @@ func (q *query) conditions(rules []Rule, now time.Time) []condition {
 		case KindGender:
 			c.sql = "c.gender = " + q.arg(r.Gender)
 		case KindAge:
-			age := fmt.Sprintf("extract(year FROM age(%s::date, c.birth_date))", q.arg(today.Format(time.DateOnly)))
+			age := fmt.Sprintf("extract(year FROM age(%s, c.birth_date))", date(0))
 			c.sql = fmt.Sprintf("%s >= %d", age, r.MinAge)
 			if r.MaxAge > 0 {
 				c.sql += fmt.Sprintf(" AND %s <= %d", age, r.MaxAge)
@@ -115,9 +170,24 @@ func (q *query) conditions(rules []Rule, now time.Time) []condition {
 		default:
 			continue
 		}
-		conditions = append(conditions, c)
+		q.inner = append(q.inner, c)
 	}
-	return conditions
+	// Outside from, a condition is its column. The rule that ranks asks for
+	// a place among the first N, or among the first N per cent rounded up,
+	// so that a percentage of a few people is never nobody.
+	outer := make([]condition, len(q.inner))
+	for n, c := range q.inner {
+		outer[n] = condition{rule: c.rule, sql: fmt.Sprintf("c.f%d", c.rule), value: fmt.Sprintf("c.v%d", c.rule)}
+		if c.rule == q.top {
+			r := rules[c.rule-1]
+			limit := strconv.Itoa(r.People)
+			if r.People == 0 {
+				limit = fmt.Sprintf("ceil(c.pooled * %d / 100.0)", r.TopPercent)
+			}
+			outer[n].sql = fmt.Sprintf("coalesce(c.place <= %s, false)", limit)
+		}
+	}
+	return outer
 }
 
 // matches is the condition that a customer c fits every audience rule.
@@ -231,17 +301,19 @@ func ListPeople(ctx context.Context, conn querier, now time.Time, maxDots int) (
 	}
 	rows, err := conn.Query(ctx, fmt.Sprintf(`SELECT c.id, coalesce(c.first_name, ''), c.city,
 			extract(year FROM age($1::date, c.birth_date))::int, c.gender,
-			%s, count(e.id) FILTER (WHERE e.kind = '%s'), %s, %s, %s, to_char(c.birth_date, 'MM-DD')
+			%s, count(e.id) FILTER (WHERE e.kind = '%s'), %s, %s, %s, to_char(c.birth_date, 'MM-DD'),
+			coalesce(sum(e.amount) FILTER (WHERE e.kind = 'purchase' AND e.occurred_at >= $2), 0),
+			coalesce($1::date - c.joined_on, -1)
 		FROM %s LEFT JOIN customer_events e ON e.customer_id = c.id
 		WHERE %s
-		GROUP BY c.id, c.first_name, c.city, c.birth_date, c.gender, c.phone, c.email ORDER BY c.id`,
+		GROUP BY c.id, c.first_name, c.city, c.birth_date, c.gender, c.phone, c.email, c.joined_on ORDER BY c.id`,
 		since(db.CartAdd), db.Purchase, since(db.Purchase), reachable(db.SMS), reachable(db.Email), from, where),
-		db.DayStart(now, 0).Format(time.DateOnly))
+		db.DayStart(now, 0).Format(time.DateOnly), db.DayStart(now, 365))
 	if err != nil {
 		return People{}, err
 	}
 	people, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (p Person, err error) {
-		return p, row.Scan(&p.ID, &p.FirstName, &p.City, &p.Age, &p.Gender, &p.CartDays, &p.Orders, &p.OrderDays, &p.SMS, &p.Email, &p.Birthday)
+		return p, row.Scan(&p.ID, &p.FirstName, &p.City, &p.Age, &p.Gender, &p.CartDays, &p.Orders, &p.OrderDays, &p.SMS, &p.Email, &p.Birthday, &p.SpentYear, &p.JoinedDays)
 	})
 	if people == nil {
 		people = []Person{}

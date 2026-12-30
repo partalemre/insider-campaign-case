@@ -90,6 +90,18 @@ type Rule struct {
 	Period   *Period `json:"period,omitempty"`
 	MinCount int     `json:"min_count,omitempty"`
 	MaxCount int     `json:"max_count,omitempty"`
+	// An event counts only in these categories (none is any), and only when
+	// bought at a discount ("discounted_only") or not ("full_price_only").
+	Categories []string `json:"categories,omitempty"`
+	Price      string   `json:"price,omitempty"`
+	// Spend: the total in the period, in TL; 0 is no limit.
+	MinTotal int `json:"min_total,omitempty"`
+	MaxTotal int `json:"max_total,omitempty"`
+	// Top: the first People, or the first TopPercent per cent, by "orders"
+	// or "spend" in the period, among those who fit every other rule.
+	By         string `json:"by,omitempty"`
+	People     int    `json:"people,omitempty"`
+	TopPercent int    `json:"top_percent,omitempty"`
 
 	Cities   []string `json:"cities,omitempty"`
 	Excluded bool     `json:"excluded,omitempty"`
@@ -145,16 +157,19 @@ const (
 	KindGender   = "gender"
 	KindAge      = "age"
 	KindBirthday = "birthday"
-	KindOffer    = "offer" // what the message promises
-	KindTopic    = "topic" // what the message is about
-	KindTone     = "tone"  // how it should sound
+	KindSpend    = "spend"  // spent a total in a period
+	KindTop      = "top"    // the first N, by orders or by what they spent
+	KindJoined   = "joined" // became a member in a period
+	KindOffer    = "offer"  // what the message promises
+	KindTopic    = "topic"  // what the message is about
+	KindTone     = "tone"   // how it should sound
 )
 
 // Audience says whether the rule decides who gets the message. The other
 // rules shape the message.
 func (r Rule) Audience() bool {
 	switch r.Kind {
-	case KindEveryone, KindEvent, KindCity, KindGender, KindAge, KindBirthday:
+	case KindEveryone, KindEvent, KindCity, KindGender, KindAge, KindBirthday, KindSpend, KindTop, KindJoined:
 		return true
 	}
 	return false
@@ -168,6 +183,8 @@ func (r Rule) About() string {
 		return "cart"
 	case r.Kind == KindEvent:
 		return "order"
+	case r.Kind == KindTop:
+		return "top_" + r.By
 	case r.Audience():
 		return r.Kind
 	}
@@ -185,6 +202,8 @@ func (r Rule) Span() string {
 		return "Bugüne kadar"
 	case p.ToDaysAgo == 0 && p.FromDaysAgo == 0:
 		return "Bugün"
+	case p.ToDaysAgo == 0 && p.FromDaysAgo%365 == 0:
+		return fmt.Sprintf("Son %d yılda", p.FromDaysAgo/365)
 	case p.ToDaysAgo == 0:
 		return fmt.Sprintf("Son %d günde", p.FromDaysAgo)
 	case p.ToDaysAgo == 1 && p.FromDaysAgo == 1:
@@ -207,15 +226,23 @@ func (r Rule) Reading() string {
 		return "Bütün müşteriler"
 	case KindEvent:
 		span, least, most, cart := r.Span(), r.least(), r.MaxCount, r.Event == db.CartAdd
+		// What is counted: every event, or only some categories and prices.
+		order := map[string]string{"discounted_only": "indirimli sipariş", "full_price_only": "indirimsiz sipariş"}[r.Price]
+		if order == "" {
+			order = "sipariş"
+		}
+		if len(r.Categories) > 0 {
+			span += " " + strings.Join(r.Categories, " ya da ") + " kategorisinden"
+		}
 		switch {
 		case r.Negated && least == 1 && cart:
 			return span + " sepetine hiç ürün eklemedi"
 		case r.Negated && least == 1:
-			return span + " hiç sipariş vermedi"
+			return span + " hiç " + order + " vermedi"
 		case r.Negated && cart:
 			return fmt.Sprintf("%s sepetine %d kezden az ürün ekledi", span, least)
 		case r.Negated:
-			return fmt.Sprintf("%s %d siparişten az verdi", span, least)
+			return fmt.Sprintf("%s %d %sten az verdi", span, least, order)
 		}
 		n := "en az bir"
 		switch {
@@ -232,7 +259,26 @@ func (r Rule) Reading() string {
 		case cart:
 			return fmt.Sprintf("%s sepetine %s kez ürün ekledi", span, n)
 		}
-		return fmt.Sprintf("%s %s sipariş verdi", span, n)
+		return fmt.Sprintf("%s %s %s verdi", span, n, order)
+	case KindSpend:
+		switch {
+		case r.MinTotal > 0 && r.MaxTotal > 0:
+			return fmt.Sprintf("%s %s–%s TL harcadı", r.Span(), Thousands(r.MinTotal), Thousands(r.MaxTotal))
+		case r.MaxTotal > 0:
+			return fmt.Sprintf("%s en çok %s TL harcadı", r.Span(), Thousands(r.MaxTotal))
+		}
+		return fmt.Sprintf("%s en az %s TL harcadı", r.Span(), Thousands(max(1, r.MinTotal)))
+	case KindTop:
+		by := "en çok sipariş veren"
+		if r.By == "spend" {
+			by = "en çok harcayan"
+		}
+		if r.People > 0 {
+			return fmt.Sprintf("%s %s %s kişi", r.Span(), by, Thousands(r.People))
+		}
+		return fmt.Sprintf("%s %s %%%d", r.Span(), by, r.TopPercent)
+	case KindJoined:
+		return r.Span() + " üye oldu"
 	case KindCity:
 		not := ""
 		if r.Excluded {
@@ -346,6 +392,8 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 		answered += answer.Answer + "\n"
 	}
 
+	var top *Rule
+	var topSpans []*span
 	for _, r := range raw.Rules {
 		rule := Rule{Kind: r.Kind}
 		switch r.Kind {
@@ -354,16 +402,42 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 			if r.Event != db.CartAdd && r.Event != db.Purchase {
 				return Plan{}, fmt.Errorf("unknown event %q", r.Event)
 			}
-			p := r.Period
-			if p.AllTime {
-				p = Period{AllTime: true}
-			} else if p.FromDaysAgo < p.ToDaysAgo {
-				p.FromDaysAgo, p.ToDaysAgo = p.ToDaysAgo, p.FromDaysAgo
-			}
-			if p.ToDaysAgo < 0 || p.FromDaysAgo > 3650 || r.MinCount < 0 || r.MaxCount < 0 || (r.MaxCount > 0 && r.MaxCount < r.MinCount) {
+			p, err := periodOf(r.Period)
+			if err != nil || r.MinCount < 0 || r.MaxCount < 0 || (r.MaxCount > 0 && r.MaxCount < r.MinCount) {
 				return Plan{}, fmt.Errorf("an event rule out of range: %+v", r)
 			}
 			rule.Event, rule.Negated, rule.Period, rule.MinCount, rule.MaxCount = r.Event, r.Negated, &p, r.MinCount, r.MaxCount
+			for _, category := range r.Categories {
+				if !slices.Contains(llm.Categories, category) {
+					return Plan{}, fmt.Errorf("unknown category %q", category)
+				}
+				rule.Categories = append(rule.Categories, category)
+			}
+			switch r.Price {
+			case "discounted_only", "full_price_only":
+				rule.Price = r.Price
+			case "", "any":
+			default:
+				return Plan{}, fmt.Errorf("unknown price %q", r.Price)
+			}
+		case KindSpend, KindTop, KindJoined:
+			p, err := periodOf(r.Period)
+			if err != nil {
+				return Plan{}, err
+			}
+			rule.Period = &p
+			switch {
+			case r.Kind == KindSpend:
+				if r.MinTotal < 0 || r.MaxTotal < 0 || (r.MaxTotal > 0 && r.MaxTotal < r.MinTotal) {
+					return Plan{}, fmt.Errorf("a spend rule out of range: %d to %d", r.MinTotal, r.MaxTotal)
+				}
+				rule.MinTotal, rule.MaxTotal = r.MinTotal, r.MaxTotal
+			case r.Kind == KindTop:
+				if (r.By != "orders" && r.By != "spend") || r.People < 0 || r.Percent < 0 || r.Percent > 100 || (r.People == 0) == (r.Percent == 0) {
+					return Plan{}, fmt.Errorf("a top rule out of range: %+v", r)
+				}
+				rule.By, rule.People, rule.TopPercent = r.By, r.People, r.Percent
+			}
 		case KindCity:
 			var missing []string
 			for _, city := range r.Cities {
@@ -466,8 +540,24 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 				}
 			}
 		}
+		// One rule may rank people, and it is asked last: the first hundred
+		// are the first hundred of those who fit everything else.
+		if r.Kind == KindTop {
+			if top != nil {
+				plan.Unused = append(plan.Unused, Unused{Phrase: strings.Join(r.Phrases[:min(1, len(r.Phrases))], ""), Why: "Yalnız bir “en çok” sıralaması kullanılabilir; ilki alındı."})
+				continue
+			}
+			top, topSpans = &rule, placed
+			continue
+		}
 		plan.Rules = append(plan.Rules, rule)
 		for _, s := range placed {
+			s.rules = append(s.rules, len(plan.Rules))
+		}
+	}
+	if top != nil {
+		plan.Rules = append(plan.Rules, *top)
+		for _, s := range topSpans {
 			s.rules = append(s.rules, len(plan.Rules))
 		}
 	}
@@ -566,6 +656,30 @@ func (p Plan) Open() bool {
 		}
 	}
 	return false
+}
+
+// periodOf checks a period of the model: "ever" has no days, and the earlier
+// day comes first whichever way round it was given.
+func periodOf(p Period) (Period, error) {
+	if p.AllTime {
+		return Period{AllTime: true}, nil
+	}
+	if p.FromDaysAgo < p.ToDaysAgo {
+		p.FromDaysAgo, p.ToDaysAgo = p.ToDaysAgo, p.FromDaysAgo
+	}
+	if p.ToDaysAgo < 0 || p.FromDaysAgo > 3650 {
+		return Period{}, fmt.Errorf("a period out of range: %+v", p)
+	}
+	return p, nil
+}
+
+// Thousands writes a number the Turkish way: 12.500.
+func Thousands(n int) string {
+	digits := strconv.Itoa(n)
+	for i := len(digits) - 3; i > 0; i -= 3 {
+		digits = digits[:i] + "." + digits[i:]
+	}
+	return digits
 }
 
 // WhoQuestion is asked by code when a plan says nothing about who.

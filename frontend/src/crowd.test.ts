@@ -39,6 +39,8 @@ const person = (id: number, sms: boolean, email: boolean, some: Partial<Person> 
   sms,
   email,
   birthday: '05-17',
+  spent_year: 0,
+  joined_days: 400,
   ...some,
 })
 // Six people: the first four fit the rules, the fifth fails rule 1 and the
@@ -251,7 +253,7 @@ test('the name stands above the chosen dot, below it at the top edge, and inside
 const ece = contract.people.people[0] as Person
 const nameless = contract.people.people[1] as Person
 // Oğuz has a cart in the last 30 days, bought 12 days ago and lives in Ankara.
-const oguz: Person = { ...ece, id: 11, first_name: 'Oğuz', city: 'Ankara', age: 34, gender: 'male', cart_days: 17, orders: 1, order_days: 12, email: false }
+const oguz: Person = { ...ece, id: 11, first_name: 'Oğuz', city: 'Ankara', age: 34, gender: 'male', cart_days: 17, orders: 12, order_days: 12, email: false, spent_year: 18450 }
 // The numbers the three rules of the sample count: carts and orders in the last 30 days.
 const fails = (id: number, failed: number[], sms: Verdict['sms'] = '', email: Verdict['email'] = '', values = [1, 0, 0]): Verdict => ({
   id,
@@ -277,6 +279,13 @@ test("a rule's line is the person's own record, with the number the server count
   expect(factOf(ece, about('birthday'), 0)).toBe('Doğum günü 17 Mayıs')
   expect(factOf({ ...ece, birthday: '12-03' }, about('birthday'), 0)).toBe('Doğum günü 3 Aralık')
   expect(factOf(ece, about('everyone'), 0)).toBe('Müşterin')
+  // What the history made possible: what they spent, their place by orders or by spending, the day they joined.
+  expect(factOf(oguz, about('spend', 'Son 1 yılda'), 18450)).toBe('Son 1 yılda 18.450 TL harcadı')
+  expect(factOf(ece, about('spend', 'Son 1 yılda'), 0)).toBe('Son 1 yılda harcaması yok')
+  expect(factOf(oguz, about('top_orders', 'Son 1 yılda'), 12)).toBe('Son 1 yılda 12 sipariş verdi')
+  expect(factOf(oguz, about('top_spend', 'Son 30 günde'), 2150)).toBe('Son 30 günde 2.150 TL harcadı')
+  expect(factOf(ece, about('joined'), 0)).toBe('400 gün önce üye oldu')
+  expect(factOf(nameless, about('joined'), 0)).toBe('Üyelik günü kayıtlı değil')
   expect(factOf(oguz, about(''), 0)).toBe('')
 })
 
@@ -285,10 +294,11 @@ test('before anybody is chosen the strip is the record of the person, and never 
     name: 'Ece',
     who: '36 yaşında, kadın',
     where: 'İstanbul',
+    shop: '0 sipariş, son 1 yılda 0 TL',
     lines: [
       { fits: null, text: 'Sepetine son ekleme: 3 gün önce' },
       { fits: null, text: 'Sipariş sayısı: 0' },
-      { fits: null, text: 'Son sipariş: kaydı yok' },
+      { fits: null, text: 'Son 1 yılda harcadığı: 0 TL' },
     ],
     status: 'Mesaj izni',
     channels: [
@@ -367,10 +377,10 @@ test('beside the rules the strip says what the person gets on each channel', () 
 
 test('a screen reader hears the whole strip, and hears in words whether a rule fits', () => {
   expect(stripText(stripOf(oguz, fails(11, [2, 3], '', '', [1, 1, 0]), 'kitle', sample.rules))).toBe(
-    'Oğuz, 34 yaşında, erkek, Ankara, Uyuyor: Son 30 günde sepetine 1 kez ürün ekledi, Uymuyor: Son 30 günde 1 sipariş verdi, Uymuyor: Şehri Ankara, Seçilmedi, Mesaj almayacak.',
+    'Oğuz, 34 yaşında, erkek, Ankara, 12 sipariş, son 1 yılda 18.450 TL, Uyuyor: Son 30 günde sepetine 1 kez ürün ekledi, Uymuyor: Son 30 günde 1 sipariş verdi, Uymuyor: Şehri Ankara, Seçilmedi, Mesaj almayacak.',
   )
   expect(stripText(stripOf(ece, null, 'istek', []))).toBe(
-    'Ece, 36 yaşında, kadın, İstanbul, Sepetine son ekleme: 3 gün önce, Sipariş sayısı: 0, Son sipariş: kaydı yok, Mesaj izni, SMS: var, E-posta: var',
+    'Ece, 36 yaşında, kadın, İstanbul, 0 sipariş, son 1 yılda 0 TL, Sepetine son ekleme: 3 gün önce, Sipariş sayısı: 0, Son 1 yılda harcadığı: 0 TL, Mesaj izni, SMS: var, E-posta: var',
   )
 })
 

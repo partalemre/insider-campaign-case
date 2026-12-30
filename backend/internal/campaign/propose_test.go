@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http/httptest"
+	"os"
 	"reflect"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -13,6 +16,7 @@ import (
 	"campaign/internal/db"
 	"campaign/internal/db/dbtest"
 	"campaign/internal/llm"
+	"campaign/internal/mockllm"
 )
 
 // Every kind of rule chooses, among the 5,000 people of the seed, exactly
@@ -53,6 +57,25 @@ func TestEveryKindOfRuleChoosesWhomAPlainLookChooses(t *testing.T) {
 		return campaign.Rule{Kind: "event", Event: kind, Period: &period, MinCount: least, MaxCount: most, Negated: negated}
 	}
 	ever, none := campaign.Period{AllTime: true}, func(db.Person) int { return 0 }
+	// What a person's events add up to, for the events that count: how many
+	// there are, or the TL of them.
+	sum := func(p db.Person, counts func(db.Event) bool, amounts bool) (n int) {
+		for _, e := range p.Events {
+			if counts(e) && amounts {
+				n += e.Amount
+			} else if counts(e) {
+				n++
+			}
+		}
+		return n
+	}
+	order := func(from int) func(db.Event) bool {
+		return func(e db.Event) bool { return e.Kind == db.Purchase && (from < 0 || e.DaysAgo <= from) }
+	}
+	shoesOrBags := func(e db.Event) bool { return order(365)(e) && (e.Category == "ayakkabı" || e.Category == "çanta") }
+	atADiscount := func(e db.Event) bool { return order(-1)(e) && e.Discounted }
+	atFullPrice := func(e db.Event) bool { return order(730)(e) && !e.Discounted }
+	dressInCart := func(e db.Event) bool { return e.Kind == db.CartAdd && e.DaysAgo <= 90 && e.Category == "elbise" }
 
 	for name, test := range map[string]struct {
 		rule  campaign.Rule
@@ -91,6 +114,22 @@ func TestEveryKindOfRuleChoosesWhomAPlainLookChooses(t *testing.T) {
 		"born this week": {campaign.Rule{Kind: "birthday", When: "this_week"},
 			func(p db.Person) bool { return born(p, "1228", "1229", "1230", "1231", "0101", "0102", "0103") }, none},
 		"born this month": {campaign.Rule{Kind: "birthday", When: "this_month"}, func(p db.Person) bool { return p.BirthDate.Month() == 12 }, none},
+		// What the history of the second seed made possible.
+		"shoes or bags in the last year": {campaign.Rule{Kind: "event", Event: db.Purchase, Period: &campaign.Period{FromDaysAgo: 365}, Categories: []string{"ayakkabı", "çanta"}},
+			func(p db.Person) bool { return sum(p, shoesOrBags, false) >= 1 }, func(p db.Person) int { return sum(p, shoesOrBags, false) }},
+		"bought at a discount, ever": {campaign.Rule{Kind: "event", Event: db.Purchase, Period: &ever, Price: "discounted_only"},
+			func(p db.Person) bool { return sum(p, atADiscount, false) >= 1 }, func(p db.Person) int { return sum(p, atADiscount, false) }},
+		"at full price at least twice in two years": {campaign.Rule{Kind: "event", Event: db.Purchase, Period: &campaign.Period{FromDaysAgo: 730}, Price: "full_price_only", MinCount: 2},
+			func(p db.Person) bool { return sum(p, atFullPrice, false) >= 2 }, func(p db.Person) int { return sum(p, atFullPrice, false) }},
+		"a dress in the cart in the last 90 days": {campaign.Rule{Kind: "event", Event: db.CartAdd, Period: &campaign.Period{FromDaysAgo: 90}, Categories: []string{"elbise"}},
+			func(p db.Person) bool { return sum(p, dressInCart, false) >= 1 }, func(p db.Person) int { return sum(p, dressInCart, false) }},
+		"spent 2,000 TL or more in the last year": {campaign.Rule{Kind: "spend", Period: &campaign.Period{FromDaysAgo: 365}, MinTotal: 2000},
+			func(p db.Person) bool { return sum(p, order(365), true) >= 2000 }, func(p db.Person) int { return sum(p, order(365), true) }},
+		"spent something, up to 500 TL, ever": {campaign.Rule{Kind: "spend", Period: &ever, MaxTotal: 500},
+			func(p db.Person) bool { n := sum(p, order(-1), true); return n >= 1 && n <= 500 }, func(p db.Person) int { return sum(p, order(-1), true) }},
+		"joined in the last 30 days": {campaign.Rule{Kind: "joined", Period: &campaign.Period{FromDaysAgo: 30}}, func(p db.Person) bool { return p.JoinedDaysAgo <= 30 }, none},
+		"joined a year ago, in that month": {campaign.Rule{Kind: "joined", Period: &campaign.Period{FromDaysAgo: 365, ToDaysAgo: 335}},
+			func(p db.Person) bool { return p.JoinedDaysAgo >= 335 && p.JoinedDaysAgo <= 365 }, none},
 	} {
 		var id int64
 		plan := campaign.Plan{Parts: []campaign.Part{}, Rules: []campaign.Rule{test.rule}, Questions: []campaign.Question{}}
@@ -107,7 +146,7 @@ func TestEveryKindOfRuleChoosesWhomAPlainLookChooses(t *testing.T) {
 			if fits {
 				chosen++
 			}
-			if (len(v.Failed) == 0) != fits || !reflect.DeepEqual(v.Values, []int{value}) {
+			if (len(v.Failed) == 0) != fits || len(v.Values) != 1 || v.Values[0] != value {
 				t.Fatalf("%s: person %d: the query says fits=%v with the number %v, a plain look says fits=%v with %d",
 					name, v.ID, len(v.Failed) == 0, v.Values, fits, value)
 			}
@@ -121,6 +160,126 @@ func TestEveryKindOfRuleChoosesWhomAPlainLookChooses(t *testing.T) {
 			t.Errorf("%s: the seed has nobody for this rule, so the test shows nothing", name)
 		}
 	}
+
+	// The first N: ranked among the people who fit the other rules and have
+	// a score above 0, the highest score first, the lower number first of two
+	// with the same score. The rule is asked last wherever it stands.
+	women := func(p db.Person) bool { return p.Gender == "female" }
+	anyone := func(db.Person) bool { return true }
+	for name, test := range map[string]struct {
+		rule  campaign.Rule
+		among func(db.Person) bool
+		score func(db.Person) int
+		first int // 0: the percentage of the rule, rounded up
+	}{
+		"the 100 with the most orders in a year":      {campaign.Rule{Kind: "top", By: "orders", People: 100, Period: &campaign.Period{FromDaysAgo: 365}}, anyone, func(p db.Person) int { return sum(p, order(365), false) }, 100},
+		"the 100 who spent most in the last 30 days":  {campaign.Rule{Kind: "top", By: "spend", People: 100, Period: &campaign.Period{FromDaysAgo: 30}}, anyone, func(p db.Person) int { return sum(p, order(30), true) }, 100},
+		"the 10 per cent who spent most, ever":        {campaign.Rule{Kind: "top", By: "spend", TopPercent: 10, Period: &ever}, anyone, func(p db.Person) int { return sum(p, order(-1), true) }, 0},
+		"the 50 women with the most orders in a year": {campaign.Rule{Kind: "top", By: "orders", People: 50, Period: &campaign.Period{FromDaysAgo: 365}}, women, func(p db.Person) int { return sum(p, order(365), false) }, 50},
+		"more people than there are with an order":    {campaign.Rule{Kind: "top", By: "orders", People: 4999, Period: &campaign.Period{FromDaysAgo: 1}}, anyone, func(p db.Person) int { return sum(p, order(1), false) }, 4999},
+	} {
+		var ranked []db.Person
+		for _, p := range seed {
+			if test.among(p) && test.score(p) > 0 {
+				ranked = append(ranked, p)
+			}
+		}
+		sort.SliceStable(ranked, func(i, j int) bool { return test.score(ranked[i]) > test.score(ranked[j]) })
+		first := test.first
+		if first == 0 {
+			first = (len(ranked)*test.rule.TopPercent + 99) / 100
+		}
+		in := map[int64]bool{}
+		for _, p := range ranked[:min(first, len(ranked))] {
+			in[p.ID] = true
+		}
+		// The ranking rule stands first in the plan; it is still asked last.
+		plan := campaign.Plan{Parts: []campaign.Part{}, Rules: []campaign.Rule{test.rule, {Kind: "gender", Gender: "female"}}, Questions: []campaign.Question{}}
+		if name != "the 50 women with the most orders in a year" {
+			plan.Rules = plan.Rules[:1]
+		}
+		var id int64
+		if err := pool.QueryRow(ctx, "INSERT INTO campaigns (brief, status, plan) VALUES ($1, 'chosen', $2) RETURNING id", name, plan).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		verdicts, err := campaign.Verdicts(ctx, pool, id, noon, campaign.MaxDots)
+		if err != nil || len(verdicts) != len(seed) {
+			t.Fatalf("%s: %d verdicts, %v", name, len(verdicts), err)
+		}
+		for i, v := range verdicts {
+			if (len(v.Failed) == 0) != in[v.ID] || v.Values[0] != test.score(seed[i]) {
+				t.Fatalf("%s: person %d: the query says chosen=%v (fails %v) with the score %d, a plain look says chosen=%v with %d",
+					name, v.ID, len(v.Failed) == 0, v.Failed, v.Values[0], in[v.ID], test.score(seed[i]))
+			}
+		}
+		audience, err := campaign.Count(ctx, pool, plan.Rules, noon)
+		if err != nil || audience.Matching != len(in) || audience.Steps[len(audience.Steps)-1].Left != len(in) || len(in) == 0 {
+			t.Errorf("%s: the count is %+v (%v), a plain look says %d", name, audience, err, len(in))
+		}
+	}
+}
+
+// The eleven briefs the owner wrote against the app when all eleven stopped
+// at a question (testdata/owner-briefs.txt). With the mock LLM, through the
+// app's own client and the whole preparation, each ends in a proposal at
+// once or after one round of ready answers, and no answer brings a new question.
+func TestTheOwnersBriefsEndInAProposalOrOneRoundOfReadyAnswers(t *testing.T) {
+	file, err := os.ReadFile("testdata/owner-briefs.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	briefs := strings.Split(strings.TrimSpace(string(file)), "\n")
+	if len(briefs) != 11 {
+		t.Fatalf("%d briefs, want the owner's 11", len(briefs))
+	}
+	mock := httptest.NewServer(mockllm.Handler{})
+	defer mock.Close()
+	writer := llm.New(mock.URL, "no-key", "mock-llm")
+	pool := witnessed(t)
+	ctx := context.Background()
+	proposed, asked := 0, 0
+	for _, brief := range briefs {
+		var id int64
+		if err := pool.QueryRow(ctx, "INSERT INTO campaigns (brief) VALUES ($1) RETURNING id", brief).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		view := prepared(t, pool, writer, id)
+		first := map[string]bool{}
+		for _, q := range view.Questions {
+			first[q.Text] = true
+			if len(q.Answers) < 2 {
+				t.Errorf("%q asks %q with the ready answers %q, want at least two", brief, q.Text, q.Answers)
+			}
+		}
+		if len(first) == 0 {
+			proposed++
+		} else {
+			asked++
+		}
+		// One round: each question of the first plan is answered once, with its first ready answer.
+		for round := len(first); round > 0; round-- {
+			if len(view.Questions) == 0 {
+				break
+			}
+			if q := view.Questions[0]; !first[q.Text] {
+				t.Fatalf("%q: after an answer a new question came: %q", brief, q.Text)
+			}
+			if err := campaign.Say(ctx, pool, id, campaign.Said{Version: view.Version, Question: 1, Text: view.Questions[0].Answers[0]}); err != nil {
+				t.Fatalf("%q: %v", brief, err)
+			}
+			view = prepared(t, pool, writer, id)
+		}
+		who := 0
+		for _, r := range view.Rules {
+			if r.Scope == "audience" {
+				who++
+			}
+		}
+		if view.Status != campaign.Chosen || len(view.Questions) != 0 || who == 0 || view.Audience == nil {
+			t.Errorf("%q ends as %q (%s) with the questions %+v and %d rules about who; want a proposal with no question", brief, view.Status, view.Error, view.Questions, who)
+		}
+	}
+	t.Logf("of the %d briefs %d were a proposal at once and %d after one round of ready answers", len(briefs), proposed, asked)
 }
 
 // A plan stored before periods, lists of cities and ready answers still loads.
@@ -139,27 +298,37 @@ func TestAPlanStoredBeforeTheNewRulesStillLoads(t *testing.T) {
 func TestTheReadingOfARuleIsWrittenByCode(t *testing.T) {
 	period := func(from, to int) *campaign.Period { return &campaign.Period{FromDaysAgo: from, ToDaysAgo: to} }
 	for want, rule := range map[string]campaign.Rule{
-		"Bütün müşteriler":                                    {Kind: "everyone"},
-		"Son 30 günde sepetine en az bir ürün ekledi":         {Kind: "event", Event: db.CartAdd, Period: period(30, 0)},
-		"Son 7 günde sepetine hiç ürün eklemedi":              {Kind: "event", Event: db.CartAdd, Period: period(7, 0), Negated: true},
-		"Bugüne kadar hiç sipariş vermedi":                    {Kind: "event", Event: db.Purchase, Period: &campaign.Period{AllTime: true}, Negated: true},
-		"Bugüne kadar tam 1 sipariş verdi":                    {Kind: "event", Event: db.Purchase, Period: &campaign.Period{AllTime: true}, MinCount: 1, MaxCount: 1},
-		"Son 90 günde en az 3 sipariş verdi":                  {Kind: "event", Event: db.Purchase, Period: period(90, 0), MinCount: 3},
-		"Son 90 günde 2–4 sipariş verdi":                      {Kind: "event", Event: db.Purchase, Period: period(90, 0), MinCount: 2, MaxCount: 4},
-		"Son 90 günde 2 siparişten az verdi":                  {Kind: "event", Event: db.Purchase, Period: period(90, 0), MinCount: 2, Negated: true},
-		"60 ile 31 gün önce arasında en az bir sipariş verdi": {Kind: "event", Event: db.Purchase, Period: period(60, 31)},
-		"Dün sepetine en az 2 kez ürün ekledi":                {Kind: "event", Event: db.CartAdd, Period: period(1, 1), MinCount: 2},
-		"Bugün en az bir sipariş verdi":                       {Kind: "event", Event: db.Purchase, Period: period(0, 0)},
-		"Şehri İzmir ya da Ankara":                            {Kind: "city", Cities: []string{"İzmir", "Ankara"}},
-		"Şehri İstanbul değil":                                {Kind: "city", Cities: []string{"İstanbul"}, Excluded: true},
-		"Müşterimiz olan bir şehir değil":                     {Kind: "city"},
-		"Kadın":                                               {Kind: "gender", Gender: "female"},
-		"Erkek":                                               {Kind: "gender", Gender: "male"},
-		"30–45 yaşında":                                       {Kind: "age", MinAge: 30, MaxAge: 45},
-		"24 yaşında ya da daha küçük":                         {Kind: "age", MaxAge: 24},
-		"65 yaşında ya da daha büyük":                         {Kind: "age", MinAge: 65},
-		"Doğum günü bu hafta":                                 {Kind: "birthday", When: "this_week"},
-		"Mesajda verilecek söz: %20 indirim":                  {Kind: "offer", Text: "%20 indirim", Percent: 20},
+		"Bütün müşteriler": {Kind: "everyone"},
+		"Son 1 yılda ayakkabı ya da çanta kategorisinden en az bir sipariş verdi": {Kind: "event", Event: db.Purchase, Period: period(365, 0), Categories: []string{"ayakkabı", "çanta"}},
+		"Bugüne kadar hiç indirimli sipariş vermedi":                              {Kind: "event", Event: db.Purchase, Period: &campaign.Period{AllTime: true}, Negated: true, Price: "discounted_only"},
+		"Son 2 yılda en az 2 indirimsiz sipariş verdi":                            {Kind: "event", Event: db.Purchase, Period: period(730, 0), MinCount: 2, Price: "full_price_only"},
+		"Son 7 günde elbise kategorisinden sepetine en az bir ürün ekledi":        {Kind: "event", Event: db.CartAdd, Period: period(7, 0), Categories: []string{"elbise"}},
+		"Son 1 yılda en az 2.000 TL harcadı":                                      {Kind: "spend", Period: period(365, 0), MinTotal: 2000},
+		"Bugüne kadar en çok 500 TL harcadı":                                      {Kind: "spend", Period: &campaign.Period{AllTime: true}, MaxTotal: 500},
+		"Son 90 günde 1.000–12.500 TL harcadı":                                    {Kind: "spend", Period: period(90, 0), MinTotal: 1000, MaxTotal: 12500},
+		"Son 1 yılda en çok sipariş veren 100 kişi":                               {Kind: "top", By: "orders", People: 100, Period: period(365, 0)},
+		"Son 30 günde en çok harcayan %10":                                        {Kind: "top", By: "spend", TopPercent: 10, Period: period(30, 0)},
+		"Son 30 günde üye oldu":                                                   {Kind: "joined", Period: period(30, 0)},
+		"Son 30 günde sepetine en az bir ürün ekledi":                             {Kind: "event", Event: db.CartAdd, Period: period(30, 0)},
+		"Son 7 günde sepetine hiç ürün eklemedi":                                  {Kind: "event", Event: db.CartAdd, Period: period(7, 0), Negated: true},
+		"Bugüne kadar hiç sipariş vermedi":                                        {Kind: "event", Event: db.Purchase, Period: &campaign.Period{AllTime: true}, Negated: true},
+		"Bugüne kadar tam 1 sipariş verdi":                                        {Kind: "event", Event: db.Purchase, Period: &campaign.Period{AllTime: true}, MinCount: 1, MaxCount: 1},
+		"Son 90 günde en az 3 sipariş verdi":                                      {Kind: "event", Event: db.Purchase, Period: period(90, 0), MinCount: 3},
+		"Son 90 günde 2–4 sipariş verdi":                                          {Kind: "event", Event: db.Purchase, Period: period(90, 0), MinCount: 2, MaxCount: 4},
+		"Son 90 günde 2 siparişten az verdi":                                      {Kind: "event", Event: db.Purchase, Period: period(90, 0), MinCount: 2, Negated: true},
+		"60 ile 31 gün önce arasında en az bir sipariş verdi":                     {Kind: "event", Event: db.Purchase, Period: period(60, 31)},
+		"Dün sepetine en az 2 kez ürün ekledi":                                    {Kind: "event", Event: db.CartAdd, Period: period(1, 1), MinCount: 2},
+		"Bugün en az bir sipariş verdi":                                           {Kind: "event", Event: db.Purchase, Period: period(0, 0)},
+		"Şehri İzmir ya da Ankara":                                                {Kind: "city", Cities: []string{"İzmir", "Ankara"}},
+		"Şehri İstanbul değil":                                                    {Kind: "city", Cities: []string{"İstanbul"}, Excluded: true},
+		"Müşterimiz olan bir şehir değil":                                         {Kind: "city"},
+		"Kadın":                                                                   {Kind: "gender", Gender: "female"},
+		"Erkek":                                                                   {Kind: "gender", Gender: "male"},
+		"30–45 yaşında":                                                           {Kind: "age", MinAge: 30, MaxAge: 45},
+		"24 yaşında ya da daha küçük":                                             {Kind: "age", MaxAge: 24},
+		"65 yaşında ya da daha büyük":                                             {Kind: "age", MinAge: 65},
+		"Doğum günü bu hafta":                                                     {Kind: "birthday", When: "this_week"},
+		"Mesajda verilecek söz: %20 indirim":                                      {Kind: "offer", Text: "%20 indirim", Percent: 20},
 	} {
 		if got := rule.Reading(); got != want {
 			t.Errorf("%+v reads %q, want %q", rule, got, want)

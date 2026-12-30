@@ -37,9 +37,12 @@ Open http://localhost:8090/ and:
    değil. Metinler hazır kalıplardan yazılıyor." The pane on the right says
    "5.000 müşterin var" over 5,000 dots.
 2. Click the first sentence under "Bir örnekle başla", then "Hazırla". (The
-   fourth, "Hafta sonuna özel %20 indirim.", does not say who: the audience
-   step then asks "Bu mesaj kime gitsin?" with three answers to tap; a tap
-   on "Herkese" gives 5.000 people on the same campaign.)
+   second, "En çok alışveriş yapan ilk 100 müşterimize…", shows 100 people,
+   "Dönemi yazmadın, son 1 yılı aldım." with "Son 30 gün" and "Son 90 gün"
+   to tap, and asks "İndirim ne kadar olsun?" with "%10", "%15", "%20". A
+   brief that does not say who, such as "Hafta sonuna özel %20 indirim.",
+   asks "Bu mesaj kime gitsin?"; a tap on "Herkese" gives 5.000 people on
+   the same campaign.)
 3. The address becomes `#/kampanya/N/kitle`. The rules are read one by one
    and the dots thin out with each; the heading ends on "Bu kişileri mi
    kastettin?". With the seed of the repository the sample brief leaves

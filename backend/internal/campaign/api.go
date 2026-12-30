@@ -56,8 +56,8 @@ type RuleView struct {
 	Scope   string `json:"scope"`
 	Reading string `json:"reading"`
 	// What the rule looks at in a customer's record: "everyone", "cart",
-	// "order", "city", "gender", "age" or "birthday"; "" for a rule that
-	// shapes the text. The screen writes that fact of a person beside the rule.
+	// "order", "city", "gender", "age", "birthday", "spend", "top_orders",
+	// "top_spend" or "joined"; "" for a rule that shapes the text. The screen writes that fact of a person beside the rule.
 	About string `json:"about"`
 	// The period of a rule that counts something, as a sentence begins with
 	// it ("Son 30 günde"); "" otherwise.
@@ -147,6 +147,10 @@ type Person struct {
 	// The month and the day they were born, "05-17". The year is not sent:
 	// the age is enough.
 	Birthday string `json:"birthday"`
+	// What they spent in the last 365 days, in TL.
+	SpentYear int `json:"spent_year"`
+	// Days since they became a member; -1 when the day is not on record.
+	JoinedDays int `json:"joined_days"`
 }
 
 // Verdict is what one campaign makes of one person.
@@ -156,8 +160,8 @@ type Verdict struct {
 	// when they fit them all.
 	Failed []int `json:"failed"`
 	// For each audience rule, in their order, the number the rule looks at
-	// in this person's record: how often they did what it counts. 0 for a
-	// rule that counts nothing.
+	// in this person's record: how often they did what it counts, or how
+	// many TL they spent. 0 for a rule that counts nothing.
 	Values []int `json:"values"`
 	// The state of their message on each channel; "" when they have none.
 	SMS   string `json:"sms"`

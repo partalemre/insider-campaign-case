@@ -32,6 +32,9 @@ type rule struct {
 	Event        string   `json:"event,omitempty"`
 	Negated      bool     `json:"negated,omitempty"`
 	Period       *period  `json:"period,omitempty"`
+	MinCount     int      `json:"min_count,omitempty"`
+	By           string   `json:"by,omitempty"`
+	People       int      `json:"people,omitempty"`
 	Cities       []string `json:"cities,omitempty"`
 	Excluded     bool     `json:"excluded,omitempty"`
 	Gender       string   `json:"gender,omitempty"`
@@ -60,6 +63,12 @@ type unused struct {
 // discount is. A first letter may be a capital.
 var (
 	spanWords = regexp.MustCompile(`[Ss]on (\d{1,3}) (gün|hafta|ay|yıl)\p{L}*`)
+	// "The first N who bought most" is looked for before "bought": it is not
+	// everybody who bought.
+	topWords  = regexp.MustCompile(`[Ee]n çok (?:alışveriş yapan|sipariş veren|harcayan|alan)\p{L}*`)
+	firstN    = regexp.MustCompile(`[İi]lk (\d{1,4})(?: müşteri\p{L}*| kişi\p{L}*)?`)
+	loyal     = regexp.MustCompile(`[Ss]adık (?:müşteri|üye|kullanıcı)\p{L}*`)
+	atLeast   = regexp.MustCompile(`[Ee]n az (\d{1,2})(?: kez| kere| defa)?`)
 	cartWords = regexp.MustCompile(`[Ss]epet\p{L}*(?: ürün\p{L}*)? (?:ekle|bırak|bekle|at)\p{L}*`)
 	// "did not buy" is looked for before "bought": the two differ by one letter.
 	notBought = regexp.MustCompile(`(?:[Hh]iç )?(?:alışveriş yapma\p{L}+|sipariş verme\p{L}+|alma(?:yan|mış)\p{L}*)`)
@@ -103,10 +112,13 @@ func understand(brief string, answers, cities []string) understood {
 	var taken [][2]int
 	// look finds a wording as whole words: in the brief, or else in an answer.
 	// It returns the words and what the pattern's groups caught. "Kadınlar
-	// günü" is a day and not the women among the customers.
+	// günü" is a day and not the women among the customers, and "en az 50
+	// TL" is an amount and not a number of orders.
 	look := func(re *regexp.Regexp, briefOnly bool) (phrase string, groups []string) {
 		for _, m := range re.FindAllStringSubmatchIndex(brief, -1) {
-			if midWord(brief, m[0]) || midWord(brief, m[1]) || (re == gender && strings.HasPrefix(brief[m[1]:], " gün")) {
+			// Words that were used once are not read a second time.
+			if midWord(brief, m[0]) || midWord(brief, m[1]) || !free(taken, m[0], m[1]) || (re == gender && strings.HasPrefix(brief[m[1]:], " gün")) ||
+				(re == atLeast && (strings.HasPrefix(brief[m[1]:], " TL") || strings.HasPrefix(brief[m[1]:], " lira"))) {
 				continue
 			}
 			taken = append(taken, [2]int{m[0], m[1]})
@@ -145,6 +157,47 @@ func understand(brief string, answers, cities []string) understood {
 		}
 		return &period{FromDaysAgo: 90}, nil, "Dönemi yazmadın, son 90 günü aldım.", []string{"Son 30 gün", "Son 1 yıl"}
 	}
+	// The first N by orders, or by what they spent. Without a period the mock
+	// proposes the last year; without a number, a hundred people.
+	if most, _ := look(topWords, false); most != "" {
+		top := rule{Kind: "top", By: "orders", People: 100, Period: &period{FromDaysAgo: 365}, Phrases: []string{most}}
+		if strings.Contains(most, "harcayan") {
+			top.By = "spend"
+		}
+		first, people := look(firstN, false)
+		if first != "" {
+			top.People, _ = strconv.Atoi(people[0])
+			top.Phrases = append(top.Phrases, first)
+		}
+		switch when, phrases, _, _ := during(false, 90); {
+		case span != "":
+			top.Period, top.Phrases = when, append(phrases, top.Phrases...)
+		case first == "":
+			top.Assumed, top.Alternatives = "Dönemi ve kaç kişi olduğunu yazmadın, son 1 yılın ilk 100 kişisini aldım.", []string{"Son 30 gün", "Son 90 gün"}
+		default:
+			top.Assumed, top.Alternatives = "Dönemi yazmadın, son 1 yılı aldım.", []string{"Son 30 gün", "Son 90 gün"}
+		}
+		add(top)
+	}
+	// "Loyal" says how often, not when: the mock proposes three orders in
+	// the last year, unless the brief or an answer says how many.
+	often, times := look(atLeast, false)
+	count := 0
+	if often != "" {
+		count, _ = strconv.Atoi(times[0])
+	}
+	if phrase, _ := look(loyal, false); phrase != "" {
+		r := rule{Kind: "event", Event: "purchase", Period: &period{FromDaysAgo: 365}, MinCount: 3, Phrases: []string{phrase},
+			Assumed: "Kime sadık dediğini yazmadın: son 1 yılda en az 3 kez alışveriş yapanları aldım.", Alternatives: []string{"En az 5 alışveriş", "En az 10 alışveriş"}}
+		if count > 0 {
+			r.MinCount, r.Phrases, r.Assumed, r.Alternatives = count, append(r.Phrases, often), "", nil
+		}
+		if span != "" {
+			when, phrases, _, _ := during(false, 90)
+			r.Period, r.Phrases = when, append(phrases, r.Phrases...)
+		}
+		add(r)
+	}
 	cart, _ := look(cartWords, false)
 	did, _ := look(notBought, false)
 	negated := did != ""
@@ -166,7 +219,11 @@ func understand(brief string, answers, cities []string) understood {
 		if cart != "" && span == "" {
 			when, assumed, others = &period{FromDaysAgo: 7}, "", nil
 		}
-		add(rule{Kind: "event", Event: "purchase", Negated: negated, Period: when, Phrases: append(phrases, did), Assumed: assumed, Alternatives: others})
+		r := rule{Kind: "event", Event: "purchase", Negated: negated, Period: when, Phrases: append(phrases, did), Assumed: assumed, Alternatives: others}
+		if count > 0 && !negated {
+			r.MinCount, r.Phrases = count, append(r.Phrases, often)
+		}
+		add(r)
 	}
 	if phrase, g := look(gender, false); phrase != "" {
 		which := "female"
