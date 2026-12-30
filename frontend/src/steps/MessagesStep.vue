@@ -85,14 +85,7 @@ const pieces = computed(() => {
     { letters: Array.from(body('email')), whole: whole('email') },
   ]
 })
-// A correction that comes while the first text is still being typed waits
-// here: the first text is typed to its end, then its sentences change. Each
-// entry is the first text of a piece, or null when nothing waits.
-const held = ref<(string[] | null)[]>([null, null, null])
-// What is typed: the pieces as the server has them, with a first text that
-// is still being typed in the place of its correction.
-const typing = computed(() => pieces.value.map((piece, i) => (held.value[i] ? { letters: held.value[i]!, whole: false } : piece)))
-const arrived = computed(() => typing.value.reduce((sum, piece) => sum + piece.letters.length, 0))
+const arrived = computed(() => pieces.value.reduce((sum, piece) => sum + piece.letters.length, 0))
 // How many letters are on the screen; null when nothing is being typed and
 // the texts are shown as they are. Typing starts only for a text that is
 // written while this step is open, from what had arrived by then.
@@ -110,22 +103,10 @@ function type(now: number) {
   // The whole time since the last frame, however late this one is: on a
   // machine that is held up the letters come in larger steps, and the text
   // still is not behind what has arrived.
-  // A first text that was typed to its end gives way to its correction: in
-  // the frame after the one that showed its last letter, not in the same.
-  let start = 0
-  for (let i = 0; i < typing.value.length; i++) {
-    const first = held.value[i]
-    if (first && typed.value >= start + first.length) {
-      held.value[i] = null
-      correct(i, first, start)
-      break
-    }
-    start += typing.value[i]!.letters.length
-  }
   typed.value = typedOn(typed.value, arrived.value, rate, now - last)
   last = now
   // Done when everything is whole and typed.
-  if (typing.value.every((piece) => piece.whole) && typed.value >= arrived.value) return void (typed.value = null)
+  if (pieces.value.every((piece) => piece.whole) && typed.value >= arrived.value) return void (typed.value = null)
   frame = requestAnimationFrame(type)
 }
 if (typed.value !== null) {
@@ -140,36 +121,23 @@ onUnmounted(() => cancelAnimationFrame(frame))
 const checking = (channel: Channel) => (text(channel)?.checking ?? false) && (typed.value === null || typed.value >= arrived.value)
 // For each of the three pieces, which of its sentences a correction changed.
 const swapped = ref<boolean[][]>([[], [], []])
-// The corrected text takes the place of the first one, which stood there
-// whole: the sentences that are new are marked, and nothing is typed again.
-function correct(i: number, first: string[], start: number) {
-  const now = pieces.value[i]!.letters
-  swapped.value[i] = swappedOf(first.join(''), now.join(''))
-  if (typed.value !== null) typed.value = start + now.length
-}
 watch([pieces, whose], ([now, who], [before, whoBefore]) => {
   // Another reader is another text, not a correction.
-  if (who !== whoBefore || who === 'person') {
-    held.value = [null, null, null]
-    return void (swapped.value = [[], [], []])
-  }
+  if (who !== whoBefore || who === 'person') return void (swapped.value = [[], [], []])
   let start = 0
   for (let i = 0; i < now.length; i++) {
-    const was = held.value[i] ?? before[i]!.letters
+    const was = before[i]!.letters
     const is = now[i]!.letters
-    if (!held.value[i] && sharedStart(was, is) < was.length) {
+    if (sharedStart(was, is) < was.length) {
       const shown = typed.value === null ? was.length : Math.max(0, Math.min(was.length, Math.floor(typed.value) - start))
-      // Only what the server says the check corrected is a correction.
-      const fixed = (text(i === 0 ? 'sms' : 'email')?.corrected.length ?? 0) > 0
-      if (fixed && shown < was.length) held.value[i] = was
-      else if (fixed) correct(i, was, start)
-      else {
-        swapped.value[i] = []
-        if (typed.value !== null) typed.value = start + shownAfter(shown, was, is)
-      }
+      const after = shownAfter(shown, was, is)
+      // Marked only when the server says the check corrected this text.
+      const fixed = (text(i === 0 ? 'sms' : 'email')?.corrected.length ?? 0) > 0 && after === is.length
+      swapped.value[i] = fixed ? swappedOf(was.slice(0, shown).join(''), is.join('')) : []
+      if (typed.value !== null) typed.value = start + after
       return
     }
-    start += held.value[i] ? was.length : is.length
+    start += is.length
   }
 })
 // The first finding that stands in the way, brought into view.
@@ -181,7 +149,7 @@ function toFinding() {
 const onScreen = computed(() =>
   typed.value === null
     ? { texts: pieces.value.map((piece) => piece.letters.join('')), caret: -1 }
-    : typedOf(typing.value, typed.value),
+    : typedOf(pieces.value, typed.value),
 )
 // Without typing the caret stands in the text the server is writing.
 const beingWritten = computed(() => props.campaign.texts.find((one) => one.status === 'writing')?.channel)
