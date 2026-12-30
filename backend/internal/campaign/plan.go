@@ -64,6 +64,10 @@ func (q *Question) UnmarshalJSON(data []byte) error {
 type Unused struct {
 	Phrase string `json:"phrase"`
 	Why    string `json:"why"`
+	// Code found these words itself: no rule, no question and no note of the
+	// model covers them. They may narrow the audience, so the texts are not
+	// written until the marketer has said "go on without them".
+	Unconfirmed bool `json:"unconfirmed"`
 }
 
 // Answer is one thing the marketer said after the brief. Answering a

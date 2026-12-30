@@ -64,6 +64,9 @@ export interface Question {
 export interface Unused {
   phrase: string
   why: string
+  // Code found these words itself; the texts wait until the marketer has
+  // said "go on without them".
+  unconfirmed: boolean
 }
 
 // One thing the marketer said after the brief: an answer to a question,
@@ -85,6 +88,8 @@ export interface Said {
   question: number
   rule: number
   answer: number
+  // Goes on without these unused words (Unused.unconfirmed), counted from 1.
+  unused: number
   text: string
 }
 

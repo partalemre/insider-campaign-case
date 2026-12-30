@@ -92,7 +92,7 @@ async function tell(what: Partial<Said>) {
   busy.value = true
   refusal.value = ''
   try {
-    emit('said', await say(props.campaign.id, { version: props.campaign.version, question: 0, rule: 0, answer: 0, text: '', ...what }))
+    emit('said', await say(props.campaign.id, { version: props.campaign.version, question: 0, rule: 0, answer: 0, unused: 0, text: '', ...what }))
     typed.value = []
   } catch (reason) {
     refusal.value = (reason as Error).message

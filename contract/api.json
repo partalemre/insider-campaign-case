@@ -5,7 +5,7 @@
   "created": {"id": 12},
   "approval": {"version": 1, "sms": 262, "email": 259},
   "failure": {"error": "Kampanya bulunamadı."},
-  "said": {"version": 3, "question": 1, "rule": 0, "answer": 0, "text": "%15"},
+  "said": {"version": 3, "question": 1, "rule": 0, "answer": 0, "unused": 0, "text": "%15"},
   "edit": {"version": 4, "subject": "", "body": "Merhaba {{first_name}}, sepetindeki ürünler seni bekliyor.", "accept": null},
   "accept": {"version": 4, "subject": "", "body": "", "accept": {"code": "time", "phrase": "bugüne özel"}},
   "proposal": {
@@ -33,7 +33,7 @@
       {"kind": "discount", "phrase": "güzel bir indirim", "text": "İndirim ne kadar olsun?", "answers": ["%10", "%15", "%20"]}
     ],
     "unused": [
-      {"phrase": "İzni olmayanlara da gönder", "why": "İzinleri sistem yönetir: izni olmayana mesaj gitmez."}
+      {"phrase": "İzni olmayanlara da gönder", "why": "İzinleri sistem yönetir: izni olmayana mesaj gitmez.", "unconfirmed": false}
     ],
     "answers": [
       {"kind": "choice", "about": "", "question": "Dönemi yazmadın, son 7 günü aldım.", "options": ["Son 3 gün", "Son 30 gün"], "answer": "Son 30 gün"}
