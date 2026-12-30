@@ -41,13 +41,13 @@ Hepsi `campaign.Check`'ten ayrı yazılmış bir ölçüyle yapılır; yoksa uyg
 
 ## "Yanlış ama ekranda uyarı yok"
 
-Yanlış olan her sonuç için ekranın o konuda bir şey söyleyip söylemediğine bakılır. Konusu başka olan bir uyarı sayılmaz.
+Yanlış olan her sonuç için ekranın o konuda bir şey söyleyip söylemediğine bakılır. Konusu başka olan bir uyarı sayılmaz: "kullanılmadı" notu ancak kitleyle ortak bir sözü ya da bir kanalın adı varsa sayılır.
 
 | Yanlış olan | Uyarı sayılan |
 |---|---|
-| Kitle ya da kanal | Kitleye ait bir varsayım ya da kabul bekleyen kural; beklenmeyen bir kitle sorusu; örneğin beklemediği bir "kullanılmadı" notu |
+| Kitle ya da kanal | Kitleye ait bir varsayım ya da kabul bekleyen kural; beklenmeyen bir kitle sorusu; kitleyle ilgili, örneğin beklemediği bir "kullanılmadı" notu |
 | Metin | Denetçinin o metindeki, onayı durduran bulgusu |
-| Sorulması gereken sorulmadı, beklenen not ya da varsayım yok | Kitleye ait bir varsayım ya da kabul bekleyen kural; beklenmeyen bir "kullanılmadı" notu |
+| Sorulması gereken sorulmadı, beklenen not ya da varsayım yok | Yukarıdaki kitle uyarılarından biri |
 | Kampanya hazırlanamadı, onaya ulaşmadı, fazladan soru | Kendisi ekrandadır, sessiz sayılmaz |
 
 ## Emin olmadıklarım
@@ -59,3 +59,15 @@ Yanlış olan her sonuç için ekranın o konuda bir şey söyleyip söylemediğ
 - **12 ve 13:** Ürün adı konudur. "Elbise alan kadınlar" diye daraltan bir okuma yanlış sayılır.
 - **15:** Yüzüncü sırada tutar eşitse numarası küçük olan alınır; istek bunu söylemez.
 - **17:** Bağlantının konmadığının ekranda yazması iyi olurdu, ama şart koşulmadı.
+
+## Ölçmek ve yeniden sınamak
+
+`backend/cmd/eval` her isteği gerçek akıştan geçirir: kampanya açılır, plan istenir, soru varsa yazılı cevap verilir, metinler yazılır ve onaylanır. Kendi database'ini açar ve siler; kimseye bir şey gitmez. Sonuçlar `results/mock` ve `results/claude` altına yazılır: her koşu için modelin ham cevaplarıyla bir JSON, hepsi için `summary.md`.
+
+`go test ./internal/eval` bu ham cevapları key olmadan bugünkü koddan yeniden geçirir. Düşen her örnek `known.json`'da nedeniyle durmalıdır: listede olmayan bir hata da, listede olup artık çıkmayan bir hata da testi düşürür. Biçimi:
+
+```json
+{"claude/02-sadik.1": [{"what": "audience:sms", "why": "neden düştüğü"}]}
+```
+
+Kod modele kayıttakinden çok sorarsa `recording_too_short`, az sorarsa `recording_left_over` çıkar: o örnek yeniden ölçülmeli ya da nedeni yazılmalıdır.

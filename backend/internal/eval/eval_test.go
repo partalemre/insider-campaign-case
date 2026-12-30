@@ -130,6 +130,37 @@ func TestTheJudgeOfATextFindsWhatIsWrong(t *testing.T) {
 	}
 }
 
+func TestAWarningIsAboutWhatIsWrong(t *testing.T) {
+	c := Case{Answers: map[string]string{"who": "Son 3 ayda elbise alan kadınlar"}, Unused: []string{"yarın"}, Asks: []string{"missing"}}
+	unused := func(phrase string) Result { return Result{Unused: []campaign.Unused{{Phrase: phrase}}} }
+	rule := func(scope, assumed string) Result {
+		return Result{Rules: []campaign.RuleView{{Scope: scope, Assumed: assumed}}}
+	}
+	for _, test := range []struct {
+		about string
+		r     Result
+		warns bool
+	}{
+		{"nothing said", Result{}, false},
+		{"a note about whom", unused("elbise alan"), true},
+		{"a note about a channel", unused("yalnız SMS"), true},
+		{"a note about something else", unused("alışverişlerinde"), false},
+		{"the note that was expected", unused("Yarın"), false},
+		{"an assumption about whom", rule("audience", "son 7 günü aldım"), true},
+		{"an assumption about the offer", rule("offer", "ücretsiz kargo"), false},
+		{"the question that was expected", Result{Said: []Said{{Kind: "who"}}}, false},
+		{"a question about the discount", Result{Said: []Said{{Kind: "discount"}}}, false},
+	} {
+		if got := audienceWarning(c, &test.r); (got != "") != test.warns {
+			t.Errorf("%s: %q", test.about, got)
+		}
+	}
+	c.Asks = nil
+	if audienceWarning(c, &Result{Said: []Said{{Kind: "who"}}}) == "" {
+		t.Error("a question about whom that was not expected is a warning")
+	}
+}
+
 // scripted is a model that answers one brief: badly, and well once refused.
 type scripted struct{ plan llm.Plan }
 

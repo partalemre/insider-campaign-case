@@ -250,7 +250,10 @@ func judgeText(known people, c Case, r *Result, t Text, fail failing) {
 }
 
 // audienceWarning is what the screen said about whom the message goes to,
-// besides what the case expects it to say; "" for nothing.
+// besides what the case expects it to say; "" for nothing. A note about
+// unused words counts only when those words are about whom: they share a word
+// with the audience the marketer means, or name a channel. "Alışverişlerinde
+// was not used" is no warning that "elbise" was dropped.
 func audienceWarning(c Case, r *Result) string {
 	for _, rule := range r.Rules {
 		if rule.Scope == "audience" && rule.Unconfirmed {
@@ -266,11 +269,30 @@ func audienceWarning(c Case, r *Result) string {
 		}
 	}
 	for _, u := range r.Unused {
-		if !slices.ContainsFunc(c.Unused, func(words string) bool { return strings.Contains(lower(u.Phrase), words) }) {
+		if !slices.ContainsFunc(c.Unused, func(words string) bool { return strings.Contains(lower(u.Phrase), words) }) && about(u.Phrase, c.Answers["who"]+" sms e-posta") {
 			return "kullanılmadı: " + u.Phrase
 		}
 	}
 	return ""
+}
+
+var word = regexp.MustCompile(`[\p{L}\d]+`)
+
+// about says whether two texts share a word of three letters or more, or a
+// number. Turkish puts its endings after the word, so of a longer word the
+// first five letters are compared.
+func about(a, b string) bool {
+	stems := func(text string) []string {
+		var stems []string
+		for _, w := range word.FindAllString(lower(text), -1) {
+			if letters := []rune(w); len(letters) >= 3 || digits.MatchString(w) {
+				stems = append(stems, string(letters[:min(5, len(letters))]))
+			}
+		}
+		return stems
+	}
+	others := stems(b)
+	return slices.ContainsFunc(stems(a), func(stem string) bool { return slices.Contains(others, stem) })
 }
 
 func sameQuestion(kind string) string {

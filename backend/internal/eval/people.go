@@ -16,7 +16,7 @@ import (
 // cases.json are written against. $1 is today in Istanbul.
 const tables = `WITH people AS (
 	SELECT id, city, gender, extract(year FROM age($1::date, birth_date))::int AS age, $1::date - joined_on AS joined_days FROM customers
-), events AS (
+), events AS NOT MATERIALIZED (
 	SELECT customer_id, kind, $1::date - (occurred_at AT TIME ZONE 'Europe/Istanbul')::date AS days_ago, category, amount, discounted FROM customer_events
 ), orders AS (SELECT * FROM events WHERE kind = 'purchase' AND days_ago >= 0
 ), carts AS (SELECT * FROM events WHERE kind = 'cart_add' AND days_ago >= 0

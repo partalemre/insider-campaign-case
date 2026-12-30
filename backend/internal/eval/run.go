@@ -158,6 +158,9 @@ func runOne(ctx context.Context, pool *pgxpool.Pool, recorder *Recorder, job Job
 	}
 	r.Status, r.Rules, r.Unused = view.Status, view.Rules, view.Unused
 	for _, t := range view.Texts {
+		if t.Status != "ready" {
+			continue // the model gave no text; that the campaign stopped is said by itself
+		}
 		r.Texts = append(r.Texts, Text{Channel: t.Channel, Subject: t.Subject, Body: t.Body, Findings: t.Findings})
 	}
 
