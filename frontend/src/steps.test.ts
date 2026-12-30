@@ -22,6 +22,8 @@ test('a campaign opens no further than it has got', () => {
   expect(furthest(at('understanding', null))).toBe('kitle')
   expect(furthest(at('asking', null))).toBe('kitle')
   expect(furthest(at('failed', null))).toBe('kitle')
+  // The audience is known, but the texts are not asked for yet.
+  expect(furthest(at('chosen'))).toBe('kitle')
   expect(furthest(at('writing'))).toBe('mesajlar')
   expect(furthest(at('ready'))).toBe('onay')
   expect(furthest(at('sending'))).toBe('gonderim')
@@ -42,6 +44,9 @@ test('a reload opens the step of the address; without one, the step the campaign
   expect(stepToShow(at('done'), null)).toBe('gonderim')
   expect(stepToShow(at('done'), 'mesajlar')).toBe('mesajlar')
   expect(stepToShow(at('understanding', null), null)).toBe('kitle')
+  // A campaign that waits for the marketer opens on the audience, whatever the address says.
+  expect(stepToShow(at('chosen'), null)).toBe('kitle')
+  expect(stepToShow(at('chosen'), 'mesajlar')).toBe('kitle')
   // A step the campaign has not reached is not shown, whatever the address says.
   expect(stepToShow(at('writing'), 'gonderim')).toBe('mesajlar')
   expect(stepToShow(at('ready'), 'gonderim')).toBe('onay')
@@ -87,6 +92,8 @@ test('the heading of a step says what the campaign is doing there, in every stat
   expect(titleOf('kitle', of('understanding', null, []), false)).toBe('İsteğin okunuyor')
   expect(titleOf('kitle', of('ready'), true)).toBe('İsteğin okunuyor')
   expect(titleOf('kitle', of('asking', null, []), false)).toBe('Devam etmeden bir soru')
+  expect(titleOf('kitle', of('chosen', audience, []), false)).toBe('Bu kişileri mi kastettin?')
+  expect(titleOf('kitle', of('chosen', nobody, []), false)).toBe('Bu isteğe uyan kimse yok')
   expect(titleOf('kitle', of('writing', audience, writing), false)).toBe('Bu kişileri mi kastettin?')
   expect(titleOf('kitle', of('ready'), false)).toBe('Bu kişileri mi kastettin?')
   expect(titleOf('kitle', of('ready', nobody), false)).toBe('Bu isteğe uyan kimse yok')

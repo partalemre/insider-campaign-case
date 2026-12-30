@@ -1,5 +1,5 @@
 {
-  "campaign_statuses": ["understanding", "asking", "writing", "ready", "sending", "done", "failed"],
+  "campaign_statuses": ["understanding", "asking", "chosen", "writing", "ready", "sending", "done", "failed"],
   "app": {"writer": "mock-llm"},
   "new_campaign": {"brief": "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun."},
   "created": {"id": 12},
@@ -17,9 +17,14 @@
     ]
   },
   "verdicts": [
-    {"id": 1, "failed": 0, "sms": "sent", "email": "queued"},
-    {"id": 8, "failed": 1, "sms": "", "email": ""}
+    {"id": 1, "failed": [], "sms": "sent", "email": "queued"},
+    {"id": 11, "failed": [2, 3], "sms": "", "email": ""}
   ],
+  "person_texts": {
+    "id": 2,
+    "sms": {"blocked": "refused", "subject": "", "body": "Merhaba Mert, sepetindeki ürünler seni bekliyor. Alışverişini tamamlarsan %30 indirim senin."},
+    "email": {"blocked": "", "subject": "Sepetindeki ürünler için %30 indirim", "body": "Merhaba Mert,\n\nSepetine eklediğin ürünler seni bekliyor. Alışverişini tamamlarsan %30 indirim uygulanacak."}
+  },
   "campaign": {
     "id": 12,
     "brief": "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun.",
@@ -42,11 +47,11 @@
       {"text": "Samimi ama kısa olsun.", "rules": [5], "question": 0}
     ],
     "rules": [
-      {"scope": "audience", "reading": "Son 30 günde sepetine en az bir ürün ekledi"},
-      {"scope": "audience", "reading": "Son 30 günde hiç sipariş vermedi"},
-      {"scope": "audience", "reading": "Şehri İstanbul"},
-      {"scope": "message", "reading": "Mesajın konusu. Başka indirim, süre ya da söz eklenmez."},
-      {"scope": "message", "reading": "Mesajın tonu ve uzunluğu"}
+      {"scope": "audience", "reading": "Son 30 günde sepetine en az bir ürün ekledi", "about": "cart"},
+      {"scope": "audience", "reading": "Son 30 günde hiç sipariş vermedi", "about": "order"},
+      {"scope": "audience", "reading": "Şehri İstanbul", "about": "city"},
+      {"scope": "message", "reading": "Mesajın konusu. Başka indirim, süre ya da söz eklenmez.", "about": ""},
+      {"scope": "message", "reading": "Mesajın tonu ve uzunluğu", "about": ""}
     ],
     "questions": [],
     "audience": {

@@ -36,7 +36,12 @@ const person = (id: number, sms: boolean, email: boolean, some: Partial<Person> 
 // sixth rule 3. Of those who fit, one may get nothing, one both, one only
 // the e-mail and one only the SMS.
 const people = [person(1, false, false), person(2, true, true), person(3, false, true), person(4, true, false), person(5, true, true), person(6, true, true)]
-const verdict = (id: number, failed: number, sms: Verdict['sms'] = '', email: Verdict['email'] = ''): Verdict => ({ id, failed, sms, email })
+const verdict = (id: number, failed: number, sms: Verdict['sms'] = '', email: Verdict['email'] = ''): Verdict => ({
+  id,
+  failed: failed ? [failed] : [],
+  sms,
+  email,
+})
 const verdicts = [verdict(1, 0), verdict(2, 0), verdict(3, 0), verdict(4, 0), verdict(5, 1), verdict(6, 3)]
 const showing = (step: Showing['step'], some: Partial<Showing> = {}): Showing => ({
   step,
@@ -69,9 +74,9 @@ test('once the rules are read only the people who fit are dots, in the order of 
   expect(sceneOf(people, verdicts, showing('kitle')).list).toEqual([0, 1, 2, 3])
 })
 
-test('"show the others" adds the people put out, faint, the ones who got furthest first', () => {
+test('"show the others" adds the people put out, faint, after those who fit', () => {
   const scene = sceneOf(people, verdicts, showing('kitle', { showOut: true }))
-  expect(scene.list).toEqual([0, 1, 2, 3, 5, 4])
+  expect(scene.list).toEqual([0, 1, 2, 3, 4, 5])
   expect(scene.paint[4]).toEqual({ kind: 'plain', alpha: OUT })
   expect(scene.paint[0]).toEqual({ kind: 'plain', alpha: 1 })
 })

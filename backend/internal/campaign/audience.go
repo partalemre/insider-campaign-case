@@ -190,8 +190,21 @@ func ListPeople(ctx context.Context, conn querier, now time.Time, maxDots int) (
 	return People{Total: total, PerDot: perDot, People: people}, err
 }
 
+// fails is, for a customer c, the numbers of all the audience rules they do
+// not fit, in order.
+func (q *query) fails(rules []Rule, now time.Time) string {
+	var each []string
+	for _, c := range q.conditions(rules, now) {
+		each = append(each, fmt.Sprintf("CASE WHEN NOT (%s) THEN %d END", c.sql, c.rule))
+	}
+	if len(each) == 0 {
+		return "ARRAY[]::int[]"
+	}
+	return "array_remove(ARRAY[" + strings.Join(each, ", ") + "], NULL)"
+}
+
 // Verdicts says, for the customers behind the dots, what a campaign makes of
-// each: the first rule they do not fit, and the state of their messages. It
+// each: every rule they do not fit, and the state of their messages. It
 // is empty while the audience is not known (no plan yet, or an open question).
 func Verdicts(ctx context.Context, conn querier, campaignID int64, now time.Time, maxDots int) ([]Verdict, error) {
 	var plan *Plan
@@ -214,12 +227,16 @@ func Verdicts(ctx context.Context, conn querier, campaignID int64, now time.Time
 			WHERE m.campaign_id = $1 AND m.customer_id = c.id AND m.channel = '%s'), '')`, channel)
 	}
 	rows, err := conn.Query(ctx, fmt.Sprintf("SELECT c.id, %s, %s, %s FROM %s WHERE %s ORDER BY c.id",
-		q.failed(plan.Rules, now), state(db.SMS), state(db.Email), from, where), q.args...)
+		q.fails(plan.Rules, now), state(db.SMS), state(db.Email), from, where), q.args...)
 	if err != nil {
 		return nil, err
 	}
 	verdicts, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (v Verdict, err error) {
-		return v, row.Scan(&v.ID, &v.Failed, &v.SMS, &v.Email)
+		err = row.Scan(&v.ID, &v.Failed, &v.SMS, &v.Email)
+		if v.Failed == nil {
+			v.Failed = []int{}
+		}
+		return v, err
 	})
 	if verdicts == nil {
 		verdicts = []Verdict{}
@@ -257,4 +274,56 @@ func Enqueue(ctx context.Context, tx pgx.Tx, campaignID int64, now time.Time) (s
 		written[channel] = int(tag.RowsAffected())
 	}
 	return written[db.SMS], written[db.Email], nil
+}
+
+// TextsFor returns the texts of a campaign as one person would get them:
+// their name put in by Render, as the worker does it, and for each channel
+// why no message can go to them, if none can. A channel is open exactly when
+// reachable says so: a consent that was given, and an address.
+func TextsFor(ctx context.Context, conn querier, campaignID, personID int64) (PersonTexts, error) {
+	texts := PersonTexts{ID: personID}
+	var name *string
+	var phone, email bool
+	var consent [2]string
+	err := conn.QueryRow(ctx, `SELECT c.first_name, c.phone IS NOT NULL, c.email IS NOT NULL,
+			coalesce((SELECT k.status FROM consents k WHERE k.customer_id = c.id AND k.channel = 'sms'), ''),
+			coalesce((SELECT k.status FROM consents k WHERE k.customer_id = c.id AND k.channel = 'email'), '')
+		FROM customers c WHERE c.id = $2 AND EXISTS (SELECT 1 FROM campaigns WHERE id = $1)`, campaignID, personID).
+		Scan(&name, &phone, &email, &consent[0], &consent[1])
+	if errors.Is(err, pgx.ErrNoRows) {
+		return PersonTexts{}, ErrNotFound
+	} else if err != nil {
+		return PersonTexts{}, err
+	}
+	blocked := func(consent string, address bool) string {
+		switch {
+		case consent == "refused":
+			return "refused"
+		case consent != "granted":
+			return "no_consent"
+		case !address:
+			return "no_address"
+		}
+		return ""
+	}
+	texts.SMS.Blocked, texts.Email.Blocked = blocked(consent[0], phone), blocked(consent[1], email)
+
+	firstName := ""
+	if name != nil {
+		firstName = *name
+	}
+	rows, err := conn.Query(ctx, "SELECT channel, subject, body FROM texts WHERE campaign_id = $1 ORDER BY id", campaignID)
+	if err != nil {
+		return PersonTexts{}, err
+	}
+	var channel, subject, body string
+	_, err = pgx.ForEachRow(rows, []any{&channel, &subject, &body}, func() error {
+		into := &texts.SMS
+		if channel == db.Email {
+			into = &texts.Email
+		}
+		into.Subject, into.Body = subject, Render(body, firstName)
+		return nil
+	})
+	return texts, err
 }

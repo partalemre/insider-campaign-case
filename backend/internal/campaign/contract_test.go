@@ -39,6 +39,7 @@ func TestTheGoTypesMatchTheContract(t *testing.T) {
 		"list":              &[]campaign.Summary{},
 		"people":            &campaign.People{},
 		"verdicts":          &[]campaign.Verdict{},
+		"person_texts":      &campaign.PersonTexts{},
 		"campaign":          &campaign.View{},
 	} {
 		decoder := json.NewDecoder(bytes.NewReader(contract[key]))

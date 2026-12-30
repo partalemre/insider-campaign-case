@@ -46,8 +46,10 @@ Open http://localhost:8090/ and:
    person. The first dot is "Ece", "Seçildi: 3 kuralın hepsine uyuyor".
    "Elenenleri göster" brings back all 5,000; the End key lands on someone
    with "Elendi. Uymadığı kural: …".
-5. "Mesajlara geç": the SMS in a phone, the e-mail in an inbox, and the dots
-   in four groups: 197, 102, 81 and 46.
+5. The campaign waits here, and a reload opens this step again. "Mesajlara
+   geç" starts the texts: "Mesajlar yazılıyor", the SMS growing in a phone,
+   then the e-mail in an inbox, then "Mesajları oku". The dots are in four
+   groups: 197, 102, 81 and 46.
 6. "Son kontrole geç": 426 people, 299 SMS, 278 e-mails, 46 people who get
    nothing. Reload the page: the same step, the same numbers.
 7. Click "577 mesajı gönder". The step ends on "Gönderim bitti" with

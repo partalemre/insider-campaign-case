@@ -8,6 +8,7 @@
 export type CampaignStatus =
   | 'understanding' // the plan is being made
   | 'asking' // a question waits for the marketer
+  | 'chosen' // the audience is known; the texts wait to be asked for
   | 'writing' // the texts are being written
   | 'ready' // waits for approval
   | 'sending'
@@ -29,6 +30,9 @@ export interface Part {
 export interface Rule {
   scope: 'audience' | 'message'
   reading: string
+  // What the rule looks at in a customer's record; "" for a rule that
+  // shapes the text.
+  about: 'cart' | 'order' | 'city' | ''
 }
 
 export interface Audience {
@@ -88,13 +92,27 @@ export interface Person {
 // The state of one message; "" when the person has none on that channel.
 export type MessageState = Exclude<keyof Counts, 'total'> | ''
 
-// What one campaign makes of one person: the number of the first audience
-// rule they do not fit (0 when they fit all), and their messages.
+// What one campaign makes of one person: the numbers of the audience rules
+// they do not fit (none when they fit all), and their messages.
 export interface Verdict {
   id: number
-  failed: number
+  failed: number[]
   sms: MessageState
   email: MessageState
+}
+
+// One text as one person would get it, with their name put in by the server.
+// `blocked` says why no message can go to them on the channel; "" when one can.
+export interface ChannelText {
+  blocked: '' | 'refused' | 'no_consent' | 'no_address'
+  subject: string
+  body: string
+}
+
+export interface PersonTexts {
+  id: number
+  sms: ChannelText
+  email: ChannelText
 }
 
 export interface MessageText {
@@ -200,5 +218,8 @@ export const createCampaign = (campaign: NewCampaign) => ask<Created>('/api/camp
 export const approveCampaign = (id: number, approval: Approval) =>
   ask<Campaign>(`/api/campaigns/${id}/approve`, approval)
 export const getPeople = () => ask<People>('/api/people')
+export const getPersonTexts = (id: number, person: number) => ask<PersonTexts>(`/api/campaigns/${id}/people/${person}`)
+// Asks for the texts of a campaign whose audience is known. Asking again changes nothing.
+export const startWriting = (id: number) => ask<Campaign>(`/api/campaigns/${id}/write`, {})
 export const getVerdicts = (id: number) => ask<Verdict[]>(`/api/campaigns/${id}/people`)
 export const eventsPath = (id: number) => `/api/campaigns/${id}/events`

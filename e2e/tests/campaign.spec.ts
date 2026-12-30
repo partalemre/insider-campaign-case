@@ -75,6 +75,17 @@ test('a brief goes step by step to "done", and the provider got exactly what the
   await expect(page.locator('.main')).toHaveCount(1)
   await fitsTheWindow(page, 'the audience')
 
+  // The campaign waits here: no text is written until the marketer goes on.
+  // A reload still opens the audience.
+  await expect(stage).toHaveAttribute('data-status', 'chosen')
+  await page.waitForTimeout(1500)
+  const waiting = await (await request.get(page.url().replace(/#\/kampanya\/(\d+).*/, 'api/campaigns/$1'))).json()
+  expect([waiting.status, waiting.texts]).toEqual(['chosen', []])
+  await page.reload()
+  await expect(stage).toHaveAttribute('data-step', 'kitle')
+  await expect(stage).toHaveAttribute('data-status', 'chosen')
+  await expect(dots).toHaveAttribute('data-dots', String(matching))
+
   // A dot is a person. With the keyboard: the first dot is the first witness
   // of the seed, who fits all three rules.
   await dots.focus()
@@ -94,12 +105,30 @@ test('a brief goes step by step to "done", and the provider got exactly what the
   await expect(dots).toHaveAttribute('data-dots', '5000')
   await dots.focus()
   await page.keyboard.press('End')
-  await expect(card).toContainText('Elendi. Uymadığı kural: Son 30 günde sepetine en az bir ürün ekledi')
+  await expect(card).toContainText('Elendi. Uymadığı kural: ')
 
-  // Step 3, the messages: the SMS on a phone, the e-mail in an inbox.
+  // Step 3, the messages: the SMS on a phone, the e-mail in an inbox. They
+  // are written now, and arrive piece by piece: every length the two texts
+  // have on the way is written down, from before the click.
+  await page.evaluate(() => {
+    const lengths = ((window as unknown as { lengths: number[] }).lengths = [] as number[])
+    new MutationObserver(() => {
+      const written = [...document.querySelectorAll('[data-test="sms"], [data-test="email"]')]
+      const length = written.reduce((sum, text) => sum + (text.textContent ?? '').length, 0)
+      if (length !== lengths.at(-1)) lengths.push(length)
+    }).observe(document.body, { subtree: true, childList: true, characterData: true })
+  })
   await page.getByRole('button', { name: 'Mesajlara geç' }).click()
   await expect(stage).toHaveAttribute('data-step', 'mesajlar')
+  await expect(page.getByRole('heading', { name: 'Mesajlar yazılıyor' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Mesajları oku' })).toBeVisible({ timeout: 20_000 })
+  const lengths: number[] = await page.evaluate(() => (window as unknown as { lengths: number[] }).lengths)
+  const growing = lengths.filter((length, i) => length > 0 && length < lengths.at(-1)! && length > (lengths[i - 1] ?? 0))
+  expect(growing.length, `the texts grew through ${lengths.join(', ')} characters`).toBeGreaterThanOrEqual(2)
+  // Going back and coming again starts nothing anew: the same texts stand there.
+  await step('Kitle').click()
+  await page.getByRole('button', { name: 'Mesajlara geç' }).click()
+  await expect(page.getByRole('heading', { name: 'Mesajları oku' })).toBeVisible()
   await expect(page.locator('.phone [data-test="sms"]')).toHaveText(
     'Merhaba Ece, sepetindeki ürünler seni bekliyor. Alışverişini tamamlarsan %30 indirim senin.',
   )
@@ -265,7 +294,7 @@ test('a campaign that would reach nobody stops at the audience, says which phras
   await expect(dots).toHaveAttribute('data-dots', '0', { timeout: 1500 })
   expect(await page.evaluate(() => document.getAnimations().length)).toBe(0)
 
-  await expect(stage).toHaveAttribute('data-status', 'ready', { timeout: 20_000 })
+  await expect(stage).toHaveAttribute('data-status', 'chosen', { timeout: 20_000 })
   await expect(page.getByRole('heading', { name: 'Bu isteğe uyan kimse yok' })).toBeVisible()
   // Which phrase left nobody: said in a sentence, on its row and in the brief.
   await expect(page.locator('[data-test="emptied"]')).toContainText('sözünden sonra kimse kalmadı')
@@ -283,12 +312,15 @@ test('a campaign that would reach nobody stops at the audience, says which phras
   await expect(page.getByRole('button', { name: 'İsteği düzelt' })).toBeVisible()
   expect(await page.evaluate(() => document.getAnimations().length)).toBe(0)
 
-  // The same approval sent without the screen: the server refuses it, and
-  // the campaign is not "done" with nothing sent.
+  // Asked past the screen, the server writes no text for nobody and approves
+  // nothing: the campaign is not "done" with nothing sent.
+  const unwritten = await request.post(`/api/campaigns/${id}/write`, { data: {} })
+  expect(unwritten.status()).toBe(422)
   const refused = await request.post(`/api/campaigns/${id}/approve`, { data: { version: 1, sms: 0, email: 0 } })
-  expect(refused.status()).toBe(422)
+  expect(refused.status()).toBe(409)
+  expect((await (await request.get(`/api/campaigns/${id}`)).json()).texts).toEqual([])
   await page.reload()
-  await expect(stage).toHaveAttribute('data-status', 'ready')
+  await expect(stage).toHaveAttribute('data-status', 'chosen')
   await expect(stage).toHaveAttribute('data-step', 'kitle')
 })
 

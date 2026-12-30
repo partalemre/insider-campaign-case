@@ -11,6 +11,7 @@ import {
   type Failure,
   type NewCampaign,
   type People,
+  type PersonTexts,
   type Summary,
   type Verdict,
 } from './api'
@@ -22,7 +23,7 @@ import { statusLabel } from './campaign'
 const BRIEF =
   "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun."
 
-const campaign_statuses: CampaignStatus[] = ['understanding', 'asking', 'writing', 'ready', 'sending', 'done', 'failed']
+const campaign_statuses: CampaignStatus[] = ['understanding', 'asking', 'chosen', 'writing', 'ready', 'sending', 'done', 'failed']
 const app: AppInfo = { writer: 'mock-llm' }
 const new_campaign: NewCampaign = { brief: BRIEF }
 const created: Created = { id: 12 }
@@ -38,9 +39,22 @@ const people: People = {
   ],
 }
 const verdicts: Verdict[] = [
-  { id: 1, failed: 0, sms: 'sent', email: 'queued' },
-  { id: 8, failed: 1, sms: '', email: '' },
+  { id: 1, failed: [], sms: 'sent', email: 'queued' },
+  { id: 11, failed: [2, 3], sms: '', email: '' },
 ]
+const person_texts: PersonTexts = {
+  id: 2,
+  sms: {
+    blocked: 'refused',
+    subject: '',
+    body: 'Merhaba Mert, sepetindeki ürünler seni bekliyor. Alışverişini tamamlarsan %30 indirim senin.',
+  },
+  email: {
+    blocked: '',
+    subject: 'Sepetindeki ürünler için %30 indirim',
+    body: 'Merhaba Mert,\n\nSepetine eklediğin ürünler seni bekliyor. Alışverişini tamamlarsan %30 indirim uygulanacak.',
+  },
+}
 const campaign: Campaign = {
   id: 12,
   brief: BRIEF,
@@ -63,11 +77,11 @@ const campaign: Campaign = {
     { text: 'Samimi ama kısa olsun.', rules: [5], question: 0 },
   ],
   rules: [
-    { scope: 'audience', reading: 'Son 30 günde sepetine en az bir ürün ekledi' },
-    { scope: 'audience', reading: 'Son 30 günde hiç sipariş vermedi' },
-    { scope: 'audience', reading: 'Şehri İstanbul' },
-    { scope: 'message', reading: 'Mesajın konusu. Başka indirim, süre ya da söz eklenmez.' },
-    { scope: 'message', reading: 'Mesajın tonu ve uzunluğu' },
+    { scope: 'audience', reading: 'Son 30 günde sepetine en az bir ürün ekledi', about: 'cart' },
+    { scope: 'audience', reading: 'Son 30 günde hiç sipariş vermedi', about: 'order' },
+    { scope: 'audience', reading: 'Şehri İstanbul', about: 'city' },
+    { scope: 'message', reading: 'Mesajın konusu. Başka indirim, süre ya da söz eklenmez.', about: '' },
+    { scope: 'message', reading: 'Mesajın tonu ve uzunluğu', about: '' },
   ],
   questions: [],
   audience: {
@@ -116,7 +130,9 @@ const campaign: Campaign = {
 
 test('the TypeScript types say what contract/api.json says, key for key', () => {
   // The whole file at once: a key added to the contract fails here too.
-  expect({ campaign_statuses, app, new_campaign, created, approval, failure, list, people, verdicts, campaign }).toEqual(contract)
+  expect({ campaign_statuses, app, new_campaign, created, approval, failure, list, people, verdicts, person_texts, campaign }).toEqual(
+    contract,
+  )
 })
 
 test('every campaign status of the contract has a Turkish label, and no other', () => {

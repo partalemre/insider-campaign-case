@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -270,7 +271,7 @@ func TestThePeopleBehindTheDotsAddUpToTheNumbers(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := newCampaign(t, pool)
-	if view := prepared(t, pool, fakeWriter{plan: samplePlan()}, id); view.Status != campaign.Ready {
+	if view := written(t, pool, fakeWriter{plan: samplePlan()}, id); view.Status != campaign.Ready {
 		t.Fatalf("status %q: %s", view.Status, view.Error)
 	}
 	want, err := campaign.Count(ctx, pool, audienceRules(t), noon)
@@ -289,17 +290,34 @@ func TestThePeopleBehindTheDotsAddUpToTheNumbers(t *testing.T) {
 		t.Fatalf("%d people in %d dots of %d each, %d verdicts", people.Total, len(people.People), people.PerDot, len(verdicts))
 	}
 	got := campaign.Audience{Total: len(verdicts), Steps: []campaign.Step{{Rule: 1}, {Rule: 2}, {Rule: 3}}}
+	seed := db.People()
 	for i, v := range verdicts {
 		p := people.People[i]
 		if p.ID != v.ID {
 			t.Fatalf("dot %d is person %d, its verdict is about person %d", i, p.ID, v.ID)
 		}
 		for n := range got.Steps {
-			if v.Failed == 0 || v.Failed > got.Steps[n].Rule {
+			if first := firstFailed(v); first == 0 || first > got.Steps[n].Rule {
 				got.Steps[n].Left++
 			}
 		}
-		if v.Failed != 0 {
+		// Every rule the person does not fit is named, not only the first:
+		// the same rules a plain look at the seed's person gives.
+		seeded, cart, bought := seed[i], false, false
+		for _, e := range seeded.Events {
+			cart = cart || (e.Kind == db.CartAdd && e.DaysAgo <= 30)
+			bought = bought || (e.Kind == db.Purchase && e.DaysAgo <= 30)
+		}
+		fails := []int{}
+		for n, fits := range []bool{cart, !bought, seeded.City == "İstanbul"} {
+			if !fits {
+				fails = append(fails, n+1)
+			}
+		}
+		if !reflect.DeepEqual(v.Failed, fails) {
+			t.Fatalf("person %d: the rules they do not fit are %v, a plain look says %v", v.ID, v.Failed, fails)
+		}
+		if len(v.Failed) != 0 {
 			continue
 		}
 		got.Matching++
@@ -335,11 +353,13 @@ func TestThePeopleBehindTheDotsAddUpToTheNumbers(t *testing.T) {
 		}
 	}
 	// Witness 1 got the SMS, 2 refused SMS, 3 has no consent record, 8 is not in the audience.
-	if queued[db.SMS] != want.SMS || queued[db.Email] != want.Email ||
-		verdicts[0] != (campaign.Verdict{ID: 1, SMS: "sent", Email: "queued"}) ||
-		verdicts[1] != (campaign.Verdict{ID: 2, Email: "queued"}) || verdicts[2] != (campaign.Verdict{ID: 3}) ||
-		verdicts[7] != (campaign.Verdict{ID: 8, Failed: 1}) {
-		t.Errorf("messages by dot %v, want %d and %d; the first verdicts %+v", queued, want.SMS, want.Email, verdicts[:8])
+	// Person 11 has a cart but bought since, and lives in Ankara: two rules.
+	none := []int{}
+	if queued[db.SMS] != want.SMS || queued[db.Email] != want.Email || !reflect.DeepEqual(verdicts[:3], []campaign.Verdict{
+		{ID: 1, Failed: none, SMS: "sent", Email: "queued"}, {ID: 2, Failed: none, Email: "queued"}, {ID: 3, Failed: none},
+	}) || !reflect.DeepEqual(verdicts[7], campaign.Verdict{ID: 8, Failed: []int{1}}) ||
+		!reflect.DeepEqual(verdicts[10], campaign.Verdict{ID: 11, Failed: []int{2, 3}}) {
+		t.Errorf("messages by dot %v, want %d and %d; the first verdicts %+v", queued, want.SMS, want.Email, verdicts[:11])
 	}
 	// The list of campaigns says how many messages went out.
 	if list, _ := campaign.List(ctx, pool); len(list) != 1 || list[0].Sent != 1 {
@@ -377,7 +397,7 @@ func TestAPersonIsShownWithoutPhoneOrAddress(t *testing.T) {
 		t.Errorf("the verdicts: %v %s", err, sent)
 	}
 	// 8 put the last product in the cart 31 days ago, 9 bought, 10 lives in Ankara.
-	if len(verdicts) != 10 || verdicts[7].Failed != 1 || verdicts[8].Failed != 2 || verdicts[9].Failed != 3 || verdicts[6].Failed != 0 {
+	if len(verdicts) != 10 || firstFailed(verdicts[7]) != 1 || firstFailed(verdicts[8]) != 2 || firstFailed(verdicts[9]) != 3 || len(verdicts[6].Failed) != 0 {
 		t.Errorf("the verdicts: %+v", verdicts)
 	}
 }
@@ -421,6 +441,8 @@ type fakeWriter struct {
 	planErr error
 	// pause is called in the middle of a text, when part of it has arrived.
 	pause func()
+	// written counts the texts that were asked of the model, when it is set.
+	written *atomic.Int32
 }
 
 func (f fakeWriter) Plan(ctx context.Context, brief string) (llm.Plan, string, error) {
@@ -428,6 +450,9 @@ func (f fakeWriter) Plan(ctx context.Context, brief string) (llm.Plan, string, e
 }
 
 func (f fakeWriter) Write(ctx context.Context, channel, brief string, onText func(llm.Text)) (llm.Text, string, error) {
+	if f.written != nil {
+		f.written.Add(1)
+	}
 	text := llm.Text{Body: "Merhaba {{first_name}}, sepetindeki ürünler seni bekliyor."}
 	if channel == db.Email {
 		text.Subject = "Sepetin seni bekliyor"
@@ -463,6 +488,27 @@ func prepared(t *testing.T, pool *pgxpool.Pool, writer campaign.Writer, id int64
 	}
 }
 
+// written asks for the texts of a campaign whose audience is known, as the
+// marketer does with "Mesajlara geç", and waits until they are written.
+func written(t *testing.T, pool *pgxpool.Pool, writer campaign.Writer, id int64) campaign.View {
+	t.Helper()
+	if view := prepared(t, pool, writer, id); view.Status != campaign.Chosen {
+		t.Fatalf("before the texts are asked for: status %q (%s), want chosen", view.Status, view.Error)
+	}
+	if err := campaign.StartWriting(context.Background(), pool, id, noon); err != nil {
+		t.Fatal(err)
+	}
+	return prepared(t, pool, writer, id)
+}
+
+// firstFailed is the number of the first rule a person does not fit; 0 for none.
+func firstFailed(v campaign.Verdict) int {
+	if len(v.Failed) == 0 {
+		return 0
+	}
+	return v.Failed[0]
+}
+
 func newCampaign(t *testing.T, pool *pgxpool.Pool) int64 {
 	t.Helper()
 	id, err := campaign.Create(context.Background(), pool, sampleBrief)
@@ -474,7 +520,7 @@ func newCampaign(t *testing.T, pool *pgxpool.Pool) int64 {
 
 func TestACampaignIsPreparedUpToTheApproval(t *testing.T) {
 	pool := witnessed(t)
-	view := prepared(t, pool, fakeWriter{plan: samplePlan()}, newCampaign(t, pool))
+	view := written(t, pool, fakeWriter{plan: samplePlan()}, newCampaign(t, pool))
 	if view.Status != campaign.Ready || view.WrittenBy != "fake-model" {
 		t.Fatalf("status %q written by %q (%s), want ready by fake-model", view.Status, view.WrittenBy, view.Error)
 	}
@@ -490,8 +536,142 @@ func TestACampaignIsPreparedUpToTheApproval(t *testing.T) {
 		view.Texts[1].Subject != "Sepetin seni bekliyor" || view.Texts[1].WrittenBy != "fake-model" {
 		t.Errorf("texts %+v", view.Texts)
 	}
-	if len(view.Rules) != 5 || view.Rules[1] != (campaign.RuleView{Scope: "audience", Reading: "Son 30 günde hiç sipariş vermedi"}) {
+	// Each rule says what it looks at in a customer's record.
+	if len(view.Rules) != 5 || view.Rules[1] != (campaign.RuleView{Scope: "audience", Reading: "Son 30 günde hiç sipariş vermedi", About: "order"}) ||
+		view.Rules[0].About != "cart" || view.Rules[2].About != "city" || view.Rules[3].About != "" {
 		t.Errorf("rules %+v", view.Rules)
+	}
+}
+
+// The audience is shown first. The texts are written when the marketer goes
+// on, and once: however many times, and from however many tabs, they ask.
+func TestTheTextsAreWrittenOnlyWhenAskedForAndOnlyOnce(t *testing.T) {
+	ctx := context.Background()
+	pool := witnessed(t)
+	var asked atomic.Int32
+	writer := fakeWriter{plan: samplePlan(), written: &asked}
+	id := newCampaign(t, pool)
+
+	view := prepared(t, pool, writer, id)
+	if view.Status != campaign.Chosen || view.Audience == nil || view.Audience.Matching != 7 || len(view.Texts) != 0 {
+		t.Fatalf("status %q, audience %+v, %d texts; want chosen with the audience and no text", view.Status, view.Audience, len(view.Texts))
+	}
+	// Nobody asked yet: the loop runs on, and nothing is written.
+	stay, stop := context.WithTimeout(ctx, 500*time.Millisecond)
+	campaign.PrepareLoop(stay, pool, writer)
+	stop()
+	if view, _ := campaign.Load(ctx, pool, id, noon); view.Status != campaign.Chosen || len(view.Texts) != 0 || asked.Load() != 0 {
+		t.Fatalf("left alone: status %q, %d texts, the model was asked %d times; want chosen, none, 0", view.Status, len(view.Texts), asked.Load())
+	}
+
+	// Eight clicks at the same moment.
+	var wait sync.WaitGroup
+	for range 8 {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			if err := campaign.StartWriting(ctx, pool, id, noon); err != nil {
+				t.Errorf("asking for the texts: %v", err)
+			}
+		}()
+	}
+	wait.Wait()
+	view = prepared(t, pool, writer, id)
+	if view.Status != campaign.Ready || len(view.Texts) != 2 || asked.Load() != 2 {
+		t.Fatalf("after eight clicks: status %q, %d texts, the model was asked %d times; want ready, 2 and 2", view.Status, len(view.Texts), asked.Load())
+	}
+	// Coming back later and going on again writes nothing anew.
+	if err := campaign.StartWriting(ctx, pool, id, noon); err != nil {
+		t.Fatal(err)
+	}
+	again := prepared(t, pool, writer, id)
+	if again.Status != campaign.Ready || !reflect.DeepEqual(again.Texts, view.Texts) || asked.Load() != 2 {
+		t.Errorf("after asking again: status %q, texts %+v, the model was asked %d times", again.Status, again.Texts, asked.Load())
+	}
+}
+
+// No text is written for an audience that is not known, or for nobody.
+func TestNoTextIsWrittenWithoutAnAudience(t *testing.T) {
+	ctx := context.Background()
+	pool := witnessed(t)
+	texts := func(id int64) (status string, count int) {
+		pool.QueryRow(ctx, "SELECT status, (SELECT count(*) FROM texts WHERE campaign_id = c.id) FROM campaigns c WHERE id = $1", id).Scan(&status, &count)
+		return status, count
+	}
+	unread := newCampaign(t, pool)
+	asking := newCampaign(t, pool)
+	pool.Exec(ctx, `UPDATE campaigns SET status = 'asking', plan = '{"parts":[],"rules":[],"questions":["Kime?"]}' WHERE id = $1`, asking)
+	empty := newCampaign(t, pool)
+	pool.Exec(ctx, `UPDATE campaigns SET status = 'chosen', plan = '{"parts":[],"questions":[],"rules":[{"kind":"city","city":"Hakkari"}]}' WHERE id = $1`, empty)
+	for name, c := range map[string]struct {
+		id   int64
+		want error
+	}{
+		"a brief that is still being read": {unread, campaign.ErrNoAudience},
+		"an open question":                 {asking, campaign.ErrNoAudience},
+		"a city where nobody lives":        {empty, campaign.ErrNobody},
+		"a campaign that does not exist":   {999, campaign.ErrNotFound},
+	} {
+		before, _ := texts(c.id)
+		if err := campaign.StartWriting(ctx, pool, c.id, noon); !errors.Is(err, c.want) {
+			t.Errorf("%s: err %v, want %v", name, err, c.want)
+		}
+		if status, count := texts(c.id); status != before || count != 0 {
+			t.Errorf("%s: status %q and %d texts afterwards; want %q and none", name, status, count, before)
+		}
+	}
+}
+
+// The texts as one person gets them: the name by the function the worker
+// sends with, and why a channel is closed to them.
+func TestTheTextsOfOnePerson(t *testing.T) {
+	ctx := context.Background()
+	pool, id := ready(t)
+	// Witness 5 said yes to SMS but has no phone on record any more.
+	if _, err := pool.Exec(ctx, "UPDATE customers SET phone = NULL WHERE id = 5"); err != nil {
+		t.Fatal(err)
+	}
+	const named, nameless = "Merhaba Ece, sepetindeki ürünler seni bekliyor.", "Merhaba, sepetindeki ürünler seni bekliyor."
+	for person, want := range map[int64]campaign.PersonTexts{
+		1: {ID: 1, SMS: campaign.ChannelText{Body: named}, Email: campaign.ChannelText{Subject: "Sepetin seni bekliyor", Body: named}},
+		// Refused the SMS.
+		2: {ID: 2, SMS: campaign.ChannelText{Blocked: "refused", Body: "Merhaba Mert, sepetindeki ürünler seni bekliyor."},
+			Email: campaign.ChannelText{Subject: "Sepetin seni bekliyor", Body: "Merhaba Mert, sepetindeki ürünler seni bekliyor."}},
+		// No name on record.
+		4: {ID: 4, SMS: campaign.ChannelText{Body: nameless}, Email: campaign.ChannelText{Subject: "Sepetin seni bekliyor", Body: nameless}},
+	} {
+		if got, err := campaign.TextsFor(ctx, pool, id, person); err != nil || got != want {
+			t.Errorf("person %d: %+v (%v), want %+v", person, got, err, want)
+		}
+	}
+	// No consent record at all, and a consent without an address.
+	if got, _ := campaign.TextsFor(ctx, pool, id, 3); got.SMS.Blocked != "no_consent" || got.Email.Blocked != "no_consent" {
+		t.Errorf("no consent record: %+v", got)
+	}
+	if got, _ := campaign.TextsFor(ctx, pool, id, 5); got.SMS.Blocked != "no_address" || got.Email.Blocked != "" {
+		t.Errorf("a consent without a phone: %+v", got)
+	}
+
+	// A channel is open here exactly when the dots and the queue say it is,
+	// and no phone number or address is in the answer.
+	people, err := campaign.ListPeople(ctx, pool, noon, campaign.MaxDots)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range people.People {
+		got, err := campaign.TextsFor(ctx, pool, id, p.ID)
+		sent, _ := json.Marshal(got)
+		if err != nil || (got.SMS.Blocked == "") != p.SMS || (got.Email.Blocked == "") != p.Email {
+			t.Errorf("person %d: %+v (%v), but the dots say SMS %v, e-mail %v", p.ID, got, err, p.SMS, p.Email)
+		}
+		if strings.Contains(string(sent), "+90") || strings.Contains(string(sent), "@") {
+			t.Errorf("person %d: an address goes to the browser: %s", p.ID, sent)
+		}
+	}
+	for name, ids := range map[string][2]int64{"no such person": {id, 999}, "no such campaign": {999, 1}} {
+		if _, err := campaign.TextsFor(ctx, pool, ids[0], ids[1]); !errors.Is(err, campaign.ErrNotFound) {
+			t.Errorf("%s: err %v, want ErrNotFound", name, err)
+		}
 	}
 }
 
@@ -528,6 +708,11 @@ func TestACampaignLeftInTheMiddleOfWritingIsFinished(t *testing.T) {
 	pool := witnessed(t)
 	id := newCampaign(t, pool)
 
+	// The audience is read and the marketer goes on to the messages.
+	prepared(t, pool, fakeWriter{plan: samplePlan()}, id)
+	if err := campaign.StartWriting(ctx, pool, id, noon); err != nil {
+		t.Fatal(err)
+	}
 	// A first server gets as far as half of the SMS and then never returns.
 	stuck, release := make(chan struct{}), make(chan struct{})
 	firstCtx, stopFirst := context.WithCancel(ctx)
@@ -562,7 +747,7 @@ func ready(t *testing.T) (*pgxpool.Pool, int64) {
 	t.Helper()
 	pool := witnessed(t)
 	id := newCampaign(t, pool)
-	if view := prepared(t, pool, fakeWriter{plan: samplePlan()}, id); view.Status != campaign.Ready {
+	if view := written(t, pool, fakeWriter{plan: samplePlan()}, id); view.Status != campaign.Ready {
 		t.Fatalf("status %q: %s", view.Status, view.Error)
 	}
 	return pool, id

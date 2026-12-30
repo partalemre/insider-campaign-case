@@ -141,7 +141,7 @@ Bu karar 30 Aralık'ta yeniden yazıldı. İlk hali başka bir çizime dayanıyo
 - **Neden:** Pazarlamacı nerede olduğunu ve sırada ne olduğunu bilsin; her ekranda tek bir karar versin.
 - **Bedeli:**
   - Kural ile mesaj aynı anda görünmez; ilk çizimin tek üstünlüğü buydu. Onay adımı ikisini tek ekranda özetler.
-  - Mock LLM iki metni yaklaşık 1,5 saniyede yazar; kuralların tek tek okunması ise 3 saniyeden uzun sürer. Metnin akarak geldiğini yalnız "Mesajlara geç" açılır açılmaz geçen görür (ölçüldü: SMS 7, 37, 76, 91 karakter; sonra e-posta). Kitle'yi izleyen bitmiş metni bulur; Kitle adımı o sırada "Mesajlar şu an yazılıyor" diye yazar. Gerçek Claude daha yavaş yazacağı için orada bu aralık daha geniş olur; ölçülmedi.
+  - Metinler kitle görülmeden yazılmaz (karar 31): Mesajlar'a ilk geçişte metnin yazılması beklenir.
   - Düzeltilen istek listede eski bir kampanya bırakır.
   - Düzen iki pencerede taslakla yan yana karşılaştırıldı: 1440×790 ve 390×844. Öbür genişliklere bakılmadı.
 - **Sonraya bırakılanların yeri:** soruya cevap, Kitle adımındaki soru kutusunda; metin düzenleme, Mesajlar'da telefonun altında; saniyelik hız çizimi, Gönderim'de iki şeridin altında; gönderim durumlarının noktalarda ayrı ayrı görünmesi, her şeridin altındaki satırda (karar 17); zamanlanmış gönderim, Onay'da ana düğmenin yanında; ikinci dil ve A/B, Mesajlar'daki "Kime böyle görünür?" satırında.
@@ -335,9 +335,9 @@ Bu karar 30 Aralık'ta yeniden yazıldı: ilk halindeki "yeşil yalnız söz ile
   - Bir migration kütüphanesi. İhtiyaç birkaç satırlık kodla karşılanıyor.
   - Önce migration, sonra dinleme. Database yokken sunucu hiç açılmaz, "database'e ulaşılamıyor" ekranı gösterilemezdi.
 - **Neden:** Tablo değişiklikleri tek bir process tarafından ve sırayla uygulansın.
-- **Bedeli:** Geri alma (down) dosyası yok. İçinde veri olan eski bir kopyanın yeni sürümle açılması henüz denenmedi; ikinci migration gelince denenecek.
+- **Bedeli:** Geri alma (down) dosyası yok. İçinde veri olan eski bir kopyanın yeni sürümle açılması ikinci migration (`0002_chosen.sql`, karar 31) ile denendi: 31 kampanya ve 8.078 mesaj olan bir database yeni programla açıldı, migration uygulandı, kayıtlar yerinde kaldı. Aynı şeyi bir test de yapar.
 - **Ne olursa değiştiririz:** Geri alma gerekirse ya da migration'lar uzun sürmeye başlarsa.
-- **Koruyan:** `db/seed_test.go`: `TestReadyOnlyAfterMigrationsAndSeed`; `web/api_test.go`: `TestTheAPIAnswers503UntilTheDatabaseIsPrepared`.
+- **Koruyan:** `db/seed_test.go`: `TestReadyOnlyAfterMigrationsAndSeed`, `TestTheSecondMigrationRunsOnADatabaseThatHasCampaigns`; `web/api_test.go`: `TestTheAPIAnswers503UntilTheDatabaseIsPrepared`.
 
 ## 29. Race dedektörü ayrı bir komutta: `make race`
 
@@ -379,3 +379,19 @@ Bu karar 30 Aralık'ta yeniden yazıldı: ilk halindeki "yeşil yalnız söz ile
   - Gönderim şu an hız sınırı olmadan çok kısa sürüyor (577 mesaj bir saniyeden az); noktaların dolduğu neredeyse görülmüyor. Hız sınırı gelince görünecek.
 - **Ne olursa değiştiririz:** Müşteri sayısı on binleri geçerse noktalar örnek yerine sunucuda gruplanır (şehir ya da izin grubu başına bir nokta kümesi).
 - **Koruyan:** `backend/internal/campaign/campaign_test.go`: `TestTheQueryAgreesWithAPlainCountOverTheWholeSeed` (sayılar ve grupların toplamı, 5.000 kişi üzerinde düz bir döngüyle karşılaştırılır), `TestThePeopleBehindTheDotsAddUpToTheNumbers` (kişiler tek tek sayılınca aynı sayılar), `TestAPersonIsShownWithoutPhoneOrAddress`, `TestMoreCustomersThanDotsShareADot`. `frontend/src/crowd.test.ts`: hangi noktalar, sıraları, boyaları, ızgara, ok tuşları, kart, yazılı karşılık. `e2e/tests/campaign.spec.ts`: nokta sayısı kitleyle aynı; klavyeyle ve fareyle seçilen kişi; elenenin takıldığı kural; API'nin tarayıcıya yolladığı hiçbir cevapta `@` ya da `+90` yok; "hareketi azalt" açıkken kurallar tek tek okunmuyor ve hiçbir CSS canlandırması çalışmıyor. Aynı ayarda noktaların ve büyük sayının yerine bir anda gelmesi (canvas) testte ölçülmüyor.
+
+## 31. Metinler, pazarlamacı "Mesajlara geç" deyince yazılır
+
+- **Seçilen:**
+  - İstek okunup kitle belli olunca kampanya durur ve pazarlamacıyı bekler. Bu ayrı bir durumdur: "kitle hazır, seni bekliyor" (`chosen`). Metinler ancak pazarlamacı Kitle adımında "Mesajlara geç" deyince yazılmaya başlar.
+  - Düğme sunucuya tek bir istek atar (`POST /api/campaigns/{id}/write`). Durumun "yazılıyor"a geçmesi ve iki boş metin kaydının açılması tek transaction'dır; kampanyanın satırı o sırada kilitlenir. İkinci basış, ikinci sekme ya da sonradan geri dönüp yeniden geçmek hiçbir şey yazmaz: ikinci gelen kampanyayı "kitle hazır"ın ötesinde bulur ve olduğu gibi bırakır.
+  - Kitlesi belli olmayan (hâlâ okunan, sorusu açık, hazırlanamamış) ya da kitlesinde kimse olmayan kampanya için metin yazılmaz; ekran düğmeyi göstermez, sunucu da reddeder.
+  - Sayfa bu durumda yenilenirse Kitle adımı açılır.
+- **Elenen:**
+  - Metinleri plan çıkar çıkmaz yazmak. İlk hali buydu: metinler, pazarlamacı kuralların okunuşunu izlerken yazılıp bitiyordu (ölçüldü: mock iki metni yaklaşık 1,5 saniyede yazıyor, kuralların tek tek okunması 3 saniyeden uzun sürüyor). Metnin aktığı çoğu zaman görülmüyordu, yanlış anlaşılmış bir kitle için de boşuna metin yazılıyordu.
+  - Metinleri yine baştan yazıp ekranda sonradan akıyormuş gibi oynatmak. Ekran olmamış bir şeyi gösterirdi (ilke 2).
+  - Yeni bir durum yerine "yazılıyor" durumunu metin kaydı olmadan bekletmek. Hazırlama döngüsü bekleyen kampanyayı sürekli yoklar, listede de "mesajlar yazılıyor" görünürdü.
+- **Neden:** Case metnin ekrana akarak gelmesini istiyor (`case/CASE.md:14`); pazarlamacı bunu her seferinde görmeli. Kitleyi onaylamadan modele iş yaptırmamak gerçek Claude'da para da demek.
+- **Bedeli:** Pazarlamacı Mesajlar'a geçince metnin yazılmasını bekler; önceden hazır olmaz. Durum listesi database'de bir kısıt olduğu için ikinci migration dosyası gerekti (karar 28). Kitle adımında terk edilen kampanyalar listede "kitle hazır, seni bekliyor" diye kalır.
+- **Ne olursa değiştiririz:** Gerçek Claude ile bekleme rahatsız edecek kadar uzarsa SMS, pazarlamacı kitleye bakarken arkada yazılmaya başlar ve yalnız gösterimi bekletilir.
+- **Koruyan:** `campaign_test.go`: `TestTheTextsAreWrittenOnlyWhenAskedForAndOnlyOnce` (kendi haline bırakılınca hiçbir şey yazılmıyor; aynı anda sekiz istek modele iki metin yazdırıyor; sonradan yeniden istemek metinleri değiştirmiyor), `TestNoTextIsWrittenWithoutAnAudience`. `web/api_test.go`: `TestAskingForTheTextsThroughTheAPI`. `e2e/tests/campaign.spec.ts`: düğmeye basılmadan metin yok ve yenileyince Kitle açılıyor; basınca iki metnin uzunluğu en az iki ara değerden geçerek büyüyor; geri dönüp yeniden geçince aynı metinler duruyor; boş kitlede sunucu metin yazmayı reddediyor.

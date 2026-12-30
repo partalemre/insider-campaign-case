@@ -79,13 +79,62 @@ func TestThePeopleBehindTheDotsThroughTheAPI(t *testing.T) {
 	answer = get("/api/campaigns/1/people")
 	json.Unmarshal(answer.Body.Bytes(), &verdicts)
 	// Only the tenth witness lives in Ankara.
-	if answer.Code != http.StatusOK || len(verdicts) != 10 || verdicts[0].Failed != 1 || verdicts[9].Failed != 0 {
+	if answer.Code != http.StatusOK || len(verdicts) != 10 || len(verdicts[0].Failed) != 1 || len(verdicts[9].Failed) != 0 {
 		t.Errorf("GET /api/campaigns/1/people = %d %s", answer.Code, answer.Body)
 	}
-	for _, path := range []string{"/api/campaigns/99/people", "/api/campaigns/x/people"} {
+	// One person's texts: before any text is written there is only why a
+	// channel is closed to them. The second witness refused the SMS.
+	var texts campaign.PersonTexts
+	answer = get("/api/campaigns/1/people/2")
+	json.Unmarshal(answer.Body.Bytes(), &texts)
+	if answer.Code != http.StatusOK || texts.SMS.Blocked != "refused" || texts.Email.Blocked != "" || texts.SMS.Body != "" {
+		t.Errorf("GET /api/campaigns/1/people/2 = %d %s", answer.Code, answer.Body)
+	}
+	for _, path := range []string{"/api/campaigns/99/people", "/api/campaigns/x/people", "/api/campaigns/1/people/99", "/api/campaigns/1/people/x"} {
 		if missing := get(path); missing.Code != http.StatusNotFound {
 			t.Errorf("GET %s = %d, want 404", path, missing.Code)
 		}
+	}
+}
+
+func TestAskingForTheTextsThroughTheAPI(t *testing.T) {
+	handler, pool := api(t, true)
+	ctx := context.Background()
+	// Three campaigns written straight into the tables: one whose audience
+	// is known, one for a city where nobody lives, one with an open question.
+	for _, row := range [][2]string{
+		{"chosen", `{"parts":[],"questions":[],"rules":[{"kind":"city","city":"İstanbul"}]}`},
+		{"chosen", `{"parts":[],"questions":[],"rules":[{"kind":"city","city":"Hakkari"}]}`},
+		{"asking", `{"parts":[],"questions":["Kime?"],"rules":[]}`},
+	} {
+		if _, err := pool.Exec(ctx, "INSERT INTO campaigns (brief, status, plan) VALUES ('istek', $1, $2)", row[0], row[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	texts := func() (count int) {
+		pool.QueryRow(ctx, "SELECT count(*) FROM texts").Scan(&count)
+		return count
+	}
+	for _, try := range []string{"the first click", "the second click"} {
+		answer := post(handler, "/api/campaigns/1/write", "{}", nil)
+		var view campaign.View
+		json.Unmarshal(answer.Body.Bytes(), &view)
+		if answer.Code != http.StatusOK || view.Status != campaign.Writing || len(view.Texts) != 2 || texts() != 2 {
+			t.Fatalf("%s: %d %s; %d texts in the table, want 200, writing and 2", try, answer.Code, answer.Body, texts())
+		}
+	}
+	for path, want := range map[string]int{
+		"/api/campaigns/2/write":  http.StatusUnprocessableEntity, // nobody to write to
+		"/api/campaigns/3/write":  http.StatusConflict,            // the audience is not known
+		"/api/campaigns/99/write": http.StatusNotFound,
+		"/api/campaigns/x/write":  http.StatusNotFound,
+	} {
+		if answer := post(handler, path, "{}", nil); answer.Code != want {
+			t.Errorf("POST %s = %d %s, want %d", path, answer.Code, answer.Body, want)
+		}
+	}
+	if texts() != 2 {
+		t.Errorf("%d texts in the table after the refusals, want 2", texts())
 	}
 }
 

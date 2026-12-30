@@ -17,8 +17,11 @@ var (
 	// would be sent.
 	ErrChanged = errors.New("the campaign changed since it was seen")
 	// ErrNobody means that nobody would get a message, so there is nothing
-	// to approve.
+	// to approve, or nobody to write to.
 	ErrNobody = errors.New("the campaign has no recipient")
+	// ErrNoAudience means that the campaign's audience is not known: it is
+	// still being read, a question is open, or it could not be prepared.
+	ErrNoAudience = errors.New("the audience of the campaign is not known")
 )
 
 // Create stores a brief. Preparing it starts by itself: PrepareLoop finds it.
@@ -69,7 +72,7 @@ func Load(ctx context.Context, pool *pgxpool.Pool, id int64, now time.Time) (Vie
 			if r.Audience() {
 				scope = "audience"
 			}
-			view.Rules = append(view.Rules, RuleView{Scope: scope, Reading: r.Reading()})
+			view.Rules = append(view.Rules, RuleView{Scope: scope, Reading: r.Reading(), About: r.About()})
 		}
 		// While a question is open nobody knows who the campaign is for.
 		if len(plan.Questions) == 0 {
@@ -139,6 +142,43 @@ func progressOf(ctx context.Context, pool *pgxpool.Pool, id int64) (Progress, er
 		return nil
 	})
 	return progress, err
+}
+
+// StartWriting is the marketer saying "this is the audience I meant": only
+// now are the texts written. The new state and the two empty texts are one
+// transaction, and the campaign's row is held while it is looked at, so two
+// clicks, two tabs or coming back later write the texts once: whoever comes
+// second finds the campaign past "chosen" and changes nothing.
+//
+// Nothing is written for an audience that is not known, or for nobody.
+func StartWriting(ctx context.Context, pool *pgxpool.Pool, id int64, now time.Time) error {
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		var status string
+		var plan *Plan
+		err := tx.QueryRow(ctx, "SELECT status, plan FROM campaigns WHERE id = $1 FOR UPDATE", id).Scan(&status, &plan)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			return ErrNotFound
+		case err != nil:
+			return err
+		case status == Writing || status == Ready || status == Sending || status == Done:
+			return nil // asked for before
+		case status != Chosen || plan == nil:
+			return ErrNoAudience
+		}
+		audience, err := Count(ctx, tx, plan.Rules, now)
+		if err != nil {
+			return err
+		}
+		if audience.Matching == 0 {
+			return ErrNobody
+		}
+		if _, err := tx.Exec(ctx, "UPDATE campaigns SET status = 'writing' WHERE id = $1", id); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, "INSERT INTO texts (campaign_id, channel) VALUES ($1, $2), ($1, $3)", id, db.SMS, db.Email)
+		return err
+	})
 }
 
 // Approve starts the sending. Marking the campaign approved and writing its

@@ -8,6 +8,7 @@ import type { Audience, Campaign, CampaignStatus, Channel, Counts, Part, Rule, S
 export const statusLabel: Record<CampaignStatus, string> = {
   understanding: 'İstek okunuyor',
   asking: 'Bir soru var',
+  chosen: 'Kitle hazır, seni bekliyor',
   writing: 'Mesajlar yazılıyor',
   ready: 'Onayını bekliyor',
   sending: 'Gönderiliyor',

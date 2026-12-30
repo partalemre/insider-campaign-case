@@ -88,6 +88,8 @@ func Handler(app App) http.Handler {
 	api.HandleFunc("GET /api/campaigns/{id}", app.show)
 	api.HandleFunc("GET /api/campaigns/{id}/events", app.events)
 	api.HandleFunc("GET /api/campaigns/{id}/people", app.verdicts)
+	api.HandleFunc("GET /api/campaigns/{id}/people/{person}", app.textsFor)
+	api.HandleFunc("POST /api/campaigns/{id}/write", app.write)
 	api.HandleFunc("POST /api/campaigns/{id}/approve", app.approve)
 	mux.Handle("/api/", app.whenPrepared(ownSiteOnly(api)))
 
@@ -204,6 +206,46 @@ func (app App) verdicts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	unexpected(w, err)
+}
+
+// textsFor is the texts of a campaign as one person would get them.
+func (app App) textsFor(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	person, err2 := strconv.ParseInt(r.PathValue("person"), 10, 64)
+	if err != nil || err2 != nil {
+		fail(w, http.StatusNotFound, "Kampanya ya da kişi bulunamadı.")
+		return
+	}
+	switch texts, err := campaign.TextsFor(r.Context(), app.DB, id, person); {
+	case errors.Is(err, campaign.ErrNotFound):
+		fail(w, http.StatusNotFound, "Kampanya ya da kişi bulunamadı.")
+	case err != nil:
+		unexpected(w, err)
+	default:
+		writeJSON(w, http.StatusOK, texts)
+	}
+}
+
+// write starts the writing of the texts: the marketer has seen the audience
+// and goes on. Asking again changes nothing.
+func (app App) write(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+		return
+	}
+	switch err := campaign.StartWriting(r.Context(), app.DB, id, app.Now()); {
+	case errors.Is(err, campaign.ErrNotFound):
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+	case errors.Is(err, campaign.ErrNobody):
+		fail(w, http.StatusUnprocessableEntity, "Kitlede kimse yok. Mesaj yazılmadı.")
+	case errors.Is(err, campaign.ErrNoAudience):
+		fail(w, http.StatusConflict, "Kitle belli olmadan mesaj yazılmaz.")
+	case err != nil:
+		unexpected(w, err)
+	default:
+		app.show(w, r)
+	}
 }
 
 func (app App) approve(w http.ResponseWriter, r *http.Request) {

@@ -57,7 +57,7 @@ Packages under `backend/internal/`:
   schema; the SMS and the e-mail are JSON asked for in the instruction, so
   they stream, and are checked strictly when complete.
 - `campaign`: the plan (`Build` checks the model's answer against the brief),
-  the audience query, `PrepareLoop`, `Approve` and `Enqueue`, `Load`, which
+  the audience query, `PrepareLoop`, `StartWriting`, `Approve` and `Enqueue`, `Load`, which
   builds the view the screen gets, and `ListPeople` and `Verdicts`, the
   people behind the dots. `api.go` holds the API types.
 - `web`: the routes. `send`: the worker. `provider`, `mockllm`: the two mocks.
@@ -84,6 +84,9 @@ Rules of this code:
   stored counters. "Being sent" is the lease columns, not a state.
 - An approval that would write no message is refused (`ErrNobody`): a
   campaign never becomes "done" with nothing sent.
+- No text is written before the marketer has seen the audience and gone on:
+  a campaign waits as `chosen` until `StartWriting`, which starts the texts
+  once however often it is asked.
 - Two phrases of a plan may share words. `Build` cuts the brief at every
   phrase boundary and refuses only a phrase that is nowhere in the brief.
 - Approval and enqueue are one transaction; only the worker that holds a

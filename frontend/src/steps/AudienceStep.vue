@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import type { Campaign } from '../api'
+import { computed, ref } from 'vue'
+import { startWriting, type Campaign } from '../api'
 import type { Bond } from '../bond'
 import BriefText from '../BriefText.vue'
 import { count, emptiedBy, funnelOf } from '../campaign'
@@ -16,7 +16,7 @@ const props = defineProps<{
   // when nothing is being read.
   revealed: number | null
 }>()
-const emit = defineEmits<{ go: [step: StepName] }>()
+const emit = defineEmits<{ go: [step: StepName]; asked: [campaign: Campaign] }>()
 
 const rows = computed(() => funnelOf(props.campaign))
 const emptied = computed(() => (props.campaign.audience ? emptiedBy(props.campaign.audience) : 0))
@@ -30,6 +30,25 @@ const waits = (nth: number) => props.revealed !== null && nth >= props.revealed
 const hasMessageWords = computed(() => props.campaign.rules.some((rule) => rule.scope === 'message'))
 const sent = computed(() => props.campaign.sending !== null)
 const canGoOn = computed(() => furthest(props.campaign) !== 'kitle')
+// The audience is known and somebody is in it: the texts can be asked for.
+const canAsk = computed(() => props.campaign.status === 'chosen' && (props.campaign.audience?.matching ?? 0) > 0)
+
+const asking = ref(false)
+// What the server said when it did not start the texts.
+const refusal = ref('')
+
+// "This is the audience I meant": only now are the texts written. The server
+// starts them once, however often it is asked.
+async function ask() {
+  asking.value = true
+  refusal.value = ''
+  try {
+    emit('asked', await startWriting(props.campaign.id))
+  } catch (reason) {
+    refusal.value = (reason as Error).message
+  }
+  asking.value = false
+}
 
 </script>
 
@@ -75,7 +94,12 @@ const canGoOn = computed(() => furthest(props.campaign) !== 'kitle')
   </div>
 
   <div class="actions">
-    <template v-if="canGoOn">
+    <template v-if="canAsk">
+      <button type="button" class="second" @click="emit('go', 'istek')">İsteği düzelt</button>
+      <p :role="refusal ? 'alert' : undefined">{{ refusal || 'Mesajlar, sen geçince yazılmaya başlar.' }}</p>
+      <button type="button" class="main" :disabled="asking" @click="ask">Mesajlara geç</button>
+    </template>
+    <template v-else-if="canGoOn">
       <button type="button" class="second" @click="emit('go', 'istek')">{{ sent ? 'İsteğe dön' : 'İsteği düzelt' }}</button>
       <p>{{ campaign.status === 'writing' ? 'Mesajlar şu an yazılıyor; geçersen yazılırken görürsün.' : '' }}</p>
       <button type="button" class="main" @click="emit('go', 'mesajlar')">Mesajlara geç</button>

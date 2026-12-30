@@ -53,6 +53,20 @@ const (
 // rules shape the message.
 func (r Rule) Audience() bool { return r.Kind == KindEvent || r.Kind == KindCity }
 
+// About names what the rule looks at in a customer's record; "" for a rule
+// that shapes the text.
+func (r Rule) About() string {
+	switch {
+	case r.Kind == KindEvent && r.Event == db.CartAdd:
+		return "cart"
+	case r.Kind == KindEvent:
+		return "order"
+	case r.Kind == KindCity:
+		return "city"
+	}
+	return ""
+}
+
 // Reading is the rule in the marketer's language. Code writes it from the
 // rule itself, so the screen shows what will really be asked of the data and
 // not the model's description of it.

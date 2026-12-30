@@ -14,6 +14,7 @@ import (
 const (
 	Understanding = "understanding" // the plan is being made
 	Asking        = "asking"        // a question waits for the marketer
+	Chosen        = "chosen"        // the audience is known; the texts wait to be asked for
 	Writing       = "writing"       // the texts are being written
 	Ready         = "ready"         // waits for approval
 	Sending       = "sending"
@@ -21,7 +22,7 @@ const (
 	Failed        = "failed" // could not be prepared; Error says why
 )
 
-var Statuses = []string{Understanding, Asking, Writing, Ready, Sending, Done, Failed}
+var Statuses = []string{Understanding, Asking, Chosen, Writing, Ready, Sending, Done, Failed}
 
 // View is everything the screen shows about one campaign. The same view is
 // the answer of GET /api/campaigns/{id} and the data of every SSE event.
@@ -49,6 +50,10 @@ type RuleView struct {
 	// "audience" decides who gets the message, "message" shapes the text.
 	Scope   string `json:"scope"`
 	Reading string `json:"reading"`
+	// What the rule looks at in a customer's record: "cart", "order" or
+	// "city"; "" for a rule that shapes the text. The screen writes that
+	// fact of a person beside the rule.
+	About string `json:"about"`
 }
 
 type Audience struct {
@@ -111,8 +116,9 @@ type Person struct {
 // Verdict is what one campaign makes of one person.
 type Verdict struct {
 	ID int64 `json:"id"`
-	// The number of the first audience rule they do not fit; 0 when they fit all.
-	Failed int `json:"failed"`
+	// The numbers of the audience rules they do not fit, in order; empty
+	// when they fit them all.
+	Failed []int `json:"failed"`
 	// The state of their message on each channel; "" when they have none.
 	SMS   string `json:"sms"`
 	Email string `json:"email"`
@@ -132,6 +138,22 @@ type TextView struct {
 	// with, so the screen never fills in a name itself.
 	BodyNamed    string `json:"body_named"`
 	BodyNameless string `json:"body_nameless"`
+}
+
+// PersonTexts is the texts of a campaign as one person would get them.
+type PersonTexts struct {
+	ID    int64       `json:"id"`
+	SMS   ChannelText `json:"sms"`
+	Email ChannelText `json:"email"`
+}
+
+// ChannelText is one text with the person's name in it, put there by Render.
+type ChannelText struct {
+	// Why no message can go to them on this channel: "refused", "no_consent"
+	// (no record at all) or "no_address"; "" when one can.
+	Blocked string `json:"blocked"`
+	Subject string `json:"subject"`
+	Body    string `json:"body"`
 }
 
 // SampleName is the recipient the screen shows the texts for.

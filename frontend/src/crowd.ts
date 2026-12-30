@@ -61,18 +61,17 @@ export function sceneOf(people: Person[], verdicts: Verdict[] | null, showing: S
     const read = rules.slice(0, revealed)
     return {
       list: everyone,
-      paint: verdicts.map((v) => ({ kind: 'plain', alpha: read.includes(v.failed) ? OUT : 1 })),
+      paint: verdicts.map((v) => ({ kind: 'plain', alpha: v.failed.some((rule) => read.includes(rule)) ? OUT : 1 })),
     }
   }
 
-  const fits = everyone.filter((i) => verdicts[i]!.failed === 0)
+  const fits = everyone.filter((i) => verdicts[i]!.failed.length === 0)
   if (step === 'kitle') {
-    // Those the last rules put out stand first among the rest: they got furthest.
-    const out = showOut ? everyone.filter((i) => verdicts[i]!.failed !== 0) : []
-    out.sort((a, b) => verdicts[b]!.failed - verdicts[a]!.failed || a - b)
+    // The people put out follow those who fit, in the order of their numbers.
+    const out = showOut ? everyone.filter((i) => verdicts[i]!.failed.length > 0) : []
     return {
       list: [...fits, ...out],
-      paint: verdicts.map((v) => ({ kind: 'plain', alpha: v.failed === 0 ? 1 : OUT })),
+      paint: verdicts.map((v) => ({ kind: 'plain', alpha: v.failed.length === 0 ? 1 : OUT })),
     }
   }
 
@@ -83,7 +82,7 @@ export function sceneOf(people: Person[], verdicts: Verdict[] | null, showing: S
     sending
       ? [fillOf(verdicts[i]!.sms), fillOf(verdicts[i]!.email)]
       : [people[i]!.sms ? 'full' : null, people[i]!.email ? 'full' : null]
-  const shown = sending ? everyone.filter((i) => verdicts[i]!.failed === 0 || verdicts[i]!.sms || verdicts[i]!.email) : fits
+  const shown = sending ? everyone.filter((i) => verdicts[i]!.failed.length === 0 || verdicts[i]!.sms || verdicts[i]!.email) : fits
   const group = (i: number) => groupOf(channels(i)[0] !== null, channels(i)[1] !== null)
   shown.sort((a, b) => group(a) - group(b) || a - b)
   return {
@@ -172,7 +171,7 @@ export function verdictOf(person: Person, verdict: Verdict | null, step: StepNam
     ]
     return said.filter(Boolean).join('. ')
   }
-  if (verdict.failed !== 0) return `Elendi. Uymadığı kural: ${rules[verdict.failed - 1]?.reading ?? ''}`
+  if (verdict.failed.length > 0) return `Elendi. Uymadığı kural: ${rules[verdict.failed[0]! - 1]?.reading ?? ''}`
   if (step === 'kitle') {
     const n = rules.filter((rule) => rule.scope === 'audience').length
     return n === 1 ? 'Seçildi: kurala uyuyor' : `Seçildi: ${n} kuralın hepsine uyuyor`

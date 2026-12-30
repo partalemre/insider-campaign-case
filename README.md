@@ -18,7 +18,7 @@ Denemek için:
 
 1. "Bir örnekle başla" altındaki ilk cümleye, sonra "Hazırla"ya basın. Sağdaki her nokta bir müşteridir.
 2. **Kitle:** sistem isteği okur. Kitleyi belirleyen her sözün altında, o sözden çıkan kural ve ondan sonra kaç kişi kaldığı yazar; noktalar da kural kural azalır. Bir noktaya basın ya da ok tuşlarıyla gezin: o kişi ve neden seçildiği görünür. "Elenenleri göster" deyince elenen bir kişinin hangi kurala takıldığı da yazar.
-3. **Mesajlar:** SMS telefonda, e-posta gelen kutusunda göründüğü gibi durur; yazılırken ekrana akar. Noktalar kime ne gideceğine göre renklenir: sarı SMS, mavi e-posta, içi boş halka mesaj almayacak kişi.
+3. **Mesajlar:** metinler siz "Mesajlara geç" deyince yazılmaya başlar ve ekrana akarak gelir; SMS telefonda, e-posta gelen kutusunda göründüğü gibi durur. Noktalar kime ne gideceğine göre renklenir: sarı SMS, mavi e-posta, içi boş halka mesaj almayacak kişi.
 4. **Onay:** kime, ne, kaç mesaj ve kaç kişinin neden almayacağı tek ekranda. Düğmeye basınca gönderim başlar.
 5. **Gönderim:** sunucuda sürer; sayfayı yenileseniz de kapatıp açsanız da kampanya kaldığı adımda görünür. Üstteki adımlardan biten adıma dönebilirsiniz.
 6. Bitince http://localhost:8080/ledger sayfasına bakın: gönderim servisinin kendi kayıt defteri. Kaç mesajı kabul ettiğini ve aynı mesajın iki kez gelip gelmediğini orada görürsünüz. Sayı ekrandakiyle aynı olmalı.
@@ -98,7 +98,7 @@ Bir istek şöyle ilerler:
 
 1. Sayfa isteği `server`'a yollar; `server` kaydeder ve hemen cevap verir.
 2. `server` arkada modelden planı ister. Plan, API'nin JSON şemasıyla gelir. Backend her kuralın dayandığı sözü istekte harfi harfine arar; bulamazsa planı reddeder. İki kuralın sözleri üst üste binebilir; ortak kelimeler iki kurala birden bağlanır. Sorguyu kapalı bir kural listesinden kod kurar; modelin yazdığı hiçbir şey SQL olarak çalışmaz. İzin koşulunu da kod ekler.
-3. `server` iki metni ister. Metinler yazılırken database'e yazılır; ekran her şeyi oradan okur. Bitince JSON sıkıca denetlenir.
+3. Kitle belli olunca kampanya pazarlamacıyı bekler. "Mesajlara geç" denince `server` iki metni ister; aynı istek kaç kez gelirse gelsin metinler bir kez yazılır. Metinler yazılırken database'e yazılır; ekran her şeyi oradan okur. Bitince JSON sıkıca denetlenir.
 4. Onay tek bir transaction'dır: kampanya onaylandı diye işaretlenir ve her alıcı için bir mesaj kuyruğa yazılır; ya ikisi de olur ya hiçbiri. Onay, ekranda görülen sürümü ve iki sayıyı taşır; biri değiştiyse hiçbir şey yazılmaz. Mesaj alacak kimse yoksa kampanya onaylanamaz: ekran nedenini yazar, sunucu da reddeder.
 5. `worker` mesajları alır ve yollar. Her mesajın değişmeyen kimliği gönderim servisine idempotency key olarak gider.
 6. Sayfa canlı bilgiyi SSE ile alır; her olay kampanyanın tam görünümüdür. Noktaların ardındaki kişiler görünümde değildir: sayfa onları iki ayrı adresten ister. Bu cevaplarda telefon ve e-posta adresi yoktur.

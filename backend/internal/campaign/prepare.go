@@ -8,7 +8,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"campaign/internal/db"
 	"campaign/internal/llm"
 )
 
@@ -27,7 +26,7 @@ const (
 )
 
 // PrepareLoop prepares campaigns until ctx ends: it makes the plan of a new
-// campaign, then writes its texts. The screen does not take part; it only
+// campaign and, once the marketer has asked for them, writes its texts. The screen does not take part; it only
 // watches what this loop writes to the database.
 func PrepareLoop(ctx context.Context, pool *pgxpool.Pool, writer Writer) {
 	for ctx.Err() == nil {
@@ -99,19 +98,15 @@ func understand(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64
 	if err != nil {
 		return "İstek okunamadı: modelin cevabı istekle tutmuyor.", err
 	}
-	next := Writing
+	// With the audience known the campaign waits: the texts are written when
+	// the marketer asks for them (StartWriting), not before.
+	next := Chosen
 	if len(plan.Questions) > 0 {
 		next = Asking
 	}
-	return "İstek okunamadı: kayıt yazılamadı.", pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE campaigns SET plan = $2, written_by = $3, status = $4, locked_until = NULL
-			WHERE id = $1 AND status = 'understanding'`, id, plan, model, next)
-		if err != nil || tag.RowsAffected() == 0 || next == Asking {
-			return err
-		}
-		_, err = tx.Exec(ctx, "INSERT INTO texts (campaign_id, channel) VALUES ($1, $2), ($1, $3)", id, db.SMS, db.Email)
-		return err
-	})
+	_, err = pool.Exec(ctx, `UPDATE campaigns SET plan = $2, written_by = $3, status = $4, locked_until = NULL
+		WHERE id = $1 AND status = 'understanding'`, id, plan, model, next)
+	return "İstek okunamadı: kayıt yazılamadı.", err
 }
 
 // write writes the texts that are not ready yet, one after the other. What

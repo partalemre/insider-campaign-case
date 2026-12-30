@@ -245,7 +245,14 @@ const steps = computed(() => stepsOf(campaign.value, step.value))
         @created="created"
       />
       <template v-else-if="campaign">
-        <AudienceStep v-if="step === 'kitle'" :campaign="campaign" :bond="bond" :revealed="revealed" @go="go" />
+        <AudienceStep
+          v-if="step === 'kitle'"
+          :campaign="campaign"
+          :bond="bond"
+          :revealed="revealed"
+          @go="go"
+          @asked="(asked) => ((campaign?.status === 'chosen' && (campaign = asked)), go('mesajlar'))"
+        />
         <MessagesStep v-else-if="step === 'mesajlar'" :campaign="campaign" @go="go" />
         <ApprovalStep
           v-else-if="step === 'onay'"

@@ -28,7 +28,7 @@ const plan: Plan = sample
 const part = (text: string, rules: number[] = [], question = 0): Part => ({ text, rules, question })
 const asked: Plan = {
   parts: [part('Eski müşterilerimize', [], 1), part(' '), part('yeni sezonu haber ver.', [1])],
-  rules: [{ scope: 'message', reading: 'Mesajın konusu' }],
+  rules: [{ scope: 'message', reading: 'Mesajın konusu', about: '' }],
   questions: ['“Eski müşteri” kim?'],
 }
 
@@ -50,6 +50,7 @@ test('the list says how many messages went out, or where the campaign waits', ()
   expect(summaryLine({ status: 'sending', sent: 419 })).toBe('gönderiliyor, 419 mesaj gönderildi')
   expect(summaryLine({ status: 'ready', sent: 0 })).toBe('onayını bekliyor')
   expect(summaryLine({ status: 'asking', sent: 0 })).toBe('bir soru var')
+  expect(summaryLine({ status: 'chosen', sent: 0 })).toBe('kitle hazır, seni bekliyor')
   expect(summaryLine({ status: 'failed', sent: 0 })).toBe('hazırlanamadı')
 })
 
@@ -78,8 +79,8 @@ test('the bar names Claude only when Claude writes', () => {
 
 test('the underline says what kind of phrase it is', () => {
   const rules: Rule[] = [
-    { scope: 'audience', reading: '' },
-    { scope: 'message', reading: '' },
+    { scope: 'audience', reading: '', about: 'city' },
+    { scope: 'message', reading: '', about: '' },
   ]
   expect(kindOf(part('a', [1]), rules)).toBe('who')
   expect(kindOf(part('a', [2]), rules)).toBe('what')
@@ -100,8 +101,8 @@ test('a phrase that shares words with another is whole again in its row', () => 
   const shared: Plan = {
     parts: [part('özel bir ', [1]), part('indirim', [1, 2]), part(' bir şey', [2]), part(' '), part('yapalım', [2])],
     rules: [
-      { scope: 'audience', reading: 'bir' },
-      { scope: 'audience', reading: 'iki' },
+      { scope: 'audience', reading: 'bir', about: 'cart' },
+      { scope: 'audience', reading: 'iki', about: 'order' },
     ],
     questions: [],
   }
