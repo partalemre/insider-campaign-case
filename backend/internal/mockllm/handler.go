@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Handler is the mock's HTTP surface.
@@ -97,6 +98,13 @@ var (
 	citiesLine  = regexp.MustCompile(`(?m)\A<store>\n.*\ncities: (.*)$`)
 )
 
+// The last sentence of an SMS under [mock: sms-uzun]: the one that makes it
+// too long, and the one that takes its place when the mock is asked again.
+const (
+	longEnd  = " Mağazamızdaki yeni ürünleri, sezonun öne çıkan parçalarını ve sana ayırdıklarımızı görmek için seni mağazamıza bekliyoruz."
+	shortEnd = " Seni bekliyoruz."
+)
+
 // messages answers one request. It returns what is wrong with the request,
 // or "" when it has answered.
 func (h Handler) messages(w http.ResponseWriter, r *http.Request) (problem string) {
@@ -132,16 +140,16 @@ func (h Handler) messages(w http.ResponseWriter, r *http.Request) (problem strin
 	}
 	// The answers stand after the brief, one to a line, so the last
 	// "</brief>\n<answers>" is the real one whatever the brief contains.
-	var answers []string
+	var answers []answered
 	if at := strings.LastIndex(asked, "\n</brief>\n<answers>\n"); at >= 0 && strings.HasSuffix(asked, "\n</answers>") {
 		for _, line := range strings.Split(strings.TrimSuffix(asked[at+len("\n</brief>\n<answers>\n"):], "\n</answers>"), "\n") {
-			if _, answer, found := strings.Cut(line, " → "); found {
-				answers = append(answers, answer)
+			if about, answer, found := strings.Cut(line, " → "); found {
+				answers = append(answers, answered{about, answer})
 			}
 		}
 		asked = asked[:at+len("\n</brief>")]
 	}
-	_, after, opened := strings.Cut(asked, "<brief>\n")
+	before, after, opened := strings.Cut(asked, "<brief>\n")
 	// The last closing tag: the brief itself may contain one.
 	end := strings.LastIndex(after, "\n</brief>")
 	if !opened || end < 0 {
@@ -160,10 +168,12 @@ func (h Handler) messages(w http.ResponseWriter, r *http.Request) (problem strin
 	}
 	if fault == "yogun" {
 		// As the API answers when it is overloaded.
-		writeJSON(w, 529, map[string]any{"type": "error", "error": map[string]string{"type": "overloaded_error", "message": "Overloaded"}})
+		writeJSON(w, 529, map[string]any{"type": "error", "error": map[string]string{"type": "overloaded_error", "message": "Overloaded"}, "request_id": w.Header().Get("request-id")})
 		return ""
 	}
 	understood := understand(brief, answers, cities)
+	// The app says how the customer is addressed, before the brief.
+	siz := strings.Contains(before, "<address>\nsiz\n</address>\n")
 
 	// Which of the app's three calls this is decides the answer and into how
 	// many pieces it is cut: a plan comes in a handful, a text word by word.
@@ -174,18 +184,22 @@ func (h Handler) messages(w http.ResponseWriter, r *http.Request) (problem strin
 		if channel == nil {
 			return `The mock answers a request with output_config.format, or one whose system prompt has the line "Channel: sms" or "Channel: email".`
 		}
-		answer, most = write(channel[1], understood), 12
+		room := smsRoom
+		if fault == "sms-uzun" {
+			room -= utf8.RuneCountInString(shortEnd)
+		}
+		answer, most = write(channel[1], understood, siz, room), 12
 		if channel[1] == "email" {
 			most = 1000
 		}
 		// The first SMS is too long by one sentence. Asked again, the mock
 		// changes that sentence and leaves the others as they were.
 		if sms, ok := answer.(smsText); ok && fault == "sms-uzun" {
-			sms.Body += " Seni bekliyoruz."
-			if !again {
-				sms.Body = strings.TrimSuffix(sms.Body, "Seni bekliyoruz.") + "Mağazamızdaki yeni ürünleri, sezonun öne çıkan parçalarını ve sana ayırdıklarımızı görmek için seni mağazamıza bekliyoruz."
+			end := longEnd
+			if again {
+				end = shortEnd
 			}
-			answer = sms
+			answer = smsText{Body: sms.Body + address(end, siz)}
 		}
 		broken = fault == "kopma"
 	}
