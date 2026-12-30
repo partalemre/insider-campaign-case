@@ -12,6 +12,11 @@ COPY backend/ ./
 COPY contract/ /contract/
 
 FROM backend AS backend-test
+# Compile for the checks here, while the other images are being built. With
+# the race detector on, compiling takes many times longer than the tests, and
+# at run time the groups wait for each other. Nothing is judged here: a
+# failure is ignored, and check.sh meets it again when the group runs.
+RUN go vet ./... ; go test -race -run '^$' ./... ; true
 CMD ["sh", "check.sh"]
 
 # The four programs: server, worker, provider and llm.
