@@ -9,6 +9,8 @@ const WIDE = { width: 1440, height: 790 }
 const PHONE = { width: 390, height: 844 }
 // A finger can be put on the screen too: the phone part of the first test taps.
 test.use({ viewport: WIDE, hasTouch: true })
+// Every test makes its own campaigns and looks only at them, so they run side by side.
+test.describe.configure({ mode: 'parallel' })
 
 // The screen writes numbers the Turkish way: 4.212.
 const numberOf = async (where: Locator) => Number((await where.innerText()).replace(/\./g, ''))

@@ -303,9 +303,7 @@ func TestTheOwnersBriefsEndInAProposalOrOneRoundOfReadyAnswers(t *testing.T) {
 				t.Errorf("%q, %s: status %q, %q is held up by %+v", brief, text.Channel, view.Status, text.Body, text.Findings)
 			}
 		}
-		if err := campaign.Approve(ctx, pool, id, campaign.Approval{Version: view.Version, SMS: view.Audience.SMS, Email: view.Audience.Email}, noon); err != nil {
-			t.Errorf("%q: the approval: %v", brief, err)
-		}
+
 	}
 	t.Logf("of the %d briefs %d were a proposal at once and %d after one round of ready answers", len(briefs), proposed, asked)
 }

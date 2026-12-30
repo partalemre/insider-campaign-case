@@ -10,6 +10,9 @@ export default defineConfig({
   testDir: './tests',
   forbidOnly: true,
   retries: 0,
+  // Three browsers at a time: the files are independent, and each test makes
+  // its own campaigns. On the four cores of CI two workers took 93 seconds.
+  workers: 3,
   reporter: 'list',
   use: { baseURL: process.env.APP_URL },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],

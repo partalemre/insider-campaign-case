@@ -6,6 +6,9 @@ import { expect, test, type Page } from '@playwright/test'
 // then looked at, because what is looked at later says nothing about the
 // order things came in. The server, the mock LLM and the stream are real.
 
+// Each test here makes its own campaign and looks only at its own page.
+test.describe.configure({ mode: 'parallel' })
+
 const WIDE = { width: 1440, height: 790 }
 const PHONE = { width: 390, height: 844 }
 // Two rules that narrow the crowd, and a question: "how much" is not written.
@@ -59,26 +62,25 @@ const watch = (page: Page) =>
   })
 const samplesOf = (page: Page): Promise<Sample[]> => page.evaluate(() => (window as unknown as { samples: Sample[] }).samples)
 
-// The letters of a text as they came: every text on the way is the start of
-// the text that stood there in the end, and the text never grew by a block:
-// at most `most` letters between two looks, or, when the browser was held
-// up and the two looks are far apart, what typing fills that time with (the
-// screen types 45 letters a second, and faster while it catches up). Returns
-// how many different lengths were seen.
-function grewBy(looks: { at: number; text: string }[], most: number, what: string) {
+// The letters of a text as they came. Every text on the way is the start of
+// the text that stood there in the end, and it never grew by a block. How
+// many letters come in one frame depends on the machine (on the runner of CI
+// a frame was once 100 ms late and brought six), so what is measured does
+// not: the server's view changes at most four times a second, and a text
+// that is typed changes far more often than that. Returns how many times a
+// second the text grew while it was being typed.
+function typedAt(looks: { at: number; text: string }[], what: string) {
   const whole = looks.at(-1)!.text
-  const lengths: number[] = []
-  let before = { at: looks[0]!.at, length: 0 }
+  const grew: number[] = []
+  let length = 0
   for (const { at, text } of looks) {
     expect(whole.startsWith(text), `${what}: "${text}" is not the start of "${whole}"`).toBe(true)
-    if (text.length === before.length) continue
-    const step = text.length - before.length
-    const allowed = Math.max(most, 2 + Math.ceil((at - before.at) * 0.12))
-    expect(step, `${what} grew by ${step} letters in ${Math.round(at - before.at)} ms, after ${lengths.join(', ')}`).toBeLessThanOrEqual(allowed)
-    lengths.push(text.length)
-    before = { at, length: text.length }
+    if (text.length === length) continue
+    expect(text.length - length, `${what} grew by a block of ${text.length - length} letters`).toBeLessThanOrEqual(12)
+    grew.push(at)
+    length = text.length
   }
-  return lengths.length
+  return (grew.length - 1) / ((grew.at(-1)! - grew[0]!) / 1000)
 }
 
 for (const [name, viewport] of [
@@ -144,11 +146,11 @@ for (const [name, viewport] of [
     await expect(page.getByRole('heading', { name: 'Mesajları oku' })).toBeVisible({ timeout: 20_000 })
     const typing = (await samplesOf(page)).filter((sample) => sample.heading.startsWith('Mesajlar'))
     const last = typing.at(-1)!
-    // A letter or two at a look, never a block: and so in many steps.
+    // Never a block, and far more often than the server sends: typed.
     const looks = (piece: 'sms' | 'subject' | 'email') => typing.map((sample) => ({ at: sample.at, text: sample[piece] }))
-    expect(grewBy(looks('sms'), 4, 'the SMS')).toBeGreaterThan(last.sms.length / 4)
-    expect(grewBy(looks('subject'), 4, 'the subject')).toBeGreaterThan(last.subject.length / 4)
-    expect(grewBy(looks('email'), 4, 'the e-mail')).toBeGreaterThan(last.email.length / 4)
+    for (const piece of ['sms', 'subject', 'email'] as const) {
+      expect(typedAt(looks(piece), `the ${piece}`), `the ${piece} grew this many times a second`).toBeGreaterThan(8)
+    }
     expect(last.sms).toMatch(/^Merhaba Ece, .*%10 indirim/)
     for (const sample of typing) {
       // In order: the SMS, then the subject, then the body; the caret is
@@ -199,12 +201,12 @@ test('for a person who asked for less motion the plan and the texts are simply t
   await question.getByRole('button', { name: '%10' }).click()
   await page.getByRole('button', { name: 'Mesajlara geç' }).click()
   await expect(page.getByRole('heading', { name: 'Mesajları oku' })).toBeVisible({ timeout: 20_000 })
-  // The texts came as the server sent them, in pieces, and not letter by
-  // letter: far fewer steps than letters.
+  // The texts came as the server sent them, a few times a second, and were
+  // not typed.
   const texts = (await samplesOf(page)).filter((sample) => sample.heading.startsWith('Mesajlar'))
-  const lengths = new Set(texts.map((sample) => sample.sms.length + sample.subject.length + sample.email.length))
+  const grew = texts.filter((sample, i) => i > 0 && sample.sms + sample.subject + sample.email !== texts[i - 1]!.sms + texts[i - 1]!.subject + texts[i - 1]!.email)
   const whole = texts.at(-1)!
-  expect(lengths.size).toBeLessThan((whole.sms.length + whole.subject.length + whole.email.length) / 4)
+  expect(grew.length / ((grew.at(-1)!.at - grew[0]!.at) / 1000), 'the texts grew this many times a second').toBeLessThan(6)
   expect(whole.sms).toMatch(/^Merhaba Ece, /)
   expect(await page.evaluate(() => document.getAnimations().length)).toBe(0)
 })
