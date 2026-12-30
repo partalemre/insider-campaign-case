@@ -72,12 +72,21 @@ make race
 
 Yalnız `make test` çalıştırırsanız race dedektörü koşmamış olur. CI her push'ta ikisini de koşar. `make race` de yalnız make ve Docker ister, kendi Compose projesinde çalışır ve açtığını siler.
 
+Üçüncü bir komut, ekrana gelişleri ve metin denetimini browser'da sınar:
+
+```bash
+make screen
+```
+
+`e2e/screen` altındaki testleri koşar: planın söz söz, metnin harf harf gelmesi (sayfadaki her değişiklikte ölçülür), "hareketi azalt", tek kanallı kampanya, denetçinin bulduğunun kabulü ve pazarlamacının kendi yazdığı metin. Bu testler sayfayı baştan sona izlediği için uzun sürer; `make test` kısa kalsın diye ayrı bir komuttur ve CI onu da koşar. Yavaş bir makinede `make test` ile birlikte koşunca birbirlerini bozuyorlardı: CI'da bir karede 26 harf geldi ve bir metin 20 saniyede bitmedi.
+
 ## CI
 
-Her branch'e yapılan her push'ta GitHub Actions üç ayrı iş koşar (`.github/workflows/ci.yml`), her seferinde temiz bir makinede:
+Her branch'e yapılan her push'ta GitHub Actions dört ayrı iş koşar (`.github/workflows/ci.yml`), her seferinde temiz bir makinede:
 
 - **`make test`**: yukarıdaki yedi adımın tamamı.
 - **`make race`**: backend testleri, race dedektörü açıkken.
+- **`make screen`**: ekrana gelişlerin ve metin denetiminin browser testleri.
 - **`.env` olmadan `docker compose up`**: `.env` dosyası ve API key yokken uygulamayı açar, servisler sağlıklı olana kadar bekler, sonra 8080 portundan `/healthz`, `/readyz` ve sayfayı ister.
 
 İşler birbirine bağlı değildir; biri düşse de öbürleri koşar. Hiçbir secret kullanılmaz ve işlerin repo'ya yalnız okuma izni vardır. Bilerek cache kullanılmaz: her koşu imajları baştan indirir ve derler, yani temiz bir makinedeki ilk koşudur. `make test`'in süresi orada ölçülür: imajların indirilmesi ve derlenmesi ayrı yazılır, kalan süre (servislerin açılması ve bütün testler) 180 saniyeyi geçerse `make test` işi düşer. İndirme ve derleme ağa ve makineye bağlı olduğu için sınırın dışındadır; toplam süre yine yazılır.
@@ -109,8 +118,8 @@ Klasörler:
 - `frontend/`: Vue ve TypeScript ile yazılmış sayfa. Ekran beş adımdır (`src/steps/`); adımların, noktaların ve cümlelerin mantığı bileşenlerin dışında, düz dosyalardadır (`steps.ts`, `crowd.ts`, `campaign.ts`) ve testleri yanlarındadır.
 - `contract/api.json`: API'nin her cevabından bir örnek. Go ve TypeScript tipleri elle yazılır; iki tarafın testi de kendi tipini bu dosyayla karşılaştırır.
 - `e2e/`: browser testleri.
-- `compose.test.yaml`: yalnız `make test` ve `make race` kullanır; `compose.yaml`'ın üstüne test servislerini ekler, hiçbir şeyi değiştirmez.
-- `.github/workflows/ci.yml`: CI'ın üç işi.
+- `compose.test.yaml`: yalnız `make test`, `make race` ve `make screen` kullanır; `compose.yaml`'ın üstüne test servislerini ekler, hiçbir şeyi değiştirmez.
+- `.github/workflows/ci.yml`: CI'ın dört işi.
 - `Dockerfile`: tek dosya; uygulamanın ve test gruplarının imajlarını aşama aşama üretir.
 - `.gitattributes`: metin dosyaları her bilgisayara aynı satır sonuyla (LF) iner; Windows'ta indirilen kopyada da script'ler container içinde çalışır. `ai-sessions/` altındaki dosyalara dokunulmaz.
 

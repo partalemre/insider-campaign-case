@@ -1,5 +1,5 @@
-# `make test` and `make race` need make, Docker and the standard sh, grep, cut,
-# cksum and date.
+# `make test`, `make race` and `make screen` need make, Docker and the
+# standard sh, grep, cut, cksum and date.
 #
 # The tests run in their own Compose project. Its name comes from the full
 # path of this folder, so a test run never touches the running app or another
@@ -87,3 +87,30 @@ race:
 	$(COMPOSE_RACE) down --volumes --remove-orphans --rmi local; \
 	if [ -n "$$failed" ]; then echo "FAILED:$$failed"; exit 1; fi; \
 	echo "PASSED: backend-race"
+
+# The browser tests of e2e/screen: how a plan and a text come onto the screen
+# (a row at a time, a letter at a time, nothing at once, nothing jumping) and
+# what the check does to a text. They watch the page at every change, which
+# takes its time, and `make test` must stay short, so they are a command of
+# their own, as the race detector is. CI runs it too. It has a Compose
+# project of its own.
+COMPOSE_SCREEN := APP_PORT=0 COMPOSE_PROFILES=screen docker compose -p cc-screen-$(TEST_ID) -f compose.yaml -f compose.test.yaml
+
+.PHONY: screen
+screen:
+	@failed=""; began=$$(date +%s); \
+	{ $(COMPOSE_SCREEN) pull --quiet --ignore-buildable && $(COMPOSE_SCREEN) build db $(SERVICES) e2e-screen; } || failed=" build"; \
+	echo "== build and download took $$(( $$(date +%s) - began )) seconds =="; \
+	if [ -z "$$failed" ]; then \
+		began=$$(date +%s); \
+		$(COMPOSE_SCREEN) run --rm e2e-screen || failed=" e2e-screen"; \
+		echo "== e2e-screen took $$(( $$(date +%s) - began )) seconds =="; \
+	fi; \
+	if [ -n "$$failed" ]; then \
+		echo "== failed:$$failed. State and last log lines of each service, before they are removed =="; \
+		$(COMPOSE_SCREEN) ps --all; \
+		$(COMPOSE_SCREEN) logs --tail 20; \
+	fi; \
+	$(COMPOSE_SCREEN) down --volumes --remove-orphans --rmi local; \
+	if [ -n "$$failed" ]; then echo "FAILED:$$failed"; exit 1; fi; \
+	echo "PASSED: e2e-screen"

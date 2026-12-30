@@ -24,9 +24,14 @@ of the architecture is added to this file in the same commit that makes it real.
   Compose project of its own. `make test` runs them without it, so run this
   too after a change to code that runs concurrently (the worker, the
   preparation loop, the live view).
+- `make screen`: the browser tests of `e2e/screen` (how a plan and a text
+  come onto the screen, and what the check does to a text), in a Compose
+  project of its own. They watch the page at every change and are too slow
+  for `make test`; run it after a change to `arrive.ts`, the messages step
+  or `check.go`.
 - CI (`.github/workflows/ci.yml`) runs on every push to every branch, as
-  three separate jobs on a clean machine: `make test`, `make race`, and
-  `docker compose up` with no `.env`. No secrets, a read-only token, no
+  four separate jobs on a clean machine: `make test`, `make race`,
+  `make screen`, and `docker compose up` with no `.env`. No secrets, a read-only token, no
   cache. `gh run list` shows the runs.
 - There is no Go or Node on the host on purpose. Run them through Docker:
   `docker run --rm -v "$PWD/backend":/src -w /src golang:1.27.5 go mod tidy`
@@ -160,7 +165,7 @@ Frontend and tests:
 - Nothing moves unless something changed, and nothing at all for a person who
   asked for less motion (`motion.ts`, and the media rule in `style.css`).
 - When the next row of a plan or the next letter of a text is due is decided
-  in `arrive.ts`; the components only keep the clock. `e2e/tests/arrival.spec.ts`
+  in `arrive.ts`; the components only keep the clock. `e2e/screen/arrival.spec.ts`
   measures the order in the page at every change, not afterwards.
 - The approved drawings are `mockups/c-adim-adim.html` (the five steps),
   `mockups/d-nokta-bilgisi.html` (the lens and the strip) and
@@ -174,16 +179,21 @@ Frontend and tests:
   aborting a real request is fine.
 - The Playwright image tag in `Dockerfile` and `@playwright/test` in
   `e2e/package.json` must be the same version.
-- `compose.test.yaml`: used only by `make test` and `make race`. It adds test
-  services on top of `compose.yaml` and changes nothing in it. `backend-race`
-  is in the profile `race`, so only `make race` builds and removes its image.
+- `compose.test.yaml`: used only by `make test`, `make race` and
+  `make screen`. It adds test services on top of `compose.yaml` and changes
+  nothing in it. `backend-race` is in the profile `race` and `e2e-screen` in
+  the profile `screen`, so only their own command builds and removes them.
+- `e2e/tests` is what `make test` runs; `e2e/screen` is what `make screen`
+  runs (`E2E_DIR`). A browser test that measures how something arrives, or
+  that needs many seconds, goes to `e2e/screen`. Do not assert how many
+  letters or rows one frame brings: that depends on the machine.
 - `Dockerfile`: one file with a stage per image; the last stage is the app.
   The test image starts from the stage that builds the programs, so the SDK
   is compiled once. Keep it so: compiling it again is what made CI slow.
-- `.github/workflows/ci.yml`: the three CI jobs. Actions are pinned to a commit.
+- `.github/workflows/ci.yml`: the four CI jobs. Actions are pinned to a commit.
 - `.gitattributes`: text files are checked out with LF on every machine.
   Nothing under `ai-sessions/` is converted.
-- `Makefile`: `make test` and `make race`. To add a test group, add its service to
+- `Makefile`: `make test`, `make race` and `make screen`. To add a test group, add its service to
   `compose.test.yaml` and its name to `GROUPS`; a new service of the app goes
   into `SERVICES`.
 

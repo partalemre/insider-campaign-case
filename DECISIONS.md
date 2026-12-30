@@ -512,7 +512,7 @@ Tutmadıklarımız: **sağlık, hamilelik, din, siyasi görüş, etnik köken, g
   - Telefonda SMS ve e-posta kutularının en az yüksekliği var; kısa metinde kutunun altı boş kalır. Uzun bir e-posta kutusunu satır satır uzatır; altındaki seçim o kadar aşağı iner.
   - Beklerkenki ışık mock duraklatılarak gözle bakıldı; testi yok, çünkü mock ile bekleme bir karenin altında kalabiliyor.
 - **Ne olursa değiştiririz:** Kullanıcılar bekleyişi uzun bulursa süreler `arrive.ts`'teki üç sayıdan kısalır.
-- **Koruyan:** `frontend/src/arrive.test.ts`; `e2e/tests/arrival.spec.ts` (sayfadaki her değişiklikte, 1440 ve 390'da: satırların ve harflerin sırası, süre, imleç, düğme, kutuların yerinde durması; "hareketi azalt" ile hepsinin tek seferde gelmesi).
+- **Koruyan:** `frontend/src/arrive.test.ts`; `e2e/screen/arrival.spec.ts` (sayfadaki her değişiklikte, 1440 ve 390'da: satırların ve harflerin sırası, süre, imleç, düğme, kutuların yerinde durması; "hareketi azalt" ile hepsinin tek seferde gelmesi).
 
 ## 35. Yanlış metin kimseye gidemez: Claude önerir, son sözü kod ve pazarlamacı söyler
 
@@ -539,7 +539,7 @@ Tutmadıklarımız: **sağlık, hamilelik, din, siyasi görüş, etnik köken, g
   - Gerçek Claude ile denenmedi: metin talimatına hitap, sınırlar ve yasaklar eklendi; "on doğru istek" testindeki metinler onun üslubunda elle yazıldı, çünkü sahibinin ölçümü planları saklamış, metinleri değil.
   - Düzenleme düz bir kutudur: `{{first_name}}` elle yazılır.
 - **Ne olursa değiştiririz:** Gerçek metinlerde boşuna durdurma sık çıkarsa o kural listeden çıkar ya da daralır; kural eklemek `check.go`'da bir satır ve `check_test.go`'da bir satırdır.
-- **Koruyan:** `campaign/check_test.go` (her kural için satır, demodaki "yarı fiyatına", sahibinin "bugüne özel"i, on doğru istek, ad kuralları), `campaign/texts_test.go` (geri gönderme, kabul, onayın durması, pazarlamacının metni), `send/send_test.go`: `TestTheWorkerChecksTheTextOnceMoreBeforeItSends`, `e2e/tests/checked.spec.ts`.
+- **Koruyan:** `campaign/check_test.go` (her kural için satır, demodaki "yarı fiyatına", sahibinin "bugüne özel"i, on doğru istek, ad kuralları), `campaign/texts_test.go` (geri gönderme, kabul, onayın durması, pazarlamacının metni), `send/send_test.go`: `TestTheWorkerChecksTheTextOnceMoreBeforeItSends`, `e2e/screen/checked.spec.ts`.
 
 ## 36. Bir adrese tek mesaj; tek kanal; kimseye gidemeyen kitleye metin yazılmaz
 

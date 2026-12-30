@@ -7,12 +7,11 @@ for (const name of ['APP_URL', 'APP_DB_DOWN_URL']) {
 }
 
 export default defineConfig({
-  testDir: './tests',
+  // `make test` runs ./tests. ./screen is how things come onto the screen
+  // and what the check does to a text; `make screen` runs it (E2E_DIR).
+  testDir: process.env.E2E_DIR ?? './tests',
   forbidOnly: true,
   retries: 0,
-  // Three browsers at a time: the files are independent, and each test makes
-  // its own campaigns. On the four cores of CI two workers took 93 seconds.
-  workers: 3,
   reporter: 'list',
   use: { baseURL: process.env.APP_URL },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
