@@ -115,6 +115,8 @@ func TestTheOnlyPromiseIsTheOneOfTheBrief(t *testing.T) {
 		// asked for, and no text could reach the approval.
 		"the weekend, written in one word in the brief": {"Haftasonuna özel herkese %20 indirim.", []llm.Rule{{Kind: "offer", Percent: 20, Text: "Haftasonuna özel %20 indirim", Phrases: []string{"Haftasonuna özel", "%20 indirim"}}},
 			"hafta sonuna özel %20 indirim seni bekliyor.", ""},
+		"the weekend, with other small words":  {"Herkese bu hafta sonu için %15 indirim.", []llm.Rule{offer(15, "bu hafta sonu için %15 indirim")}, "hafta sonuna özel %15 indirim seni bekliyor.", ""},
+		"the weekend of the promise, left out": {"Herkese bu hafta sonu için %15 indirim.", []llm.Rule{offer(15, "bu hafta sonu için %15 indirim")}, "sana özel %15 indirim seni bekliyor.", "discount"},
 		"the weekend, in another order":        {"Haftasonuna özel herkese %20 indirim.", []llm.Rule{offer(20, "%20 indirim")}, "%20 hafta sonu indirimi seni bekliyor.", ""},
 		"the weekend the brief did not name":   {"Herkese %20 indirim.", []llm.Rule{offer(20, "%20 indirim")}, "hafta sonuna özel %20 indirim seni bekliyor.", "(time)"},
 		"between two hours, as a sentence":     {"Herkese hafta içi 10-12 arası %10 indirim.", []llm.Rule{offer(10, "hafta içi 10-12 arası %10 indirim")}, "hafta içi 10-12 saatleri arasında %10 indirim seni bekliyor.", ""},

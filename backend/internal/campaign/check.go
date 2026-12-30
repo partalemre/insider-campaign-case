@@ -184,6 +184,9 @@ func saidBy(theirs, phrase []string) bool {
 	return false
 }
 
+// Words of a promise that are no condition of it.
+var carriesNothing = []string{"için", "özel", "olarak", "olan", "bütün", "geçerli", "üzere"}
+
 // A word that stands between two runs of words, so that no phrase is found
 // across the place where they were joined.
 const gap = " xqxq "
@@ -324,7 +327,14 @@ func Check(plan Plan, theirs, channel, subject, body string) []Finding {
 			written := words(whole)
 			for _, word := range words(offer.Text) {
 				// The percentage itself was found above, however it is written.
-				if utf8.RuneCountInString(word) > 1 && word != strconv.Itoa(offer.Percent) && !saidBy(written, []string{word}) {
+				// A word that carries nothing ("bu", "için", "özel") is not
+				// asked for: real Claude wrote "hafta sonuna özel %15 indirim"
+				// for "bu hafta sonu için %15 indirim" and was sent back.
+				_, isNumber := strconv.Atoi(word)
+				if word == strconv.Itoa(offer.Percent) || (isNumber != nil && (utf8.RuneCountInString(word) < 4 || slices.Contains(carriesNothing, word))) {
+					continue
+				}
+				if !saidBy(written, []string{word}) {
 					add(true, "discount", offer.Text, "İstekteki söz “"+offer.Text+"”; metin onu koşulsuz yazmış.", fmt.Sprintf("The promise is %q, with its condition. The text leaves %q out: write the promise with every word of it.", offer.Text, word))
 					break
 				}
@@ -410,8 +420,17 @@ func Check(plan Plan, theirs, channel, subject, body string) []Finding {
 		if len(phrase) > 1 && strings.HasPrefix(phrase[1], "saatler") {
 			phrase = phrase[:1]
 		}
+		// "Hafta sonuna özel" is the promise's own time when the promise is
+		// "bu hafta sonu için %15 indirim": the word that only joins the two
+		// is not asked for. "Bugüne özel" stays a finding when today is only
+		// the day the brief was written on.
+		core := phrase
+		for len(core) > 1 && (slices.Contains(carriesNothing, core[len(core)-1]) || core[len(core)-1] == "boyunca") {
+			core = core[:len(core)-1]
+		}
 		switch {
 		case saidBy(open, phrase):
+		case offer != nil && saidBy(words(offer.Text), core):
 		case saidBy(said, phrase):
 			add(false, "time", when, "“"+when+"” istekte kimin seçileceğini anlatıyordu; metin onu kampanyanın şartı gibi yazıyor.", fmt.Sprintf("The brief says %q only to choose who gets the message. It is not a condition or a date of the campaign: write the text without it.", when))
 		default:

@@ -180,9 +180,15 @@ func (h Handler) messages(w http.ResponseWriter, r *http.Request) (problem strin
 	}
 	// A brief may end in a fault to try: "[mock: yogun]", "[mock: kopma]",
 	// "[mock: sms-uzun]" or "[mock: acele]". The mock reads the brief without it.
+	// "[mock: sms-uzun-hemen]" is "sms-uzun" with a correction that does not
+	// wait: it reaches the screen before the first text is typed to its end.
 	brief, fault := after[:end], ""
 	if m := faultTag.FindStringSubmatchIndex(brief); m != nil {
 		brief, fault = brief[:m[0]], brief[m[2]:m[3]]
+	}
+	atOnce := fault == "sms-uzun-hemen"
+	if atOnce {
+		fault = "sms-uzun"
 	}
 	if fault == "yogun" {
 		// As the API answers when it is overloaded.
@@ -218,7 +224,10 @@ func (h Handler) messages(w http.ResponseWriter, r *http.Request) (problem strin
 		if sms, ok := answer.(smsText); ok && fault == "sms-uzun" {
 			end := longEnd
 			if again {
-				end, wait = shortEnd, thinking*h.Delay
+				end = shortEnd
+				if !atOnce {
+					wait = thinking * h.Delay
+				}
 			}
 			answer = smsText{Body: sms.Body + address(end, siz)}
 		}

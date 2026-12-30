@@ -58,7 +58,7 @@ test:
 			$(COMPOSE_TEST) exec -T $$service sh -c 'test -z "$$ANTHROPIC_API_KEY"' || failed="$$failed $$service-has-a-key"; \
 		done; \
 		$(COMPOSE_TEST) exec -T server wget -q -O - http://127.0.0.1:8080/api/app | grep -q '"writer":"mock-llm"' || failed="$$failed the-mock-writes"; \
-		[ "$$(grep '^  [a-z-]*:$$\|^ *ANTHROPIC_API_KEY:' compose.yaml | grep -B 1 'ANTHROPIC_API_KEY:' | grep -v 'ANTHROPIC_API_KEY:\|^--')" = "  server:" ] || failed="$$failed key-only-for-server"; \
+		[ "$$(grep -e '^  [a-z-]*:$$' -e '^ *ANTHROPIC_API_KEY:' compose.yaml | grep -B 1 'ANTHROPIC_API_KEY:' | grep -v -e 'ANTHROPIC_API_KEY:' -e '^--')" = "  server:" ] || failed="$$failed key-only-for-server"; \
 		for group in $(GROUPS); do \
 			echo "== $$group =="; began=$$(date +%s); \
 			$(COMPOSE_TEST) run --rm $$group || failed="$$failed $$group"; \
