@@ -2,7 +2,7 @@
 
 Insider One'ın AI Software Engineer case'i için hazırlanan uygulama. Pazarlamacı kampanya isteğini doğal dille yazar; sistem kime gideceğini ve SMS ile e-posta metnini çıkarır, onaya sunar, onaydan sonra gönderir ve durumu canlı gösterir. Case metni ve mail `case/` klasöründe, gereksinimlerin tamamı kaynak satırlarıyla `docs/requirements.md` dosyasında.
 
-Şu an ilk uçtan uca dilim çalışıyor: Case'in örnek isteği, baştan sona, en basit haliyle. Henüz olmayanlar aşağıda "Bilerek basit bırakılanlar" ve "Sınırlamalar" bölümlerinde.
+Şu an ilk uçtan uca dilim çalışıyor: Case'in örnek isteği, baştan sona, en basit haliyle. Henüz olmayanlar aşağıda "Bilinen eksikler", "Bilerek basit bırakılanlar" ve "Sınırlamalar" bölümlerinde.
 
 ## Kurulum
 
@@ -113,6 +113,10 @@ Klasörler:
 - `.gitattributes`: metin dosyaları her bilgisayara aynı satır sonuyla (LF) iner; Windows'ta indirilen kopyada da script'ler container içinde çalışır. `ai-sessions/` altındaki dosyalara dokunulmaz.
 
 Kararlar ve nedenleri `DECISIONS.md` dosyasında.
+
+## Bilinen eksikler
+
+- **Kendi cümlesini yazan kişi takılıyor.** Mock LLM yalnız örnek isteğin kalıplarını tanır. Başka bir cümlede, örneğin "Toplamda sadece 1 kere alışveriş yapmış kişilere özel bir indirim olsun" yazınca, yalnız "sözünü anlamadım" der; ne yazılırsa anlayacağını söylemez ve soruya ekrandan cevap verilemez. Bu bilerek bırakılmış bir sadelik değil, sonraki adımlarda çözülecek bir eksik.
 
 ## Bilerek basit bırakılanlar
 
