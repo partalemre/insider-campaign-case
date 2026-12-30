@@ -788,13 +788,19 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 		}
 	}
 
-	// claimed is the rules whose phrases cover a part of the brief.
+	// claimed is the rules whose phrases cover a part of the brief, and
+	// whether a question or a note about unused words covers it.
 	claimed := func(from, to int) (rules []Rule, any bool) {
 		for _, s := range spans {
 			if s.end <= from || to <= s.start {
 				continue
 			}
 			any = true
+			if s.question > 0 || s.unused > 0 {
+				// The plan asks about these words or says it does not use
+				// them: they are no part of a rule to hold it to.
+				return nil, true
+			}
 			for _, n := range s.rules {
 				rules = append(rules, plan.Rules[n-1])
 			}
@@ -805,9 +811,9 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 	// varan", "500 TL üzeri", "10-12 arası") is a part of the promise. A plan
 	// whose promise lost it would let "%40 indirim" pass as what was asked.
 	for _, at := range besideOffer.FindAllStringIndex(brief, -1) {
-		rules, _ := claimed(at[0], at[1])
-		if slices.ContainsFunc(rules, Rule.Audience) {
-			continue // the words choose people: "500 TL üzeri harcayanlara"
+		rules, cited := claimed(at[0], at[1])
+		if slices.ContainsFunc(rules, Rule.Audience) || (cited && len(rules) == 0) {
+			continue // the words choose people ("500 TL üzeri harcayanlara"), or are asked about
 		}
 		said := brief[at[0]:at[1]]
 		for _, r := range plan.Rules {
