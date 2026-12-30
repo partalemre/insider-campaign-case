@@ -74,6 +74,9 @@ Packages under `backend/internal/`:
 - `db`: numbered migrations (`migrations/NNNN_*.sql`, applied in order at
   start), the seed, and `dbtest`, which gives every test its own database.
   A schema change is a new numbered file; never edit an applied one. The
+  files are numbered with no gap (`migrations` in `db.go` refuses a gap at
+  start), so a number cannot be set aside for a branch: a migration takes
+  the next free number when its branch is merged. The
   seed has a version (`SeedVersion`, stored in `installation`): a change to
   it is a new version that an older installation is brought up to at start,
   with new field numbers, so that nobody who was there changes. The first
@@ -292,6 +295,11 @@ How the owner's messages are worked through (in force for every message):
   tell the owner.
 - Never open `.env`. Real Claude may be asked for up to 5 dollars per
   message of the owner. The axe package may be added.
+- When an agent waits for the owner's permission (a guard refused it
+  something), write that to the owner at once, in a message of its own,
+  with the exact command and what it removes. Never run it for the agent.
+- Touch no container, network or volume of another project on this
+  machine, also when Docker has no network left: wait, or tell the owner.
 - Screenshots are saved to `mockups/` and never opened into the conversation.
 
 ## Sources of truth
