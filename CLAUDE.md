@@ -29,6 +29,16 @@ of the architecture is added to this file in the same commit that makes it real.
   project of its own. They watch the page at every change and are too slow
   for `make test`; run it after a change to `arrive.ts`, the messages step
   or `check.go`.
+- `make eval-mock`: the 20 example briefs of `backend/internal/eval`
+  through the real flow, against the mock. `make eval`: the same against
+  real Claude with the key of `.env`; it costs money (about 1.4 dollars)
+  and stops at `EVAL_BUDGET_USD`. Never run it without the owner's word.
+  Results, with the model's raw answers, go to
+  `backend/internal/eval/results`; `go test ./internal/eval` plays them
+  again without a key and runs in `make race`, not in `make test`
+  (`backend/check.sh` leaves the package out: the replay grows with what is
+  recorded). A recorded failure needs its reason in `known.json`; never
+  change `cases.json` to make a case pass.
 - CI (`.github/workflows/ci.yml`) runs on every push to every branch, as
   four separate jobs on a clean machine: `make test`, `make race`,
   `make screen`, and `docker compose up` with no `.env`. No secrets, a read-only token, no

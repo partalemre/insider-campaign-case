@@ -1,0 +1,185 @@
+{
+  "case": "05-istanbul-haric",
+  "run": 1,
+  "on": "2026-12-30",
+  "model": "claude-opus-5-6",
+  "brief": "İstanbul hariç herkese duyur",
+  "calls": [
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "İstanbul hariç herkese duyur",
+        "Answers": null,
+        "Today": "2026-12-30T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "city",
+            "phrases": [
+              "İstanbul hariç herkese"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": [
+              "İstanbul"
+            ],
+            "excluded": true,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          }
+        ],
+        "questions": [],
+        "unused": [
+          {
+            "phrase": "duyur",
+            "why": "Yalnızca mesaj gönderme isteğini söylüyor; kime gideceğini ya da ne vaat edildiğini değiştirmiyor."
+          }
+        ]
+      },
+      "model": "claude-opus-5-6",
+      "seconds": 2.115606217
+    },
+    {
+      "what": "sms",
+      "asked": {
+        "Brief": "İstanbul hariç herkese duyur",
+        "Answers": null,
+        "Today": "2026-12-30T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "text": {
+        "subject": "",
+        "body": "Merhaba {{first_name}}, sana bir selam göndermek istedik. Seni yeniden aramızda görmek bizi mutlu eder."
+      },
+      "model": "claude-opus-5-6",
+      "seconds": 2.93421092
+    },
+    {
+      "what": "email",
+      "asked": {
+        "Brief": "İstanbul hariç herkese duyur",
+        "Answers": null,
+        "Today": "2026-12-30T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "text": {
+        "subject": "Sana bir merhaba demek istedik",
+        "body": "Merhaba {{first_name}},\n\nSana kısa bir selam göndermek istedik. Aramızda olduğun için sana teşekkür ederiz.\n\nDilediğin zaman mağazamıza göz atabilir, sana uygun ürünleri keyifle inceleyebilirsin. Aklına takılan bir şey olursa bize yazabilirsin.\n\nSevgilerimizle"
+      },
+      "model": "claude-opus-5-6",
+      "seconds": 3.7416409919999998
+    }
+  ],
+  "said": [],
+  "status": "sending",
+  "stopped": "",
+  "rules": [
+    {
+      "scope": "audience",
+      "reading": "Şehri İstanbul değil",
+      "about": "city",
+      "span": "",
+      "assumed": "",
+      "alternatives": [],
+      "answer": "",
+      "unconfirmed": false
+    }
+  ],
+  "unused": [
+    {
+      "phrase": "duyur",
+      "why": "Yalnızca mesaj gönderme isteğini söylüyor; kime gideceğini ya da ne vaat edildiğini değiştirmiyor."
+    }
+  ],
+  "texts": [
+    {
+      "channel": "sms",
+      "subject": "",
+      "body": "Merhaba {{first_name}}, sana bir selam göndermek istedik. Seni yeniden aramızda görmek bizi mutlu eder.",
+      "findings": []
+    },
+    {
+      "channel": "email",
+      "subject": "Sana bir merhaba demek istedik",
+      "body": "Merhaba {{first_name}},\n\nSana kısa bir selam göndermek istedik. Aramızda olduğun için sana teşekkür ederiz.\n\nDilediğin zaman mağazamıza göz atabilir, sana uygun ürünleri keyifle inceleyebilirsin. Aklına takılan bir şey olursa bize yazabilirsin.\n\nSevgilerimizle",
+      "findings": []
+    }
+  ],
+  "people": {
+    "email": {
+      "expected": 2310,
+      "got": 2310,
+      "missing": 0,
+      "missing_ids": [],
+      "extra": 0,
+      "extra_ids": [],
+      "no_consent": 0,
+      "shared": 0
+    },
+    "sms": {
+      "expected": 2352,
+      "got": 2320,
+      "missing": 0,
+      "missing_ids": [],
+      "extra": 0,
+      "extra_ids": [],
+      "no_consent": 0,
+      "shared": 32
+    }
+  },
+  "questions": 0,
+  "asked_again": 0,
+  "plans_refused": 0,
+  "texts_refused": 0,
+  "seconds": 9.347965477,
+  "failures": []
+}

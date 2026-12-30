@@ -615,3 +615,16 @@ Sahibi 35. kararın sürümünü gerçek Claude ile denedi ve `check.go`'yu okud
 - **Ne olursa değiştiririz:** Birden çok kişi aynı kurulumu kullanırsa tavan kişi başına olur. Plan isteği pahalı gelirse talimat ve schema önbelleğe alınır.
 - **Koruyan:** `llm/request_test.go` (alan sırası, etiket, on hata türü, ücret), `campaign/trouble_test.go` (her hata için cümle, önceki öneri, tavan), `e2e/screen/trouble.spec.ts` (yoğunluk ve kopma ekranda), `Makefile` (`the-mock-writes`, `key-only-for-server`, her serviste key yok).
 
+## 39. Doğruluk 20 örnekle ölçülür; beklenen önce yazılır, kişiler karşılaştırılır
+
+- **Seçilen:**
+  - 20 istek ve her birinden beklenen, ölçüm programı daha yokken ve hiçbir sonuç görülmeden commit'lendi. Düşen örnekte beklenen değişmez; nedeni `known.json`'a yazılır.
+  - Kitlede kuralın yazılışı değil seçilen kişiler karşılaştırılır: beklenen kitle uygulamanın sorgusundan bağımsız düz bir SQL koşuludur, sayı saklanmaz (seed'in tarihleri kurulum gününe göredir).
+  - "Yanlış ama ekranda uyarı yok" ayrı sayılır: yanlışın kendisinden çok, pazarlamacının onu görememesi tehlikelidir. Gereksiz soru, cevaptan sonra yeniden sorma ve geri çevrilen metin de ayrı sayılır.
+  - Ölçüm uygulamanın gerçek akışından geçer (`Create`, `PrepareLoop`, `Say`, `StartWriting`, `Approve`), kendi database'inde; kimseye bir şey gitmez. Modelin her ham cevabı kaydedilir ve key'siz bir test onları bugünkü `Build` ve `Check`'ten yeniden geçirir.
+  - Gerçek Claude ölçümünün kendi bütçesi vardır (`EVAL_BUDGET_USD`).
+- **Elenen:** Kuralları metin olarak karşılaştırmak (aynı kitleyi iki ayrı kural kümesi seçebilir); metni ikinci bir modele yargılatmak (ücret, ve ölçenin de ölçülmesi gerekirdi).
+- **Bedeli:** 20 istek azdır ve çoğu bir kez koştu; modelin aynı isteğe farklı gün farklı cevap vermesi ancak örnek istekte (5 koşu) görülür. Uydurma söz ölçüsü bir kelime listesidir. Kayıtların yeniden oynatılması kayıt sayısıyla uzar, bu yüzden `make test`'te değil `make race`'tedir.
+- **Ne olursa değiştiririz:** Bir kural değişikliği kayıtlı cevapları çok sayıda düşürürse, ölçüm yeniden koşulur ve iki sonuç yan yana yazılır.
+- **Koruyan:** `backend/internal/eval/eval_test.go` (kayıtların yeniden oynatılması, `known.json` ile tam eşleşme), `results/` altındaki kayıtlar.
+

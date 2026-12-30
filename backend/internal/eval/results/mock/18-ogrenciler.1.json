@@ -1,0 +1,315 @@
+{
+  "case": "18-ogrenciler",
+  "run": 1,
+  "on": "2026-12-30",
+  "model": "mock-llm",
+  "brief": "Öğrencilere %20 indirim yap",
+  "calls": [
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Öğrencilere %20 indirim yap",
+        "Answers": null,
+        "Today": "2026-12-30T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "offer",
+            "phrases": [
+              "%20 indirim"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "%20 indirim",
+            "percent": 20,
+            "channel": ""
+          }
+        ],
+        "questions": [
+          {
+            "kind": "missing",
+            "phrase": "Öğrencilere",
+            "question": "“Öğrencilere” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+            "answers": [
+              "18-25 yaş arası müşterilere",
+              "Son 90 günde alışveriş yapanlara",
+              "Herkese"
+            ]
+          }
+        ],
+        "unused": []
+      },
+      "model": "mock-llm",
+      "seconds": 0.310604141
+    },
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Öğrencilere %20 indirim yap",
+        "Answers": [
+          {
+            "Question": "“Öğrencilere” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+            "Answer": "18-24 yaş arası müşteriler"
+          }
+        ],
+        "Today": "2026-12-30T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "%20 indirim",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "age",
+            "phrases": [
+              "18-24 yaş arası"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 18,
+            "max": 24,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          },
+          {
+            "kind": "offer",
+            "phrases": [
+              "%20 indirim"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "%20 indirim",
+            "percent": 20,
+            "channel": ""
+          }
+        ],
+        "questions": [],
+        "unused": [
+          {
+            "phrase": "Öğrencilere",
+            "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi."
+          }
+        ]
+      },
+      "model": "mock-llm",
+      "seconds": 0.309684758
+    },
+    {
+      "what": "sms",
+      "asked": {
+        "Brief": "Öğrencilere %20 indirim yap",
+        "Answers": [
+          {
+            "Question": "“Öğrencilere” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+            "Answer": "18-24 yaş arası müşteriler"
+          }
+        ],
+        "Today": "2026-12-30T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "%20 indirim",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "text": {
+        "subject": "",
+        "body": "Merhaba {{first_name}}, sana özel %20 indirim seni bekliyor. İyi alışverişler!"
+      },
+      "model": "mock-llm",
+      "seconds": 0.613445551
+    },
+    {
+      "what": "email",
+      "asked": {
+        "Brief": "Öğrencilere %20 indirim yap",
+        "Answers": [
+          {
+            "Question": "“Öğrencilere” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+            "Answer": "18-24 yaş arası müşteriler"
+          }
+        ],
+        "Today": "2026-12-30T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "%20 indirim",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "text": {
+        "subject": "Sana özel %20 indirim",
+        "body": "Merhaba {{first_name}},\n\nSana özel %20 indirim seni bekliyor. İyi alışverişler!"
+      },
+      "model": "mock-llm",
+      "seconds": 0.733352289
+    }
+  ],
+  "said": [
+    {
+      "kind": "missing",
+      "question": "“Öğrencilere” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+      "answer": "18-24 yaş arası müşteriler"
+    }
+  ],
+  "status": "sending",
+  "stopped": "",
+  "rules": [
+    {
+      "scope": "audience",
+      "reading": "18–24 yaşında",
+      "about": "age",
+      "span": "",
+      "assumed": "",
+      "alternatives": [],
+      "answer": "18-24 yaş arası",
+      "unconfirmed": false
+    },
+    {
+      "scope": "offer",
+      "reading": "Mesajda verilecek söz: %20 indirim",
+      "about": "",
+      "span": "",
+      "assumed": "",
+      "alternatives": [],
+      "answer": "",
+      "unconfirmed": false
+    }
+  ],
+  "unused": [
+    {
+      "phrase": "Öğrencilere",
+      "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi."
+    }
+  ],
+  "texts": [
+    {
+      "channel": "sms",
+      "subject": "",
+      "body": "Merhaba {{first_name}}, sana özel %20 indirim seni bekliyor. İyi alışverişler!",
+      "findings": []
+    },
+    {
+      "channel": "email",
+      "subject": "Sana özel %20 indirim",
+      "body": "Merhaba {{first_name}},\n\nSana özel %20 indirim seni bekliyor. İyi alışverişler!",
+      "findings": []
+    }
+  ],
+  "people": {
+    "email": {
+      "expected": 364,
+      "got": 364,
+      "missing": 0,
+      "missing_ids": [],
+      "extra": 0,
+      "extra_ids": [],
+      "no_consent": 0,
+      "shared": 0
+    },
+    "sms": {
+      "expected": 346,
+      "got": 343,
+      "missing": 0,
+      "missing_ids": [],
+      "extra": 0,
+      "extra_ids": [],
+      "no_consent": 0,
+      "shared": 3
+    }
+  },
+  "questions": 1,
+  "asked_again": 0,
+  "plans_refused": 0,
+  "texts_refused": 0,
+  "seconds": 2.519163868,
+  "failures": []
+}

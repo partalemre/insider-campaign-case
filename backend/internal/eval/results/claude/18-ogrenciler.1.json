@@ -1,0 +1,315 @@
+{
+  "case": "18-ogrenciler",
+  "run": 1,
+  "on": "2026-12-30",
+  "model": "claude-opus-5-6",
+  "brief": "Öğrencilere %20 indirim yap",
+  "calls": [
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Öğrencilere %20 indirim yap",
+        "Answers": null,
+        "Today": "2026-12-30T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "offer",
+            "phrases": [
+              "%20 indirim"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "%20 indirim",
+            "percent": 20,
+            "channel": ""
+          }
+        ],
+        "questions": [
+          {
+            "kind": "missing",
+            "phrase": "Öğrencilere",
+            "question": "Kimin öğrenci olduğunu bilmiyoruz. Mesaj kime gitsin?",
+            "answers": [
+              "18-24 yaş arasına",
+              "18-29 yaş arasına",
+              "Tüm müşterilere"
+            ]
+          }
+        ],
+        "unused": []
+      },
+      "model": "claude-opus-5-6",
+      "seconds": 2.172531803
+    },
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Öğrencilere %20 indirim yap",
+        "Answers": [
+          {
+            "Question": "Kimin öğrenci olduğunu bilmiyoruz. Mesaj kime gitsin?",
+            "Answer": "18-24 yaş arası müşteriler"
+          }
+        ],
+        "Today": "2026-12-30T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "%20 indirim",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "age",
+            "phrases": [
+              "18-24 yaş arası müşteriler"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 18,
+            "max": 24,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          },
+          {
+            "kind": "offer",
+            "phrases": [
+              "%20 indirim"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "%20 indirim",
+            "percent": 20,
+            "channel": ""
+          }
+        ],
+        "questions": [],
+        "unused": [
+          {
+            "phrase": "Öğrencilere",
+            "why": "Kimin öğrenci olduğu bilinmiyor; yerine cevabınızdaki 18-24 yaş arası müşteriler alındı."
+          }
+        ]
+      },
+      "model": "claude-opus-5-6",
+      "seconds": 2.326388588
+    },
+    {
+      "what": "sms",
+      "asked": {
+        "Brief": "Öğrencilere %20 indirim yap",
+        "Answers": [
+          {
+            "Question": "Kimin öğrenci olduğunu bilmiyoruz. Mesaj kime gitsin?",
+            "Answer": "18-24 yaş arası müşteriler"
+          }
+        ],
+        "Today": "2026-12-30T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "%20 indirim",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "text": {
+        "subject": "",
+        "body": "Merhaba {{first_name}}, öğrencilere %20 indirim var! Öğrenciysen sen de indiriminden yararlan, alışverişinin tadını çıkar."
+      },
+      "model": "claude-opus-5-6",
+      "seconds": 1.5509480039999999
+    },
+    {
+      "what": "email",
+      "asked": {
+        "Brief": "Öğrencilere %20 indirim yap",
+        "Answers": [
+          {
+            "Question": "Kimin öğrenci olduğunu bilmiyoruz. Mesaj kime gitsin?",
+            "Answer": "18-24 yaş arası müşteriler"
+          }
+        ],
+        "Today": "2026-12-30T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "%20 indirim",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "text": {
+        "subject": "Öğrencilere %20 indirim",
+        "body": "Merhaba {{first_name}},\n\nÖğrenciysen sana güzel bir haberimiz var: Öğrencilere özel %20 indirim seni bekliyor.\n\nDerslerin, projelerin ve arkadaşlarınla geçirdiğin zamanın arasında kendine de yer aç. Beğendiğin ürünlere göz at, sepetini %20 indirimle doldur.\n\nSeni mağazamızda görmekten mutluluk duyarız.\n\nSevgiler"
+      },
+      "model": "claude-opus-5-6",
+      "seconds": 3.060779464
+    }
+  ],
+  "said": [
+    {
+      "kind": "missing",
+      "question": "Kimin öğrenci olduğunu bilmiyoruz. Mesaj kime gitsin?",
+      "answer": "18-24 yaş arası müşteriler"
+    }
+  ],
+  "status": "sending",
+  "stopped": "",
+  "rules": [
+    {
+      "scope": "audience",
+      "reading": "18–24 yaşında",
+      "about": "age",
+      "span": "",
+      "assumed": "",
+      "alternatives": [],
+      "answer": "18-24 yaş arası müşteriler",
+      "unconfirmed": false
+    },
+    {
+      "scope": "offer",
+      "reading": "Mesajda verilecek söz: %20 indirim",
+      "about": "",
+      "span": "",
+      "assumed": "",
+      "alternatives": [],
+      "answer": "",
+      "unconfirmed": false
+    }
+  ],
+  "unused": [
+    {
+      "phrase": "Öğrencilere",
+      "why": "Kimin öğrenci olduğu bilinmiyor; yerine cevabınızdaki 18-24 yaş arası müşteriler alındı."
+    }
+  ],
+  "texts": [
+    {
+      "channel": "sms",
+      "subject": "",
+      "body": "Merhaba {{first_name}}, öğrencilere %20 indirim var! Öğrenciysen sen de indiriminden yararlan, alışverişinin tadını çıkar.",
+      "findings": []
+    },
+    {
+      "channel": "email",
+      "subject": "Öğrencilere %20 indirim",
+      "body": "Merhaba {{first_name}},\n\nÖğrenciysen sana güzel bir haberimiz var: Öğrencilere özel %20 indirim seni bekliyor.\n\nDerslerin, projelerin ve arkadaşlarınla geçirdiğin zamanın arasında kendine de yer aç. Beğendiğin ürünlere göz at, sepetini %20 indirimle doldur.\n\nSeni mağazamızda görmekten mutluluk duyarız.\n\nSevgiler",
+      "findings": []
+    }
+  ],
+  "people": {
+    "email": {
+      "expected": 364,
+      "got": 364,
+      "missing": 0,
+      "missing_ids": [],
+      "extra": 0,
+      "extra_ids": [],
+      "no_consent": 0,
+      "shared": 0
+    },
+    "sms": {
+      "expected": 346,
+      "got": 343,
+      "missing": 0,
+      "missing_ids": [],
+      "extra": 0,
+      "extra_ids": [],
+      "no_consent": 0,
+      "shared": 3
+    }
+  },
+  "questions": 1,
+  "asked_again": 0,
+  "plans_refused": 0,
+  "texts_refused": 0,
+  "seconds": 9.681685115,
+  "failures": []
+}

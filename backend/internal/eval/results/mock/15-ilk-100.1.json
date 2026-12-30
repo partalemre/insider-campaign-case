@@ -1,0 +1,217 @@
+{
+  "case": "15-ilk-100",
+  "run": 1,
+  "on": "2026-12-30",
+  "model": "mock-llm",
+  "brief": "Son 1 yılda en çok harcayan ilk 100 müşterimize ücretsiz kargo verelim",
+  "calls": [
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Son 1 yılda en çok harcayan ilk 100 müşterimize ücretsiz kargo verelim",
+        "Answers": null,
+        "Today": "2026-12-30T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "top",
+            "phrases": [
+              "Son 1 yılda",
+              "en çok harcayan",
+              "ilk 100 müşterimize"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 365,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "spend",
+            "people": 100,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          },
+          {
+            "kind": "offer",
+            "phrases": [
+              "ücretsiz kargo"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "Ücretsiz kargo",
+            "percent": 0,
+            "channel": ""
+          }
+        ],
+        "questions": [],
+        "unused": []
+      },
+      "model": "mock-llm",
+      "seconds": 0.305721516
+    },
+    {
+      "what": "sms",
+      "asked": {
+        "Brief": "Son 1 yılda en çok harcayan ilk 100 müşterimize ücretsiz kargo verelim",
+        "Answers": null,
+        "Today": "2026-12-30T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "Ücretsiz kargo",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "text": {
+        "subject": "",
+        "body": "Merhaba {{first_name}}, sana özel ücretsiz kargo seni bekliyor. İyi alışverişler!"
+      },
+      "model": "mock-llm",
+      "seconds": 0.613471718
+    },
+    {
+      "what": "email",
+      "asked": {
+        "Brief": "Son 1 yılda en çok harcayan ilk 100 müşterimize ücretsiz kargo verelim",
+        "Answers": null,
+        "Today": "2026-12-30T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "Ücretsiz kargo",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "text": {
+        "subject": "Sana özel ücretsiz kargo",
+        "body": "Merhaba {{first_name}},\n\nSana özel ücretsiz kargo seni bekliyor. İyi alışverişler!"
+      },
+      "model": "mock-llm",
+      "seconds": 0.732201029
+    }
+  ],
+  "said": [],
+  "status": "sending",
+  "stopped": "",
+  "rules": [
+    {
+      "scope": "offer",
+      "reading": "Mesajda verilecek söz: Ücretsiz kargo",
+      "about": "",
+      "span": "",
+      "assumed": "",
+      "alternatives": [],
+      "answer": "",
+      "unconfirmed": false
+    },
+    {
+      "scope": "audience",
+      "reading": "Son 1 yılda en çok harcayan 100 kişi",
+      "about": "top_spend",
+      "span": "Son 1 yılda",
+      "assumed": "",
+      "alternatives": [],
+      "answer": "",
+      "unconfirmed": false
+    }
+  ],
+  "unused": [],
+  "texts": [
+    {
+      "channel": "sms",
+      "subject": "",
+      "body": "Merhaba {{first_name}}, sana özel ücretsiz kargo seni bekliyor. İyi alışverişler!",
+      "findings": []
+    },
+    {
+      "channel": "email",
+      "subject": "Sana özel ücretsiz kargo",
+      "body": "Merhaba {{first_name}},\n\nSana özel ücretsiz kargo seni bekliyor. İyi alışverişler!",
+      "findings": []
+    }
+  ],
+  "people": {
+    "email": {
+      "expected": 67,
+      "got": 67,
+      "missing": 0,
+      "missing_ids": [],
+      "extra": 0,
+      "extra_ids": [],
+      "no_consent": 0,
+      "shared": 0
+    },
+    "sms": {
+      "expected": 69,
+      "got": 68,
+      "missing": 0,
+      "missing_ids": [],
+      "extra": 0,
+      "extra_ids": [],
+      "no_consent": 0,
+      "shared": 1
+    }
+  },
+  "questions": 0,
+  "asked_again": 0,
+  "plans_refused": 0,
+  "texts_refused": 0,
+  "seconds": 2.153295186,
+  "failures": []
+}

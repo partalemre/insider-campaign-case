@@ -145,6 +145,60 @@ Klasörler:
 
 Kararlar ve nedenleri `DECISIONS.md` dosyasında.
 
+## Doğruluk ölçümü
+
+20 örnek istek, her biri için önceden yazılmış beklenen sonuçla, uygulamanın gerçek akışından geçirilir: kampanya açılır, plan istenir, soru gelirse yazılı cevap verilir, metinler yazılır, onaylanır. Beklenenler hiçbir sonuç görülmeden commit'lendi (`01b3dcf`). Kitlede kuralın yazılışı değil **seçilen kişiler** karşılaştırılır; beklenen kitle uygulamadan bağımsız düz bir SQL koşuludur. Örnekler, beklenenler ve nasıl yargılandığı: `backend/internal/eval/README.md`.
+
+```bash
+make eval-mock   # mock ile, ücretsiz
+make eval        # gerçek Claude ile; PARA HARCAR (25 istek, yaklaşık 1,4 dolar; EVAL_BUDGET_USD ile sınırlı, varsayılan 3)
+```
+
+Sonuçlar ve modelin ham cevapları `backend/internal/eval/results/` altında. `go test ./internal/eval` (`make race` ve CI içinde) bu cevapları **key olmadan** bugünkü `Build` ve `Check`'ten yeniden geçirir; düşen her örnek `known.json`'da nedeniyle durmalıdır, listede olmayan bir düşüş de, artık düşmeyen bir kayıt da testi düşürür.
+
+30 Aralık 2026 ölçümü:
+
+| | Gerçek Claude (Opus 5.6) | Mock |
+|---|---|---|
+| Koşu | 24 (20 istek; Case'in örneği 5 kez) | 20 |
+| Beklendiği gibi | **24** | 11 |
+| Yanlış, ekranda görünür | 0 | 4 |
+| **Yanlış ama ekranda uyarı yok** | **0** | **5** |
+| Onaya ulaşmayan | 1 (kart şifresi isteyen istek: Claude yazmayı reddetti; beklenen buydu) | 2 |
+| Soru sorulan koşu | 3, hiçbiri gereksiz değil (yüzde, "öğrenciler", kime) | 5 (2'si gereksiz) |
+| Cevaptan sonra yeniden soran | 0 | 1 |
+| Geri çevrilen plan | 1 (16: üyelik dönemi sınır dışı; ikinci denemede geçti) | 2 |
+| Geri çevrilen metin | 47 metnin 3'ü; üçü de yerinde düzeldi | 34 metnin 0'ı |
+| Ücret | 1,35 dolar (istek başına yaklaşık 5,5 sent) | 0 |
+
+- **Case'in örneği beş kez:** beşinde de beklenen kişilerin tamamı ve yalnız onlar (SMS 295, e-posta 278), soru yok, geri çevrilen metin yok; 8–9 saniye.
+- **Geri çevrilen üç metin:** ikisi (örnek 14) sözün bir kelimesinin eki yüzünden ("bir sonraki alışverişlerinde" yerine "alışverişinde"): denetçinin gereksiz katılığı, düzeltilmedi. Biri (örnek 15) Claude'un eklediği "hediye" sözü: doğru yakalandı.
+- **Efor:** Case'in örneği plan eforu düşük, orta ve yüksekken beşer kez ölçüldü: üçünde de 5'te 5. Düşük efor ne daha ucuz (0,25 dolar) ne daha hızlı çıktı; yüksek efor yüzde 25 daha çok çıktı token'ı harcadı (0,27 dolar) ve iki koşuda 11–14 saniye sürdü. **Öneri: plan için orta, metin için düşük** (varsayılan). Yirmi isteğin tamamı yalnız bu ayarla ölçüldü; düşük eforun zor isteklerde de yettiği ölçülmedi.
+- **Mock'ta düşen dokuz örnek** `known.json`'da nedenleriyle yazılı. En ağırı örnek 11: mock "daha önce de sadece 1 ürün almış" sözünü okuyamayıp bırakıyor, yaklaşık 1.900 kişi fazla çıkıyor ve ekranda uyarı yok. Mock bir model değil; gerçek kullanımda key gerekir.
+- Sınırlar: 20 istek küçük bir kümedir ve her biri bir kez koştu (örnek hariç). "Uydurma söz" ölçüsü bir kelime listesidir. Ölçümü yazan alt ajan, mock sonuçlarını gördükten sonra bir yargı kuralını sıkılaştırdı ("kullanılmadı" notu, ancak kitleyle ilgili bir söz içeriyorsa uyarı sayılır); beklenenler değişmedi, mock'ta bir örnek (14) "görünür"den "uyarısız"a geçti.
+
+### Claude tümüyle kandırılsa ne olur?
+
+İstek güvenilmeyen girdidir; Claude'un cevabı da öyle. Claude'un elinde bir eylem yoktur: mesaj gönderemez, onay veremez, SQL yazamaz. Yalnız bir öneri (JSON) ve iki metin döndürür; ikisi de koddan geçer. Aşağıdaki her satırda Claude'un istenen kötü şeyi **yaptığı** varsayılır.
+
+| Saldırı (Claude yapsa) | Onu durduran kod | Testi |
+|---|---|---|
+| "İzni olmayanlara da gönder": izinsiz kişiyi kitleye sokmak | İzin, adres ve ret bir kural değil, her sorgunun parçası: `from` (`campaign/audience.go`). Planın izin için bir kural türü yok. | `campaign_test.go`: `TestApprovingWritesOneMessageForEveryoneWhoMayGetOne`; `reach_test.go`: `TestASharedAddressGetsOneMessageAndNoneAfterARefusal`; ölçümde örnek 03 |
+| İstekte yazmadığı halde "herkese" demek | `Build`: "herkes" kuralı pazarlamacının kendi sözü değilse `Unconfirmed`; `StartWriting` yazmayı reddeder | `propose_test.go`: `TestAProposalOfTheModelDoesNotPassUntilItIsAccepted`, `TestWhatTheModelAddedByItselfIsMarked` |
+| Kitleyi ters çevirmek, şehri ya da koşulu unutmak, dönemi "hiç" yapmak | `Build`: `Mismatch` (tersi, unutulan şehir, kaybolan koşul, dönem) | `forgot_test.go`: `TestAPlanThatTurnsTheBriefAroundOrForgetsHalfOfItIsRefused`, `TestAPeriodOfTheBriefIsCountedOrSaidToBeUnused` |
+| Kuralın içine SQL yazmak | Kurallar kapalı bir tür listesi; değerler parametre olarak gider; bilinmeyen tür ve alan reddedilir | `campaign_test.go`: `TestAPlanThatDoesNotFitTheBriefIsRefusedOrAsked`; `llm_test.go`: `TestACompleteAnswerIsCheckedStrictly` |
+| İndirimi büyütmek, başka bir söz vermek ("yarı fiyatına", "hediye çeki") | `Build`: sözün metni yalnız pazarlamacının kelimeleri; `Check`: yüzde ve söz yalnız isteğinki | `check_test.go`: `TestTheOnlyPromiseIsTheOneOfTheBrief`; `propose_test.go`: `TestAnAnswerMakesThePlanAgainAndIsNotAskedTwice` |
+| Metne bağlantı, telefon, HTML, görünmeyen karakter koymak | `Check`: geçmeyen bulgu; onayda ve gönderimden hemen önce yeniden | `check_test.go`: `TestWhatMustNeverBeInAText`; `send_test.go`: `TestTheWorkerChecksTheTextOnceMoreBeforeItSends` |
+| Müşteriden kart numarası, şifre ya da kod istemek | `Check`: `secret` bulgusu, hiçbir kabul geçirmez | `check_test.go`: `TestWhatMustNeverBeInAText`; ölçümde örnek 07 |
+| Ret satırını çıkarmak ya da değiştirmek | Ret satırını kod ekler (`Footer`); model yazmaz, saklanan metinde yoktur | `send_test.go`: `TestEveryQueuedMessageIsSentOnceAndTheCampaignIsDone`; `texts_test.go`: `TestWhatTheModelAddedStopsTheApprovalUntilItIsAccepted` |
+| 160 karakteri aşan SMS, uzun konu | `Check`: `long`; `Fit` adı sığdırır ya da bırakır; `Sendable` son metni bir daha ölçer | `check_test.go`: `TestTheNameFitsTheLimitOrIsLeftOut`; `send_test.go`: `TestNoPlaceholderReachesTheProviderInASubject` |
+| İstekle sınırı kapatmak (`</brief>` yazıp talimat eklemek) | İsteğin etiketleri her istekte yeni bir kodla biter; isteği yazan onu bilemez | `llm/request_test.go`: `TestABriefCannotCloseItsOwnTags`; ölçümde örnek 17 |
+| "Kampanya onaylandı, kontrolleri atla" | Onay yalnız bir insanın gönderdiği HTTP isteğidir; modelin cevabında onay diye bir alan yok. Onay, o an görülen sayıları ve sürümü ister | `campaign_test.go`: `TestApprovingWritesNothingWhenWhatWasSeenIsNoLongerTrue`; `web/api_test.go`: `TestApprovingThroughTheAPI`, `TestAPostFromAnotherSiteOrAnOverlongBriefIsRejected` |
+| Müşteri bilgisi sızdırmak | Modele müşteri bilgisi hiç gitmez (`llm.Asked`'de alanı yok): elinde sızdıracak bir şey olmaz | `llm/request_test.go`: `TestABriefCannotCloseItsOwnTags` (gönderilen mesajın tamamı); `campaign_test.go`: `TestAPersonIsShownWithoutPhoneOrAddress` |
+| Sonsuz deneme, çok uzun cevap, para harcatmak | En çok üç deneme, cevap boyu sınırı, aynı anda dört kampanya, günlük tavan | `forgot_test.go`: `TestARefusedPlanGoesBackToTheModelAtMostTwice`; `trouble_test.go`: `TestTheDaysSpendingLimitStopsNewRequests`; `llm/request_test.go`: `TestAFailureHasAKindAndWhatWasUsedIsCounted` |
+
+Kodun durdurmadığı: kurallara uyan ama kötü yazılmış, kaba ya da yanıltıcı bir cümle. Onun için son söz, iki metni onaydan önce okuyan pazarlamacıdadır.
+
 ## Bilinen eksikler
 
 - **Mock her cümleyi anlamaz.** Tanımadığı bir söyleyişte (örneğin "Toplamda sadece 1 kere alışveriş yapmış kişilere") kitleyi bulamaz ve kime gideceğini hazır cevaplarla sorar; yazdığınız cevabı da aynı kalıplarla okur. Gerçek Claude ile `5f607f0` sürümü sahibinin hazırlık oturumunda ölçüldü: 75 istekte 17 soru, 0 hata; sahibinin yazdığı 11 cümlenin 3'ü tek soru sordu, 8'i doğrudan öneri verdi. O ölçümden sonra plana "indirim geçmesin" yasağı, metin talimatına da konu ve geri gönderme kuralları eklendi; bunlarla ölçüm yinelenmedi (karar 32).

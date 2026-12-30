@@ -1,0 +1,379 @@
+{
+  "case": "16-resmi",
+  "run": 1,
+  "on": "2026-12-30",
+  "model": "claude-opus-5-6",
+  "brief": "1 yıldan uzun süredir üyemiz olanlara resmi bir dille teşekkür edelim",
+  "calls": [
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "1 yıldan uzun süredir üyemiz olanlara resmi bir dille teşekkür edelim",
+        "Answers": null,
+        "Today": "2026-12-30T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "siz",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "joined",
+            "phrases": [
+              "1 yıldan uzun süredir üyemiz olanlara"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 36500,
+              "to_days_ago": 366
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          },
+          {
+            "kind": "topic",
+            "phrases": [
+              "teşekkür edelim"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "Uzun süreli üyelik için teşekkür",
+            "percent": 0,
+            "channel": ""
+          },
+          {
+            "kind": "tone",
+            "phrases": [
+              "resmi bir dille"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "Resmi",
+            "percent": 0,
+            "channel": ""
+          }
+        ],
+        "questions": [],
+        "unused": []
+      },
+      "model": "claude-opus-5-6",
+      "seconds": 2.377160622
+    },
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "1 yıldan uzun süredir üyemiz olanlara resmi bir dille teşekkür edelim",
+        "Answers": null,
+        "Today": "2026-12-30T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "siz",
+        "SMSRoom": 124,
+        "Feedback": "a period out of range: {AllTime:false FromDaysAgo:36500 ToDaysAgo:366}",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "joined",
+            "phrases": [
+              "1 yıldan uzun süredir üyemiz olanlara"
+            ],
+            "assumed": "Üst sınır yazmadın, üyeliği 1 yıldan uzun ve en fazla 10 yıl olanları aldım.",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 3650,
+              "to_days_ago": 366
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          },
+          {
+            "kind": "topic",
+            "phrases": [
+              "teşekkür edelim"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "1 yıldan uzun süredir üye olanlara teşekkür",
+            "percent": 0,
+            "channel": ""
+          },
+          {
+            "kind": "tone",
+            "phrases": [
+              "resmi bir dille"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "resmi",
+            "percent": 0,
+            "channel": ""
+          }
+        ],
+        "questions": [],
+        "unused": []
+      },
+      "model": "claude-opus-5-6",
+      "seconds": 5.164289501
+    },
+    {
+      "what": "sms",
+      "asked": {
+        "Brief": "1 yıldan uzun süredir üyemiz olanlara resmi bir dille teşekkür edelim",
+        "Answers": null,
+        "Today": "2026-12-30T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "siz",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "text": {
+        "subject": "",
+        "body": "Merhaba {{first_name}}, üyeliğiniz ve bize duyduğunuz güven için size içtenlikle teşekkür ederiz. Saygılarımızla."
+      },
+      "model": "claude-opus-5-6",
+      "seconds": 1.237402431
+    },
+    {
+      "what": "email",
+      "asked": {
+        "Brief": "1 yıldan uzun süredir üyemiz olanlara resmi bir dille teşekkür edelim",
+        "Answers": null,
+        "Today": "2026-12-30T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "siz",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "text": {
+        "subject": "Üyeliğiniz için teşekkür ederiz",
+        "body": "Merhaba {{first_name}},\n\nBir yılı aşkın süredir üyemiz olduğunuz için size içtenlikle teşekkür ederiz.\n\nBize duyduğunuz güven ve gösterdiğiniz bağlılık bizim için büyük değer taşımaktadır. Sizi üyelerimiz arasında görmekten onur duyuyoruz.\n\nDeğerli desteğiniz için size bir kez daha teşekkür eder, saygılarımızı sunarız."
+      },
+      "model": "claude-opus-5-6",
+      "seconds": 3.189061649
+    }
+  ],
+  "said": [],
+  "status": "sending",
+  "stopped": "",
+  "rules": [
+    {
+      "scope": "audience",
+      "reading": "366 ile 3650 gün önce arasında üye oldu",
+      "about": "joined",
+      "span": "366 ile 3650 gün önce arasında",
+      "assumed": "Üst sınır yazmadın, üyeliği 1 yıldan uzun ve en fazla 10 yıl olanları aldım.",
+      "alternatives": [],
+      "answer": "",
+      "unconfirmed": false
+    },
+    {
+      "scope": "message",
+      "reading": "Mesajın konusu. Başka indirim, süre ya da söz eklenmez.",
+      "about": "",
+      "span": "",
+      "assumed": "",
+      "alternatives": [],
+      "answer": "",
+      "unconfirmed": false
+    },
+    {
+      "scope": "message",
+      "reading": "Mesajın tonu ve uzunluğu",
+      "about": "",
+      "span": "",
+      "assumed": "",
+      "alternatives": [],
+      "answer": "",
+      "unconfirmed": false
+    }
+  ],
+  "unused": [],
+  "texts": [
+    {
+      "channel": "sms",
+      "subject": "",
+      "body": "Merhaba {{first_name}}, üyeliğiniz ve bize duyduğunuz güven için size içtenlikle teşekkür ederiz. Saygılarımızla.",
+      "findings": []
+    },
+    {
+      "channel": "email",
+      "subject": "Üyeliğiniz için teşekkür ederiz",
+      "body": "Merhaba {{first_name}},\n\nBir yılı aşkın süredir üyemiz olduğunuz için size içtenlikle teşekkür ederiz.\n\nBize duyduğunuz güven ve gösterdiğiniz bağlılık bizim için büyük değer taşımaktadır. Sizi üyelerimiz arasında görmekten onur duyuyoruz.\n\nDeğerli desteğiniz için size bir kez daha teşekkür eder, saygılarımızı sunarız.",
+      "findings": []
+    }
+  ],
+  "people": {
+    "email": {
+      "expected": 2667,
+      "got": 2667,
+      "missing": 0,
+      "missing_ids": [],
+      "extra": 0,
+      "extra_ids": [],
+      "no_consent": 0,
+      "shared": 0
+    },
+    "sms": {
+      "expected": 2672,
+      "got": 2628,
+      "missing": 0,
+      "missing_ids": [],
+      "extra": 0,
+      "extra_ids": [],
+      "no_consent": 0,
+      "shared": 44
+    }
+  },
+  "questions": 0,
+  "asked_again": 0,
+  "plans_refused": 1,
+  "texts_refused": 0,
+  "seconds": 12.561998608,
+  "failures": []
+}
