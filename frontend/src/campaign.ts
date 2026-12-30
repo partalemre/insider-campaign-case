@@ -28,6 +28,7 @@ export const sendingStateLabel: Record<keyof Counts, string> = {
   unknown: 'Sonucu bilinmiyor',
   failed: 'Gönderilemedi',
   consent_withdrawn: 'İzni geri çekildi, gönderilmedi',
+  purchased: 'Bu arada satın aldı, gönderilmedi',
   total: 'Toplam',
 }
 export const SENDING_STATES = Object.keys(sendingStateLabel) as (keyof Counts)[]

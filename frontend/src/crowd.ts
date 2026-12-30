@@ -335,7 +335,7 @@ export function stripOf(person: Person, verdict: Verdict | null, step: StepName,
       state === ''
         ? { swatch: 'hollow', text: `${name} gitmedi` }
         : {
-            swatch: state === 'unknown' || state === 'failed' || state === 'consent_withdrawn' ? 'bad' : swatch,
+            swatch: state === 'unknown' || state === 'failed' || state === 'consent_withdrawn' || state === 'purchased' ? 'bad' : swatch,
             text: `${name}: ${sendingStateLabel[state]}`,
           },
     )
@@ -420,7 +420,7 @@ export function legendOf(step: StepName, campaign: Campaign | null, perDot: numb
   const many = perDot > 1 ? [dot] : []
   if (step === 'gonderim' && campaign.sending) {
     const { sms, email } = campaign.sending
-    const bad = [sms, email].reduce((n, c) => n + c.unknown + c.failed + c.consent_withdrawn, 0)
+    const bad = [sms, email].reduce((n, c) => n + c.unknown + c.failed + c.consent_withdrawn + c.purchased, 0)
     return [
       ...many,
       { swatch: 'sms', n: count(sms.sent), text: 'SMS gönderildi' },

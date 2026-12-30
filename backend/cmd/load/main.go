@@ -173,17 +173,17 @@ func (l *load) start(ctx context.Context, people int) error {
 
 // state is a campaign as the app's database has it.
 type state struct {
-	status                                             string
-	queued, retrying, unknown, sent, failed, withdrawn int
-	total, sms, email                                  int // sms and email: how many of them were sent
-	seconds                                            float64
+	status                                                        string
+	queued, retrying, unknown, sent, failed, withdrawn, purchased int
+	total, sms, email                                             int // sms and email: how many of them were sent
+	seconds                                                       float64
 }
 
 func (s state) open() int { return s.queued + s.retrying }
 
 func (s state) String() string {
-	return fmt.Sprintf("%s: %d sent (%d SMS, %d e-mail), %d queued, %d retrying, %d failed, %d unknown, %d withdrawn, of %d",
-		s.status, s.sent, s.sms, s.email, s.queued, s.retrying, s.failed, s.unknown, s.withdrawn, s.total)
+	return fmt.Sprintf("%s: %d sent (%d SMS, %d e-mail), %d queued, %d retrying, %d failed, %d unknown, %d withdrawn, %d purchased, of %d",
+		s.status, s.sent, s.sms, s.email, s.queued, s.retrying, s.failed, s.unknown, s.withdrawn, s.purchased, s.total)
 }
 
 func (l *load) state(ctx context.Context, id int64) (s state, err error) {
@@ -193,11 +193,12 @@ func (l *load) state(ctx context.Context, id int64) (s state, err error) {
 			count(*) FILTER (WHERE m.status = 'queued'), count(*) FILTER (WHERE m.status = 'retrying'),
 			count(*) FILTER (WHERE m.status = 'unknown'), count(*) FILTER (WHERE m.status = 'sent'),
 			count(*) FILTER (WHERE m.status = 'failed'), count(*) FILTER (WHERE m.status = 'consent_withdrawn'),
+			count(*) FILTER (WHERE m.status = 'purchased'),
 			count(*) FILTER (WHERE m.status = 'sent' AND m.channel = 'sms'),
 			count(*) FILTER (WHERE m.status = 'sent' AND m.channel = 'email'),
 			coalesce(extract(epoch FROM max(m.sent_at) - c.approved_at), 0)::float8
 		FROM campaigns c LEFT JOIN messages m ON m.campaign_id = c.id WHERE c.id = $1 GROUP BY c.id`, id).
-		Scan(&s.status, &s.total, &s.queued, &s.retrying, &s.unknown, &s.sent, &s.failed, &s.withdrawn, &s.sms, &s.email, &s.seconds)
+		Scan(&s.status, &s.total, &s.queued, &s.retrying, &s.unknown, &s.sent, &s.failed, &s.withdrawn, &s.purchased, &s.sms, &s.email, &s.seconds)
 	return s, err
 }
 
@@ -344,10 +345,10 @@ func (l *load) check(ctx context.Context, id int64, people int) error {
 			wrong = append(wrong, fmt.Errorf("WRONG: "+format, values...))
 		}
 	}
-	sum := s.open() + s.unknown + s.sent + s.failed + s.withdrawn
+	sum := s.open() + s.unknown + s.sent + s.failed + s.withdrawn + s.purchased
 	must(s.status == campaign.Done, "the campaign is %q, not done", s.status)
 	must(s.open() == 0, "%d messages still wait", s.open())
-	must(s.total == total && sum == total, "%d messages, %d in the six states, want %d", s.total, sum, total)
+	must(s.total == total && sum == total, "%d messages, %d in the seven states, want %d", s.total, sum, total)
 	must(s.failed == 0 && s.unknown == 0 && s.sent == total, "%d failed, %d unknown, %d sent of %d", s.failed, s.unknown, s.sent, total)
 	must(s.sms == p.SMS && s.email == p.Email, "the database says %d SMS and %d e-mails were sent, the provider accepted %d and %d", s.sms, s.email, p.SMS, p.Email)
 	must(p.Accepted == p.Keys, "%d accepted for %d keys: a message was accepted twice", p.Accepted, p.Keys)
