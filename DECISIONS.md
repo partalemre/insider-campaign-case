@@ -661,7 +661,8 @@ Case "Aynı kişiye aynı mesaj iki kez gitmez" diyor. `94e52d1` sürümünde ö
   - Hiçbir şey gitmeyen durumlar: ekrandaki sürüm kampanyanın sürümü değilse; ekrandaki sayılar listenin sayıları değilse; liste başka bir sürüm için yazılmışsa; liste 24 saatten eskiyse. Son ikisinde liste yeniden yazılır, sürüm bir artar (eski listeyi gösteren ekran yenisini görmeden onaylayamasın) ve ekran yeni listeyi gösterir. Bir günden eski liste, kampanya açıldığında da yenilenir.
   - Pazarlamacının metni değiştirmesi kişileri değiştirmez: liste durur, yeni sürümün listesi olur; günü işlemeye devam eder.
   - Seçim ya da cevap değişirse (karar 32) liste, metinlerle birlikte silinir.
-  - Onaydan sonra uygulama hiçbir şeyi değiştirmez: metin, seçim ve liste için her yol reddedilir. Database'in de reddetmesi (trigger) yazıldı ve test edildi, ama henüz `main`'de değil: `send_test.go`'daki bir test onaylanmış metni düz SQL ile değiştiriyor ve o dosya gönderim işini yapan oturumda. O teste bir satır eklenince (`ALTER TABLE texts DISABLE TRIGGER USER`) `0010` numaralı migration ile gelir.
+  - **Onaydan sonra hiçbir şey değişmez, database de izin vermez:** gönderimdeki ya da bitmiş bir kampanyanın metinlerini, listesini, isteğini, planını, cevaplarını ve sürümünü değiştiren ya da silen her SQL'i trigger reddeder; kampanya yalnız "gönderiliyor"dan "tamamlandı"ya geçebilir. Önceden SQL ile değiştirilen metin gidiyordu.
+  - Trigger'ı database yöneticisi kaldırabilir; engel, uygulamanın ve sıradan bir SQL'in önündedir. Worker metni gönderirken yine denetler (karar 35).
   - Aynı onay kaç kez gelirse gelsin tek gönderim başlar (karar 26).
 - **Elenen:**
   - Sayı karşılaştırmak (eski hal): yukarıdaki iki hata.
@@ -674,7 +675,7 @@ Case "Aynı kişiye aynı mesaj iki kez gitmez" diyor. `94e52d1` sürümünde ö
   - Onay adımı açıkken her görünümde liste sayılır (iki küçük sorgu daha).
   - Onay adımında büyük sayı ve düğme listeyi gösterir; yanındaki dört grup ve noktalar ise o günün kaydını ("193 kişi ikisini de alacak"). Liste donduktan sonra biri iznini geri çekerse ikisi bir kişi ayrışır; onay anında giden, listeden o an gönderilebilenlerdir ve düşenler nedeniyle yazılır.
 - **Ne olursa değiştiririz:** Zamanlanmış gönderim gelince liste gönderim anında aynı fonksiyonla (`enqueue`) yeniden süzülür; bir gün sınırı o zaman onay ile gönderim arasındaki süreye göre yeniden düşünülür.
-- **Koruyan:** `campaign/approve_test.go`: `TestOnlyPeopleOfTheFrozenListGetAMessageAndTheOthersAreNotHeldBack`, `TestSomebodyWhoLeftTheAudienceSinceTheListGetsNothing`, `TestAListOlderThanADayOrOfAnotherVersionIsNotApproved`, `TestACampaignFromBeforeTheListsIsApprovedByItsNumbers`, `TestAnAnswerAfterTheTextsThrowsThemAwayAndTheyAreWrittenAgain`, `TestATextStillBeingWrittenForAnOlderPlanIsNotStored`; `web/approve_test.go`; `e2e/screen/approval.spec.ts`.
+- **Koruyan:** `campaign/approve_test.go`: `TestOnlyPeopleOfTheFrozenListGetAMessageAndTheOthersAreNotHeldBack`, `TestSomebodyWhoLeftTheAudienceSinceTheListGetsNothing`, `TestAListOlderThanADayOrOfAnotherVersionIsNotApproved`, `TestACampaignFromBeforeTheListsIsApprovedByItsNumbers`, `campaign/locked_test.go`: `TestTheDatabaseRefusesAChangeToWhatWasApproved`, `TestAnAnswerAfterTheTextsThrowsThemAwayAndTheyAreWrittenAgain`, `TestATextStillBeingWrittenForAnOlderPlanIsNotStored`; `web/approve_test.go`; `e2e/screen/approval.spec.ts`.
 
 
 ## 42. Ekran eski görünümü yenisinin üstüne koymaz: görünümün bir sıra numarası var
