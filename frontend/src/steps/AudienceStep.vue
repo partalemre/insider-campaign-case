@@ -5,7 +5,7 @@ import { keysOf } from '../arrive'
 import type { Bond } from '../bond'
 import BriefText from '../BriefText.vue'
 import { still } from '../motion'
-import { acceptLabel, count, emptiedBy, funnelOf, unreachableReason, waitsForYou } from '../campaign'
+import { acceptLabel, count, emptiedBy, funnelOf, saidAbout, unreachableReason, unusedTitle, waitsForYou } from '../campaign'
 import { furthest, titleOf, type StepName } from '../steps'
 
 // Step 2: who. The brief, and under it one row for every phrase that decides
@@ -23,7 +23,7 @@ const props = defineProps<{
   // the screen so far. Null when nothing is being read.
   revealed: number | null
 }>()
-const emit = defineEmits<{ go: [step: StepName]; asked: [campaign: Campaign]; said: [campaign: Campaign] }>()
+const emit = defineEmits<{ go: [step: StepName]; asked: [campaign: Campaign | null]; said: [campaign: Campaign | null] }>()
 
 const rows = computed(() => funnelOf(props.campaign))
 const emptied = computed(() => (props.campaign.audience ? emptiedBy(props.campaign.audience) : 0))
@@ -58,11 +58,21 @@ const sent = computed(() => props.campaign.sending !== null)
 const canGoOn = computed(() => furthest(props.campaign) !== 'kitle')
 // The plan is being made again after something the marketer said.
 const again = computed(() => props.campaign.status === 'understanding' && props.campaign.rules.length + props.campaign.questions.length > 0)
-// Answers and choices can change until the texts are asked for.
-const open = computed(() => props.campaign.status === 'asking' || props.campaign.status === 'chosen')
+// Answers and choices can change until the approval, also after the texts
+// were written: the texts and the list of recipients are then thrown away
+// with the plan they were made for, and written again for the new one.
+const open = computed(() => ['asking', 'chosen', 'writing', 'ready'].includes(props.campaign.status))
+// Something on this step can still be changed, and texts would go with it.
+const rewrites = computed(
+  () =>
+    !sent.value &&
+    props.campaign.texts.length > 0 &&
+    (props.campaign.answers.length > 0 || props.campaign.rules.some((rule) => rule.alternatives.length > 0)),
+)
 // A proposal of the model that has not been accepted stands in the way; so
-// does an audience none of whom can be sent a message.
-const waitsFor = computed(() => waitsForYou(props.campaign.rules) || unreachableReason(props.campaign.audience))
+// do words that nothing used until the marketer goes on without them, and an
+// audience none of whom can be sent a message.
+const waitsFor = computed(() => waitsForYou(props.campaign.rules, props.campaign.unused) || unreachableReason(props.campaign.audience))
 // The audience is known and somebody is in it: the texts can be asked for.
 const canAsk = computed(() => props.campaign.status === 'chosen' && (props.campaign.audience?.matching ?? 0) > 0)
 
@@ -73,12 +83,13 @@ const refusal = ref('')
 const typed = ref<string[]>([])
 
 // "This is the audience I meant": only now are the texts written. The server
-// starts them once, however often it is asked.
+// starts them once, however often it is asked, and only for the version of
+// the campaign that is on this screen.
 async function ask() {
   busy.value = true
   refusal.value = ''
   try {
-    emit('asked', await startWriting(props.campaign.id))
+    emit('asked', await startWriting(props.campaign.id, props.campaign.version))
   } catch (reason) {
     refusal.value = (reason as Error).message
   }
@@ -92,7 +103,7 @@ async function tell(what: Partial<Said>) {
   busy.value = true
   refusal.value = ''
   try {
-    emit('said', await say(props.campaign.id, { version: props.campaign.version, question: 0, rule: 0, answer: 0, text: '', ...what }))
+    emit('said', await say(props.campaign.id, { version: props.campaign.version, question: 0, rule: 0, answer: 0, unused: 0, text: '', ...what }))
     typed.value = []
   } catch (reason) {
     refusal.value = (reason as Error).message
@@ -183,7 +194,7 @@ const ruleOf = (place: object) => ('rule' in place ? (place.rule as number) : 0)
     <!-- What the marketer answered or chose: it stays, and can be changed with a tap. -->
     <ul v-if="campaign.answers.length > 0" class="said" data-test="said">
       <li v-for="(one, i) in campaign.answers" :key="i">
-        <span>{{ one.kind === 'accept' ? 'Kabul ettin:' : one.kind === 'choice' ? 'Senin seçimin:' : one.question }}</span>
+        <span>{{ saidAbout(one) }}</span>
         <template v-if="one.options.length > 0">
           <button
             v-for="option in one.options"
@@ -226,9 +237,12 @@ const ruleOf = (place: object) => ('rule' in place ? (place.rule as number) : 0)
     </form>
 
     <ul v-if="campaign.unused.length > 0" class="notused" data-test="unused">
-      <li v-for="one in campaign.unused" :key="one.phrase + one.why">
-        <b>Kullanılmadı<template v-if="one.phrase">: “{{ one.phrase }}”</template></b>
+      <li v-for="(one, i) in campaign.unused" :key="i">
+        <b>{{ unusedTitle(one) }}</b>
         {{ one.why }}
+        <div v-if="one.unconfirmed" class="assumed">
+          <button type="button" class="accept" :disabled="busy || !open" @click="tell({ unused: i + 1 })">Böyle devam et</button>
+        </div>
       </li>
     </ul>
     </div>
@@ -245,7 +259,16 @@ const ruleOf = (place: object) => ('rule' in place ? (place.rule as number) : 0)
     </template>
     <template v-else-if="canGoOn">
       <button type="button" class="second" @click="emit('go', 'istek')">{{ sent ? 'İsteğe dön' : 'İsteği düzelt' }}</button>
-      <p>{{ campaign.status === 'writing' ? 'Mesajlar şu an yazılıyor; geçersen yazılırken görürsün.' : '' }}</p>
+      <p :role="refusal ? 'alert' : undefined" data-test="note">
+        {{
+          refusal ||
+          (rewrites
+            ? 'Buradaki bir seçimi değiştirirsen mesajlar silinir ve yeni kitle için yeniden yazılır; elle yazdığın metin de gider.'
+            : campaign.status === 'writing'
+              ? 'Mesajlar şu an yazılıyor; geçersen yazılırken görürsün.'
+              : '')
+        }}
+      </p>
       <button type="button" class="main" @click="emit('go', 'mesajlar')">Mesajlara geç</button>
     </template>
     <template v-else-if="campaign.status === 'understanding'">

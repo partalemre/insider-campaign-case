@@ -442,39 +442,6 @@ func Verdicts(ctx context.Context, conn querier, campaignID int64, now time.Time
 	return verdicts, err
 }
 
-// Enqueue writes the messages of a campaign to the queue: one for every
-// person the rules match who can be reached on a channel, with the text, the
-// name and the address as they are at this moment. It returns how many it
-// wrote for each channel.
-//
-// The approval calls it today. Scheduled sending will call the same function
-// later, at the scheduled moment.
-func Enqueue(ctx context.Context, tx pgx.Tx, campaignID int64, now time.Time) (sms, email int, err error) {
-	var plan Plan
-	var version int
-	if err := tx.QueryRow(ctx, "SELECT plan, version FROM campaigns WHERE id = $1", campaignID).Scan(&plan, &version); err != nil {
-		return 0, 0, err
-	}
-	written := map[string]int{}
-	for _, channel := range []string{db.SMS, db.Email} {
-		address := "c.phone"
-		if channel == db.Email {
-			address = "c.email"
-		}
-		q := query{args: []any{campaignID, version, channel}}
-		q.conditions(plan.Rules, now)
-		tag, err := tx.Exec(ctx, fmt.Sprintf(`INSERT INTO messages (campaign_id, campaign_version, customer_id, channel, text_id, first_name, address)
-			SELECT $1, $2, c.id, $3, t.id, c.first_name, %s
-			FROM %s CROSS JOIN texts t
-			WHERE t.campaign_id = $1 AND t.channel = $3 AND c.fits AND c.why_%s = ''`, address, q.from("customers c"), channel), q.args...)
-		if err != nil {
-			return 0, 0, err
-		}
-		written[channel] = int(tag.RowsAffected())
-	}
-	return written[db.SMS], written[db.Email], nil
-}
-
 // TextsFor returns the texts of a campaign as one person would get them:
 // their name put in by Fit, as the worker does it, and for each channel why
 // no message goes to them on it, if none does. The reason is the one from

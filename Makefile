@@ -15,8 +15,12 @@ endif
 # by name in every command below. `make test` then asks the server who writes.
 MOCK := ANTHROPIC_API_KEY= LLM_MOCK=1
 
+# The browser tests ask for http://server:8080. The app answers to that name
+# only because these commands allow it.
+BROWSER := ALLOWED_HOSTS=server
+
 # APP_PORT=0: Docker picks a free port, so the tests run next to a running app.
-COMPOSE_TEST := $(MOCK) APP_PORT=0 docker compose -p cc-test-$(TEST_ID) -f compose.yaml -f compose.test.yaml
+COMPOSE_TEST := $(MOCK) $(BROWSER) APP_PORT=0 docker compose -p cc-test-$(TEST_ID) -f compose.yaml -f compose.test.yaml
 
 # The services of compose.yaml besides the database. All follow the same
 # rules, and `make test` checks them on each one: the user is not root, and no
@@ -101,11 +105,12 @@ race:
 
 # The browser tests of e2e/screen: how a plan and a text come onto the screen
 # (a row at a time, a letter at a time, nothing at once, nothing jumping) and
-# what the check does to a text. They watch the page at every change, which
-# takes its time, and `make test` must stay short, so they are a command of
+# what the check does to a text; and the tests that send whole campaigns (the
+# approval, the unused words, the policy of the page). They take their time,
+# and `make test` must stay short, so they are a command of
 # their own, as the race detector is. CI runs it too. It has a Compose
 # project of its own.
-COMPOSE_SCREEN := $(MOCK) APP_PORT=0 COMPOSE_PROFILES=screen docker compose -p cc-screen-$(TEST_ID) -f compose.yaml -f compose.test.yaml
+COMPOSE_SCREEN := $(MOCK) $(BROWSER) APP_PORT=0 COMPOSE_PROFILES=screen docker compose -p cc-screen-$(TEST_ID) -f compose.yaml -f compose.test.yaml
 
 .PHONY: screen
 screen:

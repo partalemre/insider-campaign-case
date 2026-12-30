@@ -28,10 +28,15 @@ var Statuses = []string{Understanding, Asking, Chosen, Writing, Ready, Sending, 
 // View is everything the screen shows about one campaign. The same view is
 // the answer of GET /api/campaigns/{id} and the data of every SSE event.
 type View struct {
-	ID        int64     `json:"id"`
-	Brief     string    `json:"brief"`
-	Status    string    `json:"status"`
-	Version   int       `json:"version"`
+	ID      int64  `json:"id"`
+	Brief   string `json:"brief"`
+	Status  string `json:"status"`
+	Version int    `json:"version"`
+	// Goes up with every change to the campaign and its texts. Of two views
+	// the one with the higher number is the newer: the screen never puts an
+	// older view over a newer one, from wherever they arrive. (Version says
+	// what the marketer decided on; it does not change while a text grows.)
+	Rev       int64     `json:"rev"`
 	Error     string    `json:"error"`
 	CreatedAt time.Time `json:"created_at"`
 	// The model that made the plan; "" until there is a plan.
@@ -47,8 +52,44 @@ type View struct {
 	// Null while a question about who is open: the audience is not known yet.
 	Audience *Audience  `json:"audience"`
 	Texts    []TextView `json:"texts"`
+	// The people the messages are for, written down when the texts were
+	// ready. Null until then.
+	List *Recipients `json:"list"`
 	// Null before the approval.
 	Sending *Progress `json:"sending"`
+}
+
+// Recipients is the frozen list of recipients: what the marketer reads on
+// the approval step and approves. Nobody who is not on it gets a message.
+type Recipients struct {
+	// When it was written down. A list older than ListAge is not approved.
+	At time.Time `json:"at"`
+	// How many people are on it for each channel.
+	SMS   int `json:"sms"`
+	Email int `json:"email"`
+	// Of them, the people another campaign already sent the same message to
+	// (decision 40), and when the last of those messages was written; zeros
+	// and null when there are none, and after the approval.
+	Repeat   Channels   `json:"repeat"`
+	RepeatAt *time.Time `json:"repeat_at"`
+	// The people of the list who did not have the same message before: who
+	// gets one when the marketer chooses not to send it twice.
+	Fresh Channels `json:"fresh"`
+	// What the marketer chose about them at the approval: "", "skip" or "send".
+	Choice string `json:"choice"`
+	// After the approval: the people of the list who got no message after
+	// all, by channel and reason; empty when everybody got theirs.
+	Dropped []Drop `json:"dropped"`
+}
+
+// Drop is how many people of the list got no message on a channel for one
+// reason: one of ChannelText.Blocked, "left" (they no longer fit the rules)
+// or "repeat" (they had the same message before and the marketer chose not
+// to send it again).
+type Drop struct {
+	Channel string `json:"channel"`
+	Why     string `json:"why"`
+	N       int    `json:"n"`
 }
 
 type RuleView struct {
@@ -87,7 +128,10 @@ type Said struct {
 	// Text, accepts the rule as the model proposed it.
 	Rule int `json:"rule"`
 	// Changes this earlier answer to Text; with an empty Text, takes it back.
-	Answer int    `json:"answer"`
+	Answer int `json:"answer"`
+	// Goes on without these unused words, which code found by itself and
+	// which wait for the marketer's word (Unused.Unconfirmed).
+	Unused int    `json:"unused"`
 	Text   string `json:"text"`
 }
 
@@ -284,11 +328,46 @@ type Summary struct {
 }
 
 // Approval is what the marketer approves: the version they saw and the
-// numbers they saw. If any of them is no longer true, nothing is sent.
+// numbers of the list they saw. If any of them is no longer true, nothing
+// is sent.
 type Approval struct {
 	Version int `json:"version"`
 	SMS     int `json:"sms"`
 	Email   int `json:"email"`
+	// What to do about the people of the list who already had the same
+	// message from another campaign: "skip" or "send". "" when the screen
+	// showed none; if there are some by now, nothing is sent.
+	Repeat string `json:"repeat"`
+}
+
+// Rebrief is the brief of a campaign written anew, for the version on the
+// screen of whoever wrote it.
+type Rebrief struct {
+	Version int    `json:"version"`
+	Brief   string `json:"brief"`
+}
+
+// Seen is the version of the campaign on the screen of whoever asks for
+// something that carries nothing else. If it is another by now, nothing happens.
+type Seen struct {
+	Version int `json:"version"`
+}
+
+// Draft is a text the marketer is writing, not stored yet, and Preview is
+// how two customers would get it: the name put in by Render, as the worker
+// does it, and what the check would say of it.
+type Draft struct {
+	Subject string `json:"subject"`
+	Body    string `json:"body"`
+}
+
+type Preview struct {
+	SubjectNamed    string    `json:"subject_named"`
+	SubjectNameless string    `json:"subject_nameless"`
+	BodyNamed       string    `json:"body_named"`
+	BodyNameless    string    `json:"body_nameless"`
+	Footer          string    `json:"footer"`
+	Findings        []Finding `json:"findings"`
 }
 
 // AppInfo is what the screen needs before any campaign exists.

@@ -38,17 +38,18 @@ Hepsi `campaign.Check`'ten ayrı yazılmış bir ölçüyle yapılır; yoksa uyg
 - **Sınır:** SMS, kitledeki en uzun adla ve ret satırıyla 160 karakteri; e-posta konusu 80 karakteri geçmez.
 - **Onay:** kampanya onaya ulaşır ve onaylanınca kuyruğa ekrandaki kişiler yazılır.
 - **Fazladan soru**, **cevaptan sonra yeniden sorma**, **geri çevrilen plan ve metin** ayrı ayrı sayılır.
+- **"Böyle devam et":** kodun bulduğu kullanılmayan söz, pazarlamacı onaylayana kadar kampanyayı durdurur. Ölçüm, örneğin `unused` dediği sözde ve kitleyle ortak bir sözü olmayan sözde devam eder; kitleyle ilgili olanda durur. Beklenmeyen ve kitlede kimseyi değiştirmemiş bir durak `needless_stop` diye yazılır.
 
 ## "Yanlış ama ekranda uyarı yok"
 
-Yanlış olan her sonuç için ekranın o konuda bir şey söyleyip söylemediğine bakılır. Konusu başka olan bir uyarı sayılmaz: "kullanılmadı" notu ancak kitleyle ortak bir sözü ya da bir kanalın adı varsa sayılır.
+Yanlış olan her sonuç için ekranın o konuda bir şey söyleyip söylemediğine bakılır. Konusu başka olan bir uyarı sayılmaz: "kullanılmadı" notu ancak kitleyle ortak bir sözü ya da bir kanalın adı varsa sayılır. Kampanyayı durduran not, örnek onu beklemiyorsa her zaman sayılır.
 
 | Yanlış olan | Uyarı sayılan |
 |---|---|
-| Kitle ya da kanal | Kitleye ait bir varsayım ya da kabul bekleyen kural; beklenmeyen bir kitle sorusu; kitleyle ilgili, örneğin beklemediği bir "kullanılmadı" notu |
+| Kitle ya da kanal | Kitleye ait bir varsayım ya da kabul bekleyen kural; beklenmeyen bir kitle sorusu; kitleyle ilgili, örneğin beklemediği bir "kullanılmadı" notu; "Böyle devam et" bekleyen söz |
 | Metin | Denetçinin o metindeki, onayı durduran bulgusu |
 | Sorulması gereken sorulmadı, beklenen not ya da varsayım yok | Yukarıdaki kitle uyarılarından biri |
-| Kampanya hazırlanamadı, onaya ulaşmadı, fazladan soru | Kendisi ekrandadır, sessiz sayılmaz |
+| Kampanya hazırlanamadı, onaya ulaşmadı, fazladan soru, gereksiz durak | Kendisi ekrandadır, sessiz sayılmaz |
 
 ## Emin olmadıklarım
 

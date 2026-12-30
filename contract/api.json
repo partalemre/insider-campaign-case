@@ -3,9 +3,18 @@
   "app": {"writer": "mock-llm"},
   "new_campaign": {"brief": "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun."},
   "created": {"id": 12},
-  "approval": {"version": 1, "sms": 262, "email": 259},
+  "approval": {"version": 1, "sms": 262, "email": 259, "repeat": "skip"},
+  "seen": {"version": 3},
+  "rebrief": {"version": 3, "brief": "İstanbul'daki kadınlara yeni sezonu duyur."},
+  "draft": {"subject": "", "body": "Merhaba {{first_name}}, sepetindeki ürünler seni bekliyor."},
+  "preview": {
+    "subject_named": "", "subject_nameless": "",
+    "body_named": "Merhaba Ece, sepetindeki ürünler seni bekliyor.", "body_nameless": "Merhaba, sepetindeki ürünler seni bekliyor.",
+    "footer": "\nRet için RET yaz 0000'a gönder.",
+    "findings": []
+  },
   "failure": {"error": "Kampanya bulunamadı."},
-  "said": {"version": 3, "question": 1, "rule": 0, "answer": 0, "text": "%15"},
+  "said": {"version": 3, "question": 1, "rule": 0, "answer": 0, "unused": 0, "text": "%15"},
   "edit": {"version": 4, "subject": "", "body": "Merhaba {{first_name}}, sepetindeki ürünler seni bekliyor.", "accept": null},
   "accept": {"version": 4, "subject": "", "body": "", "accept": {"code": "time", "phrase": "bugüne özel"}},
   "proposal": {
@@ -13,6 +22,7 @@
     "brief": "Sepetinde ürün bekleyenlere güzel bir indirim yapalım. İzni olmayanlara da gönder.",
     "status": "asking",
     "version": 3,
+    "rev": 21,
     "error": "",
     "created_at": "2026-12-30T07:40:00Z",
     "written_by": "mock-llm",
@@ -33,13 +43,14 @@
       {"kind": "discount", "phrase": "güzel bir indirim", "text": "İndirim ne kadar olsun?", "answers": ["%10", "%15", "%20"]}
     ],
     "unused": [
-      {"phrase": "İzni olmayanlara da gönder", "why": "İzinleri sistem yönetir: izni olmayana mesaj gitmez."}
+      {"phrase": "İzni olmayanlara da gönder", "why": "İzinleri sistem yönetir: izni olmayana mesaj gitmez.", "unconfirmed": false}
     ],
     "answers": [
       {"kind": "choice", "about": "", "question": "Dönemi yazmadın, son 7 günü aldım.", "options": ["Son 3 gün", "Son 30 gün"], "answer": "Son 30 gün"}
     ],
     "audience": null,
     "texts": [],
+    "list": null,
     "sending": null
   },
   "list": [
@@ -67,6 +78,7 @@
     "brief": "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun.",
     "status": "sending",
     "version": 1,
+    "rev": 7,
     "error": "",
     "created_at": "2026-12-30T06:15:00Z",
     "written_by": "mock-llm",
@@ -106,6 +118,12 @@
       {"id": 31, "channel": "sms", "language": "tr", "variant": "A", "subject": "", "body": "Merhaba {{first_name}}, sepetindeki ürünler seni bekliyor. Alışverişini tamamlarsan %30 indirim senin.", "status": "ready", "written_by": "mock-llm", "body_named": "Merhaba Ece, sepetindeki ürünler seni bekliyor. Alışverişini tamamlarsan %30 indirim senin.", "body_nameless": "Merhaba, sepetindeki ürünler seni bekliyor. Alışverişini tamamlarsan %30 indirim senin.", "subject_named": "", "subject_nameless": "", "footer": "\nRet için RET yaz 0000'a gönder.", "edited": false, "findings": [{"code": "time", "phrase": "bugüne özel", "text": "“bugüne özel” istekte de cevaplarında da yok: bir tarih, süre, adet ya da aciliyet.", "hard": false, "accepted": false, "stops": true}], "checking": false, "corrected": ["SMS, ad ve ret satırıyla 221 karakter; sınır 160."]},
       {"id": 32, "channel": "email", "language": "tr", "variant": "A", "subject": "Sepetindeki ürünler için %30 indirim", "body": "Merhaba {{first_name}},\n\nSepetine eklediğin ürünler seni bekliyor. Alışverişini tamamlarsan %30 indirim uygulanacak.", "status": "ready", "written_by": "mock-llm", "body_named": "Merhaba Ece,\n\nSepetine eklediğin ürünler seni bekliyor. Alışverişini tamamlarsan %30 indirim uygulanacak.", "body_nameless": "Merhaba,\n\nSepetine eklediğin ürünler seni bekliyor. Alışverişini tamamlarsan %30 indirim uygulanacak.", "subject_named": "Sepetindeki ürünler için %30 indirim", "subject_nameless": "Sepetindeki ürünler için %30 indirim", "footer": "\n\nBu mesajları almak istemiyorum: https://magaza.example/ayril", "edited": true, "findings": [], "checking": false, "corrected": []}
     ],
+    "list": {
+      "at": "2026-12-30T06:16:40Z", "sms": 264, "email": 259,
+      "repeat": {"sms": 0, "email": 0}, "repeat_at": null, "fresh": {"sms": 264, "email": 259},
+      "choice": "skip",
+      "dropped": [{"channel": "sms", "why": "refused", "n": 1}, {"channel": "sms", "why": "repeat", "n": 1}]
+    },
     "sending": {
       "sms": {"queued": 100, "retrying": 0, "unknown": 1, "sent": 160, "failed": 1, "consent_withdrawn": 0, "total": 262},
       "email": {"queued": 0, "retrying": 0, "unknown": 0, "sent": 259, "failed": 0, "consent_withdrawn": 0, "total": 259}

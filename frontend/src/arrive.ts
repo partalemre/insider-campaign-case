@@ -49,8 +49,10 @@ export function rateOf(rate: number, waiting: number): number {
 }
 
 // How many letters are on the screen after `ms` more milliseconds. It may be
-// a fraction: the letters shown are its whole part.
-export const typedOn = (shown: number, arrived: number, rate: number, ms: number) => Math.min(arrived, shown + (rate * ms) / 1000)
+// a fraction: the letters shown are its whole part. The typing never goes
+// back: a clock that did counts as no time at all.
+export const typedOn = (shown: number, arrived: number, rate: number, ms: number) =>
+  Math.min(arrived, shown + (rate * Math.max(0, ms)) / 1000)
 
 // How many letters two texts share from the start.
 export function sharedStart(a: string[], b: string[]): number {

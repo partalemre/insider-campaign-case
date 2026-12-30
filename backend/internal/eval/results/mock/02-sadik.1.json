@@ -1,7 +1,7 @@
 {
   "case": "02-sadik",
   "run": 1,
-  "on": "2026-12-30",
+  "on": "2026-12-31",
   "model": "mock-llm",
   "brief": "Sadık müşterilerimize güzel bir mesaj at",
   "calls": [
@@ -10,7 +10,7 @@
       "asked": {
         "Brief": "Sadık müşterilerimize güzel bir mesaj at",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -58,52 +58,20 @@
             "text": "",
             "percent": 0,
             "channel": ""
-          },
-          {
-            "kind": "topic",
-            "phrases": [
-              "güzel bir mesaj at"
-            ],
-            "assumed": "",
-            "alternatives": [],
-            "event": "",
-            "negated": false,
-            "period": {
-              "all_time": false,
-              "from_days_ago": 0,
-              "to_days_ago": 0
-            },
-            "min_count": 0,
-            "max_count": 0,
-            "categories": null,
-            "price": "",
-            "min_total": 0,
-            "max_total": 0,
-            "by": "",
-            "people": 0,
-            "cities": null,
-            "excluded": false,
-            "gender": "",
-            "min": 0,
-            "max": 0,
-            "when": "",
-            "text": "",
-            "percent": 0,
-            "channel": ""
           }
         ],
         "questions": [],
         "unused": []
       },
       "model": "mock-llm",
-      "seconds": 0.30648359
+      "seconds": 0.306966158
     },
     {
       "what": "sms",
       "asked": {
         "Brief": "Sadık müşterilerimize güzel bir mesaj at",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -120,14 +88,14 @@
         "body": "Merhaba {{first_name}}, mağazamızda seni bekleyen yenilikler var. İyi alışverişler!"
       },
       "model": "mock-llm",
-      "seconds": 0.547933287
+      "seconds": 0.547118712
     },
     {
       "what": "email",
       "asked": {
         "Brief": "Sadık müşterilerimize güzel bir mesaj at",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -144,7 +112,7 @@
         "body": "Merhaba {{first_name}},\n\nMağazamızda seni bekleyen yenilikler var. İyi alışverişler!"
       },
       "model": "mock-llm",
-      "seconds": 0.728673958
+      "seconds": 0.734124738
     }
   ],
   "said": [],
@@ -161,16 +129,6 @@
         "En az 5 alışveriş",
         "En az 10 alışveriş"
       ],
-      "answer": "",
-      "unconfirmed": false
-    },
-    {
-      "scope": "message",
-      "reading": "Mesajın konusu. Başka indirim, süre ya da söz eklenmez.",
-      "about": "",
-      "span": "",
-      "assumed": "",
-      "alternatives": [],
       "answer": "",
       "unconfirmed": false
     }
@@ -216,6 +174,6 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 2.17767329,
+  "seconds": 1.995255673,
   "failures": []
 }

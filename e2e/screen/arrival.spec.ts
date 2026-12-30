@@ -249,3 +249,45 @@ test('an answer to a tap that arrives after the new plan does not put the older 
   await page.waitForTimeout(300)
   await expect(page.locator('[data-step]')).toHaveAttribute('data-status', 'chosen')
 })
+
+// The texts are written from the moment the server is asked for them, and
+// the step opens when its answer arrives. When the answer is late the stream
+// has already brought letters: the step opens with them, and from its first
+// look on every state of the SMS continues the one before it.
+test('an answer to "write" that arrives after the first letters opens the step with them, and none is taken back', async ({ page }) => {
+  await page.goto('/')
+  await page.getByLabel('İsteğin').fill('Kadın müşterilere %20 indirimi duyur.')
+  await page.getByRole('button', { name: 'Hazırla' }).click()
+  const stage = page.locator('[data-step]')
+  await expect(stage).toHaveAttribute('data-status', 'chosen', { timeout: 20_000 })
+  await expect(stage).not.toHaveAttribute('data-reading')
+  // The real answer of the server, held back until it has letters of the SMS
+  // and the stream, which looks four times a second, has brought them.
+  await page.route('**/api/campaigns/*/write', async (route) => {
+    const response = await route.fetch()
+    const { id } = await response.json()
+    await expect
+      .poll(async () => {
+        const now = await (await page.request.get(`/api/campaigns/${id}`)).json()
+        return now.texts.find((one: { channel: string }) => one.channel === 'sms').body.length
+      }, { intervals: [100] })
+      .toBeGreaterThan(0)
+    await new Promise((done) => setTimeout(done, 600))
+    await route.fulfill({ response })
+  })
+  // Every state of the SMS from the moment its box is there.
+  await page.evaluate(() => {
+    const seen = ((window as unknown as { seen: string[] }).seen = [] as string[])
+    new MutationObserver(() => {
+      const now = document.querySelector('[data-test="sms"]')?.textContent
+      if (now != null && now !== seen.at(-1)) seen.push(now)
+    }).observe(document.body, { subtree: true, childList: true, characterData: true })
+  })
+  await page.getByRole('button', { name: 'Mesajlara geç' }).click()
+  await expect(page.getByRole('heading', { name: 'Mesajları oku' })).toBeVisible({ timeout: 20_000 })
+  const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen)
+  expect(seen[0], 'the step opened with the letters that had arrived').toMatch(/^Merhaba/)
+  seen.forEach((now, i) => {
+    if (i > 0) expect(now.startsWith(seen[i - 1]!), `the screen went back from “${seen[i - 1]}” to “${now}”`).toBe(true)
+  })
+})

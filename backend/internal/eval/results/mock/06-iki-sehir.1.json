@@ -1,7 +1,7 @@
 {
   "case": "06-iki-sehir",
   "run": 1,
-  "on": "2026-12-30",
+  "on": "2026-12-31",
   "model": "mock-llm",
   "brief": "İzmir ve Ankara'daki müşterilere yeni sezonu duyur",
   "calls": [
@@ -10,7 +10,7 @@
       "asked": {
         "Brief": "İzmir ve Ankara'daki müşterilere yeni sezonu duyur",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -97,14 +97,14 @@
         "unused": []
       },
       "model": "mock-llm",
-      "seconds": 0.125720525
+      "seconds": 0.122716559
     },
     {
       "what": "sms",
       "asked": {
         "Brief": "İzmir ve Ankara'daki müşterilere yeni sezonu duyur",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -121,14 +121,14 @@
         "body": "Merhaba {{first_name}}, yeni sezon için mağazamızda seni bekleyen yenilikler var. İyi alışverişler!"
       },
       "model": "mock-llm",
-      "seconds": 0.729434205
+      "seconds": 0.730503016
     },
     {
       "what": "email",
       "asked": {
         "Brief": "İzmir ve Ankara'daki müşterilere yeni sezonu duyur",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -145,7 +145,7 @@
         "body": "Merhaba {{first_name}},\n\nYeni sezon için mağazamızda seni bekleyen yenilikler var. İyi alışverişler!"
       },
       "model": "mock-llm",
-      "seconds": 0.974507142
+      "seconds": 0.973153151
     }
   ],
   "said": [],
@@ -214,6 +214,6 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 2.315511371,
+  "seconds": 2.21008234,
   "failures": []
 }

@@ -116,7 +116,7 @@ func TestAskingForTheTextsThroughTheAPI(t *testing.T) {
 		return count
 	}
 	for _, try := range []string{"the first click", "the second click"} {
-		answer := post(handler, "/api/campaigns/1/write", "{}", nil)
+		answer := post(handler, "/api/campaigns/1/write", `{"version":1}`, nil)
 		var view campaign.View
 		json.Unmarshal(answer.Body.Bytes(), &view)
 		if answer.Code != http.StatusOK || view.Status != campaign.Writing || len(view.Texts) != 2 || texts() != 2 {
@@ -129,8 +129,19 @@ func TestAskingForTheTextsThroughTheAPI(t *testing.T) {
 		"/api/campaigns/99/write": http.StatusNotFound,
 		"/api/campaigns/x/write":  http.StatusNotFound,
 	} {
-		if answer := post(handler, path, "{}", nil); answer.Code != want {
+		if answer := post(handler, path, `{"version":1}`, nil); answer.Code != want {
 			t.Errorf("POST %s = %d %s, want %d", path, answer.Code, answer.Body, want)
+		}
+	}
+	// A tab that shows another version of the campaign starts nothing, and
+	// neither does a request that names none.
+	if _, err := pool.Exec(ctx, `INSERT INTO campaigns (brief, status, version, plan) VALUES ('istek', 'chosen', 3,
+		'{"parts":[],"questions":[],"rules":[{"kind":"city","city":"İstanbul"}]}')`); err != nil {
+		t.Fatal(err)
+	}
+	for _, body := range []string{`{"version":2}`, `{}`} {
+		if answer := post(handler, "/api/campaigns/4/write", body, nil); answer.Code != http.StatusConflict || !strings.Contains(answer.Body.String(), "eski hâlini") {
+			t.Errorf("POST write %s for version 3 = %d %s, want 409", body, answer.Code, answer.Body)
 		}
 	}
 	if texts() != 2 {
@@ -324,7 +335,7 @@ func TestAProposalIsAcceptedThroughTheAPIBeforeTheTextsAreWritten(t *testing.T) 
 		json.Unmarshal(answer.Body.Bytes(), &view)
 		return answer.Code, view
 	}
-	if answer := post(handler, "/api/campaigns/1/write", "{}", nil); answer.Code != http.StatusConflict || !strings.Contains(answer.Body.String(), "kabul etmeden") {
+	if answer := post(handler, "/api/campaigns/1/write", `{"version":1}`, nil); answer.Code != http.StatusConflict || !strings.Contains(answer.Body.String(), "kabul etmeden") {
 		t.Fatalf("asking for the texts of an unaccepted proposal = %d %s, want 409", answer.Code, answer.Body)
 	}
 	for body, want := range map[string]int{
@@ -356,8 +367,8 @@ func TestAProposalIsAcceptedThroughTheAPIBeforeTheTextsAreWritten(t *testing.T) 
 	if code, _ := said(`{"version":1,"question":0,"rule":1,"answer":0,"text":""}`); code != http.StatusConflict {
 		t.Errorf("the same acceptance again = %d, want 409", code)
 	}
-	// Once the texts are asked for, nothing that was said changes.
-	pool.Exec(ctx, "UPDATE campaigns SET status = 'ready' WHERE id = 1")
+	// Once the campaign is approved, nothing that was said changes.
+	pool.Exec(ctx, "UPDATE campaigns SET status = 'sending' WHERE id = 1")
 	if answer := post(handler, "/api/campaigns/1/say", `{"version":2,"question":0,"rule":0,"answer":1,"text":""}`, nil); answer.Code != http.StatusConflict || !strings.Contains(answer.Body.String(), "değişmez") {
 		t.Errorf("taking an answer back after the texts = %d %s, want 409", answer.Code, answer.Body)
 	}

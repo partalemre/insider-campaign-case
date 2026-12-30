@@ -467,7 +467,9 @@ func TestWhatTheModelAddedByItselfIsMarked(t *testing.T) {
 			{Kind: "discount", Phrase: "İndirim", Text: "Ne kadar?", Answers: []string{"A", "B", "C"}},
 			{Kind: "missing", Phrase: "yarısına", Text: "Hangi yarısı?", Answers: []string{}},
 		},
-		Unused: []campaign.Unused{{Phrase: "Kargo bedava", Why: "Kargo için kural yok."}, {Phrase: "", Why: "Neden."}},
+		Unused: []campaign.Unused{{Phrase: "Kargo bedava", Why: "Kargo için kural yok."}, {Phrase: "", Why: "Neden."},
+			// What the plan lost is found also while something is asked.
+			{Phrase: "yüzde on beş", Why: "Bu söz için bir kural kurmadım; kime, hangi kanaldan ya da hangi sözle gideceğini değiştiriyor olabilir.", Unconfirmed: true}},
 	}
 	plan.Parts = nil
 	marked := ""
@@ -503,6 +505,9 @@ func proposer(asked llm.Asked) llm.Plan {
 	}
 	if discount.Kind != "" {
 		plan.Questions = append(plan.Questions, discount)
+	}
+	if strings.HasPrefix(asked.Brief, "Haftasonuna") {
+		plan.Rules = append(plan.Rules, llm.Rule{Kind: "topic", Phrases: []string{"Haftasonuna"}})
 	}
 	return plan
 }
@@ -541,7 +546,7 @@ func TestAnAnswerMakesThePlanAgainAndIsNotAskedTwice(t *testing.T) {
 	// asks it again and the backend does not pass it on.
 	view = say(campaign.Said{Version: view.Version, Question: 1, Text: "Herkese"})
 	if view.Status != campaign.Asking || !reflect.DeepEqual(questions(view), []string{"İndirim ne kadar olsun?"}) || view.Brief != brief ||
-		len(view.Rules) != 1 || view.Rules[0].Reading != "Bütün müşteriler" || view.Rules[0].Answer != "Herkese" || view.Rules[0].Unconfirmed {
+		len(view.Rules) != 2 || view.Rules[0].Reading != "Bütün müşteriler" || view.Rules[0].Answer != "Herkese" || view.Rules[0].Unconfirmed {
 		t.Fatalf("after the first answer: %q, questions %q, rules %+v", view.Status, questions(view), view.Rules)
 	}
 	// An answer typed in the marketer's own words, on more than one line.
@@ -662,8 +667,8 @@ func TestAnAnswerMakesThePlanAgainAndIsNotAskedTwice(t *testing.T) {
 		t.Fatalf("%d of 8 taps were taken; answers %+v, status %q", taken, view.Answers, view.Status)
 	}
 
-	// The answers reach the texts' writer too, with the promise; and once
-	// the texts are asked for nothing can be changed.
+	// The answers reach the texts' writer too, with the promise. What can be
+	// changed after the texts is in approve_test.go.
 	var got llm.Asked
 	writer.plans, writer.sees = proposer, func(asked llm.Asked) { got = asked }
 	if err := campaign.StartWriting(ctx, pool, id, noon); err != nil {
@@ -671,9 +676,6 @@ func TestAnAnswerMakesThePlanAgainAndIsNotAskedTwice(t *testing.T) {
 	}
 	if view = prepared(t, pool, writer, id); view.Status != campaign.Ready || got.Offer != "%20 indirim" || len(got.Answers) != 2 || got.Answers[1].Answer != "%20" {
 		t.Errorf("the writer of the texts saw %+v; status %q", got, view.Status)
-	}
-	if err := campaign.Say(ctx, pool, id, campaign.Said{Version: view.Version, Answer: 1}); !errors.Is(err, campaign.ErrSettled) {
-		t.Errorf("an answer after the texts: %v, want ErrSettled", err)
 	}
 }
 

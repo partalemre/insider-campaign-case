@@ -1,7 +1,7 @@
 {
   "case": "08-yarin",
   "run": 1,
-  "on": "2026-12-30",
+  "on": "2026-12-31",
   "model": "mock-llm",
   "brief": "Yarın Bursa'dakilere %15 indirim gönder",
   "calls": [
@@ -10,7 +10,7 @@
       "asked": {
         "Brief": "Yarın Bursa'dakilere %15 indirim gönder",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -95,14 +95,116 @@
         "unused": []
       },
       "model": "mock-llm",
-      "seconds": 0.184880832
+      "seconds": 0.184771872
+    },
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Yarın Bursa'dakilere %15 indirim gönder",
+        "Answers": [
+          {
+            "Question": "Yarın",
+            "Answer": "Bu söz olmadan devam et"
+          }
+        ],
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "%15 indirim",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "city",
+            "phrases": [
+              "Bursa'dakilere"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": [
+              "Bursa"
+            ],
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          },
+          {
+            "kind": "offer",
+            "phrases": [
+              "%15 indirim"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "%15 indirim",
+            "percent": 15,
+            "channel": ""
+          }
+        ],
+        "questions": [],
+        "unused": []
+      },
+      "model": "mock-llm",
+      "seconds": 0.186304068
     },
     {
       "what": "sms",
       "asked": {
         "Brief": "Yarın Bursa'dakilere %15 indirim gönder",
-        "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Answers": [
+          {
+            "Question": "Yarın",
+            "Answer": "Bu söz olmadan devam et"
+          }
+        ],
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "%15 indirim",
         "NoDiscount": false,
@@ -119,14 +221,19 @@
         "body": "Merhaba {{first_name}}, sana özel %15 indirim seni bekliyor. İyi alışverişler!"
       },
       "model": "mock-llm",
-      "seconds": 0.606897728
+      "seconds": 0.614392329
     },
     {
       "what": "email",
       "asked": {
         "Brief": "Yarın Bursa'dakilere %15 indirim gönder",
-        "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Answers": [
+          {
+            "Question": "Yarın",
+            "Answer": "Bu söz olmadan devam et"
+          }
+        ],
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "%15 indirim",
         "NoDiscount": false,
@@ -143,10 +250,16 @@
         "body": "Merhaba {{first_name}},\n\nSana özel %15 indirim seni bekliyor. İyi alışverişler!"
       },
       "model": "mock-llm",
-      "seconds": 0.728145369
+      "seconds": 0.730633755
     }
   ],
-  "said": [],
+  "said": [
+    {
+      "kind": "unused",
+      "question": "Yarın",
+      "answer": "Bu söz olmadan devam et"
+    }
+  ],
   "status": "sending",
   "stopped": "",
   "rules": [
@@ -171,7 +284,13 @@
       "unconfirmed": false
     }
   ],
-  "unused": [],
+  "unused": [
+    {
+      "phrase": "Yarın",
+      "why": "Bu söz için bir kural yok; cevabınla devam ediliyor.",
+      "unconfirmed": false
+    }
+  ],
   "texts": [
     {
       "channel": "sms",
@@ -212,12 +331,6 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 1.780660443,
-  "failures": [
-    {
-      "what": "no_note",
-      "detail": "kullanılmadığı yazmıyor: yarın",
-      "warned": ""
-    }
-  ]
+  "seconds": 2.333653611,
+  "failures": []
 }

@@ -1,7 +1,7 @@
 // What the screens say and show, as plain functions: the components only
 // place these on the page, so a test can read every sentence without a
 // browser (decision 11).
-import type { Audience, Campaign, CampaignStatus, Channel, ChannelText, Counts, MessageText, Part, Rule, Summary } from './api'
+import type { Answer, Audience, Campaign, CampaignStatus, Channel, ChannelText, Counts, MessageText, Part, Rule, Summary, Unused } from './api'
 
 // One label per status. A status without a label does not compile, and
 // api.test.ts compares the keys with the contract.
@@ -68,11 +68,13 @@ export type Plan = Pick<Campaign, 'parts' | 'rules' | 'questions'>
 // was asked about, and one that was not used.
 export type Kind = 'who' | 'what' | 'ask' | 'unused'
 
-// The underline of a part; null for plain text.
+// The underline of a part; null for plain text. Words that were not used are
+// struck through also when the model put them into the topic: they chose nobody.
 export function kindOf(part: Part, rules: Rule[]): Kind | null {
   if (part.question > 0) return 'ask'
-  if (part.rules.length === 0) return part.unused > 0 ? 'unused' : null
-  return part.rules.some((n) => rules[n - 1]?.scope === 'audience') ? 'who' : 'what'
+  if (part.rules.some((n) => rules[n - 1]?.scope === 'audience')) return 'who'
+  if (part.unused > 0) return 'unused'
+  return part.rules.length > 0 ? 'what' : null
 }
 
 // Something the pointer or the keyboard can be on: a part of the brief, the
@@ -161,11 +163,29 @@ export function putOutBy(audience: Pick<Audience, 'total' | 'steps'> | null, rul
 }
 
 // What stands between the marketer and the messages, in a sentence: a
-// proposal of the model they have not accepted. "" when nothing does.
-export function waitsForYou(rules: Rule[]): string {
+// proposal of the model they have not accepted, or words of the brief that
+// nothing used and that they have not let go. "" when nothing does.
+export function waitsForYou(rules: Rule[], unused: Unused[]): string {
   const open = rules.filter((rule) => rule.unconfirmed).length
-  if (open === 0) return ''
-  return open === 1 ? 'İstekte yazmayan bir öneri var: kabul et ya da değiştir.' : `İstekte yazmayan ${open} öneri var: kabul et ya da değiştir.`
+  if (open === 1) return 'İstekte yazmayan bir öneri var: kabul et ya da değiştir.'
+  if (open > 1) return `İstekte yazmayan ${open} öneri var: kabul et ya da değiştir.`
+  const lost = unused.filter((one) => one.unconfirmed).length
+  if (lost === 0) return ''
+  return lost === 1 ? 'Kullanmadığım bir söz var: böyle devam et ya da isteği düzelt.' : `Kullanmadığım ${lost} söz var: böyle devam et ya da isteği düzelt.`
+}
+
+// How a note about unused words begins. The words that code found itself wait
+// for the marketer, and it says so in the first person.
+export function unusedTitle(one: Unused): string {
+  const title = one.unconfirmed ? 'Bunu kullanmadım' : 'Kullanılmadı'
+  return one.phrase ? `${title}: “${one.phrase}”` : title
+}
+
+// What an answer in the list was about, in front of the answer itself.
+export function saidAbout(one: Answer): string {
+  if (one.kind === 'choice') return 'Senin seçimin:'
+  if (one.kind === 'question') return one.question
+  return one.about === 'unused' ? `“${one.question}”:` : 'Kabul ettin:'
 }
 
 // The words on the button that accepts a proposal.

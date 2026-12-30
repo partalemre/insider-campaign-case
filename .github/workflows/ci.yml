@@ -111,6 +111,12 @@ jobs:
           curl --fail --silent --show-error http://localhost:8080/healthz
           curl --fail --silent --show-error http://localhost:8080/readyz
           curl --fail --silent --show-error http://localhost:8080/ | grep --quiet '<div id="app">'
+      - name: It answers to no other name, also not to the one of the browser tests
+        run: |
+          curl --fail --silent --show-error http://127.0.0.1:8080/readyz
+          for name in evil.example server:8080; do
+            test "$(curl --silent --output /dev/null --write-out '%{http_code}' --header "Host: $name" http://localhost:8080/)" = 403
+          done
       - name: Show the state and the last log lines if something failed
         if: failure()
         run: docker compose ps --all && docker compose logs --tail 50

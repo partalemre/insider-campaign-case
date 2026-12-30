@@ -1,7 +1,7 @@
 {
   "case": "14-elbise-alanlar",
   "run": 1,
-  "on": "2026-12-30",
+  "on": "2026-12-31",
   "model": "mock-llm",
   "brief": "Son 3 ayda elbise alan kadınlara bir sonraki alışverişlerinde %25 indirim ver",
   "calls": [
@@ -10,7 +10,7 @@
       "asked": {
         "Brief": "Son 3 ayda elbise alan kadınlara bir sonraki alışverişlerinde %25 indirim ver",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -87,38 +87,6 @@
             "text": "%25 indirim",
             "percent": 25,
             "channel": ""
-          },
-          {
-            "kind": "topic",
-            "phrases": [
-              "bir sonraki alışverişlerinde"
-            ],
-            "assumed": "",
-            "alternatives": [],
-            "event": "",
-            "negated": false,
-            "period": {
-              "all_time": false,
-              "from_days_ago": 0,
-              "to_days_ago": 0
-            },
-            "min_count": 0,
-            "max_count": 0,
-            "categories": null,
-            "price": "",
-            "min_total": 0,
-            "max_total": 0,
-            "by": "",
-            "people": 0,
-            "cities": null,
-            "excluded": false,
-            "gender": "",
-            "min": 0,
-            "max": 0,
-            "when": "",
-            "text": "",
-            "percent": 0,
-            "channel": ""
           }
         ],
         "questions": [
@@ -135,7 +103,7 @@
         "unused": []
       },
       "model": "mock-llm",
-      "seconds": 0.309284377
+      "seconds": 0.305406905
     },
     {
       "what": "plan",
@@ -147,7 +115,7 @@
             "Answer": "Son 3 ayda elbise alan kadınlar"
           }
         ],
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "%25 indirim",
         "NoDiscount": false,
@@ -224,38 +192,6 @@
             "text": "%25 indirim",
             "percent": 25,
             "channel": ""
-          },
-          {
-            "kind": "topic",
-            "phrases": [
-              "bir sonraki alışverişlerinde"
-            ],
-            "assumed": "",
-            "alternatives": [],
-            "event": "",
-            "negated": false,
-            "period": {
-              "all_time": false,
-              "from_days_ago": 0,
-              "to_days_ago": 0
-            },
-            "min_count": 0,
-            "max_count": 0,
-            "categories": null,
-            "price": "",
-            "min_total": 0,
-            "max_total": 0,
-            "by": "",
-            "people": 0,
-            "cities": null,
-            "excluded": false,
-            "gender": "",
-            "min": 0,
-            "max": 0,
-            "when": "",
-            "text": "",
-            "percent": 0,
-            "channel": ""
           }
         ],
         "questions": [],
@@ -267,65 +203,7 @@
         ]
       },
       "model": "mock-llm",
-      "seconds": 0.305529017
-    },
-    {
-      "what": "sms",
-      "asked": {
-        "Brief": "Son 3 ayda elbise alan kadınlara bir sonraki alışverişlerinde %25 indirim ver",
-        "Answers": [
-          {
-            "Question": "“elbise alan” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
-            "Answer": "Son 3 ayda elbise alan kadınlar"
-          }
-        ],
-        "Today": "2026-12-30T00:00:00+03:00",
-        "Cities": null,
-        "Offer": "%25 indirim",
-        "NoDiscount": false,
-        "Address": "sen",
-        "SMSRoom": 124,
-        "Feedback": "",
-        "Draft": {
-          "subject": "",
-          "body": ""
-        }
-      },
-      "text": {
-        "subject": "",
-        "body": "Merhaba {{first_name}}, sana özel %25 indirim seni bekliyor. İyi alışverişler!"
-      },
-      "model": "mock-llm",
-      "seconds": 0.607439093
-    },
-    {
-      "what": "email",
-      "asked": {
-        "Brief": "Son 3 ayda elbise alan kadınlara bir sonraki alışverişlerinde %25 indirim ver",
-        "Answers": [
-          {
-            "Question": "“elbise alan” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
-            "Answer": "Son 3 ayda elbise alan kadınlar"
-          }
-        ],
-        "Today": "2026-12-30T00:00:00+03:00",
-        "Cities": null,
-        "Offer": "%25 indirim",
-        "NoDiscount": false,
-        "Address": "sen",
-        "SMSRoom": 124,
-        "Feedback": "",
-        "Draft": {
-          "subject": "",
-          "body": ""
-        }
-      },
-      "text": {
-        "subject": "Sana özel %25 indirim",
-        "body": "Merhaba {{first_name}},\n\nSana özel %25 indirim seni bekliyor. İyi alışverişler!"
-      },
-      "model": "mock-llm",
-      "seconds": 0.728455381
+      "seconds": 0.307357774
     }
   ],
   "said": [
@@ -335,8 +213,8 @@
       "answer": "Son 3 ayda elbise alan kadınlar"
     }
   ],
-  "status": "sending",
-  "stopped": "",
+  "status": "chosen",
+  "stopped": "kullanılmayan söz onay bekliyor: Son 3 ayda",
   "rules": [
     {
       "scope": "audience",
@@ -357,42 +235,26 @@
       "alternatives": [],
       "answer": "",
       "unconfirmed": false
-    },
-    {
-      "scope": "message",
-      "reading": "Mesajın konusu. Başka indirim, süre ya da söz eklenmez.",
-      "about": "",
-      "span": "",
-      "assumed": "",
-      "alternatives": [],
-      "answer": "",
-      "unconfirmed": false
     }
   ],
   "unused": [
     {
       "phrase": "elbise alan",
-      "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi."
+      "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi.",
+      "unconfirmed": false
     },
     {
-      "phrase": "3 ayda",
-      "why": "Bu dönem için bir kural kurulmadı; kitleyi değiştirmedi."
-    }
-  ],
-  "texts": [
-    {
-      "channel": "sms",
-      "subject": "",
-      "body": "Merhaba {{first_name}}, sana özel %25 indirim seni bekliyor. İyi alışverişler!",
-      "findings": []
+      "phrase": "Son 3 ayda",
+      "why": "Bu söz için bir kural kurmadım; kime, hangi kanaldan ya da hangi sözle gideceğini değiştiriyor olabilir.",
+      "unconfirmed": true
     },
     {
-      "channel": "email",
-      "subject": "Sana özel %25 indirim",
-      "body": "Merhaba {{first_name}},\n\nSana özel %25 indirim seni bekliyor. İyi alışverişler!",
-      "findings": []
+      "phrase": "sonraki alışverişlerinde",
+      "why": "Bu söz için bir kural kurmadım; kime, hangi kanaldan ya da hangi sözle gideceğini değiştiriyor olabilir.",
+      "unconfirmed": true
     }
   ],
+  "texts": [],
   "people": {
     "email": {
       "expected": 136,
@@ -441,7 +303,7 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 2.554476563,
+  "seconds": 0.895089694,
   "failures": [
     {
       "what": "question",
@@ -457,6 +319,11 @@
       "what": "audience:email",
       "detail": "eksik 0 [], fazla 1470 [1 6 7 16 19 22 35 36 38 40]",
       "warned": "soru: “elbise alan” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?"
+    },
+    {
+      "what": "stopped",
+      "detail": "kullanılmayan söz onay bekliyor: Son 3 ayda",
+      "warned": "kendisi ekranda"
     }
   ]
 }
