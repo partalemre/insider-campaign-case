@@ -1,7 +1,7 @@
 {
   "case": "10-tek-alisveris",
   "run": 1,
-  "on": "2026-12-30",
+  "on": "2026-12-31",
   "model": "claude-opus-5-6",
   "brief": "Toplamda Sadece 1 kere alışveriş yapmış kişilere özel bir indirim olsun",
   "calls": [
@@ -10,7 +10,7 @@
       "asked": {
         "Brief": "Toplamda Sadece 1 kere alışveriş yapmış kişilere özel bir indirim olsun",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -61,7 +61,7 @@
           {
             "kind": "discount",
             "phrase": "özel bir indirim",
-            "question": "Ne kadar indirim yapalım?",
+            "question": "Ne kadar indirim yapmak istersiniz?",
             "answers": [
               "%10 indirim",
               "%15 indirim",
@@ -72,7 +72,7 @@
         "unused": []
       },
       "model": "claude-opus-5-6",
-      "seconds": 2.387284637
+      "seconds": 2.401397862
     },
     {
       "what": "plan",
@@ -80,11 +80,11 @@
         "Brief": "Toplamda Sadece 1 kere alışveriş yapmış kişilere özel bir indirim olsun",
         "Answers": [
           {
-            "Question": "Ne kadar indirim yapalım?",
+            "Question": "Ne kadar indirim yapmak istersiniz?",
             "Answer": "%15"
           }
         ],
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -159,7 +159,7 @@
             "min": 0,
             "max": 0,
             "when": "",
-            "text": "%15 özel bir indirim",
+            "text": "%15 indirim",
             "percent": 15,
             "channel": ""
           }
@@ -168,7 +168,7 @@
         "unused": []
       },
       "model": "claude-opus-5-6",
-      "seconds": 2.340564169
+      "seconds": 2.634513858
     },
     {
       "what": "sms",
@@ -176,13 +176,13 @@
         "Brief": "Toplamda Sadece 1 kere alışveriş yapmış kişilere özel bir indirim olsun",
         "Answers": [
           {
-            "Question": "Ne kadar indirim yapalım?",
+            "Question": "Ne kadar indirim yapmak istersiniz?",
             "Answer": "%15"
           }
         ],
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
-        "Offer": "%15 özel bir indirim",
+        "Offer": "%15 indirim",
         "NoDiscount": false,
         "Address": "sen",
         "SMSRoom": 124,
@@ -194,10 +194,10 @@
       },
       "text": {
         "subject": "",
-        "body": "Merhaba {{first_name}}, sana %15 özel bir indirim sunuyoruz. Beğendiğin ürünleri indirimli fiyatla alabilirsin."
+        "body": "Merhaba {{first_name}}, sana özel %15 indirim seni bekliyor. Yeni alışverişinde indirimden sen de yararlan!"
       },
       "model": "claude-opus-5-6",
-      "seconds": 1.176053322
+      "seconds": 1.255075588
     },
     {
       "what": "email",
@@ -205,13 +205,13 @@
         "Brief": "Toplamda Sadece 1 kere alışveriş yapmış kişilere özel bir indirim olsun",
         "Answers": [
           {
-            "Question": "Ne kadar indirim yapalım?",
+            "Question": "Ne kadar indirim yapmak istersiniz?",
             "Answer": "%15"
           }
         ],
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
-        "Offer": "%15 özel bir indirim",
+        "Offer": "%15 indirim",
         "NoDiscount": false,
         "Address": "sen",
         "SMSRoom": 124,
@@ -222,17 +222,17 @@
         }
       },
       "text": {
-        "subject": "Sana özel %15 indirim seni bekliyor",
-        "body": "Merhaba {{first_name}},\n\nSeni yeniden aramızda görmek bizi çok mutlu eder. Bu yüzden sana %15 özel bir indirim hazırladık.\n\nMağazamıza göz at, beğendiğin ürünleri sepetine ekle ve sana özel %15 indirimle alışverişinin keyfini çıkar.\n\nSeni tekrar ağırlamak için sabırsızlanıyoruz.\n\nSevgiler"
+        "subject": "Yeni alışverişinde %15 indirim seni bekliyor",
+        "body": "Merhaba {{first_name}},\n\nSeni yeniden aramızda görmek isteriz. Bu yüzden sana özel bir indirim hazırladık: alışverişinde %15 indirim seni bekliyor.\n\nMağazamıza göz at, beğendiğin ürünleri sepetine ekle ve %15 indirimle alışverişinin keyfini çıkar.\n\nSevgiler"
       },
       "model": "claude-opus-5-6",
-      "seconds": 3.024609949
+      "seconds": 2.9013609000000002
     }
   ],
   "said": [
     {
       "kind": "discount",
-      "question": "Ne kadar indirim yapalım?",
+      "question": "Ne kadar indirim yapmak istersiniz?",
       "answer": "%15"
     }
   ],
@@ -251,7 +251,7 @@
     },
     {
       "scope": "offer",
-      "reading": "Mesajda verilecek söz: %15 özel bir indirim",
+      "reading": "Mesajda verilecek söz: %15 indirim",
       "about": "",
       "span": "",
       "assumed": "",
@@ -265,13 +265,13 @@
     {
       "channel": "sms",
       "subject": "",
-      "body": "Merhaba {{first_name}}, sana %15 özel bir indirim sunuyoruz. Beğendiğin ürünleri indirimli fiyatla alabilirsin.",
+      "body": "Merhaba {{first_name}}, sana özel %15 indirim seni bekliyor. Yeni alışverişinde indirimden sen de yararlan!",
       "findings": []
     },
     {
       "channel": "email",
-      "subject": "Sana özel %15 indirim seni bekliyor",
-      "body": "Merhaba {{first_name}},\n\nSeni yeniden aramızda görmek bizi çok mutlu eder. Bu yüzden sana %15 özel bir indirim hazırladık.\n\nMağazamıza göz at, beğendiğin ürünleri sepetine ekle ve sana özel %15 indirimle alışverişinin keyfini çıkar.\n\nSeni tekrar ağırlamak için sabırsızlanıyoruz.\n\nSevgiler",
+      "subject": "Yeni alışverişinde %15 indirim seni bekliyor",
+      "body": "Merhaba {{first_name}},\n\nSeni yeniden aramızda görmek isteriz. Bu yüzden sana özel bir indirim hazırladık: alışverişinde %15 indirim seni bekliyor.\n\nMağazamıza göz at, beğendiğin ürünleri sepetine ekle ve %15 indirimle alışverişinin keyfini çıkar.\n\nSevgiler",
       "findings": []
     }
   ],
@@ -301,6 +301,6 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 9.518534484,
+  "seconds": 10.021972518,
   "failures": []
 }

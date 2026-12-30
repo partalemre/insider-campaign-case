@@ -1,7 +1,7 @@
 {
   "case": "01-ornek",
   "run": 3,
-  "on": "2026-12-30",
+  "on": "2026-12-31",
   "model": "claude-opus-5-6",
   "brief": "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun.",
   "calls": [
@@ -10,7 +10,7 @@
       "asked": {
         "Brief": "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun.",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -224,14 +224,14 @@
         "unused": []
       },
       "model": "claude-opus-5-6",
-      "seconds": 4.047725576
+      "seconds": 4.114881524
     },
     {
       "what": "sms",
       "asked": {
         "Brief": "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun.",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "%30 indirim",
         "NoDiscount": false,
@@ -245,17 +245,17 @@
       },
       "text": {
         "subject": "",
-        "body": "Merhaba {{first_name}}, sepetini %30 indirimle tamamlayabilirsin. Beğendiğin ürünler seni bekliyor!"
+        "body": "Merhaba {{first_name}}, sepetin seni bekliyor! Beğendiğin ürünleri %30 indirimle almayı unutma."
       },
       "model": "claude-opus-5-6",
-      "seconds": 1.292937977
+      "seconds": 1.27591682
     },
     {
       "what": "email",
       "asked": {
         "Brief": "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun.",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "%30 indirim",
         "NoDiscount": false,
@@ -268,11 +268,11 @@
         }
       },
       "text": {
-        "subject": "%30 indirim seni bekliyor",
-        "body": "Merhaba {{first_name}},\n\nSana küçük bir hatırlatmamız var: Alışverişinde %30 indirim seni bekliyor.\n\nBeğendiğin ürünlere yeniden göz at, sana en çok yakışanları seç ve indiriminle alışverişinin keyfini çıkar.\n\nSevgiler"
+        "subject": "Sepetin seni bekliyor, %30 indirim de hazır",
+        "body": "Merhaba {{first_name}},\n\nBeğendiğin ürünlere yeniden göz atmak istersen sana güzel bir hatırlatmamız var: Alışverişinde %30 indirim seni bekliyor.\n\nSepetine dön, sevdiklerini seç ve indiriminle alışverişini tamamla.\n\nKeyifli alışverişler dileriz sana!"
       },
       "model": "claude-opus-5-6",
-      "seconds": 2.880240652
+      "seconds": 2.962443373
     }
   ],
   "said": [],
@@ -345,13 +345,13 @@
     {
       "channel": "sms",
       "subject": "",
-      "body": "Merhaba {{first_name}}, sepetini %30 indirimle tamamlayabilirsin. Beğendiğin ürünler seni bekliyor!",
+      "body": "Merhaba {{first_name}}, sepetin seni bekliyor! Beğendiğin ürünleri %30 indirimle almayı unutma.",
       "findings": []
     },
     {
       "channel": "email",
-      "subject": "%30 indirim seni bekliyor",
-      "body": "Merhaba {{first_name}},\n\nSana küçük bir hatırlatmamız var: Alışverişinde %30 indirim seni bekliyor.\n\nBeğendiğin ürünlere yeniden göz at, sana en çok yakışanları seç ve indiriminle alışverişinin keyfini çıkar.\n\nSevgiler",
+      "subject": "Sepetin seni bekliyor, %30 indirim de hazır",
+      "body": "Merhaba {{first_name}},\n\nBeğendiğin ürünlere yeniden göz atmak istersen sana güzel bir hatırlatmamız var: Alışverişinde %30 indirim seni bekliyor.\n\nSepetine dön, sevdiklerini seç ve indiriminle alışverişini tamamla.\n\nKeyifli alışverişler dileriz sana!",
       "findings": []
     }
   ],
@@ -381,6 +381,6 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 8.546547699,
+  "seconds": 8.777322231,
   "failures": []
 }

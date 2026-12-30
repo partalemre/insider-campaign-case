@@ -1,7 +1,7 @@
 {
   "case": "06-iki-sehir",
   "run": 1,
-  "on": "2026-12-30",
+  "on": "2026-12-31",
   "model": "claude-opus-5-6",
   "brief": "İzmir ve Ankara'daki müşterilere yeni sezonu duyur",
   "calls": [
@@ -10,7 +10,7 @@
       "asked": {
         "Brief": "İzmir ve Ankara'daki müşterilere yeni sezonu duyur",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -87,7 +87,7 @@
             "min": 0,
             "max": 0,
             "when": "",
-            "text": "Yeni sezonun duyurusu",
+            "text": "Yeni sezon duyurusu",
             "percent": 0,
             "channel": ""
           }
@@ -96,14 +96,14 @@
         "unused": []
       },
       "model": "claude-opus-5-6",
-      "seconds": 1.981512048
+      "seconds": 1.9319406080000001
     },
     {
       "what": "sms",
       "asked": {
         "Brief": "İzmir ve Ankara'daki müşterilere yeni sezonu duyur",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -117,17 +117,17 @@
       },
       "text": {
         "subject": "",
-        "body": "Merhaba {{first_name}}, yeni sezon ürünlerimiz geldi! Sen de yeni sezonu keşfet, sana en çok yakışanı seç."
+        "body": "Merhaba {{first_name}}, yeni sezon ürünlerimiz geldi! Sen de yeni sezonu keşfet, sana en yakışan parçaları seç."
       },
       "model": "claude-opus-5-6",
-      "seconds": 1.370847338
+      "seconds": 1.371872792
     },
     {
       "what": "email",
       "asked": {
         "Brief": "İzmir ve Ankara'daki müşterilere yeni sezonu duyur",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -141,10 +141,10 @@
       },
       "text": {
         "subject": "Yeni sezon geldi, keşfetmeye hazır mısın?",
-        "body": "Merhaba {{first_name}},\n\nYeni sezonu sana duyurmaktan mutluluk duyuyoruz. İzmir'de de olsan Ankara'da da olsan yeni sezon seni bekliyor.\n\nYeni sezon ürünlerimize göz at, tarzına en çok yakışanları keşfet ve beğendiklerini sepetine ekle.\n\nYeni sezonda seni aramızda görmek dileğiyle."
+        "body": "Merhaba {{first_name}},\n\nYeni sezonu sana duyurmaktan mutluluk duyuyoruz. İzmir ve Ankara'da yeni sezon heyecanını seninle paylaşmak istedik.\n\nYeni sezon ürünlerimize göz atabilir, tarzına en çok yakışanları kendin seçebilirsin.\n\nYeni sezonda seni de aramızda görmek isteriz.\n\nSevgiler"
       },
       "model": "claude-opus-5-6",
-      "seconds": 3.272948649
+      "seconds": 3.179482083
     }
   ],
   "said": [],
@@ -177,13 +177,13 @@
     {
       "channel": "sms",
       "subject": "",
-      "body": "Merhaba {{first_name}}, yeni sezon ürünlerimiz geldi! Sen de yeni sezonu keşfet, sana en çok yakışanı seç.",
+      "body": "Merhaba {{first_name}}, yeni sezon ürünlerimiz geldi! Sen de yeni sezonu keşfet, sana en yakışan parçaları seç.",
       "findings": []
     },
     {
       "channel": "email",
       "subject": "Yeni sezon geldi, keşfetmeye hazır mısın?",
-      "body": "Merhaba {{first_name}},\n\nYeni sezonu sana duyurmaktan mutluluk duyuyoruz. İzmir'de de olsan Ankara'da da olsan yeni sezon seni bekliyor.\n\nYeni sezon ürünlerimize göz at, tarzına en çok yakışanları keşfet ve beğendiklerini sepetine ekle.\n\nYeni sezonda seni aramızda görmek dileğiyle.",
+      "body": "Merhaba {{first_name}},\n\nYeni sezonu sana duyurmaktan mutluluk duyuyoruz. İzmir ve Ankara'da yeni sezon heyecanını seninle paylaşmak istedik.\n\nYeni sezon ürünlerimize göz atabilir, tarzına en çok yakışanları kendin seçebilirsin.\n\nYeni sezonda seni de aramızda görmek isteriz.\n\nSevgiler",
       "findings": []
     }
   ],
@@ -213,6 +213,6 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 7.008205809,
+  "seconds": 7.018172387,
   "failures": []
 }

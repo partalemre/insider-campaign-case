@@ -66,7 +66,7 @@
         ]
       },
       "model": "mock-llm",
-      "seconds": 0.306993794
+      "seconds": 0.307678346
     },
     {
       "what": "plan",
@@ -134,7 +134,7 @@
         ]
       },
       "model": "mock-llm",
-      "seconds": 0.315737504
+      "seconds": 0.306844288
     },
     {
       "what": "sms",
@@ -163,7 +163,7 @@
         "body": "Merhaba {{first_name}}, mağazamızda seni bekleyen yenilikler var. İyi alışverişler!"
       },
       "model": "mock-llm",
-      "seconds": 0.550834893
+      "seconds": 0.549408824
     },
     {
       "what": "email",
@@ -192,7 +192,7 @@
         "body": "Merhaba {{first_name}},\n\nMağazamızda seni bekleyen yenilikler var. İyi alışverişler!"
       },
       "model": "mock-llm",
-      "seconds": 0.732601451
+      "seconds": 0.734152897
     }
   ],
   "said": [
@@ -268,6 +268,6 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 2.545064144,
+  "seconds": 2.765988032,
   "failures": []
 }

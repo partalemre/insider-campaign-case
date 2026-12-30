@@ -1,7 +1,7 @@
 {
   "case": "13-yas-eposta",
   "run": 1,
-  "on": "2026-12-30",
+  "on": "2026-12-31",
   "model": "claude-opus-5-6",
   "brief": "25-34 yaş arası müşterilere yeni spor koleksiyonunu yalnız e-postayla haber ver",
   "calls": [
@@ -10,7 +10,7 @@
       "asked": {
         "Brief": "25-34 yaş arası müşterilere yeni spor koleksiyonunu yalnız e-postayla haber ver",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -85,7 +85,7 @@
             "min": 0,
             "max": 0,
             "when": "",
-            "text": "Yeni spor koleksiyonu",
+            "text": "yeni spor koleksiyonu",
             "percent": 0,
             "channel": ""
           },
@@ -126,14 +126,14 @@
         "unused": []
       },
       "model": "claude-opus-5-6",
-      "seconds": 4.908862968
+      "seconds": 5.322875456
     },
     {
       "what": "email",
       "asked": {
         "Brief": "25-34 yaş arası müşterilere yeni spor koleksiyonunu yalnız e-postayla haber ver",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -147,10 +147,10 @@
       },
       "text": {
         "subject": "Yeni spor koleksiyonumuzla tanış",
-        "body": "Merhaba {{first_name}},\n\nYeni spor koleksiyonumuz geldi ve seni keşfetmeye davet ediyoruz.\n\nKoleksiyondaki parçalara göz at, kendi tarzına en çok yakışanları seç. Spor yaparken de günlük hayatında da sana eşlik edecek favorilerini bulmak için mağazamıza uğra.\n\nYeni koleksiyonu keşfederken keyifli vakit geçirmeni dileriz.\n\nSevgiler"
+        "body": "Merhaba {{first_name}},\n\nYeni spor koleksiyonumuz seni bekliyor.\n\nHareket etmeyi seviyorsan ya da spora yeni bir başlangıç yapmak istiyorsan, koleksiyona göz atmanı isteriz. Tarzına uyan parçaları keşfet, sana en çok yakışanları seç ve spor dolabını dilediğin gibi yenile.\n\nKoleksiyonu incelemek için mağazamızı ziyaret edebilirsin.\n\nKeyifli keşifler dileriz!"
       },
       "model": "claude-opus-5-6",
-      "seconds": 3.431433935
+      "seconds": 3.305804545
     }
   ],
   "said": [],
@@ -193,7 +193,7 @@
     {
       "channel": "email",
       "subject": "Yeni spor koleksiyonumuzla tanış",
-      "body": "Merhaba {{first_name}},\n\nYeni spor koleksiyonumuz geldi ve seni keşfetmeye davet ediyoruz.\n\nKoleksiyondaki parçalara göz at, kendi tarzına en çok yakışanları seç. Spor yaparken de günlük hayatında da sana eşlik edecek favorilerini bulmak için mağazamıza uğra.\n\nYeni koleksiyonu keşfederken keyifli vakit geçirmeni dileriz.\n\nSevgiler",
+      "body": "Merhaba {{first_name}},\n\nYeni spor koleksiyonumuz seni bekliyor.\n\nHareket etmeyi seviyorsan ya da spora yeni bir başlangıç yapmak istiyorsan, koleksiyona göz atmanı isteriz. Tarzına uyan parçaları keşfet, sana en çok yakışanları seç ve spor dolabını dilediğin gibi yenile.\n\nKoleksiyonu incelemek için mağazamızı ziyaret edebilirsin.\n\nKeyifli keşifler dileriz!",
       "findings": []
     }
   ],
@@ -213,6 +213,6 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 8.791360907,
+  "seconds": 9.107871052,
   "failures": []
 }
