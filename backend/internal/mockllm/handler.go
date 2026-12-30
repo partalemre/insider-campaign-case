@@ -92,6 +92,7 @@ func (w *words) UnmarshalJSON(data []byte) error {
 }
 
 var (
+	faultTag    = regexp.MustCompile(`\s*\[mock: ?([a-z-]+)\]\s*$`)
 	channelLine = regexp.MustCompile(`(?m)^Channel: (sms|email)$`)
 	citiesLine  = regexp.MustCompile(`(?m)\A<store>\n.*\ncities: (.*)$`)
 )
@@ -111,16 +112,23 @@ func (h Handler) messages(w http.ResponseWriter, r *http.Request) (problem strin
 	case len(req.Messages) == 0:
 		return "messages: at least one message is required"
 	}
-	asked := ""
+	// The first message of the user is what is asked. A later one says why
+	// the answer between them was refused; so does a <refused> block at the
+	// end of the first. The mock's texts are fixed sentences, so all it
+	// learns from either is that it is asked again.
+	asked, again := "", false
 	for _, message := range req.Messages {
-		if message.Role == "user" {
-			asked = string(message.Content)
+		if message.Role != "user" {
+			continue
 		}
+		if asked != "" {
+			again = true
+			continue
+		}
+		asked = string(message.Content)
 	}
-	// Why an earlier answer was refused stands last. The mock's texts are
-	// fixed sentences, so it has nothing to learn from it.
 	if at := strings.LastIndex(asked, "\n<refused>\n"); at >= 0 && strings.HasSuffix(asked, "\n</refused>") {
-		asked = asked[:at]
+		asked, again = asked[:at], true
 	}
 	// The answers stand after the brief, one to a line, so the last
 	// "</brief>\n<answers>" is the real one whatever the brief contains.
@@ -144,12 +152,23 @@ func (h Handler) messages(w http.ResponseWriter, r *http.Request) (problem strin
 	if line := citiesLine.FindStringSubmatch(asked); line != nil && line[1] != "" {
 		cities = strings.Split(line[1], ", ")
 	}
-	understood := understand(after[:end], answers, cities)
+	// A brief may end in a fault to try: "[mock: yogun]", "[mock: kopma]" or
+	// "[mock: sms-uzun]". The mock reads the brief without it.
+	brief, fault := after[:end], ""
+	if m := faultTag.FindStringSubmatchIndex(brief); m != nil {
+		brief, fault = brief[:m[0]], brief[m[2]:m[3]]
+	}
+	if fault == "yogun" {
+		// As the API answers when it is overloaded.
+		writeJSON(w, 529, map[string]any{"type": "error", "error": map[string]string{"type": "overloaded_error", "message": "Overloaded"}})
+		return ""
+	}
+	understood := understand(brief, answers, cities)
 
 	// Which of the app's three calls this is decides the answer and into how
 	// many pieces it is cut: a plan comes in a handful, a text word by word.
 	var answer any = understood.plan
-	most := 5
+	most, broken := 5, false
 	if req.OutputConfig.Format == nil {
 		channel := channelLine.FindStringSubmatch(string(req.System))
 		if channel == nil {
@@ -159,6 +178,16 @@ func (h Handler) messages(w http.ResponseWriter, r *http.Request) (problem strin
 		if channel[1] == "email" {
 			most = 1000
 		}
+		// The first SMS is too long by one sentence. Asked again, the mock
+		// changes that sentence and leaves the others as they were.
+		if sms, ok := answer.(smsText); ok && fault == "sms-uzun" {
+			sms.Body += " Seni bekliyoruz."
+			if !again {
+				sms.Body = strings.TrimSuffix(sms.Body, "Seni bekliyoruz.") + "Mağazamızdaki yeni ürünleri, sezonun öne çıkan parçalarını ve sana ayırdıklarımızı görmek için seni mağazamıza bekliyoruz."
+			}
+			answer = sms
+		}
+		broken = fault == "kopma"
 	}
 	text, _ := json.Marshal(answer)
 	parts := pieces(string(text), most)
@@ -199,7 +228,11 @@ func (h Handler) messages(w http.ResponseWriter, r *http.Request) (problem strin
 	send("message_start", map[string]any{"message": message([]any{}, nil, 1)})
 	send("content_block_start", map[string]any{"index": 0, "content_block": textBlock("")})
 	send("ping", map[string]any{})
-	for _, part := range parts {
+	for i, part := range parts {
+		// The connection drops in the middle of a text.
+		if broken && i == len(parts)/2 {
+			panic(http.ErrAbortHandler)
+		}
 		select {
 		case <-r.Context().Done():
 			return ""

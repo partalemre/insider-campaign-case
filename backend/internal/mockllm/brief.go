@@ -63,7 +63,10 @@ type unused struct {
 // asks of the model; it asks only who the message is for and how large a
 // discount is. A first letter may be a capital.
 var (
-	spanWords = regexp.MustCompile(`[Ss]on (\d{1,3}) (gün|hafta|ay|yıl)\p{L}*`)
+	// "Son 30 günde", and "30 gündür": for the last thirty days.
+	spanWords = regexp.MustCompile(`[Ss]on (\d{1,3}) (gün|hafta|ay|yıl)\p{L}*|(\d{1,3}) (gün|hafta|ay|yıl)(?:d[ıiuü]r|lard[ıi]r|lerdir)`)
+	// A condition beside a discount: above an amount, between two hours.
+	offerIf = regexp.MustCompile(`\d+(?:\.\d{3})* ?(?:TL|lira) (?:ve )?(?:üzeri|üstü|altı)\p{L}*(?: \p{L}+)??|(?:[Hh]afta içi )?\d{1,2}\s?[-–]\s?\d{1,2}(?: saat\p{L}*)? aras\p{L}*|[Hh]afta içi\p{L}*`)
 	// "The first N who bought most" is looked for before "bought": it is not
 	// everybody who bought.
 	topWords  = regexp.MustCompile(`[Ee]n çok (?:alışveriş yapan|sipariş veren|harcayan|alan)\p{L}*`)
@@ -171,8 +174,8 @@ func understand(brief string, answers, cities []string) understood {
 	during := func(negated bool, proposed int) (*period, []string, string, []string) {
 		switch {
 		case span != "":
-			days, _ := strconv.Atoi(n[0])
-			return &period{FromDaysAgo: days * daysIn[n[1]]}, []string{span}, "", nil
+			days, _ := strconv.Atoi(n[0] + n[2])
+			return &period{FromDaysAgo: days * daysIn[n[1]+n[3]]}, []string{span}, "", nil
 		case negated:
 			return &period{AllTime: true}, nil, "", nil
 		case proposed == 7:
@@ -314,13 +317,18 @@ func understand(brief string, answers, cities []string) understood {
 				value = inWord[digits] + inWord[g[3]] // "yüzde on beş"
 			}
 		}
-		// The words of the brief are the promise when they end in "indirim":
-		// "%40'a varan indirim" is not "%40 indirim".
+		// The words of the brief are the promise as far as "indirim":
+		// "%40'a varan indirimi" is "%40'a varan indirim", not "%40 indirim".
+		// A condition that stands elsewhere in the brief goes before them.
 		u.offer = fmt.Sprintf("%%%d indirim", value)
-		if strings.HasSuffix(phrase, " indirim") {
-			u.offer = phrase
+		if at := strings.LastIndex(phrase, " indirim"); at >= 0 {
+			u.offer = phrase[:at+len(" indirim")]
 		}
-		add(rule{Kind: "offer", Text: u.offer, Percent: value, Phrases: []string{phrase}})
+		phrases := []string{phrase}
+		if when, _ := look(offerIf, true); when != "" {
+			u.offer, phrases = when+" "+u.offer, append(phrases, when)
+		}
+		add(rule{Kind: "offer", Text: u.offer, Percent: value, Phrases: phrases})
 	} else if phrase, _ := look(freeCargo, false); phrase != "" {
 		u.offer = "ücretsiz kargo"
 		add(rule{Kind: "offer", Text: "Ücretsiz kargo", Phrases: []string{phrase}})
