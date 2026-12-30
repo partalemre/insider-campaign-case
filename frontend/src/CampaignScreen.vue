@@ -118,7 +118,7 @@ async function approve(seen: Campaign) {
             </p>
           </template>
           <template v-else-if="campaign.status === 'ready'">
-            <h2>Onayını bekliyor</h2>
+            <h2>{{ nobody ? 'Onaylanamıyor' : 'Onayını bekliyor' }}</h2>
             <p v-if="campaign.audience" class="lead">
               {{ count(campaign.audience.sms) }} kişiye SMS, {{ count(campaign.audience.email) }} kişiye
               <span class="nb">e-posta</span> gidecek.
