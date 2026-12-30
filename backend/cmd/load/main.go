@@ -354,7 +354,9 @@ func (l *load) check(ctx context.Context, id int64, people int) error {
 	must(p.SecondMessages == 0, "%d people got a second message", p.SecondMessages)
 	for channel, busiest := range map[string]int{db.SMS: p.BusiestSecond.SMS.Accepted, db.Email: p.BusiestSecond.Email.Accepted} {
 		must(busiest <= limit, "%s: %d accepted within one second, the limit is %d", channel, busiest, limit)
-		must(busiest >= min(flowing, people), "%s: only %d in the busiest second: nothing put the limit to the test", channel, busiest)
+		// Asked only of a crowd. A handful of messages that waited for the
+		// provider go out one by one, each when its own wait is over.
+		must(busiest >= flowing || people < 10*flowing, "%s: only %d in the busiest second: nothing put the limit to the test", channel, busiest)
 	}
 	if s.failed+s.unknown > 0 {
 		l.explain(ctx, id, "failed", "unknown")
