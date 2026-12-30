@@ -16,7 +16,7 @@ import (
 const maxBody = 64 << 10
 
 // Handler returns the routes of the provider.
-func Handler(l *Ledger) http.Handler {
+func Handler(l *Ledger, f *Faults) http.Handler {
 	mux := http.NewServeMux()
 
 	ready := func(w http.ResponseWriter, r *http.Request) {
@@ -36,6 +36,10 @@ func Handler(l *Ledger) http.Handler {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		fault := f.next(m.To)
+		if fault.refuse(w) {
+			return
+		}
 		// The answer goes out only after the line is in the file, so every
 		// acceptance the app hears about is one the ledger can show.
 		e, err := l.Accept(key, m)
@@ -48,6 +52,7 @@ func Handler(l *Ledger) http.Handler {
 			writeError(w, http.StatusInternalServerError, "the message could not be recorded")
 			return
 		}
+		fault.disturb(r)
 		writeJSON(w, http.StatusAccepted, map[string]string{"id": strconv.Itoa(e.N)})
 	})
 
@@ -65,6 +70,21 @@ func Handler(l *Ledger) http.Handler {
 			return
 		}
 		writeJSON(w, http.StatusOK, state)
+	})
+
+	// Faults on purpose. Only POST /messages has them; the questions above and
+	// the ledger always answer.
+	mux.HandleFunc("POST /faults", func(w http.ResponseWriter, r *http.Request) {
+		var fault Fault
+		err := readJSON(w, r, &fault)
+		if err == nil {
+			err = f.Ask(fault)
+		}
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"status": "lined up"})
 	})
 
 	mux.HandleFunc("GET /ledger.json", func(w http.ResponseWriter, r *http.Request) {
@@ -106,16 +126,24 @@ func lookAtAll(l *Ledger) overview {
 	return overview{Look(entries), LookByTag(entries), RepeatedKeys(entries)}
 }
 
+// readJSON reads a body that is one JSON object with known fields only.
+func readJSON(w http.ResponseWriter, r *http.Request, into any) error {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(into); err != nil {
+		return err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return errors.New("the body has something after the JSON object")
+	}
+	return nil
+}
+
 // readMessage reads the body of a request to /messages and checks it.
 func readMessage(w http.ResponseWriter, r *http.Request) (Message, error) {
 	var m Message
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&m); err != nil {
+	if err := readJSON(w, r, &m); err != nil {
 		return m, err
-	}
-	if _, err := dec.Token(); err != io.EOF {
-		return m, errors.New("the body has something after the JSON object")
 	}
 	switch {
 	case m.Channel != "sms" && m.Channel != "email":

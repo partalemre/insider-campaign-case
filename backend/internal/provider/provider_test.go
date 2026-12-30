@@ -30,7 +30,7 @@ func open(t *testing.T, path string) http.Handler {
 		t.Fatalf("open ledger: %v", err)
 	}
 	t.Cleanup(func() { l.Close() })
-	return provider.Handler(l)
+	return provider.Handler(l, provider.NewFaults(nil))
 }
 
 func newLedgerPath(t *testing.T) string {
@@ -542,7 +542,7 @@ func TestFailedWriteAnswers500AndIsNotCounted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := provider.Handler(l)
+	h := provider.Handler(l, provider.NewFaults(nil))
 	accept(t, h, "a", sms)
 	// A closed file is the write failure a test can cause.
 	l.Close()
