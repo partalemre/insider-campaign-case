@@ -491,3 +491,85 @@ func TestAnAnswerToARequestFromBeforeThePauseDoesNotChangeThePause(t *testing.T)
 		})
 	}
 }
+
+// lateAnswer is a channel with one request that is still on its way when the
+// channel closes. The first SMS waits until answer is closed and is then asked
+// to wait two hours; the second is refused, which closes the channel for a
+// moment; later says what the others get. Two workers send, one message at a
+// time, so that one goes on while the other waits.
+func lateAnswer(t *testing.T, pool *pgxpool.Pool, p *witness, answer chan struct{}, later func(n int)) []*send.Worker {
+	watch(t, pool, p, func(n int, w http.ResponseWriter, _ *http.Request) bool {
+		switch n {
+		case 1:
+			<-answer
+			return refuse(w, 429, "7200")
+		case 2:
+			return refuse(w, 401, "")
+		}
+		later(n)
+		return false
+	})
+	workers := threeWorkers(pool, p)[:2]
+	for _, w := range workers {
+		w.Batch = 1
+		w.Timeout, w.Hold = 10*time.Second, 25*time.Second
+	}
+	return workers
+}
+
+const secondsClosed = "SELECT coalesce(extract(epoch FROM paused_until - clock_timestamp()), 0)::float8 FROM channels WHERE channel = 'sms'"
+
+// The channel closed and opened again while a request was on its way, and the
+// answer to that one asks to wait. The channel closes for it like for any
+// other 429: it says why, and one message tries it afterwards. Both hang on
+// the reason in its row.
+func TestAChannelThatAnOldAnswerClosesAgainSaysWhy(t *testing.T) {
+	pool, p := crowd(t, 3, 0), startProvider(t)
+	answer, answered := make(chan struct{}), false
+	run(t, func() bool {
+		if !answered && one[int](t, pool, "SELECT count(*) FROM messages WHERE status = 'sent'") == 2 {
+			close(answer) // the other two are sent: the channel is open
+			answered = true
+		}
+		return one[float64](t, pool, secondsClosed) > 3600
+	}, lateAnswer(t, pool, p, answer, func(int) {})...)
+
+	if reason := one[string](t, pool, "SELECT reason FROM channels WHERE channel = 'sms'"); reason != "asked" {
+		t.Errorf("the channel is closed for two hours with the reason %q, want \"asked\"", reason)
+	}
+}
+
+// A message is trying the closed channel when an older request is asked to
+// wait two hours. The good answer to the try, which left before that, does
+// not take the wait away.
+func TestAWaitThatWasAskedForIsKeptWhenAMessageIsAlreadyTryingTheChannel(t *testing.T) {
+	pool, p := crowd(t, 3, 0), startProvider(t)
+	answer, try, trying := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	step := 0
+	run(t, func() bool {
+		switch step {
+		case 0:
+			select {
+			case <-trying:
+				close(answer)
+				step++
+			default:
+			}
+		case 1:
+			if one[float64](t, pool, secondsClosed) > 3600 {
+				close(try)
+				step++
+			}
+		}
+		return step == 2 && one[int](t, pool, "SELECT count(*) FROM messages WHERE status = 'sent'") > 0
+	}, lateAnswer(t, pool, p, answer, func(n int) {
+		if n == 3 {
+			close(trying)
+			<-try
+		}
+	})...)
+
+	if left := one[float64](t, pool, secondsClosed); left < 3600 {
+		t.Errorf("the channel is closed for another %.0f seconds, want the two hours the provider asked for", left)
+	}
+}
