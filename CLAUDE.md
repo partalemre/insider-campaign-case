@@ -230,6 +230,35 @@ Frontend and tests:
   `compose.test.yaml` and its name to `GROUPS`; a new service of the app goes
   into `SERVICES`.
 
+## Working order
+How the owner's messages are worked through (in force for every message):
+- Write each message of the owner word for word to `mockups/mesaj-N.md`
+  first (not committed). After the conversation was summarized, read it
+  before anything else.
+- Independent pieces go to Opus 5.6 subagents, at the same time, each in its
+  own worktree. Who has which files is written down before they start; no
+  two touch the same file. Each piece opens its own test file.
+- `api.go`, `contract/api.json`, `api.ts`, `style.css`, README,
+  `DECISIONS.md` and `docs/requirements.md` are changed only by the main
+  session, which also hands out migration and decision numbers. An agent
+  that needs a change there asks for it.
+- No agent's work is taken without reading its diff. Merge without changing
+  history. Tests that use Docker never run twice at once on one machine
+  (`mockups/dlock.sh` in front of the command). While CI runs, go on; when
+  it is red, fix that first.
+- Effort follows weight. What could message the wrong person or the same
+  person twice, what corrupts data and what the Case asks for is done to the
+  end. A detail of looks: fix once, try once, go on. After a small fix run
+  only its test; all tests once when the piece is done.
+- Every new request is a row in `docs/requirements.md` first. Nothing half
+  done goes into `main`.
+- Where it is not clear, take the safer way and write why in
+  `DECISIONS.md`; do not ask with a question card. Never delete a file:
+  tell the owner.
+- Never open `.env`. Real Claude may be asked for up to 5 dollars per
+  message of the owner. The axe package may be added.
+- Screenshots are saved to `mockups/` and never opened into the conversation.
+
 ## Sources of truth
 - `case/CASE.md` and `case/MAIL.md` are the original brief. Never edit them;
   other files cite them by line number.

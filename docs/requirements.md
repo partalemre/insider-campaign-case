@@ -99,6 +99,26 @@ CON-3, the name and the limit:
 | DEL-9 | A message whose result is not known (a request that timed out or broke off, or a worker that stopped while holding it) becomes "result unknown". It is not sent again. | Owner | `backend/internal/send/send_test.go`: `TestWhatTheProviderSaysDecidesTheState`, `TestAMessageWhoseWorkerStoppedBecomesUnknownAndOnlyItsHolderMayWrite` |
 | DEL-10 | A campaign that would reach nobody cannot be approved. With nobody in the audience the screen does not go past the audience step; with people who may be sent nothing the approval is closed and says why. The server refuses it too: nothing becomes "done" with nothing sent. | Owner | `backend/internal/campaign/campaign_test.go`: `TestACampaignThatReachesNobodyIsNotApproved`; `backend/internal/web/api_test.go`: `TestApprovingThroughTheAPI` (422); `frontend/src/campaign.test.ts`: the reason for both kinds of empty audience; `frontend/src/steps.test.ts`: "with nobody in the audience the messages cannot be opened"; `e2e/tests/campaign.spec.ts`: the third test, and the approval sent past the screen is refused |
 
+## Approval
+
+What is read is what goes out, and an approval passes once. Added by the owner on 31 December; the rows are filled as each is built and tested.
+
+| ID | Requirement | Source | Verified by |
+|---|---|---|---|
+| APR-1 | When the texts are ready the list of recipients is frozen, together with the version of the campaign. An approval sends to those of that list who may still be sent a message, never to anybody who was not on it, and the screen says how many people fell out and why: one withdrawn consent does not hold back everybody else. | Owner | |
+| APR-2 | When the version on the screen is no longer the campaign's, or the list is older than a day, an approval sends nothing and the screen shows the new list. A person who left the audience and another who came in, with the same total, is such a change. | Owner | |
+| APR-3 | A tab that shows an older version can store no text, start no writing and approve nothing. A text is stored for the version it was opened in, and `/write` carries the version on the screen. What the marketer typed in that tab is not lost. | Owner | |
+| APR-4 | A text that was changed and not stored is not lost by going on, and the campaign cannot go on to the approval with one. A draft can be seen as two customers get it, one with a name and one without, before it is stored. | Owner | |
+| APR-5 | Back on the audience step after the texts were written, a choice, an answer and an acceptance can still be changed until the approval; the texts are then written again for the new plan, and a text that is still being written for the old one is not stored. | Owner | |
+| APR-6 | Beside the approval button stands how many SMS and how many e-mails will go out. The same approval arriving ten times starts one sending. | Owner | |
+| APR-7 | After the approval the database itself refuses a change to the texts, to the list and to what was approved, also for somebody who writes SQL. | Owner | |
+| APR-8 | When people of the list were already sent the same message by another campaign, the approval step says how many and when, and the marketer chooses: not to them, or to them too. Neither is chosen beforehand, and the server refuses an approval without the choice. The sample brief sent twice from start to end with the mock LLM does not end in "nobody to send to". What "the same message" means is decision 40. | CASE:31; Owner | |
+| APR-9 | When a text was stored or a campaign approved and only the reading of the new view failed, the screen does not say that it failed. | Owner | |
+| APR-10 | Words of the brief that mean something and are tied to no rule, no question and no "unused" note of the model are shown by code as unused ("Bunu kullanmadım"). They may have been meant to narrow the audience: the texts are not written until the marketer has said to go on without them. Everyday filler words do not stop anything. Measured: with the mock LLM no example brief reaches more people than expected without a warning. | Owner | |
+| SEC-1 | The app answers only when it is asked for as `localhost` or `127.0.0.1` (any port): a request with another `Host`, or a changing request with another `Origin`, is refused. The browser tests ask for `server:8080`; that name is allowed only in the test setup. | Owner | |
+| SEC-2 | Every answer says `X-Content-Type-Options: nosniff` and carries a Content-Security-Policy that allows only the app's own scripts, styles, fonts and connections and no framing (`frame-ancestors 'none'`). The page itself is sent with `Cache-Control: no-cache`. | Owner | |
+| SEC-3 | A tab that was opened with an older build of the page reloads itself when the server runs a newer one, and loses no text that is being typed. | Owner | |
+
 ## Mock provider and seed data
 
 | ID | Requirement | Source | Verified by |
