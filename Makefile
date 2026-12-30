@@ -125,3 +125,35 @@ screen:
 	$(COMPOSE_SCREEN) down --volumes --remove-orphans --rmi local; \
 	if [ -n "$$failed" ]; then echo "FAILED:$$failed"; exit 1; fi; \
 	echo "PASSED: e2e-screen"
+
+# The measurement of backend/internal/eval: 20 example briefs through the
+# real flow, each with what is expected of it. Every run is written to
+# backend/internal/eval/results, with the raw answers of the model, so that
+# `go test ./internal/eval` (in `make race`) can play them again without a
+# key. Both commands have a Compose project of their own.
+#
+# `make eval-mock` asks the mock LLM and costs nothing.
+COMPOSE_EVAL_MOCK := $(MOCK) APP_PORT=0 COMPOSE_PROFILES=eval docker compose -p cc-eval-$(TEST_ID) -f compose.yaml -f compose.test.yaml
+
+.PHONY: eval-mock
+eval-mock:
+	@failed=""; \
+	$(COMPOSE_EVAL_MOCK) run --rm --build eval-mock || failed=" eval-mock"; \
+	$(COMPOSE_EVAL_MOCK) down --volumes --remove-orphans --rmi local; \
+	if [ -n "$$failed" ]; then echo "FAILED:$$failed"; exit 1; fi; \
+	echo "PASSED: eval-mock. The results are in backend/internal/eval/results/mock"
+
+# `make eval` asks real Claude with the key of .env or of the shell, and
+# COSTS MONEY: about 6 cents a brief, 25 briefs, at most EVAL_BUDGET_USD
+# (3 dollars unless set). First the Case's own sample five times, then all
+# twenty once. This is the one command of this file that is given the key.
+COMPOSE_EVAL := APP_PORT=0 COMPOSE_PROFILES=eval docker compose -p cc-eval-$(TEST_ID) -f compose.yaml -f compose.test.yaml
+
+.PHONY: eval
+eval:
+	@failed=""; \
+	EVAL_ONLY=01 EVAL_RUNS=5 $(COMPOSE_EVAL) run --rm --build eval || failed=" sample"; \
+	EVAL_ONLY= EVAL_RUNS= $(COMPOSE_EVAL) run --rm eval || failed="$$failed all"; \
+	$(COMPOSE_EVAL) down --volumes --remove-orphans --rmi local; \
+	if [ -n "$$failed" ]; then echo "FAILED:$$failed"; exit 1; fi; \
+	echo "PASSED: eval. The results are in backend/internal/eval/results/claude"

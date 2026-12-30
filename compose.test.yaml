@@ -45,6 +45,58 @@ services:
       timeout: 3s
       retries: 30
 
+  # `make eval-mock`: the 20 example briefs of backend/internal/eval against
+  # the mock LLM. The program makes a database of its own beside the app's
+  # and removes it; the results are written into the repository.
+  eval-mock:
+    profiles: [eval]
+    build:
+      context: .
+      target: backend-build
+    command: ["/out/eval"]
+    environment: &eval
+      DATABASE_URL: postgres://postgres@db:5432/campaign?sslmode=disable
+      ANTHROPIC_BASE_URL: http://llm:8080
+      ANTHROPIC_MODEL: mock-llm
+      EVAL_MODE: mock
+      EVAL_OUT: ${EVAL_OUT:-/results}
+      EVAL_ONLY: ${EVAL_ONLY:-}
+      EVAL_MAX: ${EVAL_MAX:-}
+      EVAL_RUNS: ${EVAL_RUNS:-}
+      EVAL_PARALLEL: ${EVAL_PARALLEL:-}
+      EVAL_BUDGET_USD: ${EVAL_BUDGET_USD:-}
+      LLM_EFFORT_PLAN: ${LLM_EFFORT_PLAN:-}
+      LLM_EFFORT_TEXT: ${LLM_EFFORT_TEXT:-}
+    volumes:
+      - ./backend/internal/eval/results:/results
+    depends_on:
+      db:
+        condition: service_healthy
+      llm:
+        condition: service_healthy
+
+  # `make eval`: the same against real Claude, with the key of .env or of the
+  # shell. It costs money (about 6 cents a brief) and stops at its budget.
+  # Besides `server` in compose.yaml this is the only service that is given
+  # the key, and only `make eval` starts it.
+  eval:
+    profiles: [eval]
+    build:
+      context: .
+      target: backend-build
+    command: ["/out/eval"]
+    environment:
+      <<: *eval
+      ANTHROPIC_BASE_URL: https://api.anthropic.com
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-opus-5-6}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      EVAL_MODE: claude
+    volumes:
+      - ./backend/internal/eval/results:/results
+    depends_on:
+      db:
+        condition: service_healthy
+
   # The browser tests of e2e/screen, for `make screen`: the same image and the
   # same stack as e2e, another folder of tests. In a profile of its own, so
   # `make test` neither builds nor starts it.

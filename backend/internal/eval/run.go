@@ -205,7 +205,7 @@ func runOne(ctx context.Context, pool *pgxpool.Pool, recorder *Recorder, job Job
 // play goes from the brief to the approval, or to where the campaign stops.
 func play(ctx context.Context, pool *pgxpool.Pool, id int64, c Case, r *Result, now time.Time) (campaign.View, error) {
 	seen := map[string]bool{} // kinds of questions shown before the last answer
-	for {
+	for lap := 0; ; lap++ {
 		if err := settle(ctx, pool, id); err != nil {
 			return campaign.View{}, err
 		}
@@ -216,6 +216,16 @@ func play(ctx context.Context, pool *pgxpool.Pool, id int64, c Case, r *Result, 
 		stop := func(why string) (campaign.View, error) {
 			r.Stopped = why
 			return view, nil
+		}
+		// What did not work is said on the screen while the campaign waits
+		// (the texts could not be written, an answer could not be carried
+		// out). A marketer would read it and stop; so does the measurement,
+		// or it would ask, and pay, again and again.
+		if view.Error != "" && view.Status != campaign.Failed {
+			return stop("hazırlanamadı: " + view.Error)
+		}
+		if lap > 12 {
+			return stop("on iki turdan sonra hâlâ bitmedi")
 		}
 		said := campaign.Said{Version: view.Version}
 		switch view.Status {

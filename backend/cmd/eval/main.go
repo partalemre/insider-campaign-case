@@ -11,6 +11,9 @@
 //	EVAL_MAX       at most this many cases
 //	EVAL_RUNS      how often each case runs, 1 when not set
 //	EVAL_PARALLEL  how many run side by side, 4 when not set
+//	EVAL_BUDGET_USD  about how much this run may cost, 3 when not set;
+//	               when it is spent no more requests are sent
+//	LLM_EFFORT_PLAN, LLM_EFFORT_TEXT  how hard the model thinks, as in the app
 package main
 
 import (
@@ -27,6 +30,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -119,7 +123,46 @@ func run(ctx context.Context) (err error) {
 	// A result is written as soon as it is there: a run that is stopped
 	// keeps what it has already paid for.
 	var saving error
-	recorder := &eval.Recorder{Writer: llm.New(address, key, model)}
+	// A measurement with real Claude costs money, and its database is new,
+	// so the app's limit by day would start at nothing: this run has a
+	// budget of its own, and says at the end what it used.
+	budget := 3.0
+	if value := os.Getenv("EVAL_BUDGET_USD"); value != "" {
+		if budget, err = strconv.ParseFloat(value, 64); err != nil || budget <= 0 {
+			return errors.New("EVAL_BUDGET_USD is not an amount above 0")
+		}
+	}
+	client := llm.New(address, key, model)
+	client.PlanEffort, client.TextEffort = os.Getenv("LLM_EFFORT_PLAN"), os.Getenv("LLM_EFFORT_TEXT")
+	var counting sync.Mutex
+	var used llm.Usage
+	requests := 0
+	client.Before = func(context.Context) error {
+		counting.Lock()
+		defer counting.Unlock()
+		if used.USD >= budget {
+			return fmt.Errorf("the budget of this measurement, $%.2f, is spent", budget)
+		}
+		return nil
+	}
+	client.After = func(_ context.Context, one llm.Usage) {
+		counting.Lock()
+		defer counting.Unlock()
+		requests++
+		used.Input, used.Output, used.USD = used.Input+one.Input, used.Output+one.Output, used.USD+one.USD
+	}
+	defer func() {
+		// One line for every run of the program, kept beside the results.
+		line := fmt.Sprintf("%s | %s | effort %s/%s | %d cases x %d | %d requests | %d tokens in, %d out | about $%.2f\n",
+			time.Now().Format("2006-01-02 15:04"), model, orDefault(client.PlanEffort, "medium"), orDefault(client.TextEffort, "low"),
+			len(cases), runs, requests, used.Input, used.Output, used.USD)
+		fmt.Print(line)
+		if file, wrong := os.OpenFile(filepath.Join(dir, "usage.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); wrong == nil {
+			file.WriteString(line)
+			file.Close()
+		}
+	}()
+	recorder := &eval.Recorder{Writer: client}
 	measured := eval.RunAll(ctx, pool, recorder, jobs, parallel, now, func(c eval.Case, r eval.Result) {
 		saving = errors.Join(saving, eval.Save(dir, r))
 		log.Printf("%s.%d: %d wrong, %d questions, %.1f s", c.ID, r.Run, len(r.Failures), r.Questions, r.Seconds)
@@ -133,6 +176,13 @@ func run(ctx context.Context) (err error) {
 		fmt.Print(summary)
 	}
 	return errors.Join(measured, saving, err)
+}
+
+func orDefault(value, otherwise string) string {
+	if value == "" {
+		return otherwise
+	}
+	return value
 }
 
 // ownDatabase makes an empty database beside the given one. The app's own

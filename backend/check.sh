@@ -16,4 +16,8 @@ go vet ./...
 # The race detector is not on here. Compiling with it takes several times
 # longer than the tests themselves; `make race` runs the same tests with it,
 # and CI runs both.
-go test -count=1 ./...
+#
+# The measurement (internal/eval) is left out here: it plays every recorded
+# answer of the model again, which takes the longer the more is recorded, and
+# `make test` has a time limit. `make race` runs it, and so does CI.
+go test -count=1 $(go list ./... | grep -v /internal/eval)
