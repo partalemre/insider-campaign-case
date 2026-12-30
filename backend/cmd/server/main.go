@@ -96,7 +96,7 @@ func main() {
 
 	server := &http.Server{
 		Addr:              ":8080",
-		Handler:           web.Handler(app),
+		Handler:           web.Guard(web.Handler(app), os.Getenv("ALLOWED_HOSTS"), web.BuildOf(pageDir)),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	log.Printf("listening on %s", server.Addr)

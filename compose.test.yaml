@@ -37,6 +37,7 @@ services:
     build: .
     environment:
       DATABASE_URL: postgres://postgres@127.0.0.1:5432/campaign?sslmode=disable
+      ALLOWED_HOSTS: server-db-down
     # The image's own check asks /readyz, which this server never passes.
     # Here "healthy" only means the program runs.
     healthcheck:
@@ -44,6 +45,32 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+
+  # The same app image, updated while a tab is open: it serves an older build
+  # of the page until somebody connects to port 9000, then stops and starts
+  # again with the page of the image. "Older" is the same page under another
+  # id. It has a database of its own, the empty one PostgreSQL always has,
+  # and no campaigns.
+  server-updated:
+    build: .
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        cp -r /page /tmp/older
+        sed -i 's/name="build" content="/&older-/' /tmp/older/index.html
+        PAGE_DIR=/tmp/older /server &
+        nc -l -p 9000 </dev/null
+        kill $$!; wait
+        exec /server
+    environment:
+      DATABASE_URL: postgres://postgres@db:5432/postgres?sslmode=disable
+      MOCK_LLM_URL: http://llm:8080
+      ALLOWED_HOSTS: server-updated
+    # Passes the signal to stop on to the shell, which would ignore it.
+    init: true
+    depends_on:
+      db:
+        condition: service_healthy
 
   # `make eval-mock`: the 20 example briefs of backend/internal/eval against
   # the mock LLM. The program makes a database of its own beside the app's
@@ -124,12 +151,15 @@ services:
     environment:
       APP_URL: http://server:8080
       APP_DB_DOWN_URL: http://server-db-down:8080
+      APP_UPDATED_URL: http://server-updated:8080
     depends_on:
       server:
         condition: service_healthy
       worker:
         condition: service_healthy
       server-db-down:
+        condition: service_healthy
+      server-updated:
         condition: service_healthy
     # Both recommended by the Playwright Docker guide for Chromium.
     init: true

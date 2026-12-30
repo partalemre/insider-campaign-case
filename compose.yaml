@@ -43,6 +43,10 @@ services:
       # Claude until tomorrow. 0 is no limit.
       DAILY_SPEND_LIMIT_USD: ${DAILY_SPEND_LIMIT_USD:-2}
       PROVIDER_URL: &provider http://provider:8080
+      # The app answers only when it is asked for as localhost or 127.0.0.1.
+      # More names, separated by spaces, are for the browser tests, which ask
+      # for http://server:8080; the Makefile gives them.
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}
     ports:
       # 127.0.0.1: the app opens only from this machine. It is the only
       # published port; the other services are reached through the server.
