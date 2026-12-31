@@ -10,6 +10,36 @@ Her kararda dört şey yazar: seçilen, elenen, bedeli ve ne olursa değiştirec
 
 Bir kuralı type ya da test ile koruyabiliyorsak yalnız buraya yazıp bırakmıyoruz. Kuralı koruyan test ya da type, kararın altında adıyla anılır.
 
+## Dizin
+
+Kararlar yazıldıkları sırayla durur. Bir kararı sonradan değiştiren karar, ikisinde de numarasıyla anılır.
+
+| Konu | Kararlar |
+|---|---|
+| Teknoloji ve kurulum | 1 Go · 2 kuyruk PostgreSQL'de · 3 Vue ve TypeScript · 5 PostgreSQL 18 · 6 şifresiz database · 8 `/readyz` · 9 `net/http` · 10 sayfayı Go sunar · 11 TypeScript 6.0 · 20 dört program, tek imaj · 28 migration'lar |
+| Claude ve denetim | 21 plan tek sütun · 22 kuralı model önerir, sorguyu kod kurar · 23 JSON şeması · 24 mock LLM · 32 önerir, üç durumda sorar · 35 yanlış metin gidemez · 37 düzeltme yerinde · 38 Claude ya da mock, harcama · 44 kullanılmayan söz · 53 yön ve sayılar · 54 sözün kaynağı · 55 "Ne değişsin?" · 57 sözden fazlası yok |
+| Kitle ve veri | 27 seed · 33 seed'in ikinci sürümü · 36 bir adrese tek mesaj · 51 "alışveriş yapmayan"ın okunuşu |
+| Onay ve gönderim | 26 tek transaction · 40 "aynı mesaj" · 41 donmuş liste · 45 aynı key ile yeniden deneme · 46 hız sınırı · 47 kanal bekler · 48 ölen worker · 49 son bakış · 50 arızalar, canlı ekran, `/metrics` · 52 hazırlık kilidi · 58 A/B · 59 durdurma ve kanıt · 60 ileri saat |
+| Ekran | 4 ad payı · 13 beş adım · 14 söz ile kural bağı · 15 renkler · 16 yazı tipleri · 17 ekran kuralları · 25 SSE · 30 noktalar ve harita · 31 metin ne zaman yazılır · 34 akış · 42 görünüm sırası · 56 SMS parçası |
+| Güvenlik | 6 · 22 · 30 · 35 · 38 · 43 yalnız `localhost`, güvenlik başlıkları · 57 |
+| Test ve CI | 7 container'da · 12 gerçek sunucu · 18 CI · 19 önce bütün yol · 29 `make race` · 39 ölçüm |
+
+## Ölçek: bugün ne yapıyor, 1 milyon kişide ilk ne tıkanır
+
+Ölçülenler 5.000 müşteri ve 19.343 siparişle: kampanya görünümü 21–25 ms, bir kampanyanın kişileri 31–35 ms (karar 36). `make test-load` bir ve üç worker'la binlerce mesaj gönderir. **1 milyon kişi denenmedi;** aşağıdaki sıra kodun yaptığı işten çıkarıldı.
+
+| Sıra | Ne tıkanır | Bugün ne yapıyor | Ne değişir |
+|---|---|---|---|
+| 1 | **Kitle sayımı** | Görünüm her okunduğunda (açık her ekran için saniyede dört kez) kitle bütün müşteriler üzerinden yeniden sayılır (`Count`). Süre müşteri sayısıyla büyür. | Sayılar plan değişince bir kez hesaplanıp saklanır; ekran saklananı okur. Yoklamanın yerine LISTEN/NOTIFY gelir (karar 25). |
+| 2 | **Listeyi dondurma ve onay** | Alıcıların tamamı tek transaction'da yazılır; onay kuyruğu da öyle doldurur (`freeze`, `enqueue`). Bir SQL en çok 15 saniye sürebilir (`compose.yaml`, `statement_timeout`): sığmazsa liste ya da onay yazılamaz, yarım da kalmaz. Onaylar sırayla işlenir, uzun süren onay öbürlerini bekletir. | Liste donmuş kalır, kuyruk ondan parça parça doldurulur ve kampanyanın yeni bir ara durumu olur. Database aynı kişiye ikinci satırı zaten reddettiği için yarıda kalan parça güvenle yinelenir. |
+| 3 | **Son bakış** | Her 8 mesajlık parti için izinler ve "bu arada satın aldı" yeniden sorulur. Sorgu, reddedenlerin adreslerini ve dönemin siparişlerini bütün müşteriler için toplar, sonra partiyle eşler. | Yalnız partideki kişiler ve adresleri sorulur; bunun için kişiye göre index gerekir. Kural yine `from`'da kalmalı (karar 49). |
+| 4 | **Hız sayacı** | Kanal başına tek satır; her istek onu günceller. Servisin sınırı saniyede 100 olduğu sürece yeter. Sınır binlere çıkarsa bütün worker'lar o satırda sıraya girer. | Worker'lar sırayı tek tek değil küçük demetlerle alır, ya da her gönderici hesabın kendi satırı olur. Bedeli karar 46'da yazılı: demet, saat atlarsa birlikte çıkar. |
+| 5 | **Kuyruk tablosu** | Mesajlar tek tabloda birikir, silinmez. Worker'lar `SKIP LOCKED` ile birbirini beklemeden, onay sırasıyla alır: büyük bir kampanya arkasındaki küçüğü bekletir. | Tablo kampanyaya ya da aya göre bölünür, bitenler arşivlenir; kanal kampanyalar arasında sırayla döner. Ayrı bir kuyruk programı ancak ölçüm isterse (karar 2). |
+
+**Sınırın kendisi:** kanal başına saniyede 100 mesajla 1 milyon SMS en iyi durumda 2 saat 47 dakika sürer. Worker eklemek bunu kısaltmaz; servisten daha yüksek bir sınır ya da ikinci bir hesap gerekir.
+
+**Büyümeyenler:** Claude'a giden iş kampanya başınadır, kişi sayısıyla artmaz. Ekran en çok 5.000 nokta çizer (karar 30). Mock servisin defteri belleğe okunan tek dosyadır ve büyük hacim için değildir; gerçek serviste yeri yok.
+
 ## 1. Backend dili: Go
 
 - **Seçilen:** Go.
@@ -137,14 +167,14 @@ Bu karar 30 Aralık'ta yeniden yazıldı. İlk hali başka bir çizime dayanıyo
   - Adımı kampanyanın durumundan çıkarmak. Mesajlar ve Onay sunucuda tek durumdur ("onayını bekliyor"); Mesajlar'a bakarken sayfayı yenileyen Onay'a düşerdi. (Bu karar yazıldığında Kitle de aynı durumdaydı; karar 31 onu ayırdı.)
   - Adımı database'e yazmak. Hangi adıma bakıldığı kampanyanın değil, bakanın bilgisidir; iki sekme birbirini sürüklerdi.
   - Değişen isteği yeni bir kampanya yapmak. İlk hali buydu, çünkü yerinde düzenleme planın ve iki metnin yeniden yazılmasını ve sürüm artışını istiyordu; bunlar artık var (`campaign.ChangeBrief`). Her düzeltme listede yarım bir kampanya bırakıyordu.
-  - Onaylanan taslaktaki, arkası henüz olmayan parçalar: sorunun cevap düğmeleri, "SMS'i düzenle", "/160" sayacı. (Saniyelik hız çizimi ve "yaklaşık N saniye kaldı" canlı ekranla geldi: `steps/PaceChart.vue`, `live.ts`.) Arkası olmayan düğme konmadı.
+  - Onaylanan taslaktaki parçaları, arkaları yazılmadan koymak. Cevap düğmeleri, metin düzenleme, saniyelik hız çizimi ve "yaklaşık N saniye kaldı" arkalarıyla birlikte sonradan geldi (karar 32, 35 ve 50). "/160" sayacı yok.
 - **Neden:** Pazarlamacı nerede olduğunu ve sırada ne olduğunu bilsin; her ekranda tek bir karar versin.
 - **Bedeli:**
   - Kural ile mesaj aynı anda görünmez; ilk çizimin tek üstünlüğü buydu. Onay adımı ikisini tek ekranda özetler.
   - Metinler kitle görülmeden yazılmaz (karar 31): Mesajlar'a ilk geçişte metnin yazılması beklenir.
   - Düzeltilen isteğin eski hali saklanmaz: kampanya yeni sözle baştan hazırlanır.
   - Düzen iki pencerede taslakla yan yana karşılaştırıldı: 1440×790 ve 390×844. Öbür genişliklere bakılmadı.
-- **Sonraya bırakılanların yeri:** soruya cevap, Kitle adımındaki soru kutusunda; metin düzenleme, Mesajlar'da telefonun altında; saniyelik hız çizimi, Gönderim'de iki şeridin altında; gönderim durumlarının noktalarda ayrı ayrı görünmesi, her şeridin altındaki satırda (karar 17); zamanlanmış gönderim, Onay'da ana düğmenin yanında; ikinci dil ve A/B, Mesajlar'daki "Kime böyle görünür?" satırında.
+- **Sonraya bırakılanların yeri:** zamanlanmış gönderim, Onay'da ana düğmenin yanında; ikinci dil ve A/B, Mesajlar'daki "Kime böyle görünür?" satırında.
 - **Ne olursa değiştiririz:** Mesajlar okunmadan onaylanıyorsa Onay adımına mesajların tamamını koyarız.
 - **Koruyan:** `frontend/src/steps.test.ts` (hangi adım açılır, yenileyince hangisi görünür). `e2e/tests/campaign.spec.ts`: her adımda tek ana düğme, yenilemede aynı adım, biten adıma dönüş, boş kitlede ve açık soruda ileri gidilememesi (düğmeyle, adım sırasıyla ve adresle), 1440 ve 390 genişlikte yana taşmama, telefonda ana düğmenin ekranda olması.
 
@@ -204,11 +234,11 @@ Bu karar 30 Aralık'ta yeniden yazıldı: ilk halindeki "yeşil yalnız söz ile
   - Kurala uyan kişi sayısı ile mesaj alacak kişi sayısı ayrı yazılır; mesaj almayacak kişi sayısı da nedeniyle yazılır.
   - Arkası olmayan düğme yoktur.
   - "provider", "email" ve "şablon" sözleri ekranda geçmez.
-- **Henüz yapılmayan iki kural:** soruda cevabın baştan seçili gelmemesi (soruya ekrandan cevap verilemiyor) ve karakter sayacının ada ayrılan 18 karakteri söylemesi (sınır denetlenmiyor, sayaç yok).
+- **Bu karar yazılırken bekleyen iki kural:** soruda hiçbir cevabın baştan seçili gelmemesi, soruya ekrandan cevap verilince yapıldı (karar 32). Karakter sayacı ise konmadı: sınırı, ada ayrılan 18 karakterle birlikte, kontrol denetler (karar 35).
 - **Seçilen, okuyarak bakılanlar:**
   - Ekrandaki hiçbir cümle, yanında duran sayıyla ya da başka bir cümleyle çelişmez.
   - Ekran pazarlamacının diliyle konuşur: "gönderim servisi", "e-posta", "Adı kayıtlı olmayan biri", "Hazırla".
-- **Elenen:** "ulaştı"; sistemin kendi sözleri; toplamı ancak dipnotla tutan tablo. İlk çizimdeki durum tablosu (durumlar satır, kanallar sütun) karar 13 ile şeritlere döndü; altı durumun noktalarda ayrı ayrı görünmesi sonraya kaldı.
+- **Elenen:** "ulaştı"; sistemin kendi sözleri; toplamı ancak dipnotla tutan tablo. İlk çizimdeki durum tablosu (durumlar satır, kanallar sütun) karar 13 ile şeritlere döndü; durumların noktalarda ayrı ayrı görünmesi yapılmadı: nokta yalnız gitti, bekliyor ya da gitmedi der, durumun adı kişinin şeridinde yazar.
 - **Neden:** İlk üç ilkenin ekrandaki karşılığı. Çizim iki ayrı incelemeden geçti ve bu kuralların her biri orada bulunan somut bir hatadan çıktı.
 - **Bedeli:** Son iki kuralı test koruyamaz; ekran her değiştiğinde okuyarak bakmak gerekir.
 - **Ne olursa değiştiririz:** Bir kural gerçek kullanımda pazarlamacıyı yavaşlatıyorsa.
@@ -216,22 +246,22 @@ Bu karar 30 Aralık'ta yeniden yazıldı: ilk halindeki "yeşil yalnız söz ile
 
 ## 18. CI: her push'ta ayrı işler, cache yok
 
-- **Seçilen:** GitHub Actions. Her branch'e yapılan her push'ta ayrı işler temiz bir makinede koşar: `make test` ve `.env` olmadan `docker compose up`. Üçüncü iş, `make race`, karar 29 ile eklendi. Secret kullanılmaz; işlerin repo'ya yalnız okuma izni vardır. Cache yoktur. `actions/checkout` sürüm adıyla değil commit'iyle sabitlenir.
+- **Seçilen:** GitHub Actions. Her branch'e yapılan her push'ta beş ayrı iş temiz makinelerde koşar: `make test`, `make race` (karar 29), `make screen`, `make test-load` ve `.env` olmadan `docker compose up`. Secret kullanılmaz; işlerin repo'ya yalnız okuma izni vardır. Cache yoktur. `actions/checkout` sürüm adıyla değil commit'iyle sabitlenir.
 - **Elenen:**
   - Tek iş. `make test` de `compose.yaml`'ı açıyor, ama kendi proje adıyla, rastgele bir portta ve test dosyasıyla birlikte. README'deki komutun kendisini, 8080 portunu ve `.env`'siz açılışı denemiyor. Tek işte biri düşünce öbürünün sonucu da görünmezdi.
   - Docker cache'i. Koşuyu hızlandırır ama süreyi yanlış gösterir: repo'yu ilk kez indiren kişinin bilgisayarında cache yoktur.
   - Yalnız `main`'de koşmak. Bozuk bir değişiklik merge edilmeden görülmezdi.
 - **Neden:** `make test`'in bir bilgisayarda geçmesi yalnız o bilgisayarda çalıştığını gösterir. Mail hem testlerin hem anahtarsız açılışın sorunsuz çalışmasını istiyor; ikisi de temiz bir makinede denenmeli.
 - **Bedeli:** Her koşu bütün imajları baştan indirir ve derler. Süre GitHub'ın makinesinde ve ağında ölçülür; daha yavaş bir bağlantıda ilk koşu daha uzun sürer. Makine Linux/amd64'tür; macOS ve Windows denenmiş olmaz. O makinede Go ve Node kuruludur, yani CI "yalnız Docker olan bilgisayar"ı kanıtlamaz; testler yine de container içinde koşar. `actions/checkout` elle güncellenir.
-- **Ne olursa değiştiririz:** `make test` temiz makinede sınırı geçerse önce nedenine bakarız. Ağır yük denemeleri gelirse ayrı bir komuta alınır, CI ikisini de koşar.
+- **Ne olursa değiştiririz:** `make test` temiz makinede sınırı geçerse önce nedenine bakarız. Ağır yük denemeleri bu yüzden ayrı bir komuttadır (`make test-load`).
 - **Koruyan:** `.github/workflows/ci.yml`. `make test` adımı süresini yazar; imajların indirilmesi ve derlenmesi dışında kalan süre 300 saniyeyi geçerse düşer. (31 Aralık'a kadar bu sınır 180 saniyeydi. O gün dört koşuda aynı testler 130, 156, 185 ve 212 saniye sürdü: derleme süresi de 137 ile 238 saniye arasında değişiyordu, yani fark makineden. 185 ve 212'de bütün testler geçtiği halde iş kırmızı oldu; 212'den sonra baştan sona kampanya gönderen dört browser testi `make screen`'e taşındı, sahibi de sınırı 300 yaptı. Test azaltılmadı.) (30 Aralık'a kadar sınır bütün koşu için 300 saniyeydi. Son koşu 286 saniye sürdü, 171'i indirme ve derlemeydi; bu süre ağa bağlı olduğu için sahibi sınırın dışına aldı, toplam yine yazılıyor.) İlk koşuda 3 dakika 29 saniye sürdü (Docker 29.4.2, Compose 5.1.3). `/readyz` sınırı bilerek bozulan `ci-red-proof` branch'inde `make test` işi kırmızı oldu, açılış işi yeşil kaldı; o branch merge edilmez.
 
 ## 19. İlk iş bütün yolu en basit haliyle baştan sona kurmak
 
-- **Seçilen:** Özellikler tek tek derinleştirilmeden önce Case'in örnek isteği baştan sona çalıştırıldı: istek, kitle, iki metin, onay, kuyruk, gönderim, "tamamlandı". Sonradan değiştirmesi zor şeyler (mesajın altı durumu, metnin ayrı kayıt olması, kampanya sürümü, mesajı tutan worker'ın süresi) tablolarda ilk günden var; özellikleri sonra yazılacak. Basit bırakılanlar README'de listeli.
+- **Seçilen:** Özellikler tek tek derinleştirilmeden önce Case'in örnek isteği baştan sona çalıştırıldı: istek, kitle, iki metin, onay, kuyruk, gönderim, "tamamlandı". Sonradan değiştirmesi zor şeyler (mesajın altı durumu, metnin ayrı kayıt olması, kampanya sürümü, mesajı tutan worker'ın süresi) tablolarda ilk günden var; özellikleri sonra yazıldı. Basit bırakılanlar README'de ve `docs/limits.md`'de listeli.
 - **Elenen:** Parçaları sırayla bitirmek: önce kitle, sonra içerik, sonra gönderim.
 - **Neden:** Hazırlık denemesinde parçalar ayrı ayrı yazıldı ve asıl hatalar birleşince çıktı. Bütün yol en başta görülsün.
-- **Bedeli:** Dilim bittiğinde hiçbir parça tam değil: karakter sınırı, retry, hız sınırı, soru cevaplama yok.
+- **Bedeli:** Dilim bittiğinde hiçbir parça tam değildi: karakter sınırı, retry, hız sınırı ve soru cevaplama sonradan geldi.
 - **Ne olursa değiştiririz:** Değişmez; bu bir sıra kararı.
 - **Koruyan:** `e2e/tests/campaign.spec.ts`: isteği yazıp "tamamlandı"yı görüyor ve gönderim servisinin kayıt defterindeki sayıyı ekrandakiyle karşılaştırıyor.
 
@@ -274,13 +304,13 @@ Bu karar 30 Aralık'ta yeniden yazıldı: ilk halindeki "yeşil yalnız söz ile
   - Üç çağrıda da şema. Doküman, şemalı çıktıda bir metnin ancak ilk 200 baytından sonra parça parça geldiğini söylüyor; SMS hiç akmazdı. Hazırlık denemesinde gerçek Claude ile ölçülmüştü: şemayla SMS hep tek parça geldi.
   - İki metni düz metin istemek. Case çıktının JSON olmasını istiyor.
 - **Neden:** Hem metin ekrana aksın hem çıktı JSON olsun ve denetlensin. Hazırlık denemesinde şemasız JSON 8 ile 12 parça geldi ve 24 cevabın 24'ü denetimden geçti.
-- **Bedeli:** İki metinde biçimi API garanti etmiyor; bozuk bir cevap kampanyayı "hazırlanamadı" yapar. 12 SMS'in 5'inde parçalar neredeyse aynı anda ulaşmıştı; gerçek Claude ile yeniden ölçülecek.
+- **Bedeli:** İki metinde biçimi API garanti etmiyor; bozuk bir cevap kampanyayı "hazırlanamadı" yapar. Hazırlık denemesinde 12 SMS'in 5'inde parçalar neredeyse aynı anda ulaşmıştı.
 - **Ne olursa değiştiririz:** Gerçek Claude'da denetimden geçmeyen cevap görülürse o çağrı da şemaya alınır.
 - **Koruyan:** `llm/llm_test.go`: `TestPartialReadsUnfinishedJSON`, `TestACompleteAnswerIsCheckedStrictly`. Gerçek Claude ile ölçüldü (bu karar yazıldığında denenmemişti): `backend/internal/eval/results/claude` altındaki koşularda iki metin de bu yoldan geldi ve denetimden geçti; kayıtlar key'siz yeniden oynatılır (`TestTheRecordedAnswersStillGiveTheKnownOutcome`).
 
 ## 24. Mock LLM, Messages API'yi konuşan ayrı bir program
 
-- **Seçilen:** Mock, Claude'un Messages API'siyle aynı adresi (`POST /v1/messages`), aynı streaming olaylarını ve aynı hata gövdesini kullanır. Uygulama ona resmî Go SDK'sıyla, adresi ayardan okuyarak konuşur; kodda "mock ise" diye bir ayrım yoktur. Mock bir kalıp okuyucudur: herkese, kadın ve erkek, yaş, şehirler ve "hariç", "son N günde aldı / almadı", "hiç", "en az N kez", sepette bekleyenler, "en çok alan (ya da harcayan) ilk N", "sadık müşteri" ve indirim söyleyişlerini anlar. Kategori, harcama ve üyelik kurallarını mock üretmez; onları yalnız gerçek model seçebilir. Gerçek model gibi davranır: açık kalan dönemi varsayar ve seçenek verir, yalnız "kime" ve "indirim ne kadar" diye hazır cevaplarla sorar, kullanmadığı sözü nedeniyle yazar (karar 32). Metinleri iki hazır kalıptan yazar: sepet hatırlatması ve geri kalan her şey. Metni kimin yazdığı ekranda görünür.
+- **Seçilen:** Mock, Claude'un Messages API'siyle aynı adresi (`POST /v1/messages`), aynı streaming olaylarını ve aynı hata gövdesini kullanır. Uygulama ona resmî Go SDK'sıyla, adresi ayardan okuyarak konuşur; kodda "mock ise" diye bir ayrım yoktur. Mock bir kalıp okuyucudur: herkese, kadın ve erkek, yaş, şehirler ve "hariç", "son N günde aldı / almadı", "hiç", "en az N kez", sepette bekleyenler, "en çok alan (ya da harcayan) ilk N", "sadık müşteri", doğum günü (bugün, bu hafta, bu ay), tek kanal ve indirim söyleyişlerini anlar. Kategori, toplam harcama ve üyelik kurallarını mock üretmez; onları yalnız gerçek model seçebilir. Gerçek model gibi davranır: açık kalan dönemi varsayar ve seçenek verir, yalnız "kime" ve "indirim ne kadar" diye hazır cevaplarla sorar, kullanmadığı sözü nedeniyle yazar (karar 32). Metinleri iki hazır kalıptan yazar: sepet hatırlatması ve geri kalan her şey. Metni kimin yazdığı ekranda görünür.
 - **Elenen:**
   - Uygulamanın içinde ikinci bir yazıcı (interface'in mock hali). Gerçek yol test edilmeden kalırdı.
   - Mock olarak ikinci bir AI. Testler tekrarlanamaz olurdu.
@@ -381,7 +411,7 @@ Bu karar 30 Aralık'ta yeniden yazıldı: ilk halindeki "yeşil yalnız söz ile
   - 5.000'den çok müşteride herkesi yollamak. Hem çizim hem cevap müşteri sayısıyla büyürdü.
 - **Neden:** Pazarlamacı kaç kişiye gittiğini okumak yerine görsün; yanlış kitleyi sayıya bakarak değil, birkaç kişiye bakarak yakalasın. Elenen birinde hangi kuralın tuttuğunu, hangisinin tutmadığını görmek, kuralın yanlış okunduğunu fark etmenin en kısa yolu.
 - **Bedeli:**
-  - Kişi listesi bir kez iner: 5.000 kişi için yaklaşık 700 KB, sıkıştırılmadan.
+  - Kişi listesi bir kez iner: 5.000 kişi için yaklaşık 990 KB, sıkıştırılmadan (karar 33'ten önce 700 KB).
   - Mesajlar'da seçilen her kişi için sunucuya bir istek gider.
   - Büyüteç açıkken hangi noktanın işaretçinin altında olduğu, noktaların büyüteçsiz yerine göre bulunur; büyüyen komşuya tam üstünden değil, asıl yerinden basılır.
   - Telefonda şerit kendi yüksekliğini alır; bir kişi seçilince altındaki adım aşağı kayar. Geniş ekranda kaymaz.
@@ -389,7 +419,7 @@ Bu karar 30 Aralık'ta yeniden yazıldı: ilk halindeki "yeşil yalnız söz ile
   - Bu seed'de tam 5.000 müşteri var; bir noktanın birden çok kişi olduğu durum ekranda görülemez, yalnız testte görülür.
   - Onaydan günler sonra açılan bir kampanyada kitle sayıları o günün verisiyle yeniden hesaplanır; giden mesajlar ise onay anındakilerdir. Gönderim adımında noktalar mesajlardan gelir, ama Kitle adımındaki sayılar o gün başka çıkabilir.
   - `/ledger` gönderim servisinin kendi sayfasıdır ve mesajın gittiği adresi bilerek gösterir; "adres tarayıcıya gitmez" uygulamanın API'si için geçerlidir.
-  - Gönderim şu an hız sınırı olmadan çok kısa sürüyor (577 mesaj bir saniyeden az); noktaların dolduğu neredeyse görülmüyor. Hız sınırı gelince görünecek.
+  - Örnek kampanyanın gönderimi birkaç saniye sürer (hız sınırı, karar 46); noktaların dolduğu yalnız o sürede görülür.
 - **Ne olursa değiştiririz:** Müşteri sayısı on binleri geçerse noktalar örnek yerine sunucuda gruplanır (şehir ya da izin grubu başına bir nokta kümesi).
 - **Koruyan:** Harita: `frontend/src/map.test.ts` (seed'in her şehrinin sınırın içinde bir yeri var; aynı kişi iki görünümde aynı boyayla aynı noktanın arkasında; ok tuşları herkese ulaşır) ve `e2e/tests/map.spec.ts` (tuşla ve işaretçiyle aynı kişi; büyütecin altında görünen kişi tıklananla aynı; telefonda ekrandan geniş değil).
   - `backend/internal/campaign/campaign_test.go`: `TestTheQueryAgreesWithAPlainCountOverTheWholeSeed` (sayılar ve grupların toplamı, 5.000 kişi üzerinde düz bir döngüyle karşılaştırılır), `TestThePeopleBehindTheDotsAddUpToTheNumbers` (kişiler tek tek sayılınca aynı sayılar; her kişinin uymadığı kuralların hepsi düz bir bakışla aynı), `TestAPersonIsShownWithoutPhoneOrAddress`, `TestMoreCustomersThanDotsShareADot`, `TestTheTextsOfOnePerson` (ad, adsız kişi, üç ayrı neden; kanal, noktaların dediğiyle aynı kişilere açık).
@@ -443,15 +473,14 @@ Bu karar 30 Aralık'ta yeniden yazıldı: ilk halindeki "yeşil yalnız söz ile
 - **Bedeli:**
   - Her dokunuş bir model çağrısıdır (mock'ta anında, gerçek Claude'da birkaç saniye).
   - "Herkes" ve yüzde, sözcük aranarak tanınır: "tüm ürünlerde" herkes sayılmaz, ama listede olmayan bir söyleyiş ("istisnasız her müşteriye") kabul düğmesine düşer. Yanlış yöne hata yapmaz: fazladan bir dokunuş ister.
-  - Kanal seçimi ("sadece SMS") henüz bir kural değil; "kullanılmadı" diye yazılır, mesaj iki kanaldan da gider.
   - Kategori, harcama ve üyelik kurallarını mock üretmez; anahtar olmadan ekranda görülemezler. Sorguları ve okunuşları testlerde sınanır.
-  - Bir dokunuştan sonra modelin yeni cevabı `Build`'den geçmezse kampanya "hazırlanamadı" olur; cevaplar saklı kalır ama ekrandan yeniden denenemez, istek yeniden hazırlanır.
-  - **Gerçek Claude ile ölçüldü, son hali ölçülmedi.** Sahibi `5f607f0` sürümünü hazırlık oturumunda gerçek Claude ile (Opus 5.6, orta efor) ölçtü: 75 istekte 17 soru, 0 hata. Sahibinin yazdığı 11 cümlenin 3'ü tek soru sordu, 8'i doğrudan öneri verdi; 40 mağaza cümlesinin 8'i, talimat yazılırken kullanılmayan 24 cümlenin 6'sı sordu. Cevaplar gözle okundu; bu bir eval değil. Bu oturumda ücretli API çağrılmadı. O ölçümden sonra gelenler ölçülmedi: plandaki `no_offer` türü, metin talimatındaki "ad konuda geçmez", `<forbidden>` ve `<refused>` kuralları.
+  - Bir dokunuştan sonra modelin yeni cevabı `Build`'den geçmezse o dokunuş geri alınır ve önceki öneri, nedeniyle birlikte, ekranda kalır (karar 38).
+  - **Gerçek Claude ile iki ayrı ölçüm var.** Sahibi `5f607f0` sürümünü hazırlık oturumunda gerçek Claude ile (Opus 5.6, orta efor) ölçtü: 75 istekte 17 soru, 0 hata. Sahibinin yazdığı 11 cümlenin 3'ü tek soru sordu, 8'i doğrudan öneri verdi; 40 mağaza cümlesinin 8'i, talimat yazılırken kullanılmayan 24 cümlenin 6'sı sordu. Cevaplar gözle okundu; bu bir eval değil. O 75 istek bugünkü talimatla yinelenmedi; bugünkü talimat 20 örnek istekle ölçüldü (karar 39, `docs/measurement.md`).
   - Yüzdesiz bir vaat (ücretsiz kargo), pazarlamacının sözleri vaadin içinde ya da vaat onların içinde geçiyorsa onundur ve kabul istemez; modelin yanına eklediği ("tüm siparişlerde") varsayım olarak gösterilir, model varsayım yazmadıysa kod yazar. Model aynı vaadi başka sözlerle yazarsa ("Kargo bedava" yerine "Ücretsiz kargo") bir dokunuş ister: kod eşanlamlı bilmez, yanlış tarafa düşmektense sorar.
   - "İndirim yok" bir vaat değil yasaktır (`no_offer`); model onu vaat diye verse de kod yasağa çevirir, yazara söyler, metinde "indirim" ya da yüzde geçerse metni geri gönderir.
 - **Ne olursa değiştiririz:** Gerçek Claude'da soru oranı ölçümdekinden (40'ta 8) belirgin kötü çıkarsa talimat düzeltilir; kod denetimleri aynı kalır.
 - **Koruyan:**
-  - `backend/internal/campaign/propose_test.go`: `TestWhatTheModelAddedByItselfIsMarked` (hangi söz "herkes" ve hangi sayı sayılır; varsayım, seçenek ve soru sınırları), `TestAProposalOfTheModelDoesNotPassUntilItIsAccepted` (kabul edilmeden metin yazılmaz), `TestAnAnswerMakesThePlanAgainAndIsNotAskedTwice` (cevap, değiştirme, geri alma; aynı anda gelen sekiz dokunuştan biri sayılır; metinlerden sonra değişmez).
+  - `backend/internal/campaign/propose_test.go`: `TestWhatTheModelAddedByItselfIsMarked` (hangi söz "herkes" ve hangi sayı sayılır; varsayım, seçenek ve soru sınırları), `TestAProposalOfTheModelDoesNotPassUntilItIsAccepted` (kabul edilmeden metin yazılmaz), `TestAnAnswerMakesThePlanAgainAndIsNotAskedTwice` (cevap, değiştirme, geri alma; aynı anda gelen sekiz dokunuştan biri sayılır); `locked_test.go`: `TestAnAnswerAfterTheTextsThrowsThemAwayAndTheyAreWrittenAgain`.
   - `backend/internal/web/api_test.go`: `TestAProposalIsAcceptedThroughTheAPIBeforeTheTextsAreWritten`.
   - `backend/internal/mockllm/mockllm_test.go`: `TestTheMockProposesAndAsksOnlyWhoAndHowMuch`.
   - `e2e/tests/campaign.spec.ts`: ikinci test (hazır cevap, yazılan cevap, cevabı değiştirme, kabul edilmeden geçilememesi ve sunucunun reddi).
@@ -536,7 +565,7 @@ Tutmadıklarımız: **sağlık, hamilelik, din, siyasi görüş, etnik köken, g
   - Tarih ve süreyi hiç geçirmemek. Pazarlamacı kampanyanın ne zaman biteceğini isteğe yazmamış ama biliyor olabilir.
   - Ret satırını modele yazdırmak. Kanunun istediği satır bir modelin unutabileceği bir şey olamaz.
 - **Bedeli:**
-  - Kurallar söz listesidir; kaçırdıkları ve boşuna durdurabilecekleri README'de yazılı.
+  - Kurallar söz listesidir; kaçırdıkları ve boşuna durdurabilecekleri `docs/limits.md`'de yazılı.
   - SMS'e 18 karakter ad ve 32 karakter ret satırı ayrıldığı için yazılan metne 110 karakter kalır.
   - Bu karar yazıldığında gerçek Claude ile denenmemişti; sonradan ölçüldü (`backend/internal/eval/results/claude/summary.md`: kaç metin yazıldı, kaçı geri çevrildi). Metin talimatına hitap, sınırlar ve yasaklar eklendi; "on doğru istek" testindeki metinler onun üslubunda elle yazıldı, çünkü sahibinin ölçümü planları saklamış, metinleri değil.
   - Düzenleme düz bir kutudur: `{{first_name}}` elle yazılır.
@@ -558,10 +587,10 @@ Tutmadıklarımız: **sağlık, hamilelik, din, siyasi görüş, etnik köken, g
   - Kuyruğa adres için tekil index koymak. Eski kurulumlarda iki sahibin mesajı aynı kampanyada duruyor olabilir; migration orada düşerdi. Kural sorguda.
   - Tek kanalı ekranda bir düğme yapmak. İstekte yazan bir şeyin ikinci bir yeri olurdu.
 - **Bedeli:**
-  - Worker gönderim anında izni yeniden sormuyor: onaydan sonra gelen bir "hayır" bu kampanyada sayılmaz.
   - Aynı adresi paylaşan iki kişiden hangisinin mesajı aldığı numaraya bağlı; adı farklıysa mesaj birinin adıyla gider.
   - Her sayım bütün müşteriler için izin ve ortak adres sorgusunu da çalıştırıyor. 5.000 kişide ölçülen: görünüm 21–25 ms, bir kampanyanın kişileri 31–35 ms (önce 14–21 ms; neden alanlarıyla 300 KB'den 480 KB'ye çıktı), bir kişinin metinleri 21–32 ms.
-- **Ne olursa değiştiririz:** Gönderim saatlere yayılırsa (hız sınırı, zamanlama) izin ve ortak adres worker'da da sorulur.
+- **Sonradan:** İzin ve ortak adresteki ret, gönderimden hemen önce worker'da da sorulur (karar 49). İlk halinde onaydan sonra gelen bir "hayır" o kampanyada sayılmıyordu.
+- **Ne olursa değiştiririz:** Pazarlamacı ortak adresi kimin alacağını seçmek isterse.
 - **Koruyan:** `campaign/reach_test.go` (sekiz komşu: ortak telefon, ortak e-posta, kitle dışındaki ret; tek kanal; ulaşılamayan kitle; ileri tarihli sipariş), `campaign/campaign_test.go` (5.000 kişide, kuralın düz bir ikinci yazımıyla kişi kişi), `e2e/tests/campaign.spec.ts` (provider'ın defterinde hiçbir adres iki kez yok).
 
 ## 37. Kontrolden dönen metin baştan yazılmaz; denetçi aynı sözü iki türlü okumaz
@@ -583,7 +612,7 @@ Sahibi 35. kararın sürümünü gerçek Claude ile denedi ve `check.go`'yu okud
   - Düzeltmeyi de harf harf akıtmak. Baştan yazmanın kendisi buydu.
   - Düzeltilmiş metni kodla birleştirmek (yalnız değişen cümleyi almak). Model başka cümleyi de değiştirdiyse yarım bir metin çıkardı; ekran farkı gösterir, metni model yazar.
   - Bitişik yazımı tek tek kelimeyle tanımak ("haftasonu" listesi). Sahibinin sözü: "aynı sözü bitişik yazdım diye silinmemeli"; kural kelimeye değil boşluğa bakar.
-  - Koşulları anlayan bir çözümleyici. Dört kalıp; kaçırdıkları README'de.
+  - Koşulları anlayan bir çözümleyici. Beş kalıp; kaçırdıkları `docs/limits.md`'de.
 - **Bedeli:**
   - Üç deneme, bir metnin en çok üç kez ücretlendirilmesi demek. Düzeltme sırasında ekranda yeni harf akmaz; "Kontrol ediliyor" yazar.
   - Değişen cümlenin işareti bellekte: sayfa yenilenince işaret gider, neden satırı kalır.
@@ -595,8 +624,8 @@ Sahibi 35. kararın sürümünü gerçek Claude ile denedi ve `check.go`'yu okud
 ## 38. Key varsa Claude, yoksa mock; kimse bilmeden para harcamaz
 
 - **Seçilen:**
-  - **Kimin yazdığına tek yerde karar verilir:** `cmd/server/main.go`. `ANTHROPIC_API_KEY` doluysa Claude (SDK'nın kendi adresi, model `ANTHROPIC_MODEL`), boşsa ya da `LLM_MOCK` doluysa bu kurulumun mock LLM'i. Uygulamanın geri kalanı farkı bilmez: "bir adresteki Messages API" ile konuşur. Karar 22'deki "uygulamada `if mock` yok" kuralı bunun dışında aynen durur.
-  - **Key'i yalnız `server` alır.** `compose.yaml`'da başka hiçbir servise verilmez; `make test` bunu dosyada ve çalışan container'larda denetler.
+  - **Kimin yazdığına tek yerde karar verilir:** `cmd/server/main.go`. `ANTHROPIC_API_KEY` doluysa Claude (SDK'nın kendi adresi, model `ANTHROPIC_MODEL`), boşsa ya da `LLM_MOCK` doluysa bu kurulumun mock LLM'i. Uygulamanın geri kalanı farkı bilmez: "bir adresteki Messages API" ile konuşur. Karar 24'teki "uygulamada `if mock` yok" kuralı bunun dışında aynen durur.
+  - **Key'i yalnız `server` alır.** `compose.yaml`'da başka hiçbir servise verilmez; `make test` bunu dosyada ve çalışan container'larda denetler. Tek istisna, yalnız `make eval`'in başlattığı ölçüm servisidir (`compose.test.yaml`).
   - **Testler her zaman mock.** `Makefile` her Compose komutunda key'i boşaltır ve `LLM_MOCK=1` verir; `.env`'de key olsa da `make test`, `make race`, `make screen` para harcamaz. `make test` sunucuya kimin yazdığını sorar.
   - **Model Opus 5.6**, ayardan değişir. Yanlış kitleye giden bir kampanya, modele ödenen birkaç sentten çok daha pahalıdır. Efor: plan için orta, metin için düşük (`LLM_EFFORT_PLAN`, `LLM_EFFORT_TEXT`); neden bu ikisi, ölçümde.
   - **İstek veri olarak gider.** İsteğin ve cevapların etiketleri her istekte yeniden üretilen bir kodla biter (`<brief-k3x…>`); kod mesajın ilk satırındadır. İsteği yazan kodu bilemez, yani `</brief>` yazarak sınırı kapatamaz. Müşteri bilgisi hiç gitmez: `llm.Asked`'de onun için bir alan yok.
@@ -705,7 +734,7 @@ CI hatası aranırken görülen ayrı bir şey: 32 koşunun 1'inde `/write` ceva
   - Bütün rotaların önünde tek bir sarmalayıcı (`web/guard.go`): API, canlı akış, sayfa, `/ledger`, `/healthz`, `/readyz`.
   - **Ad:** `Host` tam olarak `localhost` ya da `127.0.0.1` olmalı, port serbest. Başkası 403 alır. `LOCALHOST` ve `localhost.` da reddedilir: tarayıcı küçük harf yollar. Ek ad yalnız `ALLOWED_HOSTS` ayarından gelir; `compose.yaml`'da boştur, onu yalnız test kurulumu doldurur (`make test` ve `make screen` için `server`, test sunucuları için kendi adları). CI'ın `start` işi düz `docker compose up`'a `server:8080` adıyla sorar ve 403 bekler.
   - **Kaynak:** Değiştiren her istek (GET, HEAD, OPTIONS dışı) için Go'nun kendi `http.CrossOriginProtection`'ı: tarayıcının `Sec-Fetch-Site` başlığı karar verir; o yoksa `Origin`, port dahil `Host` ile aynı olmalı. `Origin: null` reddedilir. `Origin` hiç yoksa geçer: tarayıcı böyle bir istekte onu her zaman yollar, eksik bırakan curl ya da testtir.
-  - **Başlıklar:** her cevapta `X-Content-Type-Options: nosniff` ve Content-Security-Policy: `default-src 'none'`, yalnız kendi script, stil, yazı tipi, resim ve bağlantıları, `base-uri 'none'`, `form-action 'none'`, `frame-ancestors 'none'`. Sayfa (`/`) `Cache-Control: no-cache` ve build kimliğinden bir ETag ile gider; adı hash'li dosyalar önbellekte kalabilir.
+  - **Başlıklar:** her cevapta `X-Content-Type-Options: nosniff` ve Content-Security-Policy: `default-src 'none'`, yalnız kendi script, stil, yazı tipi, resim ve bağlantıları, `base-uri 'none'`, `form-action 'none'` (yalnız `/ledger`'da `'self'`, karar 50), `frame-ancestors 'none'`. Sayfa (`/`) `Cache-Control: no-cache` ve build kimliğinden bir ETag ile gider; adı hash'li dosyalar önbellekte kalabilir.
   - **Eski sekme:** Vite, bitmiş `index.html`'in hash'ini sayfaya `<meta name="build">` olarak yazar. Sunucu onu açılışta okur ve her cevapta `X-Page-Build` olarak yollar; sayfa, zaten 3 saniyede bir sorduğu `/readyz` cevabında kendi kimliğiyle karşılaştırır ve farklıysa kendini yeniler. İçinde yazı olan ya da odakta duran bir yazı kutusu varken yenilemez; adım adreste olduğu için yenilenen sekme aynı yerde açılır, kaydedilmemiş metin taslağı da sekmede saklıdır (`drafts.ts`).
 - **Elenen:**
   - Adı ön ek ya da son ekle eşlemek (`localhost.evil.example` geçerdi); elle yazılmış bir kaynak kuralı; her `localhost` kaynağına izin vermek (3000 portundaki başka bir yerel uygulama buraya POST atabilirdi).
