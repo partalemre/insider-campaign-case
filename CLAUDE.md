@@ -283,6 +283,15 @@ Rules of this code:
   do not write messages anywhere else. While a campaign waits nothing
   about it changes (`ErrWaits`, and the guards of the migration `…_scheduled.sql`); the
   hour, "now" and "late" are passed in, so no test waits for a clock.
+- Whether the approval asks "when?" before anything goes is decided in
+  `load` (`Suggested`): the brief names a moment for its sending
+  (`suggest`), or words the plan did not use are only a day or an hour
+  (`momentIn`, whatever the verb beside them). This may add the question
+  and never takes a wait away: whether words wait on the audience step
+  stays with `mayMatter` and `leftover`. No reason of the model about the
+  time of a sending is shown (`aboutWhen` in `Build`): its instruction
+  does not know that one can be chosen, and is not changed (the
+  measurement was made with it).
 - "The same message" across campaigns is said in one place, `earlier` in
   `approve.go` (decision 40). The marketer chooses what happens to people
   who had it (`Approval.Repeat`); the server refuses an approval that does

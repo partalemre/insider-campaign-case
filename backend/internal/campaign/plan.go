@@ -742,14 +742,22 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 			if s, err := find(u.Phrase); err == nil && s != nil {
 				note.Unconfirmed = mayMatter(brief, s.start, s.end, cities) && !goOnWithout(u.Phrase, answers)
 			}
+			some, only := momentIn(u.Phrase)
+			switch {
 			// The hour of the sending is not the plan's to use: the approval
-			// proposes it (when.go).
-			if isTheHour(brief, u.Phrase) {
+			// asks when (when.go).
+			case isTheHour(brief, u.Phrase):
 				note.Why, note.Unconfirmed = theHourNote, false
-			}
-			// A reason speaks of the plan. What the message will say is not
-			// known before it is written, so nothing is promised about it.
-			if aboutText.MatchString(lower(why)) {
+			// Words that are only a day or an hour: the approval asks when
+			// too (load), whatever the verb beside them. Whether they wait
+			// here stays what the words themselves say.
+			case only && !note.Unconfirmed:
+				note.Why = theHourNote
+			// What the model says about the time of a sending is not shown:
+			// its instruction does not know that one can be chosen. Nor is
+			// a reason that speaks of the text: what the message will say
+			// is not known before it is written.
+			case some, aboutWhen.MatchString(lower(why)), aboutText.MatchString(lower(why)):
 				note.Why = "Bu söz kimin seçileceğini değiştirmedi."
 				if note.Unconfirmed {
 					note.Why = noRule

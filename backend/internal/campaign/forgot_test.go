@@ -167,6 +167,8 @@ func TestAPeriodOfTheBriefIsCountedOrSaidToBeUnused(t *testing.T) {
 	}
 
 	// The owner's trial: "mesaja bugün yazmadım", and the SMS said "Bugün".
+	// Nor is a reason shown that says the time of a sending cannot be
+	// chosen: since decision 60 it can (the model's instruction is older).
 	plan, err = campaign.Build("Bugün kadınlar günü. Kadınlara %10 indirim.", llm.Plan{
 		Rules: []llm.Rule{{Kind: "gender", Gender: "female", Phrases: []string{"Kadınlara"}}, {Kind: "offer", Percent: 10, Text: "%10 indirim", Phrases: []string{"%10 indirim"}}},
 		Unused: []llm.Unused{
@@ -174,7 +176,7 @@ func TestAPeriodOfTheBriefIsCountedOrSaidToBeUnused(t *testing.T) {
 			{Phrase: "kadınlar günü", Why: "Gönderim zamanı seçilemez; onaylayınca hemen gider."},
 		},
 	}, nil, cities)
-	if err != nil || len(plan.Unused) != 2 || strings.Contains(plan.Unused[0].Why, "yazmadım") || !strings.Contains(plan.Unused[1].Why, "Gönderim zamanı") {
-		t.Errorf("a reason that speaks of the text: %v, %+v", err, plan.Unused)
+	if err != nil || len(plan.Unused) != 2 || strings.Contains(plan.Unused[0].Why, "yazmadım") || strings.Contains(plan.Unused[1].Why, "Gönderim zamanı") {
+		t.Errorf("a reason that speaks of the text, and one of the time of sending: %v, %+v", err, plan.Unused)
 	}
 }
