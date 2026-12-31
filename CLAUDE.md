@@ -333,10 +333,11 @@ How the owner's messages are worked through (in force for every message):
   `--mirror`: this folder holds local checkpoint refs that must stay here.
   A branch of your own work is pushed so that CI runs on it; any other
   branch only when the user asks for it.
-- After its images are built and downloaded, `make test` takes at most 3
-  minutes on its first run on a clean machine. The `make test` step of CI is
+- After its images are built and downloaded, `make test` takes at most 5
+  minutes on its first run on a clean machine (3 until 31 December: the
+  machines of CI differ, and it was red twice with every test passing). The `make test` step of CI is
   that run: it prints the whole time, the time of the build and the download,
-  and fails when the rest is above 180 seconds. What is too slow for it goes
+  and fails when the rest is above 300 seconds. What is too slow for it goes
   to a separate command that CI also runs, as the race detector did
   (`make race`).
 - Never read or commit `.env`. No keys, passwords or personal data in any
