@@ -127,7 +127,7 @@
         "unused": []
       },
       "model": "mock-llm",
-      "seconds": 0.18534789
+      "seconds": 0.185761918
     },
     {
       "what": "plan",
@@ -256,7 +256,7 @@
         "unused": []
       },
       "model": "mock-llm",
-      "seconds": 0.196817725
+      "seconds": 0.185640575
     },
     {
       "what": "sms",
@@ -285,7 +285,7 @@
         "body": "Merhaba {{first_name}}, sana özel %10 indirim seni bekliyor. İyi alışverişler!"
       },
       "model": "mock-llm",
-      "seconds": 0.612447535
+      "seconds": 0.614144444
     },
     {
       "what": "email",
@@ -314,7 +314,7 @@
         "body": "Merhaba {{first_name}},\n\nSana özel %10 indirim seni bekliyor. İyi alışverişler!"
       },
       "model": "mock-llm",
-      "seconds": 0.733836373
+      "seconds": 0.730941007
     }
   ],
   "said": [
@@ -405,7 +405,7 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 2.49563661,
+  "seconds": 2.397379743,
   "failures": [
     {
       "what": "needless_stop",

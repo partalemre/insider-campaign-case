@@ -3,17 +3,22 @@ import contract from '../../contract/api.json'
 import type { Campaign, Counts, Flow, Lane, Reason, Waiting, Why } from './api'
 import {
   announcement,
+  canStop,
   chartOf,
   chartText,
   isStale,
+  isStopping,
   lengthOf,
+  nobodyNote,
   nobodySends,
   NOBODY_NOTE,
   paceKept,
   reasonLines,
+  sendingNote,
   sendingTitle,
   speedLine,
   STALE_NOTE,
+  stopLines,
   timeLeft,
   waitingLine,
   whyTold,
@@ -24,7 +29,7 @@ const AT = '2026-12-31T09:00:12Z'
 const after = (s: number) => new Date(Date.parse(AT) + s * 1000).toISOString()
 
 const counts = (some: Partial<Counts>): Counts => ({
-  queued: 0, retrying: 0, unknown: 0, sent: 0, failed: 0, consent_withdrawn: 0, purchased: 0, total: 0, ...some,
+  queued: 0, retrying: 0, unknown: 0, sent: 0, failed: 0, consent_withdrawn: 0, purchased: 0, stopped: 0, total: 0, ...some,
 })
 // The last seconds as given, with nothing before them.
 const recent = (...last: number[]) => [...Array<number>(30 - last.length).fill(0), ...last]
@@ -33,9 +38,9 @@ const flow = (some: Partial<Flow> = {}): Flow => ({ at: AT, limit: 100, worker_s
 const live = (some: Partial<Flow> = {}, sms = counts({ queued: 5, total: 5 }), email = counts({ queued: 5, total: 5 })): Campaign => ({
   ...sample,
   status: 'sending',
-  sending: { sms, email, reasons: [], flow: flow(some) },
+  sending: { sms, email, reasons: [], flow: flow(some), stopped_at: null },
 })
-const done: Campaign = { ...sample, status: 'done', sending: { sms: counts({ sent: 5, total: 5 }), email: counts({}), reasons: [], flow: null } }
+const done: Campaign = { ...sample, status: 'done', sending: { sms: counts({ sent: 5, total: 5 }), email: counts({}), reasons: [], flow: null, stopped_at: null } }
 
 test('numbers are old when nothing was heard for five seconds, and only while messages go out', () => {
   expect(isStale('sending', 1000, 6000)).toBe(false)
@@ -117,29 +122,39 @@ test('every reason of the closed list has a sentence', () => {
   // Every word of Why, or this does not compile.
   const words: Record<Why, true> = {
     error: true, silent: true, unreachable: true, asked: true, app_refused: true, asking: true, refused: true, tries: true,
-    late: true, text: true, address: true, no_consent: true, shared_refused: true, no_answer: true, bought: true,
+    late: true, text: true, address: true, no_consent: true, shared_refused: true, no_answer: true, bought: true, stopped: true,
   }
   const told = Object.entries(whyTold).flatMap(([state, whys]) => Object.keys(whys).map((why) => [state, why] as [Reason['state'], Why]))
   expect(new Set(told.map(([, why]) => why))).toEqual(new Set(Object.keys(words)))
   for (const channel of ['sms', 'email'] as const) {
-    const lines = told.map(([state, why]) => reasonLines(channel, [{ channel, state, why, n: 1 }])[0]!)
-    expect(lines).toHaveLength(16)
-    expect(new Set(lines).size).toBe(lines.length)
-    for (const line of lines) expect(line).toMatch(/^[^:]+: 1\. Neden: .+\.$/)
-    for (const line of lines) expect(line).not.toMatch(/bilinmiyor\.$|provider|email|şablon/i)
+    const lines = told.map(([state, why]) => reasonLines(channel, [{ channel, state, why, n: 1 }])[0])
+    // That the marketer stopped the sending is in the heading; it is not said here again.
+    expect(told.filter((_, i) => lines[i] === undefined)).toEqual([['stopped', 'stopped']])
+    const said = lines.filter((line) => line !== undefined)
+    expect(said).toHaveLength(16)
+    expect(new Set(said).size).toBe(said.length)
+    for (const line of said) expect(line).toMatch(/^[^:]+: .+\.$/)
+    for (const line of said) expect(line).not.toMatch(/bilinmiyor\.$|provider|email|şablon/i)
   }
 })
 
-test('a line names the state, the number and the reason of its own channel only', () => {
+test('a line names the state and the reason of its own channel, and no number that the line above it has', () => {
   expect(reasonLines('sms', sample.sending!.reasons)).toEqual([
-    'Gönderilemedi: 1. Neden: gönderim servisi bu mesajı kabul etmedi.',
-    'Sonucu bilinmiyor: 1. Neden: gitmiş olabilir, gönderim servisi bunu söylemedi.',
+    'Gönderilemedi: gönderim servisi bu mesajı kabul etmedi.',
+    'Sonucu bilinmiyor: gitmiş olabilir, gönderim servisi bunu söylemedi.',
   ])
   expect(reasonLines('email', sample.sending!.reasons)).toEqual([])
   // The same word means another thing in another state.
   expect(reasonLines('email', [{ channel: 'email', state: 'consent_withdrawn', why: 'refused', n: 1200 }])).toEqual([
-    'İzni geri çekildi, gönderilmedi: 1.200. Neden: kişi iznini onaydan sonra geri çekti.',
+    'İzni geri çekildi, gönderilmedi: kişi iznini onaydan sonra geri çekti.',
   ])
+  // Two reasons of one state are told apart by their numbers.
+  expect(
+    reasonLines('sms', [
+      { channel: 'sms', state: 'failed', why: 'refused', n: 1200 },
+      { channel: 'sms', state: 'failed', why: 'tries', n: 3 },
+    ]),
+  ).toEqual(['Gönderilemedi (1.200): gönderim servisi bu mesajı kabul etmedi.', 'Gönderilemedi (3): beş denemede de gönderim servisine verilemedi.'])
 })
 
 test('the heading does not say that messages go out while none does', () => {
@@ -164,4 +179,48 @@ test('a screen reader hears what changed the situation and not every tick', () =
   expect(announcement(live({ worker_seen_at: null }), false)).toBe(NOBODY_NOTE)
   expect(announcement(live(), true)).toBe(STALE_NOTE)
   expect(announcement(done, false)).toBe('Gönderim bitti.')
+})
+
+// Stopped, with two messages the sending service is being asked about.
+const stopped = (some: Partial<Flow> = {}, sms = counts({ sent: 3, stopped: 5, queued: 1, retrying: 1, total: 10 })): Campaign => {
+  const view = live(some, sms, counts({ sent: 5, total: 5 }))
+  return { ...view, sending: { ...view.sending!, stopped_at: AT } }
+}
+const over: Campaign = { ...stopped({}, counts({ sent: 4, stopped: 6, total: 10 })), status: 'done' }
+
+test('a sending can be stopped once, and only while it runs', () => {
+  expect([live(), stopped(), over, done, { ...sample, status: 'ready' as const, sending: null }].map(canStop)).toEqual([true, false, false, false, false])
+  expect([live(), stopped(), over, done].map(isStopping)).toEqual([false, true, false, false])
+})
+
+test('what a stop does is said before it is confirmed, with the messages of this moment', () => {
+  const lines = stopLines(live({}, counts({ queued: 1200, retrying: 30, sent: 70, total: 1300 }), counts({ queued: 4, sent: 1, total: 5 })))
+  expect(lines[0]).toBe('Şu an 1.234 mesaj gitmedi. Durdurursan henüz çıkmamış olanlar gitmez.')
+  expect(lines[1]).toContain('gönderim servisine sorulur')
+  expect(lines[2]).toBe('Durdurulan gönderim yeniden başlatılamaz.')
+})
+
+test('a stopped sending is first being asked about, then stopped, and promises no other start', () => {
+  expect([sendingTitle(stopped()), sendingTitle(over)]).toEqual(['Gönderim durduruluyor', 'Gönderim durduruldu'])
+  expect(sendingNote(stopped())).toContain('Yeni mesaj çıkmıyor. Yolda olan mesajlar gönderim servisine soruluyor')
+  expect(sendingNote(over)).toContain('Gönderimi sen durdurdun; bu kampanya yeniden başlamaz.')
+  expect(sendingNote(done)).not.toContain('durdurdun')
+  expect(sendingNote(live())).toBe('Bu sayfayı kapatman gönderimi durdurmaz.')
+  expect(announcement(stopped(), false)).toBe('Gönderim durduruluyor. Kontrol ediliyor: yolda olan mesajlar gönderim servisine soruluyor.')
+  expect(announcement(over, false)).toBe('Gönderim durduruldu.')
+  // With no worker nobody asks; the messages do not go when one comes back.
+  const alone = stopped({ worker_seen_at: null })
+  expect(sendingTitle(alone)).toBe('Gönderim durduruluyor')
+  expect(announcement(alone, false)).toBe(nobodyNote(alone))
+  expect(nobodyNote(alone)).toContain('başka mesaj çıkmaz')
+  expect(nobodyNote(live())).toBe(NOBODY_NOTE)
+})
+
+test('while a sending is being stopped no reason speaks of another try', () => {
+  const reasons: Reason[] = [
+    { channel: 'sms', state: 'retrying', why: 'silent', n: 2 },
+    { channel: 'sms', state: 'stopped', why: 'stopped', n: 5 },
+  ]
+  expect(reasonLines('sms', reasons, true)).toEqual([])
+  expect(reasonLines('sms', reasons)).toHaveLength(1)
 })

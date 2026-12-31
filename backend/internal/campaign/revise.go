@@ -114,6 +114,8 @@ func open(ctx context.Context, tx pgx.Tx, id int64, version int) (stands, error)
 		return s, err
 	case status == Sending || status == Done:
 		return s, ErrSettled
+	case status == Scheduled:
+		return s, ErrWaits // approved for a later hour (schedule.go)
 	case status != Ready || plan == nil || now != version:
 		return s, ErrChanged
 	}

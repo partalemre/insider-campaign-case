@@ -10,6 +10,7 @@ const counts = (sent: number, queued: number): Counts => ({
   failed: 0,
   consent_withdrawn: 0,
   purchased: 0,
+  stopped: 0,
   total: sent + queued,
 })
 const view = (id: number, rev: number, sent: number | null = null) =>

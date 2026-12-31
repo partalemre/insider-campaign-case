@@ -1,8 +1,10 @@
 package campaign_test
 
 import (
+	"campaign/internal/db/dbtest"
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -261,6 +263,149 @@ func TestTheSameTextFromAnotherCampaignIsSaidAndTheMarketerChooses(t *testing.T)
 	view = written(t, pool, fakeWriter{plan: samplePlan()}, second)
 	if view.List.Repeat != (campaign.Channels{Email: 6}) || view.List.RepeatAt == nil || !view.List.RepeatAt.Equal(noon.Add(-26*time.Hour)) {
 		t.Errorf("after failed SMS and sent e-mails: %+v, want only the e-mails as repeats, sent 26 hours ago", view.List)
+	}
+}
+
+// The same text to the same number is the same message, whoever holds the
+// number: two people who share a phone and are in the audiences of two
+// campaigns, or a number that went from one customer to another. A reviewer
+// sent the same SMS twice to 13 numbers this way, with "not to those who had
+// it" chosen, and the marketer was not told.
+func TestTheSameTextToTheSameNumberIsTheSameMessageWhoeverHoldsIt(t *testing.T) {
+	ctx := context.Background()
+	pool, first := ready(t)
+	if err := campaign.Approve(ctx, pool, first, seen, noon); err != nil {
+		t.Fatal(err)
+	}
+	// The number the first campaign sent its SMS to for witness 1 is witness
+	// 3's now, who was on no list and says yes to the SMS.
+	exec(t, pool, "UPDATE customers SET phone = (SELECT phone FROM customers WHERE id = 1) WHERE id = 3")
+	exec(t, pool, "UPDATE customers SET phone = NULL WHERE id = 1")
+	exec(t, pool, "INSERT INTO consents (customer_id, channel, status, changed_at) VALUES (3, 'sms', 'granted', now())")
+
+	second := newCampaign(t, pool)
+	view := written(t, pool, fakeWriter{plan: samplePlan()}, second)
+	if on := number(t, pool, "SELECT count(*) FROM recipients WHERE campaign_id = $1 AND customer_id = 3 AND channel = 'sms'", second); on != 1 {
+		t.Fatalf("witness 3 is on the second list %d times, the test wants once", on)
+	}
+	if view.List.Repeat != (campaign.Channels{SMS: 4, Email: 6}) || view.List.Fresh != (campaign.Channels{}) {
+		t.Fatalf("the second campaign: %+v had it and %+v did not; want all 4 numbers and 6 addresses as having had it",
+			view.List.Repeat, view.List.Fresh)
+	}
+	approval := campaign.Approval{Version: view.Version, SMS: 4, Email: 6, Repeat: campaign.RepeatSkip}
+	if err := campaign.Approve(ctx, pool, second, approval, noon); !errors.Is(err, campaign.ErrAllHadIt) || messages(t, pool, "m.campaign_id = 2") != 0 {
+		t.Errorf("not to those who had it: %v and %d messages, want ErrAllHadIt and none: the number had this SMS", err, messages(t, pool, "m.campaign_id = 2"))
+	}
+}
+
+// A number that becomes somebody else's while an approval runs must not get
+// two messages. The approval drops people and writes messages in two
+// statements, each reading the customers as they are at that moment; it
+// holds the people of its list for both. (A second reviewer read this in
+// the code; nothing in the app changes a number, an import from outside
+// could.)
+func TestANumberThatChangesHandsDuringAnApprovalGetsOneMessage(t *testing.T) {
+	ctx := context.Background()
+	pool, id := ready(t)
+	var shared string
+	if err := pool.QueryRow(ctx, "SELECT phone FROM customers WHERE id = 1").Scan(&shared); err != nil {
+		t.Fatal(err)
+	}
+	var other int64
+	if err := pool.QueryRow(ctx, "SELECT customer_id FROM recipients WHERE campaign_id = $1 AND channel = 'sms' AND customer_id <> 1 ORDER BY customer_id LIMIT 1", id).Scan(&other); err != nil {
+		t.Fatal(err)
+	}
+	// Somebody else on the list is given witness 1's number, and that
+	// change is still open when the approval comes.
+	change, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer change.Rollback(ctx)
+	if _, err := change.Exec(ctx, "UPDATE customers SET phone = $1 WHERE id = $2", shared, other); err != nil {
+		t.Fatal(err)
+	}
+	approved := make(chan error, 1)
+	go func() { approved <- campaign.Approve(ctx, pool, id, seen, noon) }()
+	select {
+	case err := <-approved:
+		t.Fatalf("the approval did not wait for the open change of a number on its list (%v)", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := change.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-approved; err != nil {
+		t.Fatal(err)
+	}
+	if n := messages(t, pool, "m.channel = 'sms' AND m.address = '"+shared+"'"); n != 1 {
+		t.Errorf("%d SMS were written for the number two people have now, want one", n)
+	}
+}
+
+// "Who had the same message before" is asked for every person of the list at
+// every view of a campaign that waits, so each of its two ways (by customer,
+// by number or address) must be one index lookup. With an index that began
+// with the campaign, and numbers of the planner from before the tables
+// filled, the question by customer read every message of the earlier
+// campaign for every person: a second for one view, measured by the owner's
+// preparation session. The plan is asked, not the time.
+func TestTheSameMessageIsAskedByAnIndexOfItsOwnEachWay(t *testing.T) {
+	ctx := context.Background()
+	pool := dbtest.New(t)
+	// The planner's numbers are those of empty tables, as on a new installation.
+	exec(t, pool, "ANALYZE messages, recipients, texts, customers")
+	if err := db.SeedPeople(ctx, pool, noon, db.People()[:2000]); err != nil {
+		t.Fatal(err)
+	}
+	var waiting campaign.View
+	for range 3 {
+		waiting = again(t, pool)
+		if waiting.List.Repeat == (campaign.Channels{}) {
+			if err := campaign.Approve(ctx, pool, waiting.ID, approval(waiting), noon); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		choice := approval(waiting)
+		choice.Repeat = campaign.RepeatSend
+		if waiting.ID < 3 {
+			if err := campaign.Approve(ctx, pool, waiting.ID, choice, noon); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	rows, err := pool.Query(ctx, "EXPLAIN SELECT count(*) FILTER (WHERE EXISTS (SELECT 1 "+campaign.Earlier+")) FROM recipients r WHERE r.campaign_id = $1", waiting.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := ""
+	for rows.Next() {
+		var line string
+		if err := rows.Scan(&line); err != nil {
+			t.Fatal(err)
+		}
+		plan += line + "\n"
+	}
+	if rows.Err() != nil {
+		t.Fatal(rows.Err())
+	}
+	for _, index := range []string{"messages_campaign_id_customer_id_channel_key", "messages_by_address"} {
+		if !strings.Contains(plan, index) {
+			t.Errorf("the plan does not use %s:\n%s", index, plan)
+		}
+	}
+	if strings.Contains(plan, "Seq Scan on messages") {
+		t.Errorf("the plan reads all messages:\n%s", plan)
+	}
+	// Each lookup of messages is by the customer, or by the address: never
+	// by the campaign and the channel alone.
+	lines := strings.Split(plan, "\n")
+	for i, line := range lines {
+		if strings.Contains(line, "on messages") && i+1 < len(lines) && strings.Contains(lines[i+1], "Index Cond") &&
+			!strings.Contains(lines[i+1], "customer_id") && !strings.Contains(lines[i+1], "address") {
+			t.Errorf("messages are looked up by %s:\n%s", strings.TrimSpace(lines[i+1]), plan)
+		}
 	}
 }
 

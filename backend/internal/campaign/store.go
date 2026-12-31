@@ -29,6 +29,10 @@ var (
 	// something, that the model proposed by itself and the marketer has not
 	// accepted.
 	ErrUnconfirmed = errors.New("a proposal of the model has not been accepted")
+	// ErrWaits means that the campaign was approved for a later hour and
+	// waits for it: nothing about it changes until that approval is taken
+	// back (Unschedule).
+	ErrWaits = errors.New("the campaign waits for its hour")
 	// ErrSettled means that the campaign was approved: nothing about it
 	// changes any more.
 	ErrSettled = errors.New("the campaign was approved")
@@ -102,8 +106,9 @@ func Load(ctx context.Context, pool *pgxpool.Pool, id int64, now time.Time) (vie
 func load(ctx context.Context, pool querier, id int64, now time.Time) (View, error) {
 	view := View{ID: id, Rules: []RuleView{}, Questions: []Question{}, Unused: []Unused{}, Texts: []TextView{}}
 	var plan *Plan
-	err := pool.QueryRow(ctx, "SELECT brief, status, version, rev, error, created_at, written_by, plan, answers FROM campaigns WHERE id = $1", id).
-		Scan(&view.Brief, &view.Status, &view.Version, &view.Rev, &view.Error, &view.CreatedAt, &view.WrittenBy, &plan, &view.Answers)
+	var sendAt *time.Time
+	err := pool.QueryRow(ctx, "SELECT brief, status, version, rev, error, created_at, written_by, plan, answers, send_at FROM campaigns WHERE id = $1", id).
+		Scan(&view.Brief, &view.Status, &view.Version, &view.Rev, &view.Error, &view.CreatedAt, &view.WrittenBy, &plan, &view.Answers, &sendAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return View{}, ErrNotFound
 	} else if err != nil {
@@ -179,9 +184,27 @@ func load(ctx context.Context, pool querier, id int64, now time.Time) (View, err
 		return View{}, err
 	}
 
-	if view.Status == Ready || view.Status == Sending || view.Status == Done {
+	if view.Status == Ready || view.Status == Scheduled || view.Status == Sending || view.Status == Done {
 		if view.List, err = listOf(ctx, pool, id, view.Status); err != nil {
 			return View{}, err
+		}
+	}
+	if view.Status == Scheduled {
+		view.SendAt = sendAt
+	}
+	// The brief itself names a moment for the sending (when.go): the
+	// approval is told, and asks when before anything goes, for those words
+	// did not hold the campaign on the audience step. The moment is proposed,
+	// never chosen. One that has passed, or is far away (more likely a
+	// misreading than a plan), is not proposed: At stays empty.
+	if view.Status == Ready {
+		if named := suggest(view.Brief, anyDay); named != nil {
+			view.Suggested = &Suggested{Phrase: named.Phrase}
+			if proposed := suggest(view.Brief, now); proposed != nil {
+				if at, err := time.ParseInLocation(AtLayout, proposed.At, db.Istanbul); err == nil && at.Sub(now) <= furthestProposal {
+					view.Suggested = proposed
+				}
+			}
 		}
 	}
 	if view.Status == Sending || view.Status == Done {
@@ -232,6 +255,8 @@ func progressOf(ctx context.Context, pool querier, id int64) (Progress, error) {
 			counts.ConsentWithdrawn += count
 		case "purchased":
 			counts.Purchased += count
+		case "stopped":
+			counts.Stopped += count
 		}
 		counts.Total += count
 		if reason != "" {
@@ -239,7 +264,16 @@ func progressOf(ctx context.Context, pool querier, id int64) (Progress, error) {
 		}
 		return nil
 	})
-	return progress, err
+	if err != nil {
+		return progress, err
+	}
+	if err := pool.QueryRow(ctx, "SELECT stopped_at FROM campaigns WHERE id = $1", id).Scan(&progress.StoppedAt); err != nil {
+		return progress, err
+	}
+	if progress.StoppedAt != nil {
+		*progress.StoppedAt = progress.StoppedAt.UTC()
+	}
+	return progress, nil
 }
 
 // flowOf is how the sending of a campaign goes at this moment: the pace and
@@ -338,7 +372,7 @@ func startWriting(ctx context.Context, pool *pgxpool.Pool, id int64, seen *int, 
 			return ErrNotFound
 		case err != nil:
 			return err
-		case status == Sending || status == Done:
+		case status == Sending || status == Done || status == Scheduled:
 			return nil // long done
 		case seen != nil && version != *seen:
 			return ErrChanged
@@ -416,6 +450,8 @@ func Say(ctx context.Context, pool *pgxpool.Pool, id int64, said Said) error {
 			return err
 		case status == Sending || status == Done:
 			return ErrSettled
+		case status == Scheduled:
+			return ErrWaits
 		case (status != Asking && status != Chosen && status != Writing && status != Ready) || plan == nil || version != said.Version:
 			return ErrChanged
 		}
@@ -488,6 +524,8 @@ func ChangeBrief(ctx context.Context, pool *pgxpool.Pool, id int64, seen int, br
 			return err
 		case status == Sending || status == Done:
 			return ErrSettled
+		case status == Scheduled:
+			return ErrWaits
 		case version != seen:
 			return ErrChanged
 		}
@@ -574,6 +612,8 @@ func ChangeText(ctx context.Context, pool *pgxpool.Pool, id int64, key string, e
 			return err
 		case status == Sending || status == Done:
 			return ErrSettled
+		case status == Scheduled:
+			return ErrWaits
 		case status != Ready || plan == nil || version != edit.Version:
 			return ErrChanged
 		}

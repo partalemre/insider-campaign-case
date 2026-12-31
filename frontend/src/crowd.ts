@@ -4,7 +4,7 @@
 // neighbourhood, and what the screen says about one person.
 // The component only draws what they return (decision 11).
 import type { Campaign, MessageState, Person, Rule, Verdict } from './api'
-import { count, sendingStateLabel } from './campaign'
+import { count, stateLabel } from './campaign'
 import type { StepName } from './steps'
 
 // --- Which dots, and how they look ---
@@ -43,6 +43,12 @@ export const groupOf = (sms: boolean, email: boolean) => (sms ? (email ? 0 : 1) 
 const fillOf = (state: MessageState): Fill | null =>
   state === '' ? null : state === 'sent' ? 'full' : state === 'queued' || state === 'retrying' ? 'dim' : 'bad'
 
+// The step the dots are drawn for. Right after the approval the people's
+// message states have not been read yet (`known` is false): until they
+// are, the dots stay as the approval showed them, what each person may be
+// sent, instead of standing empty and in another order for a moment.
+export const sceneStep = (step: StepName, known: boolean): StepName => (step === 'gonderim' && !known ? 'onay' : step)
+
 export interface Showing {
   step: StepName
   // While the rules are being read one by one: how many of them count so
@@ -52,6 +58,9 @@ export interface Showing {
   rules: number[]
   // Whether the people the rules put out are shown too (step "kitle").
   showOut: boolean
+  // A person who is pinned stays on the approval step also when they no
+  // longer fit a rule (a purchase on trial): the strip still speaks of them.
+  keep?: number
 }
 
 // What the dots of a step are. Without verdicts nobody has been chosen yet:
@@ -66,7 +75,7 @@ function dotsOf(people: Person[], verdicts: Verdict[] | null, showing: Showing):
   if (!verdicts || verdicts.length !== people.length || showing.step === 'istek')
     return { list: everyone, paint: people.map(() => ({ kind: 'plain', alpha: 1 })) }
 
-  const { step, revealed, rules, showOut } = showing
+  const { step, revealed, rules, showOut, keep } = showing
   if (step === 'kitle' && revealed !== null) {
     // A person is still in while none of the rules read so far put them out.
     const read = rules.slice(0, revealed)
@@ -89,11 +98,14 @@ function dotsOf(people: Person[], verdicts: Verdict[] | null, showing: Showing):
   // From here on a dot says what its person gets. Before the approval that
   // is what they may be sent; after it, the messages that were written.
   const sending = step === 'gonderim'
+  const kept = (i: number) => step === 'onay' && i === keep && verdicts[i]!.failed.length > 0
   const channels = (i: number): [Fill | null, Fill | null] =>
     sending
       ? [fillOf(verdicts[i]!.sms), fillOf(verdicts[i]!.email)]
-      : [verdicts[i]!.why_sms === '' ? 'full' : null, verdicts[i]!.why_email === '' ? 'full' : null]
-  const shown = sending ? everyone.filter((i) => verdicts[i]!.failed.length === 0 || verdicts[i]!.sms || verdicts[i]!.email) : fits
+      : kept(i)
+        ? [null, null]
+        : [verdicts[i]!.why_sms === '' ? 'full' : null, verdicts[i]!.why_email === '' ? 'full' : null]
+  const shown = everyone.filter((i) => verdicts[i]!.failed.length === 0 || (sending ? verdicts[i]!.sms || verdicts[i]!.email : kept(i)))
   const group = (i: number) => groupOf(channels(i)[0] !== null, channels(i)[1] !== null)
   shown.sort((a, b) => group(a) - group(b) || a - b)
   return {
@@ -279,7 +291,10 @@ export function factOf(person: Person, rule: Pick<Rule, 'about' | 'span'>, value
   }
 }
 
-export function stripOf(person: Person, verdict: Verdict | null, step: StepName, rules: Rule[]): Strip {
+// `known` is whether the verdict was read after the campaign's messages were
+// written. Until then the sending step claims nothing about a message: what
+// the verdict has is from before the approval.
+export function stripOf(person: Person, verdict: Verdict | null, step: StepName, rules: Rule[], known = true, stopping = false): Strip {
   const strip: Strip = {
     name: person.first_name || 'Adı kayıtlı değil',
     who: `${person.age} yaşında, ${genderName[person.gender]}`,
@@ -301,8 +316,8 @@ export function stripOf(person: Person, verdict: Verdict | null, step: StepName,
   // A channel counts only with a consent and an address of their own. The
   // lines stay short, one to a channel; why a channel is closed is said
   // once, under them. A channel the campaign does not use needs no reason.
-  const closed = (_open?: boolean) => {
-    const reasons = whys.filter((why) => why !== '' && why !== 'off')
+  const closed = (of: readonly string[] = whys) => {
+    const reasons = of.filter((why) => why !== '' && why !== 'off')
     if (reasons.length === 0) return ''
     return reasons.some((why) => why.startsWith('shared')) ? SHARES : `${NO_WAY[0]!.toLocaleUpperCase('tr-TR')}${NO_WAY.slice(1)}.`
   }
@@ -318,7 +333,7 @@ export function stripOf(person: Person, verdict: Verdict | null, step: StepName,
     strip.channels = names.map(([name, may, , swatch]) =>
       may ? { swatch, text: `${name}: var` } : { swatch: 'hollow', text: `${name}: yok` },
     )
-    strip.note = closed(person.sms && person.email)
+    strip.note = closed()
     return strip
   }
 
@@ -335,11 +350,13 @@ export function stripOf(person: Person, verdict: Verdict | null, step: StepName,
       state === ''
         ? { swatch: 'hollow', text: `${name} gitmedi` }
         : {
-            swatch: state === 'unknown' || state === 'failed' || state === 'consent_withdrawn' || state === 'purchased' ? 'bad' : swatch,
-            text: `${name}: ${sendingStateLabel[state]}`,
+            swatch: state === 'unknown' || state === 'failed' || state === 'consent_withdrawn' || state === 'purchased' || state === 'stopped' ? 'bad' : swatch,
+            text: `${name}: ${stateLabel(state, stopping)}`,
           },
     )
-    strip.note = closed(verdict.sms !== '' && verdict.email !== '')
+    // A channel with a message has said what became of it; the reason is for
+    // one that has none.
+    strip.note = closed(whys.filter((_, i) => names[i]![2] === ''))
     return strip
   }
   if (verdict.failed.length > 0) {
@@ -348,11 +365,18 @@ export function stripOf(person: Person, verdict: Verdict | null, step: StepName,
     return strip
   }
   strip.status = whys.includes('') ? 'Seçildi' : 'Seçildi, mesaj alamaz'
-  const [will, wont] = step === 'gonderim' ? ['gitti', 'gitmedi'] : ['alacak', 'almayacak']
+  if (step === 'gonderim') {
+    // No message of this campaign was written for them, on either channel:
+    // nothing went. "Gitti" is never said from a consent alone; before the
+    // messages are known, nothing is said at all.
+    strip.channels = names.map(([name]) => ({ swatch: 'hollow', text: known ? `${name} gitmedi` : `${name}: durumu bekleniyor` }))
+    strip.note = known ? closed() : ''
+    return strip
+  }
   strip.channels = names.map(([name, may, , swatch]) =>
-    may ? { swatch, text: `${name} ${will}` } : { swatch: 'hollow', text: `${name} ${wont}` },
+    may ? { swatch, text: `${name} alacak` } : { swatch: 'hollow', text: `${name} almayacak` },
   )
-  strip.note = closed(person.sms && person.email)
+  strip.note = closed()
   return strip
 }
 
@@ -424,7 +448,7 @@ export function legendOf(step: StepName, campaign: Campaign | null, perDot: numb
   const many = perDot > 1 ? [dot] : []
   if (step === 'gonderim' && campaign.sending) {
     const { sms, email } = campaign.sending
-    const bad = [sms, email].reduce((n, c) => n + c.unknown + c.failed + c.consent_withdrawn + c.purchased, 0)
+    const bad = [sms, email].reduce((n, c) => n + c.unknown + c.failed + c.consent_withdrawn + c.purchased + c.stopped, 0)
     return [
       ...many,
       { swatch: 'sms', n: count(sms.sent), text: 'SMS gönderildi' },

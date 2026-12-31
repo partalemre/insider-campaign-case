@@ -4,7 +4,7 @@
 // `flow.at`, never with the clock of the browser; the one exception is
 // isStale, which measures how long this screen has heard nothing.
 import type { Campaign, Channel, Counts, Flow, Lane, Reason, Why } from './api'
-import { CHANNELS, channelName, count, sendingStateLabel } from './campaign'
+import { ASKING_LABEL, CHANNELS, channelName, count, sendingStateLabel } from './campaign'
 import { titleOf } from './steps'
 
 // While a campaign is being sent a new view comes about once a second.
@@ -24,6 +24,15 @@ export const isStale = (status: Campaign['status'], heardAt: number, now: number
 
 // The messages of a channel that have not reached an end yet.
 export const stillWaiting = (counts: Counts) => counts.queued + counts.retrying
+
+const open = (sending: NonNullable<Campaign['sending']>) => CHANNELS.reduce((sum, channel) => sum + stillWaiting(sending[channel]), 0)
+
+// Whether the marketer may still stop the sending: once, and only while it runs.
+export const canStop = ({ status, sending }: Sending) => status === 'sending' && sending !== null && sending.stopped_at === null
+
+// Whether the sending was stopped and the sending service is still being
+// asked about the messages that were on their way.
+export const isStopping = ({ status, sending }: Sending) => status === 'sending' && sending !== null && sending.stopped_at !== null
 
 // Whether messages wait and nobody is there to send them.
 export function nobodySends({ sending }: Sending): boolean {
@@ -116,6 +125,7 @@ interface Whys {
   consent_withdrawn: 'refused' | 'no_consent' | 'shared_refused'
   unknown: 'no_answer'
   purchased: 'bought'
+  stopped: 'stopped'
 }
 type Told = (channel: Channel) => string
 
@@ -143,17 +153,24 @@ export const whyTold: { [State in keyof Whys]: Record<Whys[State], Told> } = {
   },
   unknown: { no_answer: () => 'gitmiş olabilir, gönderim servisi bunu söylemedi' },
   purchased: { bought: () => 'onaydan sonra alışveriş yaptı' },
+  stopped: { stopped: () => 'gönderimi durdurdun' },
 }
 
-// One line for each state and reason of a channel: the fixed name of the
-// state, how many, and why.
-export function reasonLines(channel: Channel, reasons: Reason[]): string[] {
-  return reasons
-    .filter((reason) => reason.channel === channel && reason.n > 0)
-    .map(({ state, why, n }) => {
-      const told = (whyTold as Partial<Record<Reason['state'], Partial<Record<Why, Told>>>>)[state]?.[why]
-      return `${sendingStateLabel[state]}: ${count(n)}. Neden: ${told ? told(channel) : 'bilinmiyor'}.`
-    })
+// Why messages of a channel did not go, or go later: one line for each state
+// and reason. How many are in a state stands in the line above (laneNote);
+// it is said again only when a state has more than one reason, to tell them
+// apart. That the marketer stopped the sending is said by the heading alone.
+// While a sending is being stopped nothing is tried again, so why a message
+// waited for its next try is not said any more.
+export function reasonLines(channel: Channel, reasons: Reason[], stopping = false): string[] {
+  const mine = reasons.filter(
+    (reason) => reason.channel === channel && reason.n > 0 && reason.state !== 'stopped' && !(stopping && reason.state === 'retrying'),
+  )
+  return mine.map(({ state, why, n }) => {
+    const told = (whyTold as Partial<Record<Reason['state'], Partial<Record<Why, Told>>>>)[state]?.[why]
+    const several = mine.filter((other) => other.state === state).length > 1
+    return `${sendingStateLabel[state]}${several ? ` (${count(n)})` : ''}: ${told ? told(channel) : 'nedeni bilinmiyor'}.`
+  })
 }
 
 // --- What the whole step says ---
@@ -164,10 +181,11 @@ const waits = (flow: Flow, sending: NonNullable<Campaign['sending']>, channel: C
 // The heading. It does not say that messages go out while none does.
 export function sendingTitle(campaign: Campaign): string {
   const { sending } = campaign
+  if (sending?.stopped_at) return isStopping(campaign) ? 'Gönderim durduruluyor' : 'Gönderim durduruldu'
   if (campaign.status === 'sending' && sending?.flow) {
     if (nobodySends(campaign)) return 'Gönderim durdu'
-    const open = CHANNELS.filter((channel) => stillWaiting(sending[channel]) > 0)
-    if (open.length > 0 && open.every((channel) => waits(sending.flow!, sending, channel))) return 'Gönderim bekliyor'
+    const waiting = CHANNELS.filter((channel) => stillWaiting(sending[channel]) > 0)
+    if (waiting.length > 0 && waiting.every((channel) => waits(sending.flow!, sending, channel))) return 'Gönderim bekliyor'
   }
   return titleOf('gonderim', campaign, false)
 }
@@ -177,14 +195,40 @@ export const STALE_NOTE =
 export const NOBODY_NOTE =
   'Şu an mesajları gönderen yok. Bekleyen mesajlar silinmedi; gönderim yeniden başlayınca kendiliğinden giderler.'
 
+const NOBODY_ASKS =
+  'Şu an gönderim servisine soran yok. Yolda olan mesajlara ne olduğu, gönderici yeniden çalışınca belli olur; başka mesaj çıkmaz.'
+export const nobodyNote = (campaign: Sending) => (isStopping(campaign) ? NOBODY_ASKS : NOBODY_NOTE)
+
+// The line under the heading.
+export function sendingNote(campaign: Sending): string {
+  if (isStopping(campaign)) {
+    return 'Yeni mesaj çıkmıyor. Yolda olan mesajlar gönderim servisine soruluyor: aldıysa “Gönderildi”, almadıysa “Durduruldu” yazacak. Durdurulan gönderim yeniden başlamaz.'
+  }
+  if (campaign.status !== 'done') return 'Bu sayfayı kapatman gönderimi durdurmaz.'
+  const accepted = '“Gönderildi”, gönderim servisi mesajı kabul etti demek. Telefona ya da gelen kutusuna ulaşıp ulaşmadığını bilemeyiz.'
+  return campaign.sending?.stopped_at ? `Gönderimi sen durdurdun; bu kampanya yeniden başlamaz. ${accepted}` : accepted
+}
+
+// What a stop will do, said before it is confirmed. How many messages have
+// not gone out changes while it is read: the number is the one of this moment.
+export const STOP_QUESTION = 'Gönderim durdurulsun mu?'
+export function stopLines({ sending }: Pick<Campaign, 'sending'>): string[] {
+  return [
+    `Şu an ${count(sending ? open(sending) : 0)} mesaj gitmedi. Durdurursan henüz çıkmamış olanlar gitmez.`,
+    'O anda yolda olanlar gönderim servisine sorulur: servis aldıysa gitmiştir, almadıysa o da durdurulur.',
+    'Durdurulan gönderim yeniden başlatılamaz.',
+  ]
+}
+
 // What a screen reader is told while the step is open: only what changed the
 // situation, with no number in it, so that a tick of the clock says nothing.
 export function announcement(campaign: Sending, stale: boolean): string {
   const { sending } = campaign
-  if (campaign.status === 'done') return 'Gönderim bitti.'
+  if (campaign.status === 'done') return sending?.stopped_at ? 'Gönderim durduruldu.' : 'Gönderim bitti.'
   if (stale) return STALE_NOTE
   if (!sending?.flow) return ''
-  if (nobodySends(campaign)) return NOBODY_NOTE
+  if (nobodySends(campaign)) return nobodyNote(campaign)
+  if (isStopping(campaign)) return `Gönderim durduruluyor. ${ASKING_LABEL}: yolda olan mesajlar gönderim servisine soruluyor.`
   const why = { asked: 'gönderim servisi istedi', down: 'gönderim servisi çalışmıyor', refused: 'gönderim servisi uygulamayı kabul etmiyor', retry_after: 'gönderim servisi istedi' }
   return CHANNELS.flatMap((channel) => {
     const { waiting } = sending.flow![channel]

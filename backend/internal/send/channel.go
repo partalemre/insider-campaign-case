@@ -18,9 +18,12 @@ import (
 // clock jumped ahead. The provider may still see a few more in one of its
 // seconds, because requests that left apart can arrive together: at most
 // what is on its way at once. That is counted in the same row (flying) and
-// kept at most_flying, 12, however many workers there are: 80 + 5 + 12 = 97
-// of the 100 allowed. The row's own check refuses settings that add up to
-// more than 100.
+// kept at most_flying, 12, however many workers there are: 70 + 5 + 12 = 87
+// of the 100 allowed. The places end by the clock, so that a dead worker
+// keeps none; a clock that jumps ahead more than their ten seconds forgets
+// the requests that are out, and as many again may leave. The room for
+// that is kept too: 70 + 5 + 2 x 12 = 99, and the row's own check refuses
+// settings that add up to more than 100.
 //
 // The pauses. The channel closes when the provider asks for it (429, or 503
 // with Retry-After), when it refuses the app (401, 403), or when Trip
@@ -51,6 +54,9 @@ type leave struct {
 	wait time.Duration
 	// full: as many requests are on their way as may be at once.
 	full bool
+	// stopped: the sending of the message's campaign was stopped. No
+	// request of it leaves any more.
+	stopped bool
 	// epoch and probe are what the result of the request is reported with.
 	epoch int64
 	probe bool
@@ -58,10 +64,11 @@ type leave struct {
 
 // gate is asked right before a request, in one statement: is the channel
 // open, has it a moment and a place for this request, and is the message
-// still this worker's? Only when all hold the try is counted, the message
-// is marked as in doubt and written down as on its way, and it stays this
-// worker's for another hold.
+// still this worker's, in a campaign that was not stopped? Only when all
+// hold the try is counted, the message is marked as in doubt and written
+// down as on its way, and it stays this worker's for another hold.
 func (w *Worker) gate(ctx context.Context, m message) (l leave, err error) {
+	var took bool
 	err = w.DB.QueryRow(ctx, `WITH slot AS (
 			UPDATE channels SET
 				next_slot = greatest(next_slot, clock_timestamp()) + interval '1 second' / per_second,
@@ -73,7 +80,8 @@ func (w *Worker) gate(ctx context.Context, m message) (l leave, err error) {
 				AND coalesce(paused_until <= clock_timestamp(), true)
 				AND (reason = '' OR coalesce(probe_until <= clock_timestamp(), true))
 				AND next_slot - $6::int * interval '1 second' / per_second <= clock_timestamp()
-				AND EXISTS (SELECT 1 FROM messages WHERE id = $2::uuid AND locked_by = $3::uuid AND status IN ('queued', 'retrying'))
+				AND EXISTS (SELECT 1 FROM messages m JOIN campaigns k ON k.id = m.campaign_id
+					WHERE m.id = $2::uuid AND m.locked_by = $3::uuid AND m.status IN ('queued', 'retrying') AND k.stopped_at IS NULL)
 			RETURNING epoch, reason <> '' AS probe
 		), mine AS (
 			UPDATE messages SET attempts = attempts + 1, doubt = true, locked_until = clock_timestamp() + $4::interval
@@ -84,9 +92,18 @@ func (w *Worker) gate(ctx context.Context, m message) (l leave, err error) {
 			EXISTS (SELECT 1 FROM messages WHERE id = $2::uuid AND locked_by = $3::uuid AND status IN ('queued', 'retrying')),
 			coalesce(c.paused_until > clock_timestamp(), false) OR (c.reason <> '' AND coalesce(c.probe_until > clock_timestamp(), false)),
 			greatest(c.next_slot - $6::int * interval '1 second' / c.per_second - clock_timestamp(), interval '0'),
-			(SELECT count(*) FROM jsonb_each_text(c.flying) f WHERE f.value::timestamptz > clock_timestamp()) >= c.most_flying
+			(SELECT count(*) FROM jsonb_each_text(c.flying) f WHERE f.value::timestamptz > clock_timestamp()) >= c.most_flying,
+			EXISTS (SELECT 1 FROM messages m JOIN campaigns k ON k.id = m.campaign_id WHERE m.id = $2::uuid AND k.stopped_at IS NOT NULL),
+			EXISTS (SELECT 1 FROM slot)
 		FROM channels c WHERE c.channel = $1`,
-		m.channel, m.id, w.name, w.Hold, 2*w.Timeout, burst).Scan(&l.granted, &l.epoch, &l.probe, &l.held, &l.closed, &l.wait, &l.full)
+		m.channel, m.id, w.name, w.Hold, 2*w.Timeout, burst).Scan(&l.granted, &l.epoch, &l.probe, &l.held, &l.closed, &l.wait, &l.full, &l.stopped, &took)
+	if err == nil && took && !l.granted {
+		// The channel gave a place and the message could not take it: it
+		// ended, or went to somebody else, while this statement waited for
+		// its row (a stop does that to many at once). The place is given
+		// back, or it would count as a request on its way until it runs out.
+		_, err = w.DB.Exec(ctx, "UPDATE channels SET flying = flying - $2::text WHERE channel = $1", m.channel, m.id)
+	}
 	return l, err
 }
 

@@ -197,7 +197,9 @@ const caret = computed(() => {
 })
 const waits = (channel: Channel) => text(channel)?.status === 'writing' && caret.value === 'sms' && channel !== 'sms'
 const sent = computed(() => props.campaign.sending !== null)
-const ready = computed(() => (props.campaign.status === 'ready' && typed.value === null) || sent.value)
+// Approved for a later hour: the texts are only shown (decision 60).
+const scheduled = computed(() => props.campaign.status === 'scheduled')
+const ready = computed(() => ((props.campaign.status === 'ready' || scheduled.value) && typed.value === null) || sent.value)
 
 // --- What the check found, and the marketer's own hand ---
 
@@ -379,9 +381,11 @@ const footer = (channel: Channel) =>
       {{
         sent
           ? 'Gönderim başladı; mesajlar artık değişmez.'
-          : sms && email
-            ? 'Müşteri bu iki mesajı böyle görecek.'
-            : `Bu kampanya yalnız ${sms ? 'SMS' : 'e-posta'} ile gidiyor; öbür kanal hazırlanmadı.`
+          : scheduled
+            ? 'Gönderim saatini bekliyor. Metni değiştirmek için önce onay adımında vazgeç.'
+            : sms && email
+              ? 'Müşteri bu iki mesajı böyle görecek.'
+              : `Bu kampanya yalnız ${sms ? 'SMS' : 'e-posta'} ile gidiyor; öbür kanal hazırlanmadı.`
       }}
     </p>
 
@@ -439,12 +443,11 @@ const footer = (channel: Channel) =>
         </div>
         <!-- What is lit above, for whoever does not see it. -->
         <p v-for="(claim, n) in claims(one.channel)" :id="`rests-${one.channel}-${n}`" :key="n" class="hidden">{{ restsOn(claim) }}</p>
-        <p v-if="one.channel === 'sms' && parts" class="counted" data-test="parts">{{ parts }}</p>
         <!-- What the check changed before the marketer saw the text, and why. -->
         <p v-if="typed === null && correctedLine(one)" class="corrected" :data-test="`corrected-${one.channel}`">{{ correctedLine(one) }}</p>
         <p v-if="blocked(one.channel)" class="blocked" :data-test="`blocked-${one.channel}`">{{ blocked(one.channel) }}</p>
 
-        <form v-if="draft(one.key)" class="rewrite" :data-test="`draft-${one.channel}`" @submit.prevent="store(one.key)">
+        <form v-if="draft(one.key) && !scheduled" class="rewrite" :data-test="`draft-${one.channel}`" @submit.prevent="store(one.key)">
           <input
             v-if="one.channel === 'email'"
             :value="draft(one.key)!.subject"
@@ -535,6 +538,7 @@ const footer = (channel: Channel) =>
         </div>
         <p v-if="answered[one.key] && !draft(one.key)" class="problem answered" role="alert" :data-test="`answered-${one.channel}`">{{ answered[one.key] }}</p>
         <p v-if="refusal && !draft(one.key)" class="problem" role="alert">{{ refusal }}</p>
+        <p v-if="one.channel === 'sms' && parts" class="counted" data-test="parts">{{ parts }}</p>
       </div>
     </div>
 
@@ -565,28 +569,24 @@ const footer = (channel: Channel) =>
       {{
         !ready
           ? 'Mesajlar bitince devam edebilirsin.'
-          : sent
+          : sent || scheduled
             ? ''
             : pending || stopsNote(textsOf(campaign)) || (unread ? 'B metnini henüz okumadın.' : '')
       }}
     </p>
     <!-- While a finding stands in the way the button leads to it, not on. -->
-    <button v-if="ready && !sent && stopping" type="button" class="main" data-test="to-finding" @click="toFinding">
+    <button v-if="ready && !sent && !scheduled && stopping" type="button" class="main" data-test="to-finding" @click="toFinding">
       Bekleyen bulguyu göster
     </button>
     <button v-else-if="ready && unread" type="button" class="main" data-test="to-second" @click="show('second')">B metnini oku</button>
-    <button v-else type="button" class="main" :disabled="!ready || (!sent && pending !== '')" @click="emit('go', 'onay')">
-      {{ sent ? 'Onaya geç' : 'Son kontrole geç' }}
+    <button v-else type="button" class="main" :disabled="!ready || (!sent && !scheduled && pending !== '')" @click="emit('go', 'onay')">
+      {{ sent || scheduled ? 'Onaya geç' : 'Son kontrole geç' }}
     </button>
   </div>
 </template>
 
 <style scoped>
 .counted{margin-top:10px;font-size:14px;line-height:1.45;color:var(--soft)}
-.hands{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
-.hands button{margin:0;background:#fff;border:1.5px solid var(--line);border-radius:9px;padding:8px 14px;font-size:15px;font-weight:600;color:var(--ink)}
-.hands button:hover:enabled{border-color:var(--pine);background:var(--read)}
-.hands button:disabled{opacity:.55}
 .try{align-items:center;margin-top:18px}
 .try span{font-size:14px;color:var(--soft)}
 .rewrite label{font-weight:600}

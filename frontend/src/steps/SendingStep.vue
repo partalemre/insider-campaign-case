@@ -1,18 +1,36 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import type { Campaign } from '../api'
 import { droppedLines, droppedNote } from '../approval'
 import { CHANNELS, channelName, count, laneNote, sentShare } from '../campaign'
-import { announcement, isStale, nobodySends, NOBODY_NOTE, reasonLines, sendingTitle, speedLine, STALE_NOTE, stillWaiting, timeLeft, waitingLine } from '../live'
+import {
+  announcement,
+  canStop,
+  isStale,
+  isStopping,
+  nobodyNote,
+  nobodySends,
+  reasonLines,
+  sendingNote,
+  sendingTitle,
+  speedLine,
+  STALE_NOTE,
+  stillWaiting,
+  timeLeft,
+  waitingLine,
+} from '../live'
 import PaceChart from './PaceChart.vue'
+import ProofCard from './ProofCard.vue'
+import StopSending from './StopSending.vue'
 
 // Step 5: the sending. One lane per channel: how many messages the sending
 // service has accepted, every other state that is not empty by its fixed
 // name (decision 17), how fast it goes, how long it still takes, and why a
 // channel waits or a message did not go. The numbers of a lane add up to its
-// total.
+// total. While it runs the sending can be stopped; once it is over, the
+// sending service's own record is set beside these numbers.
 const props = defineProps<{ campaign: Campaign }>()
-const emit = defineEmits<{ fresh: [] }>()
+const emit = defineEmits<{ fresh: []; stopped: [campaign: Campaign | null] }>()
 
 const done = computed(() => props.campaign.status === 'done')
 const flow = computed(() => props.campaign.sending?.flow ?? null)
@@ -31,23 +49,30 @@ const clock = window.setInterval(() => (now.value = performance.now()), 1000)
 onUnmounted(() => window.clearInterval(clock))
 const stale = computed(() => isStale(props.campaign.status, heardAt.value, now.value))
 const nobody = computed(() => nobodySends(props.campaign))
+
+// Once it cannot be stopped any more (it was, or it is over) the button and
+// its question are gone. If the keyboard was on them it goes to the heading,
+// which says what happened.
+const stopping = computed(() => isStopping(props.campaign))
+const stoppable = computed(() => canStop(props.campaign))
+const heading = useTemplateRef('heading')
+watch(stoppable, async (now) => {
+  if (now || !document.activeElement?.closest('.stop')) return
+  await nextTick()
+  heading.value?.focus()
+})
 </script>
 
 <template>
   <!-- The pane scrolls inside the window: the keyboard has to reach it. -->
   <div class="inner" tabindex="0" role="group" aria-label="Gönderimin durumu">
-    <h1 tabindex="-1">{{ sendingTitle(campaign) }}</h1>
-    <p class="sub">
-      {{
-        done
-          ? '“Gönderildi”, gönderim servisi mesajı kabul etti demek. Telefona ya da gelen kutusuna ulaşıp ulaşmadığını bilemeyiz.'
-          : 'Bu sayfayı kapatman gönderimi durdurmaz.'
-      }}
-    </p>
+    <h1 ref="heading" tabindex="-1">{{ sendingTitle(campaign) }}</h1>
+    <p class="sub">{{ sendingNote(campaign) }}</p>
     <p class="hidden" aria-live="polite" data-test="announcement">{{ announcement(campaign, stale) }}</p>
 
     <p v-if="stale" class="notice" data-test="stale">{{ STALE_NOTE }}</p>
-    <p v-else-if="nobody" class="notice" data-test="nobody-sends">{{ NOBODY_NOTE }}</p>
+    <p v-else-if="nobody" class="notice" data-test="nobody-sends">{{ nobodyNote(campaign) }}</p>
+    <StopSending v-if="stoppable" :campaign="campaign" @stopped="(view) => emit('stopped', view)" />
 
     <div v-if="campaign.sending" class="lanes" :class="{ stale }">
       <div v-for="channel in CHANNELS" :key="channel" class="lane">
@@ -59,23 +84,28 @@ const nobody = computed(() => nobodySends(props.campaign))
           </span>
         </p>
         <div class="track"><i :class="channel" :style="{ width: `${sentShare(campaign.sending[channel])}%` }"></i></div>
-        <p class="note" :data-test="`lane-note-${channel}`">{{ laneNote(campaign.sending[channel]) }}</p>
-        <template v-if="flow && stillWaiting(campaign.sending[channel]) > 0">
+        <p class="note" :data-test="`lane-note-${channel}`">{{ laneNote(campaign.sending[channel], stopping) }}</p>
+        <!-- After a stop nothing goes out any more: no speed, no time left. -->
+        <template v-if="flow && !stopping && stillWaiting(campaign.sending[channel]) > 0">
           <!-- Old numbers say nothing about how long it takes, and with nobody sending no channel is being tried. -->
           <template v-if="!stale">
             <p v-if="!nobody && flow[channel].waiting !== ''" class="notice" :data-test="`waiting-${channel}`" :data-why="flow[channel].waiting">
               {{ waitingLine(campaign.sending[channel], flow[channel], flow.at) }}
             </p>
-            <p class="left" :data-test="`time-left-${channel}`">{{ timeLeft(campaign.sending[channel], flow[channel], flow.at, nobody) }}</p>
           </template>
-          <p class="speed" :data-test="`speed-${channel}`">{{ speedLine(flow[channel], flow.limit) }}</p>
+          <!-- One line for both: the two charts stand on the first screen of a laptop. -->
+          <div class="pace">
+            <p v-if="!stale" class="left" :data-test="`time-left-${channel}`">{{ timeLeft(campaign.sending[channel], flow[channel], flow.at, nobody) }}</p>
+            <p class="speed" :data-test="`speed-${channel}`">{{ speedLine(flow[channel], flow.limit) }}</p>
+          </div>
         </template>
         <PaceChart v-if="flow && campaign.sending[channel].total > 0" :channel="channel" :lane="flow[channel]" :limit="flow.limit" />
-        <ul v-if="reasonLines(channel, campaign.sending.reasons).length > 0" class="reasons" :data-test="`reasons-${channel}`">
-          <li v-for="line in reasonLines(channel, campaign.sending.reasons)" :key="line">{{ line }}</li>
+        <ul v-if="reasonLines(channel, campaign.sending.reasons, stopping).length > 0" class="reasons" :data-test="`reasons-${channel}`">
+          <li v-for="line in reasonLines(channel, campaign.sending.reasons, stopping)" :key="line">{{ line }}</li>
         </ul>
       </div>
     </div>
+    <ProofCard v-if="done" :id="campaign.id" />
     <!-- The people of the approved list who got no message after all, and why. -->
     <div v-if="campaign.list && campaign.list.dropped.length > 0" class="quiet-note" data-test="dropped">
       <p>{{ droppedNote(campaign) }}</p>
@@ -97,7 +127,8 @@ const nobody = computed(() => nobodySends(props.campaign))
 
 <style scoped>
 .notice{margin-top:14px;border-radius:10px;padding:12px 16px;background:var(--ground);font-size:15px;font-weight:600}
-.left{margin-top:7px;font-weight:600}
+.pace{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:0 16px;margin-top:5px}
+.left{font-weight:600}
 .speed{font-size:15px;color:var(--soft)}
 .reasons{margin-top:10px;display:grid;gap:4px;font-size:15px;color:var(--soft)}
 /* Old numbers are faint and still easy to read. */
