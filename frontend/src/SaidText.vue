@@ -7,8 +7,9 @@ import { saidWith } from './sources'
 // answered. The words that a lit claim of a text rests on are lit here. While
 // one is lit this stays in view at the top, also when its text is further
 // down; the pointer passes through it, so it never takes the pointer off the
-// words it is about.
-const props = defineProps<{ campaign: Campaign; lit: Claim | null; any: boolean }>()
+// words it is about. Nothing here changes its height while a text is typed:
+// the boxes below must not move.
+const props = defineProps<{ campaign: Campaign; lit: Claim | null }>()
 const said = computed(() => saidWith(props.campaign, props.lit))
 // A long brief scrolls in its own box: the lit words are brought into it.
 const box = useTemplateRef<HTMLElement>('box')
@@ -31,11 +32,8 @@ watch(
     </div>
   </section>
   <p class="unmarked" data-test="unmarked">
-    {{
-      any
-        ? 'Altı çizili söz senin yazdığına dayanıyor; üstüne gel, dayandığı yer yansın. Altı çizili olmaması “doğru” demek değildir: gerisini sen oku.'
-        : 'Bir sözün altı, senin yazdığına dayanıyorsa çizilir. Altı çizili olmaması “doğru” demek değildir: metni sen oku.'
-    }}
+    Altı çizili söz senin yazdığına dayanıyor; üstüne gel, dayandığı yer yansın. Altı çizili olmaması “doğru” demek
+    değildir: gerisini sen oku.
   </p>
 </template>
 

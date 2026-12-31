@@ -323,7 +323,7 @@ const footer = (channel: Channel) =>
       }}
     </p>
 
-    <SaidText :campaign="campaign" :lit="lit" :any="all.length > 0" />
+    <SaidText :campaign="campaign" :lit="lit" />
 
     <div class="texts" :class="{ one: !sms || !email }">
       <div v-for="one in campaign.texts" :key="one.channel" class="checked" :data-test="`checked-${one.channel}`">
