@@ -371,3 +371,43 @@ func TestSeveralStartersStartACampaignOnce(t *testing.T) {
 		t.Errorf("not taken back (%v), and yet: %d started, status %q, %d messages", back, n, view.Status, queued)
 	}
 }
+
+// A moment the brief names for the sending is proposed while the campaign
+// waits for approval, as the approval's field would write it; it is never
+// chosen: an approval that says nothing about later starts now.
+func TestAMomentTheBriefNamesIsProposedAndNotChosen(t *testing.T) {
+	ctx := context.Background()
+	pool, id := ready(t)
+	if view, _ := campaign.Load(ctx, pool, id, noon); view.Suggested != nil {
+		t.Fatalf("the sample brief names no moment, and %+v is proposed", view.Suggested)
+	}
+	for brief, want := range map[string]*campaign.Suggested{
+		sampleBrief + " Yarın sabah 10'da gönder.":           {At: "2026-12-31T10:00", Phrase: "Yarın sabah 10'da"},
+		sampleBrief + " İndirim yarın akşama kadar geçerli.": nil,
+		sampleBrief + " 29 Aralık'ta gönder.":                nil, // the next 29 December is a year away
+	} {
+		exec(t, pool, "UPDATE campaigns SET brief = $2 WHERE id = $1", id, brief)
+		view, _ := campaign.Load(ctx, pool, id, noon)
+		if (want == nil) != (view.Suggested == nil) || (want != nil && *view.Suggested != *want) {
+			t.Errorf("%q: proposed %+v, want %+v", brief, view.Suggested, want)
+		}
+	}
+	exec(t, pool, "UPDATE campaigns SET brief = $2 WHERE id = $1", id, sampleBrief+" Yarın sabah 10'da gönder.")
+	// Approved for later: nothing is proposed any more.
+	if err := campaign.Approve(ctx, pool, id, later("2026-12-30T18:00"), noon); err != nil {
+		t.Fatal(err)
+	}
+	if view, _ := campaign.Load(ctx, pool, id, noon); view.Suggested != nil || view.SendAt == nil || !view.SendAt.Equal(evening) {
+		t.Errorf("while it waits: proposed %+v, at %v; want nothing proposed and the hour that was chosen", view.Suggested, view.SendAt)
+	}
+	if err := campaign.Unschedule(ctx, pool, id, 1); err != nil {
+		t.Fatal(err)
+	}
+	// Approved without a word about later: now, whatever the brief says.
+	if err := campaign.Approve(ctx, pool, id, seen, noon); err != nil {
+		t.Fatal(err)
+	}
+	if view, _ := campaign.Load(ctx, pool, id, noon); view.Status != campaign.Sending || messages(t, pool, "true") != 10 {
+		t.Errorf("approved for now: status %q, %d messages", view.Status, messages(t, pool, "true"))
+	}
+}

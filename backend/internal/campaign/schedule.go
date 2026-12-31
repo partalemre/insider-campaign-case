@@ -26,6 +26,10 @@ import (
 // moment: the campaign waits for approval again and says why.
 const Late = time.Hour
 
+// furthestProposal is how far ahead a moment read in the brief is still
+// proposed on the approval.
+const furthestProposal = 60 * 24 * time.Hour
+
 // ErrWhen means that an approval asks for a later hour and names none, one
 // that cannot be read, or one that is not after now.
 var ErrWhen = errors.New("the hour of the sending is empty or has passed")
