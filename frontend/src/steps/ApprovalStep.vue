@@ -4,7 +4,7 @@ import { approveCampaign, unschedule, type Campaign, type Repeat } from '../api'
 import { canSkip, droppedLines, droppedNote, goes, goesLine, mustChoose, repeatNote } from '../approval'
 import { count, nobodyReason, sharedNote, stopsNote, timeOf } from '../campaign'
 import { GETS_NOTHING } from '../crowd'
-import { unsaved } from '../drafts'
+import { unsaved, unsent } from '../drafts'
 import { sendLabel, startsLine, whenMissing } from '../schedule'
 import { textsOf, unread } from '../second'
 import SecondApproved from '../SecondApproved.vue'
@@ -55,6 +55,7 @@ const nobody = computed(
     props.campaign.second?.problem ||
     (unread(props.campaign) ? 'B metnini henüz okumadın: Mesajlar adımında oku.' : '') ||
     (unsaved(props.campaign.id).length > 0 ? 'Mesajlar adımında kaydetmediğin bir metin var: önce kaydet ya da vazgeç.' : '') ||
+    (unsent(props.campaign.id).length > 0 ? 'Mesajlar adımında göndermediğin bir düzeltme var: önce gönder ya da vazgeç.' : '') ||
     (on.value.sms + on.value.email === 0 ? 'Listede mesaj gönderilebilecek kimse yok.' : ''),
 )
 

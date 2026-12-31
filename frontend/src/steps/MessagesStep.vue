@@ -591,6 +591,5 @@ const footer = (channel: Channel) =>
 .try span{font-size:14px;color:var(--soft)}
 .rewrite label{font-weight:600}
 .answered{scroll-margin-bottom:16px}
-@media (max-width:860px){.answered{scroll-margin-bottom:170px}}
 .rewrite .quiet-note{margin:0;font-size:14px}
 </style>

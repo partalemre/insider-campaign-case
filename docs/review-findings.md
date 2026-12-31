@@ -93,6 +93,16 @@ Sınırı: tarayıcıyı ve Docker'ı açamadı, yalnız okudu. A/B, ileri saat 
 | AA3 | CON-16, "Ne değişsin?"in gerçek Claude ile denendiğini söylüyor ama kaydının repo'da olmadığını yazıyor. | Doğru. Sekiz isteğin komutu ve çıktısı oturum kaydında duruyor. | Satır kaydın yerini söylüyor: `ai-sessions/records/`, `aba70e2d`. |
 | AA4 | Modelin plan talimatı hâlâ gönderim saatinin seçilemeyeceğini söylüyor. | Doğru. Tanınan gönderim anının notunu kod yazdığı için pazarlamacı o durumda doğrusunu okuyor. | Talimat değişmedi, çünkü 24 koşuluk ölçüm onunla yapıldı; `docs/limits.md`'de sınır olarak yazılı. |
 
+## Codex, teslimden önceki inceleme (`35f8f18`, 31 Aralık 2026)
+
+Üç ekran hatası. Üçü de önce düşen bir browser testine çevrildi (`e2e/screen/nothing-unseen.spec.ts`); üçü de düştü, yani doğruydu.
+
+| # | Bulgu | Ne gördük | Ne yaptık |
+|---|---|---|---|
+| CX1 | "Ne değişsin?" kutusuna yazılıp gönderilmemiş bir istek, üstteki "Onay" adımından geçilince onayı durdurmuyor. | Doğru: Mesajlar'ın kendi düğmesi kapalıydı, Onay adımı yalnız kaydedilmemiş metne bakıyordu. | Onay ikisine de bakıyor ve nedenini yazıyor. |
+| CX2 | İstek adımı açıkken istek başka bir sekmede değişirse kutuda eskisi kalıyor; "Yeniden hazırla" onu yenisinin üstüne yazabiliyor. | Doğru. | Bir şey yazılmadıysa kutu yeni isteği gösteriyor. Yazıldıysa yazılan kalıyor ve üstüne yazıldığı sürümle gidiyor; istek bu arada değiştiyse sunucu reddediyor (`brief.ts`, `brief.test.ts`). |
+| CX3 | 390 pikselde klavyeyle gezerken odaktaki söz alttaki düğme şeridinin arkasında kalıyor. | Doğru: Kitle adımında iki söz, 59 piksele kadar. | Telefonda sayfa odağı şeridin üstünde durduruyor (`scroll-padding-bottom`). Test Kitle, Mesajlar ve Onay adımlarını geziyor. |
+
 ## Açık kalanlar
 
 - **Yazılan SMS daha önceki bir uzunluğa geri döndü (12 koşunun 2'sinde).** 31 Aralık'ta `make screen`'in CI'daki kırmızısını araştıran alt ajan, tarayıcıyı 1,5 işlemciyle sınırlayıp `/write` cevabını bekleterek koştuğu `corrected.spec.ts`'te, o günkü **eski** kodda 12 koşunun 2'sinde ekrandaki SMS'in daha önce akmış bir uzunluğa geri düştüğünü gördü. Asıl hata (ilk çizimin saati) bulundu ve düzeltildi; bu ikinci gözlemin nedeni bulunmadı. Bir açıklama, testin 20 saniyelik bekletmesinin dolmasıydı (o zaman hazırlık işi yeniden alınır); kanıtlanmadı. O günden sonra iki şey değişti ve ikisi de bu belirtiyi verebilecek yolları kapatıyor: ekran eski görünümü yenisinin üstüne koymuyor (karar 42), kilidini kaybeden iş de artık hiçbir şey yazmıyor (karar 52). Düzeltilmiş kodda aynı koşullarda yeniden denenmedi; **açık**.

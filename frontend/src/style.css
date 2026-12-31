@@ -290,6 +290,9 @@ i.hollow{border:1.5px solid var(--ring)}
 /* A phone: one column. The dots come first, the step under them, and the
    step's button stays at the bottom of the window. */
 @media (max-width:860px){
+  /* The foot of a step covers the bottom of the window, up to 170 pixels of
+     it: whatever the keyboard goes to stops above it. */
+  html{scroll-padding-bottom:180px}
   .screen{height:auto;min-height:100dvh;display:block}
   .screen > .server,.top{padding-left:18px;padding-right:18px}
   .top{flex-wrap:wrap;gap:0 14px;padding-top:10px}
