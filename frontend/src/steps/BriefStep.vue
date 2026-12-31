@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, useTemplateRef } from 'vue'
 import { changeBrief, createCampaign, listCampaigns, type Campaign, type Summary } from '../api'
 import { summaryLine, timeOf } from '../campaign'
-import { hashOf, titleOf, type StepName } from '../steps'
+import { hashOf, isLocked, titleOf, type StepName } from '../steps'
 
 // Step 1: the brief. Without a campaign it is the start of the app: the
 // field, examples and the earlier campaigns. With one it shows that
@@ -29,7 +29,9 @@ const field = useTemplateRef<HTMLTextAreaElement>('field')
 const onItsWay = ref(false)
 const problem = ref('')
 
-const locked = computed(() => props.campaign?.sending != null)
+const locked = computed(() => props.campaign !== null && isLocked(props.campaign))
+// Approved for a later hour: the approval can still be taken back.
+const waits = computed(() => props.campaign?.status === 'scheduled')
 const changed = computed(() => props.campaign !== null && brief.value.trim() !== props.campaign.brief)
 
 // Null until the list has arrived: "no campaigns yet" is said only when the
@@ -85,9 +87,11 @@ function write(example: string) {
     <h1 tabindex="-1">{{ campaign ? titleOf('istek', campaign, false) : 'Kime, ne göndermek istiyorsun?' }}</h1>
     <p class="sub">
       {{
-        locked
-          ? 'Gönderim başladı; istek ve mesajlar artık değişmez.'
-          : 'Kendi cümlenle yaz. Sen onaylamadan hiçbir şey gönderilmez.'
+        waits
+          ? 'Gönderim saatini bekliyor. İsteği değiştirmek için önce onay adımında vazgeç.'
+          : locked
+            ? 'Gönderim başladı; istek ve mesajlar artık değişmez.'
+            : 'Kendi cümlenle yaz. Sen onaylamadan hiçbir şey gönderilmez.'
       }}
     </p>
     <div class="field">
@@ -120,6 +124,10 @@ function write(example: string) {
     <template v-if="!campaign">
       <p>İsteğin okunur; kitle ve mesajlar hazırlanır.</p>
       <button class="main" :disabled="!brief.trim() || onItsWay" @click="prepare">Hazırla</button>
+    </template>
+    <template v-else-if="waits">
+      <p></p>
+      <button class="main" @click="emit('go', 'onay')">Onaya geç</button>
     </template>
     <template v-else-if="locked">
       <p></p>

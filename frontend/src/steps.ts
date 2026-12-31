@@ -3,6 +3,7 @@
 // steps at the top says.
 import type { Campaign } from './api'
 import { count } from './campaign'
+import { waitingTitle } from './schedule'
 
 // In the order the marketer goes through them. The names are also the last
 // part of the screen's address.
@@ -40,12 +41,19 @@ type Where = Pick<Campaign, 'status' | 'audience'> & { texts?: Pick<Campaign['te
 
 // The last step a campaign can be opened on. Nobody goes past "Kitle" while
 // the audience is unknown or empty: there is nobody to write to.
+// A campaign that waits for its hour stays on the approval, which can be
+// taken back there, whatever became of its audience meanwhile.
 export function furthest(campaign: Where): StepName {
   if (campaign.status === 'sending' || campaign.status === 'done') return 'gonderim'
+  if (campaign.status === 'scheduled') return 'onay'
   if (!campaign.audience || campaign.audience.matching === 0) return 'kitle'
   if (campaign.status === 'ready') return 'onay'
   return campaign.status === 'writing' ? 'mesajlar' : 'kitle'
 }
+
+// Whether the brief, the answers and the texts can no longer be changed: the
+// campaign is approved, and is being sent or waits for its hour.
+export const isLocked = (campaign: Pick<Campaign, 'status' | 'sending'>) => campaign.sending !== null || campaign.status === 'scheduled'
 
 // The step the screen shows: the one the address asks for when the campaign
 // has got that far, otherwise the furthest one it has reached.
@@ -68,12 +76,13 @@ export interface StepView {
 export function stepsOf(campaign: Where | null, current: StepName): StepView[] {
   const last = campaign ? STEPS.indexOf(furthest(campaign)) : 0
   const sent = campaign?.status === 'sending' || campaign?.status === 'done'
+  const waits = campaign?.status === 'scheduled'
   const came: Record<StepName, string> = {
     istek: 'yazıldı',
     kitle: campaign?.audience ? `${count(campaign.audience.matching)} kişi` : '',
     // A campaign on one channel has one text.
     mesajlar: campaign?.texts?.length === 1 ? (campaign.texts[0]!.channel === 'sms' ? 'yalnız SMS' : 'yalnız e-posta') : 'SMS ve e-posta',
-    onay: sent ? 'verildi' : '',
+    onay: sent ? 'verildi' : waits ? 'saatini bekliyor' : '',
     gonderim: campaign?.status === 'done' ? 'bitti' : 'sürüyor',
   }
   return STEPS.map((name, i) => {
@@ -82,7 +91,7 @@ export function stepsOf(campaign: Where | null, current: StepName): StepView[] {
     return {
       name,
       label: stepLabel[name],
-      note: now ? 'şimdi' : i < last || (i === last && sent) ? came[name] : '',
+      note: now ? 'şimdi' : i < last || (i === last && (sent || waits)) ? came[name] : '',
       state: now ? 'now' : done ? 'done' : 'ahead',
       open: i <= last,
     }
@@ -91,27 +100,36 @@ export function stepsOf(campaign: Where | null, current: StepName): StepView[] {
 
 // The heading of a step: what the marketer is looking at, or is asked.
 // `reading` says that the rules are being read one by one right now.
-export function titleOf(step: StepName, campaign: Pick<Campaign, 'status' | 'audience' | 'texts'>, reading: boolean): string {
+export function titleOf(
+  step: StepName,
+  campaign: Pick<Campaign, 'status' | 'audience' | 'texts' | 'send_at'>,
+  reading: boolean,
+  now = new Date(),
+): string {
   const { status, audience } = campaign
   const sent = status === 'sending' || status === 'done'
+  const waits = status === 'scheduled'
   switch (step) {
     case 'istek':
-      return sent ? 'İsteğin' : 'Kime, ne göndermek istiyorsun?'
+      return sent || waits ? 'İsteğin' : 'Kime, ne göndermek istiyorsun?'
     case 'kitle':
       if (status === 'understanding' || reading) return 'İsteğin okunuyor'
       if (status === 'asking') return 'Devam etmeden bir soru'
       // Also when the audience is known: the texts could not be written.
       if (status === 'failed') return 'Hazırlanamadı'
       if (audience?.matching === 0) return 'Bu isteğe uyan kimse yok'
+      if (waits) return 'Bu kişilere gönderilecek'
       return sent ? 'Bu kişilere gönderildi' : 'Bu kişileri mi kastettin?'
     case 'mesajlar':
       if (sent) return 'Giden mesajlar'
+      if (waits) return 'Gidecek mesajlar'
       // While a text is still being typed on the screen it is not there to be read.
       return !reading && campaign.texts.length > 0 && campaign.texts.every((text) => text.status === 'ready')
         ? 'Mesajları oku'
         : 'Mesajlar yazılıyor'
     case 'onay':
       if (sent) return 'Onay verildi'
+      if (waits) return waitingTitle(campaign.send_at, now)
       return audience && audience.sms + audience.email === 0 ? 'Onaylanamıyor' : 'Son kontrol sende'
     case 'gonderim':
       return status === 'done' ? 'Gönderim bitti' : 'Mesajlar gidiyor'
