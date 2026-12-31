@@ -648,7 +648,7 @@ Case "Aynı kişiye aynı mesaj iki kez gitmez" diyor. `94e52d1` sürümünde ö
 - **Bedeli:**
   - Bir harfi değişen metin başka bir mesajdır; uyarı çıkmaz. Adın yerine konmuş hali değil saklanan metin karşılaştırılır.
   - Telefonu ya da e-postası değişen müşteri aynı kişidir. Aynı numarayı sonradan alan başka bir müşteri de "almış" sayılır: numara o mesajı almıştır. Adresler harfi harfine karşılaştırılır; büyük küçük harfi farklı yazılmış aynı e-posta ayrı adres sayılır.
-  - Sayım, onay bekleyen kampanyanın her görünümünde yeniden yapılır: listedeki her kişi için aynı metni taşıyan öbür kampanyalarda iki index araması (müşteri ve adres; `messages_by_address`, migration 0016).
+  - Sayım, onay bekleyen kampanyanın her görünümünde yeniden yapılır: listedeki her kişi için aynı metni taşıyan öbür kampanyalarda iki index araması (müşteri ve adres; `messages_by_address`, migration 0016). İkisi tek koşulda "ya da" ile yazılınca, ya da adres index'i kampanya ile başlayınca, planlayıcı her kişi için eski kampanyanın bütün mesajlarını okuyordu (bir görünüm bir saniye); sorgunun planı testle korunuyor.
 - **Ne olursa değiştiririz:** Pazarlamacılar aynı metni belli bir süreden sonra yeniden göndermeyi olağan buluyorsa uyarıya bir süre sınırı konur.
 - **Koruyan:** `campaign/approve_test.go`: `TestTheSameTextFromAnotherCampaignIsSaidAndTheMarketerChooses`, `TestTheSameTextToTheSameNumberIsTheSameMessageWhoeverHoldsIt`; `web/approve_test.go`: `TestTheSameMessageASecondTimeNeedsAChoiceThroughTheAPI`; `frontend/src/approval.test.ts`; `e2e/screen/approval.spec.ts`: "the same brief sent twice" (örnek istek ikinci kez, baştan sona).
 

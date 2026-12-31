@@ -37,7 +37,12 @@ END $$;
 
 -- "The same message" across campaigns is asked by the number or address too
 -- (approve.go, earlier): two people who share a phone, in two campaigns.
-CREATE INDEX IF NOT EXISTS messages_by_address ON messages (campaign_id, channel, address);
+-- The address comes first. With the campaign first, a planner whose numbers
+-- are from before the tables filled (the first minutes of an installation)
+-- took this index for the question by customer as well, on its first two
+-- columns, and read every message of the earlier campaign for every person
+-- of the list: a second for one view instead of four hundredths.
+CREATE INDEX IF NOT EXISTS messages_by_address ON messages (address, campaign_id, channel);
 
 -- The places of the requests on their way (channels.flying) end by the
 -- clock, so that a worker that died keeps none. A clock that jumps ahead by
