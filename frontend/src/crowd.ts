@@ -43,6 +43,12 @@ export const groupOf = (sms: boolean, email: boolean) => (sms ? (email ? 0 : 1) 
 const fillOf = (state: MessageState): Fill | null =>
   state === '' ? null : state === 'sent' ? 'full' : state === 'queued' || state === 'retrying' ? 'dim' : 'bad'
 
+// The step the dots are drawn for. Right after the approval the people's
+// message states have not been read yet (`known` is false): until they
+// are, the dots stay as the approval showed them, what each person may be
+// sent, instead of standing empty and in another order for a moment.
+export const sceneStep = (step: StepName, known: boolean): StepName => (step === 'gonderim' && !known ? 'onay' : step)
+
 export interface Showing {
   step: StepName
   // While the rules are being read one by one: how many of them count so

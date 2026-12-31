@@ -65,12 +65,21 @@ const approvalLock = 7305001
 // The number counts as well as the customer because "one message to an
 // address" holds inside one campaign only: two people who share a phone and
 // are in the audiences of two campaigns would both get the same SMS on it.
+// The two ways are asked one after the other, each by an index of its own:
+// as one condition with "or" every message of the other campaign was read
+// for every person of the list.
 const earlier = `FROM texts mine
 	JOIN texts other ON other.channel = mine.channel AND other.subject = mine.subject AND other.body = mine.body AND other.campaign_id <> mine.campaign_id
 	JOIN customers me ON me.id = r.customer_id
-	JOIN messages m ON m.campaign_id = other.campaign_id AND m.channel = other.channel AND m.text_id = other.id
-		AND (m.customer_id = r.customer_id OR m.address = CASE r.channel WHEN 'sms' THEN me.phone ELSE me.email END)
-		AND m.status IN ('queued', 'retrying', 'sent', 'unknown')
+	JOIN LATERAL (
+		SELECT m.sent_at, m.created_at FROM messages m
+		WHERE m.campaign_id = other.campaign_id AND m.channel = other.channel AND m.text_id = other.id
+			AND m.customer_id = r.customer_id AND m.status IN ('queued', 'retrying', 'sent', 'unknown')
+		UNION ALL
+		SELECT m.sent_at, m.created_at FROM messages m
+		WHERE m.campaign_id = other.campaign_id AND m.channel = other.channel AND m.text_id = other.id
+			AND m.address = CASE r.channel WHEN 'sms' THEN me.phone ELSE me.email END AND m.status IN ('queued', 'retrying', 'sent', 'unknown')
+	) m ON true
 	WHERE mine.campaign_id = r.campaign_id AND mine.channel = r.channel AND mine.second = r.second`
 
 // freeze writes the list of the campaign anew: everybody who would get a

@@ -24,6 +24,7 @@ import {
   tagSpot,
   throughLens,
   type Showing,
+  sceneStep,
 } from './crowd'
 
 const sample = contract.campaign as Campaign
@@ -398,6 +399,15 @@ test('beside the rules the strip says what the person gets on each channel', () 
   expect(gets(ece, fails(1, []), 'gonderim', false)).toEqual(['Seçildi', 'hollow SMS: durumu bekleniyor', 'hollow E-posta: durumu bekleniyor', ''])
   // A message state is the server's word and is shown as it is.
   expect(gets(ece, fails(1, [], 'sent', 'queued'), 'gonderim', false)).toEqual(['Seçildi', 'sms SMS: Gönderildi', 'email E-posta: Sırada', ''])
+})
+
+test('until the message states are read the dots stay as the approval showed them', () => {
+  // A browser test chose "the ninth dot" in that moment and found another
+  // person there once the states had come: the order had changed under it.
+  expect(sceneStep('gonderim', false)).toBe('onay')
+  expect(sceneStep('gonderim', true)).toBe('gonderim')
+  expect(sceneStep('onay', false)).toBe('onay')
+  expect(sceneStep('kitle', false)).toBe('kitle')
 })
 
 test('a screen reader hears the whole strip, and hears in words whether a rule fits', () => {
