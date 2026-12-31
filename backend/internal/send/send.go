@@ -99,6 +99,8 @@ type message struct {
 	doubt    bool
 	problem  string
 	late     bool
+	// stopped: the sending of its campaign was stopped.
+	stopped bool
 }
 
 func (w *Worker) start() {
@@ -221,6 +223,13 @@ func (w *Worker) pass(ctx context.Context, channel string) (int, error) {
 	worked := 0
 	for i, m := range batch {
 		lanes <- struct{}{}
+		// The sending was stopped (campaign.Stop): what was never tried is
+		// stopped already, so this one may have reached the provider.
+		if m.stopped {
+			on(func() { w.close(started, m, "stopped", "stopped", stoppedWhy) })
+			worked++
+			continue
+		}
 		// A message that used up its tries, or whose day is over, is closed.
 		if m.attempts >= w.Attempts || m.late {
 			on(func() { w.close(started, m, "failed", m.spentWord(), m.spent(w)) })
@@ -242,6 +251,12 @@ func (w *Worker) pass(ctx context.Context, channel string) (int, error) {
 			continue
 		}
 		pass, err := w.through(ctx, started, m)
+		if err == nil && pass.stopped && !pass.granted {
+			// Stopped while it waited at the gate: no request leaves.
+			on(func() { w.close(started, m, "stopped", "stopped", stoppedWhy) })
+			worked++
+			continue
+		}
 		if err != nil || !pass.granted {
 			<-lanes
 			if err != nil || pass.held {
@@ -270,7 +285,8 @@ func (w *Worker) pass(ctx context.Context, channel string) (int, error) {
 // take gives this worker the next messages of a channel that are due: never
 // tried, waiting for another try whose time has come, or held by a worker
 // whose hold ran out. From a closed channel it takes only those that are to
-// be closed, which need no request.
+// be closed, which need no request: out of tries, out of time, or of a
+// campaign whose sending was stopped.
 func (w *Worker) take(ctx context.Context, channel string, closed bool, limit int) ([]message, error) {
 	rows, err := w.DB.Query(ctx, `UPDATE messages m SET locked_by = $1::uuid, locked_until = clock_timestamp() + $2::interval
 		FROM texts t, campaigns c
@@ -278,20 +294,24 @@ func (w *Worker) take(ctx context.Context, channel string, closed bool, limit in
 			WHERE channel = $3 AND status IN ('queued', 'retrying')
 				AND (locked_until IS NULL OR locked_until < clock_timestamp())
 				AND (next_try_at IS NULL OR next_try_at <= clock_timestamp())
-				AND (NOT $4 OR attempts >= $5 OR created_at < clock_timestamp() - $6::interval)
+				AND (NOT $4 OR attempts >= $5 OR created_at < clock_timestamp() - $6::interval
+					OR EXISTS (SELECT 1 FROM campaigns k WHERE k.id = messages.campaign_id AND k.stopped_at IS NOT NULL))
 			ORDER BY created_at, id LIMIT $7 FOR UPDATE SKIP LOCKED)
 		RETURNING m.id::text, m.campaign_id, m.customer_id, m.channel, m.address, coalesce(m.first_name, ''), t.subject, t.body,
 			c.brief, c.answers, c.plan, t.edited, t.accepted,
-			m.attempts, m.doubt, m.error, m.created_at < clock_timestamp() - $6::interval`,
+			m.attempts, m.doubt, m.error, m.created_at < clock_timestamp() - $6::interval, c.stopped_at IS NOT NULL`,
 		w.name, w.Hold, channel, closed, w.Attempts, w.Deadline, limit)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (m message, err error) {
 		return m, row.Scan(&m.id, &m.campaign, &m.customer, &m.channel, &m.address, &m.firstName, &m.subject, &m.body,
-			&m.brief, &m.answers, &m.plan, &m.edited, &m.accepted, &m.attempts, &m.doubt, &m.problem, &m.late)
+			&m.brief, &m.answers, &m.plan, &m.edited, &m.accepted, &m.attempts, &m.doubt, &m.problem, &m.late, &m.stopped)
 	})
 }
+
+// stoppedWhy is what the log of a stopped message says.
+const stoppedWhy = "the sending was stopped before this message went out"
 
 // back is the state a message ends in when the last look holds it back.
 type back struct{ status, reason, why string }
@@ -354,7 +374,7 @@ func (w *Worker) through(stop, ctx context.Context, m message) (leave, error) {
 			return leave{held: true}, nil
 		}
 		pass, err := w.gate(ctx, m)
-		if err != nil || pass.granted || !pass.held || pass.closed {
+		if err != nil || pass.granted || !pass.held || pass.closed || pass.stopped {
 			return pass, err
 		}
 		// Only its moment has not come, or too many requests are on their
@@ -430,9 +450,10 @@ func (m message) spent(w *Worker) string {
 // reason the caller gives. A message in doubt is not closed on our own word:
 // the provider is asked first. It took it: sent. It did not, and now never
 // will: the state the caller gave. No answer: a message that only ran out of
-// tries is asked about again later, until its day is over; any other, which
-// must not go out any more whatever the provider says, is "result unknown"
-// at once, and so is every message whose day is over.
+// tries, or whose sending was stopped, is asked about again later, until its
+// day is over; any other, which must not go out any more whatever the
+// provider says, is "result unknown" at once, and so is every message whose
+// day is over.
 func (w *Worker) close(ctx context.Context, m message, status, reason, why string) {
 	if m.doubt {
 		switch w.ask(ctx, m) {
@@ -441,7 +462,7 @@ func (w *Worker) close(ctx context.Context, m message, status, reason, why strin
 		case "cancelled":
 			why += "; the provider answered that it did not take the message and will not take it any more"
 		default:
-			if !m.late && reason == "tries" {
+			if !m.late && (reason == "tries" || reason == "stopped") {
 				wait := w.backoff(w.Attempts)
 				w.record(ctx, m, "retrying", "asking", why+"; the provider has not said yet whether it took the message", 0, true, &wait)
 				return

@@ -116,6 +116,7 @@ interface Whys {
   consent_withdrawn: 'refused' | 'no_consent' | 'shared_refused'
   unknown: 'no_answer'
   purchased: 'bought'
+  stopped: 'stopped'
 }
 type Told = (channel: Channel) => string
 
@@ -143,6 +144,7 @@ export const whyTold: { [State in keyof Whys]: Record<Whys[State], Told> } = {
   },
   unknown: { no_answer: () => 'gitmiş olabilir, gönderim servisi bunu söylemedi' },
   purchased: { bought: () => 'onaydan sonra alışveriş yaptı' },
+  stopped: { stopped: () => 'gönderimi durdurdun' },
 }
 
 // One line for each state and reason of a channel: the fixed name of the

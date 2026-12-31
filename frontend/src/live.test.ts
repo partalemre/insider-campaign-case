@@ -24,7 +24,7 @@ const AT = '2026-12-31T09:00:12Z'
 const after = (s: number) => new Date(Date.parse(AT) + s * 1000).toISOString()
 
 const counts = (some: Partial<Counts>): Counts => ({
-  queued: 0, retrying: 0, unknown: 0, sent: 0, failed: 0, consent_withdrawn: 0, purchased: 0, total: 0, ...some,
+  queued: 0, retrying: 0, unknown: 0, sent: 0, failed: 0, consent_withdrawn: 0, purchased: 0, stopped: 0, total: 0, ...some,
 })
 // The last seconds as given, with nothing before them.
 const recent = (...last: number[]) => [...Array<number>(30 - last.length).fill(0), ...last]
@@ -33,9 +33,9 @@ const flow = (some: Partial<Flow> = {}): Flow => ({ at: AT, limit: 100, worker_s
 const live = (some: Partial<Flow> = {}, sms = counts({ queued: 5, total: 5 }), email = counts({ queued: 5, total: 5 })): Campaign => ({
   ...sample,
   status: 'sending',
-  sending: { sms, email, reasons: [], flow: flow(some) },
+  sending: { sms, email, reasons: [], flow: flow(some), stopped_at: null },
 })
-const done: Campaign = { ...sample, status: 'done', sending: { sms: counts({ sent: 5, total: 5 }), email: counts({}), reasons: [], flow: null } }
+const done: Campaign = { ...sample, status: 'done', sending: { sms: counts({ sent: 5, total: 5 }), email: counts({}), reasons: [], flow: null, stopped_at: null } }
 
 test('numbers are old when nothing was heard for five seconds, and only while messages go out', () => {
   expect(isStale('sending', 1000, 6000)).toBe(false)
@@ -117,13 +117,13 @@ test('every reason of the closed list has a sentence', () => {
   // Every word of Why, or this does not compile.
   const words: Record<Why, true> = {
     error: true, silent: true, unreachable: true, asked: true, app_refused: true, asking: true, refused: true, tries: true,
-    late: true, text: true, address: true, no_consent: true, shared_refused: true, no_answer: true, bought: true,
+    late: true, text: true, address: true, no_consent: true, shared_refused: true, no_answer: true, bought: true, stopped: true,
   }
   const told = Object.entries(whyTold).flatMap(([state, whys]) => Object.keys(whys).map((why) => [state, why] as [Reason['state'], Why]))
   expect(new Set(told.map(([, why]) => why))).toEqual(new Set(Object.keys(words)))
   for (const channel of ['sms', 'email'] as const) {
     const lines = told.map(([state, why]) => reasonLines(channel, [{ channel, state, why, n: 1 }])[0]!)
-    expect(lines).toHaveLength(16)
+    expect(lines).toHaveLength(17)
     expect(new Set(lines).size).toBe(lines.length)
     for (const line of lines) expect(line).toMatch(/^[^:]+: 1\. Neden: .+\.$/)
     for (const line of lines) expect(line).not.toMatch(/bilinmiyor\.$|provider|email|şablon/i)

@@ -18,7 +18,7 @@ import (
 // a label: no name, address, id or text gets out this way.
 var (
 	metricChannels = []string{db.SMS, db.Email}
-	metricStates   = []string{"queued", "retrying", "unknown", "sent", "failed", "consent_withdrawn", "purchased"}
+	metricStates   = []string{"queued", "retrying", "unknown", "sent", "failed", "consent_withdrawn", "purchased", "stopped"}
 	metricStatuses = []string{campaign.Understanding, campaign.Asking, campaign.Chosen, campaign.Writing,
 		campaign.Ready, campaign.Sending, campaign.Done, campaign.Failed}
 	metricWaits = []string{"asked", "down", "refused", "retry_after"}

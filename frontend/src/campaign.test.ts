@@ -94,6 +94,7 @@ test('the sending states have the fixed names in the fixed order, and no "delive
     'Gönderilemedi',
     'İzni geri çekildi, gönderilmedi',
     'Bu arada satın aldı, gönderilmedi',
+    'Durduruldu, gönderilmedi',
     'Toplam',
   ])
 })
@@ -206,6 +207,7 @@ const counts = (some: Partial<Counts>): Counts => ({
   failed: 0,
   consent_withdrawn: 0,
   purchased: 0,
+  stopped: 0,
   total: 0,
   ...some,
 })

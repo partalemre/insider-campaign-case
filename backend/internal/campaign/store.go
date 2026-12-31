@@ -230,6 +230,8 @@ func progressOf(ctx context.Context, pool querier, id int64) (Progress, error) {
 			counts.ConsentWithdrawn += count
 		case "purchased":
 			counts.Purchased += count
+		case "stopped":
+			counts.Stopped += count
 		}
 		counts.Total += count
 		if reason != "" {
@@ -237,7 +239,16 @@ func progressOf(ctx context.Context, pool querier, id int64) (Progress, error) {
 		}
 		return nil
 	})
-	return progress, err
+	if err != nil {
+		return progress, err
+	}
+	if err := pool.QueryRow(ctx, "SELECT stopped_at FROM campaigns WHERE id = $1", id).Scan(&progress.StoppedAt); err != nil {
+		return progress, err
+	}
+	if progress.StoppedAt != nil {
+		*progress.StoppedAt = progress.StoppedAt.UTC()
+	}
+	return progress, nil
 }
 
 // flowOf is how the sending of a campaign goes at this moment: the pace and
