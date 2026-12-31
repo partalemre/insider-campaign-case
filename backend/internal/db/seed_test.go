@@ -255,8 +255,11 @@ func TestTheLaterMigrationsRunOnADatabaseThatHasCampaigns(t *testing.T) {
 		DROP TRIGGER campaigns_count_the_change ON campaigns;
 		DROP FUNCTION count_the_change();
 		ALTER TABLE campaigns DROP COLUMN rev;
+		DROP TRIGGER campaigns_keep_a_stop ON campaigns;
+		DROP FUNCTION keep_a_stop();
+		ALTER TABLE campaigns DROP COLUMN stopped_at;
 		DROP TABLE workers;
-		DROP INDEX messages_sent, messages_waiting, messages_open;
+		DROP INDEX messages_sent, messages_waiting, messages_open, messages_by_address;
 		ALTER TABLE messages DROP CONSTRAINT messages_status_check;
 		ALTER TABLE messages ADD CONSTRAINT messages_status_check CHECK (status IN
 			('queued', 'retrying', 'unknown', 'sent', 'failed', 'consent_withdrawn'));

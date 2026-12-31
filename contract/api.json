@@ -82,6 +82,11 @@
     "email": {"blocked": "", "subject": "Sepetindeki ürünler için %30 indirim", "body": "Merhaba Mert,\n\nSepetine eklediğin ürünler seni bekliyor. Alışverişini tamamlarsan %30 indirim uygulanacak.",
       "state": "retrying", "why": "error", "tries": 2, "next_try": "2026-12-31T09:00:16Z"}
   },
+  "proof": {
+    "sms": {"people": 262, "none": 2, "one": 260, "more": 0, "busiest": 84},
+    "email": {"people": 259, "none": 0, "one": 259, "more": 0, "busiest": 85},
+    "agrees": false, "only_ours": 0, "only_theirs": 1
+  },
   "campaign": {
     "id": 12,
     "brief": "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun.",
@@ -147,12 +152,13 @@
       "dropped": [{"channel": "sms", "why": "refused", "n": 1}, {"channel": "sms", "why": "repeat", "n": 1}]
     },
     "sending": {
-      "sms": {"queued": 100, "retrying": 0, "unknown": 1, "sent": 160, "failed": 1, "consent_withdrawn": 0, "purchased": 0, "total": 262},
-      "email": {"queued": 0, "retrying": 0, "unknown": 0, "sent": 259, "failed": 0, "consent_withdrawn": 0, "purchased": 0, "total": 259},
+      "sms": {"queued": 100, "retrying": 0, "unknown": 1, "sent": 160, "failed": 1, "consent_withdrawn": 0, "purchased": 0, "stopped": 0, "total": 262},
+      "email": {"queued": 0, "retrying": 0, "unknown": 0, "sent": 259, "failed": 0, "consent_withdrawn": 0, "purchased": 0, "stopped": 0, "total": 259},
       "reasons": [
         {"channel": "sms", "state": "failed", "why": "refused", "n": 1},
         {"channel": "sms", "state": "unknown", "why": "no_answer", "n": 1}
       ],
+      "stopped_at": null,
       "flow": {
         "at": "2026-12-31T09:00:12Z",
         "limit": 100,

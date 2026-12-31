@@ -69,6 +69,16 @@ type Worker struct {
 	Idle time.Duration
 	// Beat is how often the worker writes down that it is alive.
 	Beat time.Duration
+	// Patience is how long after its approval a message keeps the try it
+	// makes of a closed channel. After that such a try counts like any
+	// other: a message the provider never takes, alone on its channel, would
+	// otherwise try it for a day and keep its campaign "sending" that long.
+	Patience time.Duration
+	// Fresh is how old the last look at a person may be when their request
+	// leaves. A message that waited longer for a lane or at the gate is
+	// given back and looked at again: with a provider that answers slowly,
+	// or a full channel, the wait after a look has no other bound.
+	Fresh time.Duration
 
 	name   string // this worker's own id, written on the messages it holds
 	client *http.Client
@@ -80,7 +90,7 @@ func New(pool *pgxpool.Pool, provider string) *Worker {
 	return &Worker{DB: pool, Provider: provider,
 		Timeout: 5 * time.Second, Hold: 15 * time.Second, Batch: 8, Lanes: 4,
 		Attempts: 5, Backoff: time.Second, Trip: 3, Pause: time.Second, LongestPause: 30 * time.Second,
-		Deadline: 24 * time.Hour, Idle: 200 * time.Millisecond, Beat: 2 * time.Second}
+		Deadline: 24 * time.Hour, Idle: 200 * time.Millisecond, Beat: 2 * time.Second, Patience: 15 * time.Minute, Fresh: time.Second}
 }
 
 type message struct {
@@ -99,6 +109,10 @@ type message struct {
 	doubt    bool
 	problem  string
 	late     bool
+	// stopped: the sending of its campaign was stopped.
+	stopped bool
+	// old: approved longer ago than Patience.
+	old bool
 }
 
 func (w *Worker) start() {
@@ -196,7 +210,7 @@ func (w *Worker) pass(ctx context.Context, channel string) (int, error) {
 	if trying {
 		limit = 1 // a channel that is being tried gets one message at a time
 	}
-	batch, err := w.take(started, channel, closed, limit)
+	batch, err := w.take(started, channel, closed, trying, limit)
 	if err != nil {
 		return 0, err
 	}
@@ -208,6 +222,8 @@ func (w *Worker) pass(ctx context.Context, channel string) (int, error) {
 		w.release(started, batch)
 		return 0, err
 	}
+	// What the look said holds until then (Fresh), on this worker's clock.
+	stale := time.Now().Add(w.Fresh)
 
 	var wait sync.WaitGroup
 	lanes := make(chan struct{}, w.Lanes)
@@ -221,6 +237,13 @@ func (w *Worker) pass(ctx context.Context, channel string) (int, error) {
 	worked := 0
 	for i, m := range batch {
 		lanes <- struct{}{}
+		// The sending was stopped (campaign.Stop): what was never tried is
+		// stopped already, so this one may have reached the provider.
+		if m.stopped {
+			on(func() { w.close(started, m, "stopped", "stopped", stoppedWhy) })
+			worked++
+			continue
+		}
 		// A message that used up its tries, or whose day is over, is closed.
 		if m.attempts >= w.Attempts || m.late {
 			on(func() { w.close(started, m, "failed", m.spentWord(), m.spent(w)) })
@@ -241,12 +264,19 @@ func (w *Worker) pass(ctx context.Context, channel string) (int, error) {
 			worked++
 			continue
 		}
-		pass, err := w.through(ctx, started, m)
+		pass, err := w.through(ctx, started, m, stale)
+		if err == nil && pass.stopped && !pass.granted {
+			// Stopped while it waited at the gate: no request leaves.
+			on(func() { w.close(started, m, "stopped", "stopped", stoppedWhy) })
+			worked++
+			continue
+		}
 		if err != nil || !pass.granted {
 			<-lanes
 			if err != nil || pass.held {
-				// The channel closed, the worker is stopping or the database
-				// did not answer: the rest goes back for whoever is next.
+				// The channel closed, the worker is stopping, the look at
+				// these people is too old or the database did not answer:
+				// the rest goes back for whoever is next.
 				w.release(started, batch[i:])
 				wait.Wait()
 				return worked, err
@@ -270,28 +300,41 @@ func (w *Worker) pass(ctx context.Context, channel string) (int, error) {
 // take gives this worker the next messages of a channel that are due: never
 // tried, waiting for another try whose time has come, or held by a worker
 // whose hold ran out. From a closed channel it takes only those that are to
-// be closed, which need no request.
-func (w *Worker) take(ctx context.Context, channel string, closed bool, limit int) ([]message, error) {
+// be closed, which need no request: out of tries, out of time, or of a
+// campaign whose sending was stopped.
+//
+// The oldest goes first. A channel that is being tried gets the message
+// that was tried longest ago instead, one that was never tried before all
+// others: a message the provider answers with an error every time would
+// otherwise be the oldest one due at every try, its try would be given back
+// each time, and no other message of any campaign would ever try the
+// channel again.
+func (w *Worker) take(ctx context.Context, channel string, closed, trying bool, limit int) ([]message, error) {
 	rows, err := w.DB.Query(ctx, `UPDATE messages m SET locked_by = $1::uuid, locked_until = clock_timestamp() + $2::interval
 		FROM texts t, campaigns c
 		WHERE t.id = m.text_id AND c.id = m.campaign_id AND m.id IN (SELECT id FROM messages
 			WHERE channel = $3 AND status IN ('queued', 'retrying')
 				AND (locked_until IS NULL OR locked_until < clock_timestamp())
 				AND (next_try_at IS NULL OR next_try_at <= clock_timestamp())
-				AND (NOT $4 OR attempts >= $5 OR created_at < clock_timestamp() - $6::interval)
-			ORDER BY created_at, id LIMIT $7 FOR UPDATE SKIP LOCKED)
+				AND (NOT $4 OR attempts >= $5 OR created_at < clock_timestamp() - $6::interval
+					OR EXISTS (SELECT 1 FROM campaigns k WHERE k.id = messages.campaign_id AND k.stopped_at IS NOT NULL))
+			ORDER BY (CASE WHEN $8 THEN next_try_at END) NULLS FIRST, created_at, id LIMIT $7 FOR UPDATE SKIP LOCKED)
 		RETURNING m.id::text, m.campaign_id, m.customer_id, m.channel, m.address, coalesce(m.first_name, ''), t.subject, t.body,
 			c.brief, c.answers, c.plan, t.edited, t.accepted,
-			m.attempts, m.doubt, m.error, m.created_at < clock_timestamp() - $6::interval`,
-		w.name, w.Hold, channel, closed, w.Attempts, w.Deadline, limit)
+			m.attempts, m.doubt, m.error, m.created_at < clock_timestamp() - $6::interval, m.created_at < clock_timestamp() - $9::interval,
+			c.stopped_at IS NOT NULL`,
+		w.name, w.Hold, channel, closed, w.Attempts, w.Deadline, limit, trying, w.Patience)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (m message, err error) {
 		return m, row.Scan(&m.id, &m.campaign, &m.customer, &m.channel, &m.address, &m.firstName, &m.subject, &m.body,
-			&m.brief, &m.answers, &m.plan, &m.edited, &m.accepted, &m.attempts, &m.doubt, &m.problem, &m.late)
+			&m.brief, &m.answers, &m.plan, &m.edited, &m.accepted, &m.attempts, &m.doubt, &m.problem, &m.late, &m.old, &m.stopped)
 	})
 }
+
+// stoppedWhy is what the log of a stopped message says.
+const stoppedWhy = "the sending was stopped before this message went out"
 
 // back is the state a message ends in when the last look holds it back.
 type back struct{ status, reason, why string }
@@ -347,14 +390,16 @@ func (w *Worker) lastLook(ctx context.Context, channel string, batch []message) 
 
 // through waits at the gate until the request may go out. It comes back
 // without leave when the message is no longer this worker's, and when the
-// channel closed or the worker was asked to stop while it waited.
-func (w *Worker) through(stop, ctx context.Context, m message) (leave, error) {
+// channel closed, the worker was asked to stop or the last look at its
+// person became too old (stale) while it waited: the message is still held,
+// and the caller gives it back to be looked at again.
+func (w *Worker) through(stop, ctx context.Context, m message, stale time.Time) (leave, error) {
 	for {
-		if stop.Err() != nil {
+		if stop.Err() != nil || time.Now().After(stale) {
 			return leave{held: true}, nil
 		}
 		pass, err := w.gate(ctx, m)
-		if err != nil || pass.granted || !pass.held || pass.closed {
+		if err != nil || pass.granted || !pass.held || pass.closed || pass.stopped {
 			return pass, err
 		}
 		// Only its moment has not come, or too many requests are on their
@@ -393,9 +438,10 @@ func (w *Worker) deliver(ctx context.Context, m message, subject, text string, p
 	default:
 		// An error of the provider, or no answer: it may have the message.
 		// The next try carries the same key. A message that only tried a
-		// closed channel keeps its try: the provider is what failed.
+		// closed channel keeps its try: the provider is what failed. Not for
+		// ever: after Patience its tries count, so that it ends.
 		used, wait := 0, w.backoff(tries)
-		if pass.probe {
+		if pass.probe && !m.old {
 			used = -1
 		}
 		if tries+used >= w.Attempts {
@@ -429,10 +475,12 @@ func (m message) spent(w *Worker) string {
 // close ends a message that gets no further try, in the state and for the
 // reason the caller gives. A message in doubt is not closed on our own word:
 // the provider is asked first. It took it: sent. It did not, and now never
-// will: the state the caller gave. No answer: a message that only ran out of
-// tries is asked about again later, until its day is over; any other, which
-// must not go out any more whatever the provider says, is "result unknown"
-// at once, and so is every message whose day is over.
+// will: the state the caller gave. No answer: it is asked about again later,
+// until its day is over, and only then is it "result unknown". Asking again
+// repeats the question, never the message: whoever takes it next closes it
+// for the same reason before any request. The one exception is a message
+// the provider itself refused for good: taking that one again would hand it
+// over again, so it is "result unknown" at once.
 func (w *Worker) close(ctx context.Context, m message, status, reason, why string) {
 	if m.doubt {
 		switch w.ask(ctx, m) {
@@ -441,7 +489,7 @@ func (w *Worker) close(ctx context.Context, m message, status, reason, why strin
 		case "cancelled":
 			why += "; the provider answered that it did not take the message and will not take it any more"
 		default:
-			if !m.late && reason == "tries" {
+			if !m.late && !(status == "failed" && reason == "refused") {
 				wait := w.backoff(w.Attempts)
 				w.record(ctx, m, "retrying", "asking", why+"; the provider has not said yet whether it took the message", 0, true, &wait)
 				return

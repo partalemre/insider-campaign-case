@@ -197,7 +197,7 @@ const caret = computed(() => {
 })
 const waits = (channel: Channel) => text(channel)?.status === 'writing' && caret.value === 'sms' && channel !== 'sms'
 const sent = computed(() => props.campaign.sending !== null)
-// Approved for a later hour: the texts are only shown (decision 59).
+// Approved for a later hour: the texts are only shown (decision 60).
 const scheduled = computed(() => props.campaign.status === 'scheduled')
 const ready = computed(() => ((props.campaign.status === 'ready' || scheduled.value) && typed.value === null) || sent.value)
 

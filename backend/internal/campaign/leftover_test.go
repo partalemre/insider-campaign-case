@@ -222,7 +222,7 @@ func TestOrdinaryBriefsDoNotStop(t *testing.T) {
 	stops := map[string][]string{
 		// It cannot be sent tomorrow: the measurement expects the note.
 		// 08-yarin waited for "Yarın" until the sending could be put off to a
-		// later hour: now the approval proposes that day (decision 59).
+		// later hour: now the approval proposes that day (decision 60).
 		// The mock has no rule for a category, so the period has none either.
 		// "Their next order" is a condition of the discount that it cannot keep.
 		"14-elbise-alanlar": {"Son 3 ayda", "sonraki alışverişlerinde"},

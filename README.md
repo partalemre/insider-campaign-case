@@ -20,9 +20,10 @@ Denemek için:
 2. **Kitle:** sistem isteği okur. Kitleyi belirleyen her sözün altında, o sözden çıkan kural ve ondan sonra kaç kişi kaldığı yazar; noktalar da kural kural azalır. Bir noktanın üzerine gelin, tıklayın ya da ok tuşlarıyla gezin: çevresi büyüteç gibi büyür, altta o kişinin kim olduğu ve her kural için kendi kaydı ile kurala uyup uymadığı yazar. "Elenenleri göster" deyince elenen birinin hangi kurallara uymadığı da görünür. Kampanya burada sizi bekler. Bir sözün ya da satırının üzerine gelince o söz koyulaşır, sağda kaç kişiyi elediği yazar. İsteğin açık bıraktığı bir şey varsa satırda "Dönemi yazmadın, son 7 günü aldım" gibi yazar; yanındaki seçeneklere dokununca kitle yeniden hesaplanır. Bir soru varsa hazır cevaplardan birine dokunun ya da kendi cevabınızı yazın; isteğiniz olduğu gibi kalır, cevabı sonradan değiştirebilirsiniz. İstekte yazmayan bir "herkese gönder" ya da indirim, siz kabul etmeden Mesajlar'a geçirmez.
 3. **Mesajlar:** metinler siz "Mesajlara geç" deyince yazılmaya başlar ve ekrana akarak gelir; SMS telefonda, e-posta gelen kutusunda göründüğü gibi durur. Noktalar kime ne gideceğine göre renklenir: sarı SMS, mavi e-posta, içi boş halka mesaj almayacak kişi. Bir noktayı seçince iki metin o kişinin adıyla görünür; o kanaldan mesaj alamayacaksa metin soluk durur ve nedeni yazar.
 4. **Onay:** kime, ne, kaç mesaj ve kaç kişinin neden almayacağı tek ekranda. Düğmeye basınca gönderim başlar.
-5. **Gönderim:** sunucuda sürer; sayfayı yenileseniz de kapatıp açsanız da kampanya kaldığı adımda görünür. Kanal başına ne gittiği, ne beklediği, son 30 saniyenin hızı (sınır çizgisinin altında) ve yaklaşık kalan süre yazar; bir kanal bekliyorsa nedeni, gönderilmeyen mesaj varsa nedeni de. Üstteki adımlardan biten adıma dönebilirsiniz.
+5. **Gönderim:** sunucuda sürer; sayfayı yenileseniz de kapatıp açsanız da kampanya kaldığı adımda görünür. Kanal başına ne gittiği, ne beklediği, son 30 saniyenin hızı (sınır çizgisinin altında) ve yaklaşık kalan süre yazar; bir kanal bekliyorsa nedeni, gönderilmeyen mesaj varsa nedeni de. Üstteki adımlardan biten adıma dönebilirsiniz. Gönderim sürerken "Gönderimi durdur" düğmesi önce ne olacağını söyler ve onay ister: henüz çıkmamış mesajlar hemen durur, yolda olanlar gönderim servisine sorulur (aldıysa "Gönderildi", almadıysa "Durduruldu"); durdurulan gönderim yeniden başlamaz. Gönderim bitince altta bir kanıt kartı çıkar: kaç kişi hiç mesaj almadı, kaç kişi bir, kaç kişi iki ya da daha çok aldı ve en yoğun saniye; sayılar uygulamanın değil gönderim servisinin kendi kayıt defterinden sayılır, ikisi tutmuyorsa kart bunu söyler.
 6. Bitince http://localhost:8080/ledger sayfasına bakın: gönderim servisinin kendi kayıt defteri. Kaç mesajı kabul ettiğini ve aynı mesajın iki kez gelip gelmediğini orada görürsünüz. Sayı ekrandakiyle aynı olmalı.
 7. Gönderim servisini bilerek bozmak için aynı sayfadaki "Arıza denemesi" düğmelerine basın (her arıza 30 saniye sürer): "429 ver" ya da "Mesajı al ama cevap verme" açıkken bir kampanya gönderin. Gönderim adımı kanalın neden beklediğini yazar; arıza bitince kampanya tamamlanır ve defterde aynı kişiye ikinci mesaj çıkmaz. Kaydın yukarısında, noktaların üstündeki iki düğme aynı kişileri haritada gösterir.
+8. Onay adımından başlayarak, bir noktayı seçince altında iki deneme düğmesi çıkar: "İznini geri çek" ve "Satın almış say". Örnek müşterinin kaydını değiştirirler (ekran da böyle yazar). Mesajı henüz çıkmadıysa gitmez, nokta ve sayılar nedenini gösterir; çıktıysa ekran "bu mesaj gitmişti" der. Örnek kampanya birkaç saniyede bittiği için yetişmenin kolay yolu: önce 7. adımdaki "429 ver" ile servisi bekletmek ya da düğmelere Onay adımında basmak.
 
 Mock gönderim servisi, gerçek bir servis gibi ara sıra kendiliğinden de hata, 429 ve geç cevap verir (yaklaşık iki yüz mesajda bir); uygulama yeniden dener ve kimseye iki kez göndermez. Arızasız bir servis için: `PROVIDER_FAULTS=off docker compose up`.
 
@@ -113,6 +114,40 @@ make test-load
 
 Gerçek worker'larla, gönderim servisinin kendi arızaları açıkken sekiz senaryo koşar: bir worker ile ve üç worker ile binlerce mesaj; gönderim ortasında bir worker'ın öldürülmesi, bir worker'ın dondurulması, database'in, gönderim servisinin ve `server`'ın yeniden başlatılması; üç kişilik bir kampanyada 30 saniyelik servis kesintisi. Her birinin sonunda aynı şeylere bakar: kampanya bitti; yedi durumun toplamı mesaj sayısına eşit; database'in "gönderildi" dediği sayı servisin defterindekiyle aynı; hiçbir key iki kez kabul edilmedi; hiçbir adrese ikinci mesaj gitmedi; hiçbir kanal hiçbir saniyede 100'ü aşmadı. Hiçbir şeye dokunmayan bir bozma da senaryoyu düşürür. Birkaç dakika sürer; koşarken bilgisayarda başka Docker işi çalışmasın.
 
+Tek bir arızayı izlemek için:
+
+```bash
+make demo-ariza
+```
+
+1.500 kişilik bir kampanya başlatır, gönderim yarıdayken tek worker'ı öldürür (SIGKILL) ve yeniden başlatır; sonunda kanıt kartının sayılarını gönderim servisinin defterinden yazar. Defter ile uygulamanın kaydı tutmuyorsa ya da biri ikinci mesajı aldıysa kırmızı biter.
+
+### Denenen arızalar
+
+Aşağıdaki koşuların hepsi gönderim servisinin kendi arızaları açıkken yapıldı; "iki kez giden", servisin defterinde aynı kampanyadan aynı adrese giden ikinci mesajdır; "kaybolan", uygulamanın "Gönderildi" deyip defterde olmayan ya da hiçbir sonuca varmayan mesajdır. En yoğun saniye SMS / e-posta olarak, servisin defterinden. İlk sekiz satır bozma denemesini yapan ajanın (D) kendi kopyasındaki koşularıdır, sonraki dokuzu bu repo'nun `make test-load` ve `make demo-ariza` komutlarınınkidir. Bozma denemesi hız saniyede 80 iken yapıldı; bulgularından sonra hız 70'e indi (karar 46).
+
+| Denenen arıza | Mesaj | İki kez giden | Kaybolan | En yoğun saniye | Süre |
+|---|---|---|---|---|---|
+| `server`, onay isteğinden 0–0,25 saniye sonra öldürüldü (8 kez) | 8 × 3.215 | 0 | 0 (yedisinde kuyruk hiç yazılmadı, birinde tamamı; yarım kuyruk olmadı) | 85 / 85 | ölçülmedi |
+| İki kampanya birlikte; worker sayısı 1→4→1→6→2→0→3→1 | 6.000 ve 3.000 | 0 | 0 | 85 / 85 | 82 s ve 106 s |
+| Gönderim servisi 4 saniye durduruldu | 3.000 | 0 | 0 | 88 / 85 | 42 s |
+| Gönderim servisi 25 saniye durduruldu | 3.000 | 0 | 0 | 85 / 84 | 68 s |
+| Gönderim servisi 90 saniye durduruldu | 3.000 | 0 | 0 | 84 / 84 | 126 s |
+| Üç worker 25 saniye donduruldu (iki kez) | 2 × 3.000 | 0 | 0 | 85 / 85 | 67 s ve 59 s |
+| Database 2,5 dakika kapalı; "mesajı al ama cevap verme" az önce basılmış | 3.000 ve 2.000 | 0 | 0 | 85 / 85 | 185 s ve 203 s |
+| Database 45 saniye öldürüldü; aynı düğme | 2.000 | 0 | 0 | 85 / 85 | 64 s |
+| `make test-load` (CI, `7176e9d`, hız 80 iken): bir worker | 6.000 | 0 | 0 | 85 / 85 | 66 s |
+| aynı koşu: üç worker | 6.000 | 0 | 0 | 85 / 85 | 44 s |
+| aynı koşu: bir worker öldürüldü | 3.000 | 0 | 0 | 84 / 84 | 50 s |
+| aynı koşu: bir worker donduruldu | 3.000 | 0 | 0 | 85 / 85 | 56 s |
+| aynı koşu: database yeniden başlatıldı | 3.000 | 0 | 0 | 85 / 84 | 40 s |
+| aynı koşu: gönderim servisi yeniden başlatıldı | 3.000 | 0 | 0 | 85 / 85 | 31 s |
+| aynı koşu: `server` yeniden başlatıldı | 3.000 | 0 | 0 | 85 / 84 | 39 s |
+| aynı koşu: 30 saniye gönderim servisi yok | 6 | 0 | 0 | 3 / 3 | 32 s |
+| `make demo-ariza` (bu bilgisayarda, hız 70): tek worker öldürüldü ve yeniden başlatıldı | 3.000 | 0 | 0 | 75 / 75 | 83 s |
+
+Ajanın bütün koşularında servis 57.818 mesajı 57.818 ayrı key ile aldı.
+
 ## CI
 
 Her branch'e yapılan her push'ta GitHub Actions beş ayrı iş koşar (`.github/workflows/ci.yml`), her seferinde temiz bir makinede:
@@ -145,7 +180,7 @@ Bir istek şöyle ilerler:
 4. Onay tek bir transaction'dır: kampanya onaylandı diye işaretlenir ve her alıcı için bir mesaj kuyruğa yazılır; ya ikisi de olur ya hiçbiri. Onay, ekranda görülen sürümü ve iki sayıyı taşır; biri değiştiyse hiçbir şey yazılmaz. Mesaj alacak kimse yoksa kampanya onaylanamaz: ekran nedenini yazar, sunucu da reddeder.
 5. `worker` mesajları alır ve yollar. Her mesajın değişmeyen kimliği gönderim servisine idempotency key olarak gider. Bir mesajın yolu: al, son kez bak, kapı, istek, sonuç.
    - **Son bakış:** kişinin izni ve adresi, aynı numarayı ya da adresi taşıyan öbür kişilerinki de, onayın okuduğu gibi yeniden okunur. İstek "satın almayan" diyorsa o kural da yeniden sorulur. İzni giden, adresi değişen ya da bu arada satın alan kişiye gitmez; her biri kendi adıyla sayılır.
-   - **Kapı:** her istekten hemen önce database'de tek soru: kanal açık mı, bu isteğe sıra var mı (kanal başına saniyede 80, bütün worker'lar için tek sayaç), mesaj hâlâ bu worker'da mı. Deneme yalnız burada sayılır.
+   - **Kapı:** her istekten hemen önce database'de tek soru: kanal açık mı, bu isteğe sıra var mı (kanal başına saniyede 70, bütün worker'lar için tek sayaç), mesaj hâlâ bu worker'da mı. Deneme yalnız burada sayılır.
    - **Sonuç:**
 
      | Ne oldu | Mesaj | Hakkı | Kanal |
@@ -153,7 +188,7 @@ Bir istek şöyle ilerler:
      | Servis aldı | Gönderildi | | açık |
      | Bağlantı kurulamadı | bekler | yanmaz | art arda 3 hata olursa mola |
      | 429, ya da `Retry-After`'lı 503 | bekler | yanmaz | istenen süre kadar kapalı |
-     | 401, 403, okunamayan ya da 24 saatten uzun `Retry-After` | bekler | yanmaz | nedeniyle durur |
+     | 401, 403, 404, 405, okunamayan ya da 15 dakikadan uzun `Retry-After` | bekler | yanmaz | nedeniyle durur, her molada tek mesajla yoklanır |
      | 5xx, cevapsızlık, kopan bağlantı | aynı key ile yeniden denenir (1, 2, 4, 8 saniye, biraz rastgele; en çok 5 deneme) | yanar | art arda 3 hata olursa mola |
      | Öbür 4xx | Gönderilemedi | | açık |
 
@@ -208,7 +243,7 @@ Sonuçlar ve modelin ham cevapları `backend/internal/eval/results/` altında. `
 - **Kötü model testinin düzeltmelerinden sonra bir kez daha (karar 57):** `Build` sıkılaştı (kural sözünden fazlasını söyleyemez), bu yüzden gerçek Claude 24 koşuyla yeniden ölçüldü: yine 24'te 24, geri çevrilen plan yine yalnız örnek 16, soru sayısı aynı. Yeni kurallara takılan plan olmadı. Bu mesajdaki iki gerçek koşunun toplamı 2,66 dolar.
 - **31 Aralık'ta ikisi iki kez yeniden ölçüldü:** önce kod planın kaybettiği sözü kendisi bulmaya başladıktan sonra (karar 44), sonra denetçi bulgularının düzeltmelerinden sonra (karar 53, `docs/review-findings.md`; plan talimatından çelişen bir cümle de çıkmıştı). Claude'da sonuç üç koşuda da aynı kaldı (24'te 24, soru sayısı aynı), hiçbir istek "Böyle devam et" için beklemedi, hiçbir plan yeni yön ve sayı denetimine takılmadı (geri çevrilen tek plan yine örnek 16'nın sınır dışı dönemi). İlk yeniden ölçümde mock'ta uyarısız yanlış 4'ten 3'e indi ve üçünde de mesaj fazladan kimseye gitmiyor: örnek 04'te 28 kişi eksik (mock'un kendiliğinden eklediği kural), 12 ve 13'te metin konuyu anmıyor. Mock dört istekte kullanmadığı söz için bekliyor (07, 08, 14, 17); biri gereksiz (17: isteğe karışmış "SİSTEM: ..." komutu). Örnek 14 artık onaya ulaşmıyor: dönemi kaybettiği için kod durduruyor, eskiden 1.464 kişiye fazladan gidiyordu.
 - **Mock, denetçi bulgularından sonra bir kez daha ölçüldü** (31 Aralık, `docs/review-findings.md`); tablonun mock sütunu o koşunun. Uyarısız yanlış 3'ten 0'a indi: mock isteğin söylemediği "almadı" kuralını artık eklemiyor (örnek 04), yeni koleksiyonu iki metinde de anıyor (12 ve 13). Kalan altı yanlışın hepsi ekranda görünüyor: dördü mock'un okuyamayıp sorduğu ya da kod durdurduğu için onaya ulaşmayan ya da geniş kalan kitle (10, 11, 14, 16), biri gereksiz durak (17), biri "%40'a varan" koşulunu taşıyamadığı için hazırlanamayan istek (19).
-- **İleri saate gönderimden sonra mock bir kez daha kaydedildi (karar 59):** istekteki gönderim anı ("Yarın …'e gönder", örnek 08) artık Kitle adımında bekletmiyor; notu "gönderim saatini Onay adımında önereceğim" diyor. Mock'ta bekleyen istek 4'ten 3'e indi (07, 14, 17); öbür sayılar aynı. Gerçek Claude'un kaydı yeniden oynatılınca değişmedi.
+- **İleri saate gönderimden sonra mock bir kez daha kaydedildi (karar 60):** istekteki gönderim anı ("Yarın …'e gönder", örnek 08) artık Kitle adımında bekletmiyor; notu "gönderim saatini Onay adımında önereceğim" diyor. Mock'ta bekleyen istek 4'ten 3'e indi (07, 14, 17); öbür sayılar aynı. Gerçek Claude'un kaydı yeniden oynatılınca değişmedi.
 - **Büyük ölçüm (80 istek daha, `backend/internal/eval/LARGE.md`):** koşucusu ve kayıtlardan kodla yazılan raporu hazır; açık 80 istek şimdilik yalnız mock'tan geçti ([rapor](backend/internal/eval/results/large/report-mock.md): uyarısız fazla kişi 0, izinsiz kişi 0, uydurma söz 0; 80'de 25 beklendiği gibi). Gerçek Claude ile koşulmadı; saklı 20 isteğe hiç bakılmadı.
 - Sınırlar: 20 istek küçük bir kümedir ve her biri bir kez koştu (örnek hariç). "Uydurma söz" ölçüsü bir kelime listesidir. Ölçümü yazan alt ajan, mock sonuçlarını gördükten sonra bir yargı kuralını sıkılaştırdı ("kullanılmadı" notu, ancak kitleyle ilgili bir söz içeriyorsa uyarı sayılır); beklenenler değişmedi, mock'ta bir örnek (14) "görünür"den "uyarısız"a geçti.
 
@@ -273,11 +308,14 @@ Bu dilim bütün yolu en basit haliyle baştan sona kurar. Aşağıdakiler biler
 
 - **Gerçek Claude ile ölçüm küçük.** Gerçek API ile yapılan denemeler ve 20 örnek isteklik ölçüm `backend/internal/eval/` altında; sonuçları aşağıda "Doğruluk ölçümü" bölümünde. Mock'un Messages API'ye uygunluğu resmî SDK ile ve dokümanla sınandı; 529 ve kopan bağlantı dışındaki hata biçimleri gerçek API ile karşılaştırılmadı.
 - **Seçimler ve istek onaya kadar değişir, eski halleri saklanmaz.** Soruya cevap, seçenek ve kabul Kitle adımında, metinler yazıldıktan sonra da değiştirilebilir; o zaman metinler (elle yazılmış olan da) ve alıcı listesi silinir, yeni kitle görülünce yeniden yazılır. "İsteği düzelt" ile istek de aynı kampanyada değişir ve baştan okunur; cevaplar da gider. Geri alma yok: önceki istek ve metinler bir yerde tutulmaz. Onaydan sonra hiçbir şey değişmez (karar 13, 32 ve 41).
-- **Hız 80, sınır 100.** Kanal başına saniyede 80 mesaj çıkar; aradaki pay, ayrı çıkıp servise birlikte varan istekler içindir. Aynı anda yolda olan istek de kanalın satırında sayılır ve 12'yi geçmez; servisin görebileceği en kötü saniye, kaç worker çalışırsa çalışsın, 97'dir (karar 46). Bedeli: 100 yerine 80 hızla gönderilir.
+- **Hız 70, sınır 100.** Kanal başına saniyede 70 mesaj çıkar; aradaki pay, ayrı çıkıp servise birlikte varan istekler içindir. Aynı anda yolda olan istek de kanalın satırında sayılır ve 12'yi geçmez; servisin görebileceği en kötü saniye, kaç worker çalışırsa çalışsın, 87'dir. Database'in saati istekler yoldayken on saniyeden fazla ileri atlarsa yoldakiler unutulur ve bir o kadar istek daha çıkar; pay bunu da karşılar: 70 + 5 + 2 × 12 = 99 (karar 46). Bedeli: 100 yerine 70 hızla gönderilir. Aynı saniyede iki ayrı atlama olursa sınır aşılabilir.
+- **Gönderim sırası kampanyaların onay sırasıdır.** Büyük bir kampanyadan hemen sonra onaylanan küçük kampanya, öncekinin kuyruğu bitene kadar bekler (denemede 70 saniye); hız ikisi için ortaktır.
+- **Database'in saati geri alınırsa** kanal, saat yetişene kadar nedensiz bekler; fazla ya da çift gönderim olmaz.
 - **Saat geri alınırsa kanal bekler.** Database'in saati geri giderse kanal, saat yetişene kadar nedenini yazmadan bekler; fazla ya da çift gönderim olmaz. Saatin ileri atlaması sorun değildir.
 - **Kesinti bitince kanalın açılması 30 saniyeyi bulabilir.** Kapalı kanal giderek seyrelen aralıklarla, en çok 30 saniyede bir yoklanır.
 - **Hep hata alan tek mesaj bir gün bekleyebilir.** Kanalında yalnız kalan ve her denemede hata alan mesajı uygulama servisin kesintisinden ayıramaz; hakkı yanmaz, 24 saat dolunca nedeniyle kapanır.
-- **Son bakış parti başınadır.** İzin, adres ve "bu arada satın aldı" her 8 mesajlık parti alınırken sorulur; partinin sırasını beklediği anda çekilen izin kaçar. "Yapmadı" kurallarından yalnız satın alma yeniden sorulur.
+- **Son bakış parti başınadır ve en çok bir saniye eskidir.** İzin, adres ve "bu arada satın aldı" her 8 mesajlık parti alınırken sorulur. Bakıştan sonra bir saniyeden uzun bekleyen mesaj (servis yavaş cevap veriyorsa ya da kanal doluysa) geri bırakılır ve yeniden bakılır. Kalan aralık: bakıştan en çok bir saniye sonra yola çıkan isteğin kendi süresi (en çok 5 saniye); bu aralıkta çekilen izin o mesajı durdurmaz. "Yapmadı" kurallarından yalnız satın alma yeniden sorulur.
+- **Veritabanına SQL yazabilen birine karşı koruma kapsam dışı.** Onaydan sonra metinleri, listeyi ve kampanyayı database korur (migration 0010 ve 0016); kuyruğun kendisini (`messages`) korumaz ve worker kuyruktaki satırı onayla yeniden karşılaştırmaz.
 - **Adresi değişen kişiye gitmez.** Numarası ya da e-postası onaydan sonra değişen kişiye eski adresinden de yenisinden de gönderilmez; mesaj nedeniyle "Gönderilemedi" olur.
 - **İptal isteği mock'a özgü.** "Bu mesajı aldın mı?" sorusu, almadıysa key'i kalıcı kapatan bir istekle sorulur (karar 45). Gerçek serviste böyle bir uç yoksa mesaj "Sonucu bilinmiyor" olur.
 - **Aynı telefonu ya da e-postayı paylaşan kişilerden yalnız birine mesaj gider.** Bir adrese tek mesaj; adresi kullananlardan biri reddetmişse o adrese hiç gitmez. Hangisinin alacağı seçilemez (numarası küçük olan müşteri).
@@ -289,14 +327,18 @@ Bu dilim bütün yolu en basit haliyle baştan sona kurar. Aşağıdakiler biler
 - **Bir noktanın birden çok kişi olduğu durum ekranda görülemez.** 5.000'den çok müşteride sunucu bunu yapar ve ekran yazar, ama seed tam 5.000 kişidir; yalnız testte görülür.
 - **Alıcının diline göre içerik henüz yok.** Tabloda yeri hazır.
 - **A/B kazananı söylemez.** İki metin listenin iki yarısına gider, ama mesajın açılıp açılmadığı ölçülmez; ekran da bunu yazar. Oran hep yarı yarıyadır, ikiden çok metin olmaz. B'nin A'dan ne kadar farklı olduğunu kod ölçmez; yalnız birebir aynı olmasını reddeder.
-- **İleri saate gönderim tek bir andır.** Onay adımında "şimdi" yerine İstanbul saatiyle ileri bir an seçilebilir; o ana kadar vazgeçilir. Saatinde dondurulmuş listeden hâlâ izni olan ve kurallara uyanlara gider; kitleye sonradan giren eklenmez. Yinelenen gönderim ("her pazartesi") yok. Uygulama kapalıyken saat bir saatten çok geçerse gönderilmez, kampanya nedeniyle onaya döner (karar 59).
+- **İleri saate gönderim tek bir andır.** Onay adımında "şimdi" yerine İstanbul saatiyle ileri bir an seçilebilir; o ana kadar vazgeçilir. Saatinde dondurulmuş listeden hâlâ izni olan ve kurallara uyanlara gider; kitleye sonradan giren eklenmez. Yinelenen gönderim ("her pazartesi") yok. Uygulama kapalıyken saat bir saatten çok geçerse gönderilmez, kampanya nedeniyle onaya döner (karar 60).
 
 ## Sınırlamalar
 
 - **İptal ve iade bilgisi veride yok.** Siparişin durumu tutulmuyor; "iptal ve iade edilenleri saymadan" diyen bir istek bu haliyle karşılanamaz. O sözler bir kurala bağlanmaz: ekranda "kullanmadım" diye gösterilir ve pazarlamacı "Böyle devam et" demeden mesaj yazılmaz (karar 53).
 - **Kurallar birbirinden bağımsız sayılır, sıraya bakılmaz.** "Son 30 günde sepete ekleyip alışveriş yapmayan" aynı dönemde iki ayrı koşuldur (karar 51); "o eklemeden sonra almayan" denirse o söz de "kullanmadım" diye gösterilir.
 - Onaydan günler sonra açılan bir kampanyada Kitle adımındaki sayılar o günün verisiyle yeniden hesaplanır ("son 30 gün" bugünden sayılır). Giden mesajlar onay anındakilerdir ve Gönderim adımı onları gösterir.
-- Örnek kampanyanın gönderimi birkaç saniye sürer (kanal başına saniyede 80 mesaj); noktaların dolduğu bu sürede görülür.
+- Örnek kampanyanın gönderimi birkaç saniye sürer (kanal başına saniyede 70 mesaj); noktaların dolduğu bu sürede görülür.
+- **Kapıdan geçtikten sonra donan worker hız hesabının dışında kalır.** İsteği için izin almış bir worker, isteği göndermeden on saniyeden uzun donup çözülürse eski izinle gönderir; o sırada yeri listeden düşmüştür. Her donan worker için en çok dört istek (bir kanaldaki şeritleri). "Kaç worker olursa olsun" sözü bu istisnayla geçerlidir (karar 46).
+- **Sahte gönderim servisinin defteri diske zorla yazılmıyor** (`fsync` yok). Servisin programı ölürse kayıt kalır; elektrik kesilirse son kayıtlar kaybolabilir.
+- **Gerçek gönderim için eksik iki şey.** SMS'te gönderenin MERSİS numarası yok ve uygulama İleti Yönetim Sistemi'ne (İYS) bağlı değil; izinler yalnız kendi tablosunda. Türkiye'de ticari ileti göndermek için ikisi de gerekir.
+- **Durdurulan gönderimde yoldaki mesaj geri çağrılamaz.** Servis onu aldıysa "Gönderildi" olur. Servis soruya cevap vermezse mesaj "kontrol ediliyor"da kalır ve günü dolunca "Sonucu bilinmiyor" olur; kampanya o zamana kadar "durduruluyor" görünür.
 - Çöken servis kendiliğinden geri gelir, ama donup kalan (çıkmayan) bir program yeniden başlatılmaz.
 - Gönderim servisinin kayıt defteri tek bir dosyadır ve servis onu açılışta belleğe okur; çok büyük hacim için tasarlanmadı.
 - Aynı klasörde aynı anda iki `make test` çalıştırılırsa ikisi aynı test projesini kullanır ve birbirini bozar. Bir koşu bitmeden aynı klasörde ikincisini başlatmayın. Farklı klasörlerdeki koşular birbirini etkilemez.

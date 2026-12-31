@@ -28,7 +28,7 @@ var (
 	// Whatever a label may say. Anything else, a number or a name, fails.
 	labels = map[string][]string{
 		"channel": {"sms", "email"},
-		"state":   {"queued", "retrying", "unknown", "sent", "failed", "consent_withdrawn", "purchased"},
+		"state":   {"queued", "retrying", "unknown", "sent", "failed", "consent_withdrawn", "purchased", "stopped"},
 		"status":  {"understanding", "asking", "chosen", "writing", "ready", "scheduled", "sending", "done", "failed"},
 		"reason":  {"asked", "down", "refused", "retry_after"},
 	}
@@ -108,7 +108,7 @@ func TestTheMetricsAreTheSendingInNumbersAndNameNobody(t *testing.T) {
 		`campaign_channel_waiting{channel="email",reason="asked"}`: 1,
 		`campaign_channel_waiting{channel="email",reason="down"}`:  0,
 		`campaign_channel_waiting{channel="sms",reason="asked"}`:   0,
-		`campaign_channel_pace_per_second{channel="sms"}`:          80,
+		`campaign_channel_pace_per_second{channel="sms"}`:          70,
 		`campaign_channel_pace_per_second{channel="email"}`:        40,
 	} {
 		if n, there := got[name]; !there || n != want {

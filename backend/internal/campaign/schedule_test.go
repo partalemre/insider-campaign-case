@@ -505,3 +505,56 @@ func TestACampaignWithTwoTextsSentLaterGivesEverybodyTheTextOfTheirHalf(t *testi
 		t.Errorf("%d people are in the queue twice", n)
 	}
 }
+
+// The two guards on a campaign's row, the one of a campaign that waits and
+// the one of a stop, hold together. A campaign that waits for its hour is
+// not being sent, so it cannot be stopped: it is taken back (Unschedule),
+// and a stop changes nothing about it. Once it was started at its hour it
+// can be stopped, and a campaign that was stopped is never started again,
+// however often its hour is looked at.
+func TestAStopAndAnHourDoNotStartACampaignASecondTime(t *testing.T) {
+	ctx := context.Background()
+	pool, id := ready(t)
+	if err := campaign.Approve(ctx, pool, id, later("2026-12-30T18:00"), noon); err != nil {
+		t.Fatal(err)
+	}
+	// Stopped while it waits: nothing to stop, and nothing is changed.
+	if err := campaign.Stop(ctx, pool, id); !errors.Is(err, campaign.ErrNotSending) {
+		t.Errorf("a stop while it waits: %v, want ErrNotSending", err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE campaigns SET stopped_at = now() WHERE id = $1", id); err == nil {
+		t.Error("a campaign that waits was marked as stopped behind the code")
+	}
+	view, _ := campaign.Load(ctx, pool, id, noon)
+	if stopped := number(t, pool, "SELECT count(*) FROM campaigns WHERE id = $1 AND stopped_at IS NOT NULL", id); view.Status != campaign.Scheduled || stopped != 0 || messages(t, pool, "true") != 0 {
+		t.Fatalf("after the stop: status %q, stopped %d, %d messages; want it waiting as before", view.Status, stopped, messages(t, pool, "true"))
+	}
+	// Taken back, it does not start at its hour.
+	if err := campaign.Unschedule(ctx, pool, id, 1); err != nil {
+		t.Fatal(err)
+	}
+	if started, err := campaign.StartDue(ctx, pool, evening); err != nil || started != 0 || messages(t, pool, "true") != 0 {
+		t.Fatalf("the hour of a campaign that was taken back: %d started, %d messages, %v", started, messages(t, pool, "true"), err)
+	}
+
+	// Approved for the hour again, started at it, and stopped: nothing that
+	// was not handed over goes out, and the hour does not start it again.
+	if err := campaign.Approve(ctx, pool, id, later("2026-12-30T18:00"), noon); err != nil {
+		t.Fatal(err)
+	}
+	if started, err := campaign.StartDue(ctx, pool, evening); err != nil || started != 1 || messages(t, pool, "true") != 10 {
+		t.Fatalf("at the hour: %d started, %d messages, %v", started, messages(t, pool, "true"), err)
+	}
+	if err := campaign.Stop(ctx, pool, id); err != nil {
+		t.Fatalf("a stop of the sending that started at its hour: %v", err)
+	}
+	if started, err := campaign.StartDue(ctx, pool, evening.Add(time.Minute)); err != nil || started != 0 {
+		t.Errorf("the hour looked at again after the stop: %d started, %v", started, err)
+	}
+	if err := campaign.Unschedule(ctx, pool, id, 1); !errors.Is(err, campaign.ErrSettled) {
+		t.Errorf("taking back a sending that was stopped: %v, want ErrSettled", err)
+	}
+	if n, waiting := messages(t, pool, "true"), messages(t, pool, "m.status IN ('queued', 'retrying')"); n != 10 || waiting != 0 || messages(t, pool, "m.status = 'stopped'") != 10 {
+		t.Errorf("after the stop: %d messages, %d still waiting; want the 10 of the list, all stopped", n, waiting)
+	}
+}

@@ -376,6 +376,10 @@ type Progress struct {
 	Reasons []Reason `json:"reasons"`
 	// How the sending goes right now; nil once the campaign is done.
 	Flow *Flow `json:"flow"`
+	// When the marketer stopped the sending; nil when nobody did. A stopped
+	// campaign is "sending" until the provider has said what became of the
+	// messages that were on their way, then "done". It never starts again.
+	StoppedAt *time.Time `json:"stopped_at"`
 }
 
 // Counts has one number for each state a message can be in. Total is their
@@ -390,7 +394,9 @@ type Counts struct {
 	// The brief asked for people who did not buy, and they bought between
 	// the approval and the moment their message was due: not sent.
 	Purchased int `json:"purchased"`
-	Total     int `json:"total"`
+	// The marketer stopped the sending before this message went out.
+	Stopped int `json:"stopped"`
+	Total   int `json:"total"`
 }
 
 // Reason is how many messages of a channel are in a state for one reason.
@@ -408,7 +414,11 @@ type Counts struct {
 //   - consent_withdrawn: "refused", "no_consent" or "shared_refused", as in
 //     ChannelText.Blocked;
 //   - unknown: "no_answer" (it may have gone out; nobody could say);
-//   - purchased: "bought".
+//   - purchased: "bought";
+//   - stopped: "stopped".
+//
+// A message that is "retrying" in a stopped campaign is not tried again: the
+// provider is being asked whether it took it.
 type Reason struct {
 	Channel string `json:"channel"`
 	State   string `json:"state"`
@@ -522,4 +532,43 @@ type AppInfo struct {
 // Failure is the body of every answer that is not a success.
 type Failure struct {
 	Error string `json:"error"` // in Turkish, for the marketer
+}
+
+// LedgerEntry is one acceptance in the sending service's own ledger, as far as
+// the proof needs it. It never leaves the server.
+type LedgerEntry struct {
+	Key        string    `json:"key"`
+	Channel    string    `json:"channel"`
+	To         string    `json:"to"`
+	AcceptedAt time.Time `json:"accepted_at"`
+}
+
+// Proof is what the sending service's own ledger says about a campaign, set
+// beside the app's own record: how many people got how many messages. It
+// is counted from the ledger and names nobody.
+type Proof struct {
+	SMS   ProofLane `json:"sms"`
+	Email ProofLane `json:"email"`
+	// Whether the ledger and the app's record say the same: every message
+	// the app calls sent is in the ledger, and nothing else of this campaign
+	// is. When false, the two numbers below say how they differ.
+	Agrees bool `json:"agrees"`
+	// Called sent by the app, missing in the ledger.
+	OnlyOurs int `json:"only_ours"`
+	// In the ledger, not called sent by the app.
+	OnlyTheirs int `json:"only_theirs"`
+}
+
+// ProofLane is the proof of one channel. None, One and More add up to
+// People, the people the approval wrote a message for.
+type ProofLane struct {
+	People int `json:"people"`
+	// How many of them the ledger has no message for, exactly one, and two
+	// or more (a second message to the same number or address).
+	None int `json:"none"`
+	One  int `json:"one"`
+	More int `json:"more"`
+	// The most messages of this campaign the service accepted within any
+	// one second.
+	Busiest int `json:"busiest"`
 }

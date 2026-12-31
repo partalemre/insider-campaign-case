@@ -77,6 +77,10 @@ test('the row of steps says what is done, where the marketer is and what can be 
   // A campaign on one channel says which.
   expect(stepsOf({ ...at('ready'), texts: [{ channel: 'sms' }] }, 'onay')[2]!.note).toBe('yalnız SMS')
   expect(stepsOf(at('done'), 'istek')[4]).toMatchObject({ state: 'done', note: 'bitti', open: true })
+  // A stopped sending is not called finished.
+  const stopped = { stopped_at: '2026-12-31T09:00:00Z' }
+  expect(stepsOf({ ...at('sending'), sending: stopped }, 'istek')[4]).toMatchObject({ note: 'durduruluyor' })
+  expect(stepsOf({ ...at('done'), sending: stopped }, 'istek')[4]).toMatchObject({ state: 'done', note: 'durduruldu' })
 })
 
 test('a campaign that waits for its hour stays on the approval, and nothing of it can be changed', () => {

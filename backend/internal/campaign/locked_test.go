@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"campaign/internal/campaign"
 )
@@ -46,5 +47,42 @@ func TestTheDatabaseRefusesAChangeToWhatWasApproved(t *testing.T) {
 	}
 	if _, err := pool.Exec(ctx, "UPDATE texts SET body = 'x'"); err == nil {
 		t.Error("the text of a campaign that is done was changed")
+	}
+}
+
+// A text that somebody changes by SQL while the approval is still open must
+// not slip in under it. Before this the guard read the campaign's status
+// without holding its row, saw "ready", and the changed text went out. Now
+// the change waits for the approval and is then refused.
+func TestAChangeDuringAnApprovalWaitsForItAndIsRefused(t *testing.T) {
+	ctx := context.Background()
+	pool, id := ready(t)
+	// An approval that is open: it holds the campaign's row, as Approve does.
+	approval, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer approval.Rollback(ctx)
+	if _, err := approval.Exec(ctx, "SELECT 1 FROM campaigns WHERE id = $1 FOR UPDATE", id); err != nil {
+		t.Fatal(err)
+	}
+	changed := make(chan error, 1)
+	go func() {
+		_, err := pool.Exec(ctx, "UPDATE texts SET body = 'Bu metni kimse onaylamadı.' WHERE campaign_id = $1 AND channel = 'sms'", id)
+		changed <- err
+	}()
+	select {
+	case err := <-changed:
+		t.Fatalf("the change did not wait for the open approval (%v): it would be sent under it", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if _, err := approval.Exec(ctx, "UPDATE campaigns SET status = 'sending' WHERE id = $1", id); err != nil {
+		t.Fatal(err)
+	}
+	if err := approval.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-changed; err == nil || !strings.Contains(err.Error(), "was approved") {
+		t.Errorf("after the approval the change: %v, want the database to refuse it", err)
 	}
 }

@@ -14,6 +14,9 @@ import AudienceStep from './steps/AudienceStep.vue'
 import BriefStep from './steps/BriefStep.vue'
 import MessagesStep from './steps/MessagesStep.vue'
 import SendingStep from './steps/SendingStep.vue'
+import TrialButtons from './steps/TrialButtons.vue'
+import { isStopping } from './live'
+import { mayTry, TRIAL_HINT } from './trial'
 
 // The whole screen: the row of steps, the one step that is open, and beside
 // it the customers as dots. The work runs on the server; this screen only
@@ -128,14 +131,39 @@ function rewritten(view: Campaign | null) {
 
 // --- The people of this campaign ---
 
-let asked = 0
-async function askVerdicts() {
+// Whether the verdicts on the screen were asked for when the campaign's
+// messages were already written. Until then the sending step claims nothing
+// about anybody's message (stripOf).
+const verdictsAfterApproval = ref(false)
+async function readVerdicts(): Promise<boolean> {
   const of = campaign.value
-  if (!of?.audience) return void (verdicts.value = null)
-  const mine = ++asked
+  if (!of?.audience) {
+    verdicts.value = null
+    return false
+  }
   const got = await getVerdicts(of.id).catch(() => null)
-  // Only the answer to the latest question counts, and only for this campaign.
-  if (mine === asked && id.value === of.id && got) verdicts.value = got
+  if (id.value !== of.id || !got) return false
+  verdicts.value = got
+  verdictsAfterApproval.value = of.status === 'sending' || of.status === 'done'
+  return true
+}
+// One question at a time. A question that comes while another is on its way
+// is asked once that one is back, and answers everybody who came meanwhile:
+// a large campaign changes many times a second, and questions that pile up
+// come back late, long after the sending is over. The answer says whether
+// what is on the screen is now at least as new as the question.
+let onWay: Promise<boolean> | null = null
+let next: Promise<boolean> | null = null
+function askVerdicts(): Promise<boolean> {
+  if (onWay === null) {
+    onWay = readVerdicts().finally(() => (onWay = null))
+    return onWay
+  }
+  next ??= onWay.then(() => {
+    next = null
+    return askVerdicts()
+  })
+  return next
 }
 // They are asked for when the audience becomes known and when the state
 // changes; while messages go out, again and again, but not at every event.
@@ -222,19 +250,35 @@ const bond = useBond(() => campaign.value)
 const putOut = computed(() =>
   step.value === 'kitle' && revealed.value === null ? putOutBy(campaign.value?.audience ?? null, bond.rule()) : null,
 )
+// A person counted as having bought may no longer fit; while they are pinned
+// their dot stays, so that the strip can say what it means.
+const keep = computed(() => (pinned.value && (verdicts.value?.[picked.value]?.failed.length ?? 0) > 0 ? picked.value : -1))
 const scene = computed(() =>
   sceneOf(people.value?.people ?? [], verdicts.value, {
     step: step.value,
     revealed: readSteps.value,
     rules: campaign.value?.audience?.steps.map((one) => one.rule) ?? [],
     showOut: showOut.value,
+    keep: keep.value,
   }),
 )
 const crowd = useTemplateRef<{ focus: () => void }>('crowd')
 const person = computed(() => people.value?.people[picked.value] ?? null)
 const strip = computed(() =>
-  person.value ? stripOf(person.value, verdicts.value?.[picked.value] ?? null, step.value, campaign.value?.rules ?? []) : null,
+  person.value
+    ? stripOf(
+        person.value,
+        verdicts.value?.[picked.value] ?? null,
+        step.value,
+        campaign.value?.rules ?? [],
+        verdictsAfterApproval.value,
+        campaign.value !== null && isStopping(campaign.value),
+      )
+    : null,
 )
+// Two trials with the chosen person. Their room is kept under the strip while
+// a step offers them, so the dots do not move when somebody is chosen.
+const trials = computed(() => mayTry(step.value) && people.value !== null && verdicts.value !== null)
 const nameOf = (place: number) => people.value?.people[place]?.first_name || 'Adsız'
 function letGo() {
   release()
@@ -353,7 +397,7 @@ const steps = computed(() => stepsOf(campaign.value, step.value))
           @approved="(approved) => (take(approved), go('gonderim'))"
           @changed="take"
         />
-        <SendingStep v-else :campaign="campaign" @fresh="toStart" />
+        <SendingStep v-else :campaign="campaign" @fresh="toStart" @stopped="take" />
       </template>
       <div v-else-if="problem" class="inner">
         <h1 tabindex="-1">Kampanya açılamadı</h1>
@@ -384,7 +428,7 @@ const steps = computed(() => stepsOf(campaign.value, step.value))
         :name="nameOf"
       />
       <p v-else class="no-dots">{{ peopleProblem ? 'Müşteri noktaları yüklenemedi; sayılar yine doğru.' : '' }}</p>
-      <div class="foot" :style="{ '--rows': Math.max(3, strip?.lines.length ?? 0, campaign?.audience?.steps.length ?? 0) }">
+      <div class="foot" :style="{ '--rows': Math.max(3, strip?.lines.length ?? 0, campaign?.audience?.steps.length ?? 0) }" :class="{ tries: trials }">
         <div v-if="strip" class="person" data-test="person">
           <div>
             <b>{{ strip.name }}</b>
@@ -411,9 +455,30 @@ const steps = computed(() => stepsOf(campaign.value, step.value))
         <ul v-else class="legend">
           <li v-for="key in legend" :key="key.text"><i :class="key.swatch"></i><span><b v-if="key.n">{{ key.n }}</b> {{ key.text }}</span></li>
         </ul>
+        <template v-if="trials && campaign">
+          <TrialButtons
+            v-if="pinned && person && verdicts?.[picked]"
+            :key="person.id"
+            :campaign="campaign"
+            :person="person.id"
+            :verdict="verdicts[picked]!"
+            :refresh="askVerdicts"
+          />
+          <p v-else-if="!strip" class="trial-hint" data-test="trial-hint">{{ TRIAL_HINT }}</p>
+        </template>
       </div>
       <!-- A pinned person is read out; one the pointer only passes over is not. -->
       <p class="hidden" aria-live="polite">{{ pinned && strip ? stripText(strip) : '' }}</p>
     </aside>
   </main>
 </template>
+
+<style scoped>
+.tries .person{flex:1 0 auto;height:auto}
+/* The room of the strip and that of the trial under it. A long sentence may
+   take more; on a phone the foot is as tall as what is in it. */
+@media (min-width:861px){
+  .tries{height:auto;min-height:calc(24px + var(--rows,3) * var(--row) + 148px)}
+}
+.trial-hint{margin-top:10px;font-size:14px;color:var(--on-pine)}
+</style>
