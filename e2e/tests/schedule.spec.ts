@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 // Not the sample brief: campaign.spec.ts sends that one beside this test, and
 // the same text to the same people would make both ask about people who
 // already had the message.
-const BRIEF = "Ankara'daki kadınlara yeni sezonu duyur."
+const BRIEF = "Ankara'daki kadınlara %27 indirimi duyur."
 
 test.use({ viewport: { width: 1440, height: 790 } })
 
