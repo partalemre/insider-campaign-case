@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Campaign, MessageText } from './api'
-import { changed, draftOf, dropDraft, follow, openDraft, overtaken, rebase, typeDraft, unsaved } from './drafts'
+import { changed, draftOf, dropDraft, dropWish, follow, openDraft, openWish, overtaken, rebase, typeDraft, typeWish, unsaved, unsent, wishOf } from './drafts'
 
 const text = (channel: 'sms' | 'email', subject: string, body: string) => ({ channel, subject, body }) as MessageText
 const campaign = (id: number, version: number, sms: string, mail = 'Merhaba,') =>
@@ -49,4 +49,27 @@ test('a draft is stored for the version its text was read in, unless only someth
   follow({ id: 5, version: 7, texts: [] })
   expect(draftOf(5, 'sms')).toMatchObject({ version: 6, body: 'Benim metnim' })
   dropDraft(5, 'sms')
+})
+
+test('a wish under a text is kept by the same rules: in the tab, for the text it was typed under', () => {
+  openWish(campaign(9, 4, 'İlk metin'), 'sms')
+  // An open box with nothing in it holds nothing back.
+  expect(unsent(9)).toEqual([])
+  typeWish(9, 'sms', 'daha kısa')
+  expect(unsent(9)).toEqual(['sms'])
+  expect(unsaved(9)).toEqual([])
+  // Only the other text changed: the wish is for the new version.
+  follow(campaign(9, 5, 'İlk metin', 'Başka e-posta'))
+  expect(wishOf(9, 'sms')).toMatchObject({ version: 5, wish: 'daha kısa' })
+  // Its own text changed in another tab: the wish stays with the version it
+  // was typed for, and what was typed is still here.
+  const theirs = campaign(9, 6, 'Öbür sekmenin metni')
+  follow(theirs)
+  expect(wishOf(9, 'sms')!.version).toBe(5)
+  expect(overtaken(wishOf(9, 'sms')!, theirs, 'sms')).toBe(true)
+  rebase(theirs, 'sms', wishOf(9, 'sms'))
+  expect(wishOf(9, 'sms')).toMatchObject({ version: 6, wish: 'daha kısa', base: { subject: '', body: 'Öbür sekmenin metni' } })
+  dropWish(9, 'sms')
+  expect(wishOf(9, 'sms')).toBeUndefined()
+  expect(unsent(9)).toEqual([])
 })

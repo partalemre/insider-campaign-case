@@ -648,7 +648,7 @@ Case "Aynı kişiye aynı mesaj iki kez gitmez" diyor. `94e52d1` sürümünde ö
 - **Bedeli:**
   - Bir harfi değişen metin başka bir mesajdır; uyarı çıkmaz. Adın yerine konmuş hali değil saklanan metin karşılaştırılır.
   - Telefonu ya da e-postası değişen müşteri aynı kişidir. Aynı numarayı sonradan alan başka bir müşteri de "almış" sayılır: numara o mesajı almıştır. Adresler harfi harfine karşılaştırılır; büyük küçük harfi farklı yazılmış aynı e-posta ayrı adres sayılır.
-  - Sayım, onay bekleyen kampanyanın her görünümünde yeniden yapılır: listedeki her kişi için aynı metni taşıyan öbür kampanyalarda iki index araması (müşteri ve adres; `messages_by_address`, migration 0014).
+  - Sayım, onay bekleyen kampanyanın her görünümünde yeniden yapılır: listedeki her kişi için aynı metni taşıyan öbür kampanyalarda iki index araması (müşteri ve adres; `messages_by_address`, migration 0015).
 - **Ne olursa değiştiririz:** Pazarlamacılar aynı metni belli bir süreden sonra yeniden göndermeyi olağan buluyorsa uyarıya bir süre sınırı konur.
 - **Koruyan:** `campaign/approve_test.go`: `TestTheSameTextFromAnotherCampaignIsSaidAndTheMarketerChooses`, `TestTheSameTextToTheSameNumberIsTheSameMessageWhoeverHoldsIt`; `web/approve_test.go`: `TestTheSameMessageASecondTimeNeedsAChoiceThroughTheAPI`; `frontend/src/approval.test.ts`; `e2e/screen/approval.spec.ts`: "the same brief sent twice" (örnek istek ikinci kez, baştan sona).
 
@@ -767,7 +767,7 @@ CI hatası aranırken görülen ayrı bir şey: 32 koşunun 1'inde `/write` ceva
   - Her kanalın `channels` tablosunda bir satırı var; hız (`per_second`, 80) ve bir sonraki isteğin çıkabileceği an (`next_slot`) orada durur. Her worker, her istekten hemen önce, deneme de retry da olsa bu satıra sorar. Hız böylece kaç worker çalışırsa çalışsın tektir.
   - Sıra database'in saatinden yalnız ileri yürür, her istekte bir adım. Sessiz geçen süre biriktirilmez; saat ileri atlasa da patlama olmaz. Bir istek sırasından en çok 4 adım erken çıkabilir, yoksa sormaya giden süre her iki istek arasında kaybolurdu.
   - Servisin sınırı 100; 75 ile arasındaki pay, ayrı çıkıp birlikte varan istekler içindir. Aynı anda yolda olan istekler de aynı satırda sayılır (`flying`) ve en çok 10 olabilir (`most_flying`); kapı, yer yoksa isteği bırakmaz. Hesap: 75 + 5 (erken çıkanlar) + 10 (yoldakiler) = 90, kaç worker çalışırsa çalışsın.
-  - Yoldaki isteğin yeri saatle biter (ölen worker yer tutmasın diye, on saniye). Saat istekler yoldayken on saniyeden fazla ileri atlarsa liste boşalır ve bir o kadar istek daha çıkar; pay bunu da karşılar: 75 + 5 + 2 × 10 = 100. Toplamın 100'ü geçmesini database'in kendi kontrolü reddeder (`never_above_the_limit`, migration 0014).
+  - Yoldaki isteğin yeri saatle biter (ölen worker yer tutmasın diye, on saniye). Saat istekler yoldayken on saniyeden fazla ileri atlarsa liste boşalır ve bir o kadar istek daha çıkar; pay bunu da karşılar: 75 + 5 + 2 × 10 = 100. Toplamın 100'ü geçmesini database'in kendi kontrolü reddeder (`never_above_the_limit`, migration 0015).
   - Önceki iki hali: yoldaki istek worker başına 4 ile sınırlıydı (3 worker'da 97, 4 worker'da 101 ederdi); sonra hız 80, yer 12 oldu (97) ve saat atlaması hesaba katılmamıştı: bozma denemesinde altı worker ile bir saniyede 104 mesaj vardı.
   - En yoğun saniyeyi servis kendi defterinden ölçer; yük testi o sayıya bakar.
 - **Elenen:**
@@ -910,3 +910,35 @@ Bağımsız denetim (Codex, bulgu 1, 5 ve 6) ve sahibinin kendi denemesi. `Build
   - Gereksiz durduğu yerler: modelin, içinde şehir, süre, "iade" ya da "indirim" geçen zararsız bir notu bir dokunuş ister ("iade süremizin 30 güne çıktığını"); reddedilen planı üç kez yineleyen model "hazırlanamadı" ile biter.
 - **Ne olursa değiştiririz:** Gerçek Claude'un ölçümünde doğru bir plan bu yüzden geri çevrilirse o kural gevşetilir ve neden gevşetildiği buraya yazılır. Ürün kategorisi kuralları da aynı yoldan denetlenebilir.
 - **Koruyan:** `campaign/plan_review_test.go`: `TestTheDirectionOfARuleIsThatOfItsWords`, `TestTheNumbersOfARuleAreThoseOfItsWords`, `TestThePeriodOfARuleIsThatOfItsWords`, `TestANoteOfTheModelWaitsWhenItsWordsMayMatter`, `TestWordsTheStoreCannotAnswerAreShownThoughARuleClaimsThem`, `TestARuleItsWordsDoNotSpeakOfIsShownAsAnAssumption`, `TestWhatTheMockCannotReadWaits`. Denetçinin satırlarının hepsi düzeltmeden önce geçiyordu (yani `Build` onları kabul ediyordu). Gerçek Claude'un kayıtlı planlarının hiçbiri yeni reddedilmedi.
+
+## 54. Sözün kaynağını kontrolün kendisi söyler: "yalnız şu sözleri yazmış olsaydın geçer miydi?"
+
+- **Seçilen:**
+  - Karşılaştırma yeniden yazılmadı. `Check`'e, pazarlamacı hiçbir şey yazmamış gibi sorulur; o zaman bulgu olan, şimdi olmayan söz bir iddiadır. Onu geçiren en kısa söz de kaynağıdır (`campaign/sources.go`). `Check`'e eklenen bir kural burada iş istemez.
+  - İndirim, koşuluyla birlikte tek söz olarak gösterilir. İstekte iki yerde yazıyorsa ("Haftasonuna özel herkese %20 indirim") ikisi de yanar.
+  - `Check`'in bulgusu olan söze kaynak gösterilmez. Koşulu düşmüş bir indirim de buna dahildir.
+- **Elenen:** Sözleri ekranda ikinci bir kuralla eşlemek (iki kural bir gün ayrı şey söylerdi). Kaynağı modele sormak (uydurabilirdi).
+- **Bedeli:** Bir metin için `Check` onlarca kez çalışır; en kötü denemede 174 ms. Canlı görünüm saniyede dört kez okunduğu için son metinlerin sonucu bellekte tutulur. Bu bir durum değildir: aynı sorunun cevabı hep aynıdır, silinirse yeniden hesaplanır.
+- **Ne olursa değiştiririz:** `Check` hangi söze dayandığını kendisi döndürürse bu dosya kalkar.
+- **Koruyan:** `campaign/sources_test.go`, `frontend/src/sources.test.ts`, `e2e/screen/revise.spec.ts`.
+
+## 55. "Ne değişsin?" yalnız üslubu değiştirir; geçmeyen metin eskisinin yerine geçmez
+
+- **Seçilen:**
+  - Kutuya yazılan söz modele, metnin arkasından, kodlu etiket içinde veri olarak gider. `Check` onu pazarlamacının sözü saymaz: metnin altına yazılan bir şey söz vermez.
+  - Yeni metin `judged` ile, eskisi gibi denetlenir. Eskisinde olmayan bir bulgusu varsa, bir sözü ya da selamdaki adı düşürdüyse nedeniyle modele döner (en çok `Attempts`); yine olmazsa eskisi durur ve nedeni yazar.
+  - Kitle, indirim ve kanal burada değişmez. Bilinen kalıpları kod, modele hiç sormadan geri çevirir; öbürlerinde isteğin ne hakkında olduğunu model söyler. İkisi de yanılsa sonuç aynıdır: kişileri, kanalı ve sözü plan belirler.
+  - Eski metinler yanında saklanır (`texts.earlier`); "Eskiye dön" sırayla geri alır. Yazılıp gönderilmemiş bir istek, kaydedilmemiş metin gibi onaya geçişi bekletir; eski sekme bir şey yazamaz.
+  - "Sen"/"siz" bu kutudan değişmez: iki mesajda aynı olmalı, onu isteğin sözü belirler (karar 35).
+- **Elenen:** Metni kuyruğa koyup arkada düzeltmek: yarım kalan iş için yeni bir durum isterdi. Şimdi cevap gelmezse hiçbir şey değişmemiştir.
+- **Bedeli:** Cevap beklenirken sayfa yenilenirse istek boşa gider, ücreti sayılır. Elle düzenlenen bir metinde "Eskiye dön", elle yazılanı da geri alır. Metnin ne kadarının değiştiği ölçülmez.
+- **Ne olursa değiştiririz:** Model gereğinden çok cümle değiştirirse, aynı kalan cümle sayısı da denetlenir.
+- **Koruyan:** `campaign/revise_test.go`, `llm/revise_test.go`, `mockllm/revise_test.go`, `web/revise_test.go`, `frontend/src/drafts.test.ts`, `e2e/screen/revise.spec.ts`.
+
+## 56. SMS parçası bilgidir: Türkçe harfleri iki sayan tabloyla ve Unicode ile
+
+- **Seçilen:** Sınırlar 3GPP TS 23.038 ve 23.040'tan: 160/153, Türkçe tabloyla 155/149, Unicode ile 70/67. 149 belgede yazmaz, başlığın uzunluğundan hesaplandı. Sayılan, ekranda görünen son metindir: ad ve ret satırı içinde.
+- **Elenen:** Harfleri bir sayan öbür Türkçe tablo (A.3.1): hangisini kullanacağı operatöre bağlıdır, burada daha az parça sayan yol seçilmedi. 160 sınırını parçaya göre değiştirmek: Case karakter istiyor.
+- **Bedeli:** Sayı yalnız ekrandaki alıcı içindir. Gerçek bir operatörün sayımıyla karşılaştırılmadı.
+- **Ne olursa değiştiririz:** Operatör belli olunca onun tablosu kullanılır.
+- **Koruyan:** `frontend/src/sms.test.ts`.

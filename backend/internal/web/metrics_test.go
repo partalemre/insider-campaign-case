@@ -108,7 +108,7 @@ func TestTheMetricsAreTheSendingInNumbersAndNameNobody(t *testing.T) {
 		`campaign_channel_waiting{channel="email",reason="asked"}`: 1,
 		`campaign_channel_waiting{channel="email",reason="down"}`:  0,
 		`campaign_channel_waiting{channel="sms",reason="asked"}`:   0,
-		`campaign_channel_pace_per_second{channel="sms"}`:          80,
+		`campaign_channel_pace_per_second{channel="sms"}`:          75,
 		`campaign_channel_pace_per_second{channel="email"}`:        40,
 	} {
 		if n, there := got[name]; !there || n != want {
