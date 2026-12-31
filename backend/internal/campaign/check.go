@@ -239,6 +239,29 @@ func isMonth(word string) bool {
 	return false
 }
 
+// fromOneToAnother says whether "... kadar" ends a range of things and not
+// of time: "günlük şıklığından özel davetlerine kadar". before is the text
+// in front of it. "Bugünden cumaya kadar" is time on either side.
+func fromOneToAnother(before, when string) bool {
+	to, isRange := strings.CutSuffix(when, " kadar")
+	from := fromWord.FindStringSubmatch(before)
+	if !isRange || from == nil || digit.MatchString(to) || strings.ContainsAny(to, "0123456789") {
+		return false
+	}
+	for _, word := range append(words(to), from[1]) {
+		if dayOf(word) != "" || isMonth(word) || ofTheClock.MatchString(word) {
+			return false
+		}
+	}
+	return true
+}
+
+var (
+	// The word a range begins with, up to three words before its end.
+	fromWord   = regexp.MustCompile(`(\p{L}+[dt][ae]n) (?:\p{L}+ ){0,3}$`)
+	ofTheClock = regexp.MustCompile(`^(bugün|yarın|dün|şimdi|sabah|akşam|gece|hafta|ay|yıl|sezon|saat|gün)`)
+)
+
 // dayOf is the day of the week a word names, with an ending or without; ""
 // for any other word ("pazarlama").
 func dayOf(word string) string {
@@ -684,9 +707,9 @@ func Check(plan Plan, theirs, channel, subject, body string) []Finding {
 	timed := noPercent(small)
 	var times []string
 	for _, pattern := range []*regexp.Regexp{timeWords, scarce} {
-		for _, when := range pattern.FindAllString(timed, -1) {
+		for _, at := range pattern.FindAllStringIndex(timed, -1) {
 			// "45 gündür" is said below, as what it is.
-			if !watching.MatchString(when) && !noDeadline.MatchString(when) {
+			if when := timed[at[0]:at[1]]; !watching.MatchString(when) && !noDeadline.MatchString(when) && !fromOneToAnother(timed[:at[0]], when) {
 				times = append(times, when)
 			}
 		}

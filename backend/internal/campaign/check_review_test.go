@@ -157,6 +157,10 @@ func TestADayOrAnEndTheBriefDidNotNameIsFound(t *testing.T) {
 		// "Until" that is no time.
 		{news, "yeni sezonun keyfini sonuna kadar çıkar.", "", nil},
 		{news, "yeni sezon kapına kadar geliyor.", "", nil},
+		// "From ... to ...": real Claude wrote this on 31 December and was sent back.
+		{news, "günlük şıklığından özel davetlerine kadar her tarza uygun parçalar seni bekliyor.", "", nil},
+		{news, "bugünden cumaya kadar mağazamızda.", "(time)", nil},
+		{news, "kasımdan aralığa kadar mağazamızda.", "(time)", nil},
 		{news, "şimdiye kadar gördüğün en renkli sezon.", "", nil},
 		{news, "yeni sezon hafta sonuna kadar mağazamızda.", "(time)", nil},
 		// Words that only begin like a day.
