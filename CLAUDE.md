@@ -162,6 +162,16 @@ Rules of this code:
   marketer (`Unused.Unconfirmed`); `StartWriting` refuses until then. Its
   lists name what may be passed over, never what must be caught. A word
   goes onto a list with a row in `leftover_test.go`.
+- A rule says what the words it cites say: its direction (did / did not,
+  "hariç") and its numbers (age, times, amount, first N, per cent, days)
+  are compared with them in `Build`, and a plan that disagrees goes back to
+  the model (decision 53). A note of the model about unused words waits
+  like one that code found when its words may change the audience, the
+  channel or the promise (`mayMatter`). A new check of this kind gets a row
+  in `plan_review_test.go` that passed `Build` before it.
+- In a text a number is the marketer's only with its unit, and a free thing
+  only with what is free (`figures`, `freeThings` in `check.go`); the tests
+  of the limits write 160, 80 and 18 themselves.
 - What the marketer says after the brief is a list of answers on the
   campaign. `Say` changes the list for the version they saw, and the plan is
   made again from the brief and the list. Never patch a stored plan.
