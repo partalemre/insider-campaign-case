@@ -65,6 +65,8 @@ type Worker struct {
 	Deadline time.Duration
 	// Idle is how long the worker waits when a channel has nothing to send.
 	Idle time.Duration
+	// Beat is how often the worker writes down that it is alive.
+	Beat time.Duration
 
 	name   string // this worker's own id, written on the messages it holds
 	client *http.Client
@@ -76,12 +78,12 @@ func New(pool *pgxpool.Pool, provider string) *Worker {
 	return &Worker{DB: pool, Provider: provider,
 		Timeout: 5 * time.Second, Hold: 15 * time.Second, Batch: 8, Lanes: 4,
 		Attempts: 5, Backoff: time.Second, Trip: 3, Pause: time.Second, LongestPause: 30 * time.Second,
-		Deadline: 24 * time.Hour, Idle: 200 * time.Millisecond}
+		Deadline: 24 * time.Hour, Idle: 200 * time.Millisecond, Beat: 2 * time.Second}
 }
 
 type message struct {
 	id, channel, address, firstName, subject, body string
-	campaign                                       int64
+	campaign, customer                             int64
 	// What the check needs: the campaign's brief, answers and plan, and
 	// what the marketer did to the text.
 	brief    string
@@ -109,7 +111,13 @@ func (w *Worker) start() {
 // Run works until ctx ends. Then it takes nothing more, finishes the
 // requests that are on their way, writes their results, and returns.
 func (w *Worker) Run(ctx context.Context) {
+	w.start()
 	var wait sync.WaitGroup
+	wait.Add(1)
+	go func() {
+		defer wait.Done()
+		w.beat(ctx)
+	}()
 	for _, channel := range []string{db.SMS, db.Email} {
 		wait.Add(1)
 		// A channel has its own loop: a pause of one does not hold up the other.
@@ -127,6 +135,22 @@ func (w *Worker) Run(ctx context.Context) {
 		}()
 	}
 	wait.Wait()
+}
+
+// beat writes down every Beat that this worker is alive, for the screen: when
+// the newest sign of every worker is old while messages wait, nobody is
+// sending. Signs older than a day are those of workers long gone.
+func (w *Worker) beat(ctx context.Context) {
+	for {
+		if _, err := w.DB.Exec(ctx, `WITH gone AS (DELETE FROM workers WHERE seen_at < clock_timestamp() - interval '1 day')
+			INSERT INTO workers (id, seen_at) VALUES ($1::uuid, clock_timestamp())
+			ON CONFLICT (id) DO UPDATE SET seen_at = excluded.seen_at`, w.name); err != nil && ctx.Err() == nil {
+			log.Printf("worker: writing the sign of life: %v", err)
+		}
+		if !sleep(ctx, w.Beat) {
+			return
+		}
+	}
 }
 
 // Once takes one batch of each channel, sends them and writes the results.
@@ -175,6 +199,14 @@ func (w *Worker) pass(ctx context.Context, channel string) (int, error) {
 		return 0, err
 	}
 
+	// The one place that is asked, right before messages go out, whether
+	// these people may still get them.
+	held, err := w.lastLook(started, channel, batch)
+	if err != nil {
+		w.release(started, batch)
+		return 0, err
+	}
+
 	var wait sync.WaitGroup
 	lanes := make(chan struct{}, w.Lanes)
 	on := func(work func()) {
@@ -189,14 +221,12 @@ func (w *Worker) pass(ctx context.Context, channel string) (int, error) {
 		lanes <- struct{}{}
 		// A message that used up its tries, or whose day is over, is closed.
 		if m.attempts >= w.Attempts || m.late {
-			on(func() { w.close(started, m, "failed", m.spent(w)) })
+			on(func() { w.close(started, m, "failed", m.spentWord(), m.spent(w)) })
 			worked++
 			continue
 		}
-		// The one place that is asked, right before a message goes out,
-		// whether this person may still get it.
-		if status, why := w.lastLook(started, m); status != "" {
-			on(func() { w.close(started, m, status, why) })
+		if back, is := held[m.id]; is {
+			on(func() { w.close(started, m, back.status, back.reason, back.why) })
 			worked++
 			continue
 		}
@@ -205,7 +235,7 @@ func (w *Worker) pass(ctx context.Context, channel string) (int, error) {
 		// to the provider.
 		subject, text, err := campaign.Sendable(m.plan, campaign.Theirs(m.brief, m.answers), m.channel, m.subject, m.body, m.edited, m.accepted, m.firstName)
 		if err != nil {
-			on(func() { w.close(started, m, "failed", err.Error()) })
+			on(func() { w.close(started, m, "failed", "text", err.Error()) })
 			worked++
 			continue
 		}
@@ -248,7 +278,7 @@ func (w *Worker) take(ctx context.Context, channel string, closed bool, limit in
 				AND (next_try_at IS NULL OR next_try_at <= clock_timestamp())
 				AND (NOT $4 OR attempts >= $5 OR created_at < clock_timestamp() - $6::interval)
 			ORDER BY created_at, id LIMIT $7 FOR UPDATE SKIP LOCKED)
-		RETURNING m.id::text, m.campaign_id, m.channel, m.address, coalesce(m.first_name, ''), t.subject, t.body,
+		RETURNING m.id::text, m.campaign_id, m.customer_id, m.channel, m.address, coalesce(m.first_name, ''), t.subject, t.body,
 			c.brief, c.answers, c.plan, t.edited, t.accepted,
 			m.attempts, m.doubt, m.error, m.created_at < clock_timestamp() - $6::interval`,
 		w.name, w.Hold, channel, closed, w.Attempts, w.Deadline, limit)
@@ -256,21 +286,61 @@ func (w *Worker) take(ctx context.Context, channel string, closed bool, limit in
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (m message, err error) {
-		return m, row.Scan(&m.id, &m.campaign, &m.channel, &m.address, &m.firstName, &m.subject, &m.body,
+		return m, row.Scan(&m.id, &m.campaign, &m.customer, &m.channel, &m.address, &m.firstName, &m.subject, &m.body,
 			&m.brief, &m.answers, &m.plan, &m.edited, &m.accepted, &m.attempts, &m.doubt, &m.problem, &m.late)
 	})
 }
 
-// lastLook is the one place that is asked, right before a message goes out,
-// whether this person may still get it: a consent that was withdrawn since
-// the approval, an address that changed, a purchase in between. It answers
-// with the state the message ends in ("consent_withdrawn", "failed") and the
-// reason, or with "" when the message may go.
+// back is the state a message ends in when the last look holds it back.
+type back struct{ status, reason, why string }
+
+// lastLook is the one place that is asked, right before messages go out,
+// whether their people may still get them. It asks campaign.LastLook, which
+// reads the records as the approval read them, once for the batch that was
+// just taken: at the pace of a channel a batch is on its way within a
+// moment, and a batch that has to wait is given back and looked at again.
+// It answers with the messages that are held back:
 //
-// Nothing is asked here yet: these checks come with the approval they
-// belong to, and are added in this function and nowhere else.
-func (w *Worker) lastLook(ctx context.Context, m message) (status, why string) {
-	return "", ""
+//   - the consent is gone, theirs or that of somebody else at the same
+//     number or address: "consent_withdrawn";
+//   - they bought since the approval, and the brief asked for people who
+//     did not: "purchased";
+//   - the number or address is not the approved one any more, or there is
+//     none: "failed". It is not sent to the new one, which nobody approved.
+//
+// A message that is closed anyway (its tries or its day are over) is not
+// looked at.
+func (w *Worker) lastLook(ctx context.Context, channel string, batch []message) (map[string]back, error) {
+	people := map[int64][]int64{} // campaign -> customers
+	for _, m := range batch {
+		if m.attempts < w.Attempts && !m.late {
+			people[m.campaign] = append(people[m.campaign], m.customer)
+		}
+	}
+	held := map[string]back{}
+	for id, customers := range people {
+		looks, err := campaign.LastLook(ctx, w.DB, id, channel, customers, time.Now())
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range batch {
+			if m.campaign != id || m.attempts >= w.Attempts || m.late {
+				continue
+			}
+			look, known := looks[m.customer]
+			switch {
+			case !known:
+				held[m.id] = back{"failed", "address", "they are no longer a customer"}
+			case look.Blocked == "no_address", look.Blocked == "" && look.Address != m.address:
+				held[m.id] = back{"failed", "address", "the number or address is not the one that was approved any more"}
+			case look.Blocked != "":
+				held[m.id] = back{"consent_withdrawn", look.Blocked, "no consent any more at the moment of sending: " + look.Blocked}
+			case look.Bought:
+				held[m.id] = back{"purchased", "bought", "they bought after the approval, and the brief asked for people who did not"}
+			}
+		}
+	}
+	return held, nil
 }
 
 // through waits at the gate until the request may go out. It comes back
@@ -302,17 +372,17 @@ func (w *Worker) deliver(ctx context.Context, m message, subject, text string, p
 	tries := m.attempts + 1
 	switch {
 	case out.accepted:
-		w.record(ctx, m, "sent", "", 0, false, nil)
+		w.record(ctx, m, "sent", "", "", 0, false, nil)
 	case out.final:
 		// The provider said no to this message, and will say it again. It is
 		// closed; a try before this one may still have reached the provider.
-		w.close(ctx, m, "failed", out.problem)
+		w.close(ctx, m, "failed", out.reason, out.problem)
 	case !out.maybe:
 		// The provider did not take it, and this message is not why: no
 		// connection, a provider that asks to wait or refuses the app. The
 		// try is given back, and the message is in doubt only if it was.
 		wait := max(out.wait, w.backoff(tries))
-		w.record(ctx, m, "retrying", out.problem, -1, m.doubt, &wait)
+		w.record(ctx, m, "retrying", out.reason, out.problem, -1, m.doubt, &wait)
 	default:
 		// An error of the provider, or no answer: it may have the message.
 		// The next try carries the same key. A message that only tried a
@@ -324,11 +394,20 @@ func (w *Worker) deliver(ctx context.Context, m message, subject, text string, p
 		if tries+used >= w.Attempts {
 			wait = 0 // it is closed at once, with a question to the provider
 		}
-		w.record(ctx, m, "retrying", out.problem, used, true, &wait)
+		w.record(ctx, m, "retrying", out.reason, out.problem, used, true, &wait)
 	}
 }
 
-// spent says why a message is closed without another try.
+// spentWord is the reason of a message that is closed without another try,
+// as the word the screen has a sentence for.
+func (m message) spentWord() string {
+	if m.late {
+		return "late"
+	}
+	return "tries"
+}
+
+// spent says the same in full.
 func (m message) spent(w *Worker) string {
 	last := "; the last try: " + m.problem
 	if m.problem == "" {
@@ -340,28 +419,30 @@ func (m message) spent(w *Worker) string {
 	return fmt.Sprintf("not sent in %d tries", m.attempts) + last
 }
 
-// close ends a message that gets no further try. A message in doubt is not
-// called "failed" on our own word: the provider is asked first. It took it:
-// sent. It did not, and now never will: the state the caller gave. No answer:
-// the question is asked again later, and when the message's day is over it
-// becomes "result unknown".
-func (w *Worker) close(ctx context.Context, m message, status, why string) {
+// close ends a message that gets no further try, in the state and for the
+// reason the caller gives. A message in doubt is not closed on our own word:
+// the provider is asked first. It took it: sent. It did not, and now never
+// will: the state the caller gave. No answer: a message that only ran out of
+// tries is asked about again later, until its day is over; any other, which
+// must not go out any more whatever the provider says, is "result unknown"
+// at once, and so is every message whose day is over.
+func (w *Worker) close(ctx context.Context, m message, status, reason, why string) {
 	if m.doubt {
 		switch w.ask(ctx, m) {
 		case "accepted":
-			status, why = "sent", ""
+			status, reason, why = "sent", "", ""
 		case "cancelled":
 			why += "; the provider answered that it did not take the message and will not take it any more"
 		default:
-			if !m.late {
+			if !m.late && reason == "tries" {
 				wait := w.backoff(w.Attempts)
-				w.record(ctx, m, "retrying", why+"; the provider has not said yet whether it took the message", 0, true, &wait)
+				w.record(ctx, m, "retrying", "asking", why+"; the provider has not said yet whether it took the message", 0, true, &wait)
 				return
 			}
-			status, why = "unknown", why+"; the provider did not say whether it took the message"
+			status, reason, why = "unknown", "no_answer", why+"; the provider did not say whether it took the message"
 		}
 	}
-	w.record(ctx, m, status, why, 0, status == "unknown", nil)
+	w.record(ctx, m, status, reason, why, 0, status == "unknown", nil)
 }
 
 // record writes the result of a message and lets go of it. Only the worker
@@ -371,14 +452,14 @@ func (w *Worker) close(ctx context.Context, m message, status, why string) {
 //
 // A database that is away for a moment is waited for, as long as the hold
 // lasts. After that the message is somebody else's anyway.
-func (w *Worker) record(ctx context.Context, m message, status, problem string, used int, doubt bool, wait *time.Duration) {
+func (w *Worker) record(ctx context.Context, m message, status, reason, problem string, used int, doubt bool, wait *time.Duration) {
 	var err error
 	for until := time.Now().Add(w.Hold); ; time.Sleep(w.Idle) {
 		_, err = w.DB.Exec(ctx, `UPDATE messages SET status = $3, error = $4, attempts = attempts + $5, doubt = $6,
 				next_try_at = clock_timestamp() + $7::interval, locked_by = NULL, locked_until = NULL,
-				sent_at = CASE WHEN $3 = 'sent' THEN clock_timestamp() END
+				sent_at = CASE WHEN $3 = 'sent' THEN clock_timestamp() END, reason = $8
 			WHERE id = $1::uuid AND locked_by = $2::uuid AND status IN ('queued', 'retrying')`,
-			m.id, w.name, status, problem, used, doubt, wait)
+			m.id, w.name, status, problem, used, doubt, wait, reason)
 		if err == nil || time.Now().After(until) {
 			break
 		}

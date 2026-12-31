@@ -47,8 +47,10 @@ type outcome struct {
 	// taken it, and the message is not the reason.
 	maybe bool
 	// wait is how long the provider asked to wait.
-	wait    time.Duration
-	problem string
+	wait time.Duration
+	// reason is the word the screen has a sentence for, and problem what
+	// happened in full.
+	reason, problem string
 	// event is what the request tells about the channel.
 	event event
 }
@@ -69,7 +71,7 @@ func (w *Worker) hand(ctx context.Context, m message, subject, text string) outc
 	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }})
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, w.Provider+"/messages", bytes.NewReader(body))
 	if err != nil {
-		return outcome{problem: err.Error(), event: event{kind: down, detail: err.Error()}}
+		return outcome{reason: "unreachable", problem: err.Error(), event: event{kind: down, detail: err.Error()}}
 	}
 	// Go's client sends a request again by itself, without telling, when it
 	// carries an Idempotency-Key and its body can be read a second time.
@@ -79,11 +81,11 @@ func (w *Worker) hand(ctx context.Context, m message, subject, text string) outc
 	request.Header.Set("Idempotency-Key", m.id)
 	response, err := w.client.Do(request)
 	if err != nil {
-		problem := "no answer from the provider: " + err.Error()
+		reason, problem := "silent", "no answer from the provider: "+err.Error()
 		if !connected.Load() {
-			problem = "the provider could not be reached: " + err.Error()
+			reason, problem = "unreachable", "the provider could not be reached: "+err.Error()
 		}
-		return outcome{maybe: connected.Load(), problem: problem, event: event{kind: down, detail: problem}}
+		return outcome{maybe: connected.Load(), reason: reason, problem: problem, event: event{kind: down, detail: problem}}
 	}
 	defer response.Body.Close()
 	// The status says what happened. A body that is too long, broken or
@@ -102,17 +104,17 @@ func (w *Worker) hand(ctx context.Context, m message, subject, text string) outc
 		switch {
 		case given && !ok:
 			problem += "; its Retry-After cannot be followed: " + quote([]byte(response.Header.Get("Retry-After")))
-			return outcome{problem: problem, event: event{kind: retryAfter, detail: problem}}
+			return outcome{reason: "asked", problem: problem, event: event{kind: retryAfter, detail: problem}}
 		case given || code == http.StatusTooManyRequests:
-			return outcome{wait: wait, problem: problem, event: event{kind: asked, wait: wait, detail: problem}}
+			return outcome{wait: wait, reason: "asked", problem: problem, event: event{kind: asked, wait: wait, detail: problem}}
 		}
-		return outcome{maybe: true, problem: problem, event: event{kind: down, detail: problem}}
+		return outcome{maybe: true, reason: "error", problem: problem, event: event{kind: down, detail: problem}}
 	case code == http.StatusUnauthorized, code == http.StatusForbidden:
-		return outcome{problem: problem, event: event{kind: refused, detail: problem}}
+		return outcome{reason: "app_refused", problem: problem, event: event{kind: refused, detail: problem}}
 	case code/100 == 4 && code != http.StatusRequestTimeout:
-		return outcome{final: true, problem: problem}
+		return outcome{final: true, reason: "refused", problem: problem}
 	}
-	return outcome{maybe: true, problem: problem, event: event{kind: down, detail: problem}}
+	return outcome{maybe: true, reason: "error", problem: problem, event: event{kind: down, detail: problem}}
 }
 
 // waitAsked reads the Retry-After of an answer: a number of seconds or an

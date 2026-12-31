@@ -652,3 +652,179 @@ func TestRender(t *testing.T) {
 		}
 	}
 }
+
+// --- The last look, right before a message goes out ---
+
+// shop is a campaign like sending, whose brief also asks for people who did
+// not buy in the last 30 days. Nobody of the ten witnesses bought in them
+// but Deniz, so 5 SMS and 7 e-mails are queued.
+func shop(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+	ctx := context.Background()
+	pool := dbtest.New(t)
+	now := time.Now()
+	if err := db.SeedPeople(ctx, pool, now, db.People()[:10]); err != nil {
+		t.Fatal(err)
+	}
+	do(t, pool, `INSERT INTO campaigns (brief, status, plan) VALUES ('İstanbul, alışveriş yapmayan', 'ready', '{"parts":[],"questions":[],"rules":[
+		{"kind":"city","city":"İstanbul"},
+		{"kind":"event","event":"purchase","negated":true,"period":{"from_days_ago":30,"to_days_ago":0}}]}')`)
+	do(t, pool, `INSERT INTO texts (campaign_id, channel, subject, body, status) VALUES
+		(1, 'sms', '', 'Merhaba {{first_name}}, sepetin seni bekliyor.', 'ready'), (1, 'email', 'Konu', 'Merhaba {{first_name}},', 'ready')`)
+	if err := campaign.Approve(ctx, pool, 1, campaign.Approval{Version: 1, SMS: 5, Email: 7}, now); err != nil {
+		t.Fatal(err)
+	}
+	return pool
+}
+
+// states says in which state and for which reason the messages of one
+// customer are, the SMS first.
+func states(t *testing.T, pool *pgxpool.Pool, customer int) string {
+	t.Helper()
+	return one[string](t, pool, `SELECT coalesce(string_agg(channel || ' ' || status || ' ' || reason, ', ' ORDER BY channel DESC), '')
+		FROM messages WHERE customer_id = $1`, customer)
+}
+
+// The approval was a while ago. A consent that was withdrawn since holds the
+// message back, also when it is the consent of somebody else who has the
+// same number: whoever answers that phone has said no. Nothing is asked of
+// the provider for them, and everybody else gets their message.
+func TestAConsentWithdrawnAfterTheApprovalHoldsTheMessageBack(t *testing.T) {
+	ctx := context.Background()
+	pool, p := sending(t), startProvider(t)
+	// Ece (1) herself says no to the SMS. Ayşe (6), who has no message of
+	// her own on the SMS, shares the phone of Ali (5), who has one.
+	for customer, channel := range map[int64]string{1: db.SMS, 6: db.SMS} {
+		if found, err := campaign.Withdraw(ctx, pool, customer, channel, time.Now()); err != nil || !found {
+			t.Fatalf("withdrawing the consent of %d: %v, %v", customer, found, err)
+		}
+	}
+	finish(t, pool, worker(pool, p))
+
+	if got := states(t, pool, 1); got != "sms consent_withdrawn refused, email sent " {
+		t.Errorf("Ece's messages: %q", got)
+	}
+	if got := states(t, pool, 5); got != "sms consent_withdrawn shared_refused, email sent " {
+		t.Errorf("Ali's messages: %q", got)
+	}
+	status, got := progress(t, pool)
+	if status != campaign.Done || got.SMS != (campaign.Counts{Sent: 4, ConsentWithdrawn: 2, Total: 6}) || got.Email.Sent != 8 {
+		t.Errorf("status %q, %+v", status, got)
+	}
+	if p.Got("sms", ece).Body != "" || p.Got("sms", "+905550000005").Body != "" {
+		t.Error("the provider was handed a message for a number whose consent was withdrawn")
+	}
+	p.onceEach(12)
+}
+
+// The brief asked for people who did not buy. Ece bought after the approval,
+// before her messages were due: they are not sent, and they are counted
+// apart, not among those that failed. Nobody is added either: Deniz, who
+// was left out for an order that is now older than the rule's days, stays out.
+func TestSomebodyWhoBoughtAfterTheApprovalIsNotRemindedOfIt(t *testing.T) {
+	pool, p := shop(t), startProvider(t)
+	do(t, pool, "INSERT INTO customer_events (customer_id, kind, occurred_at) VALUES (1, 'purchase', now())")
+	do(t, pool, "DELETE FROM customer_events WHERE customer_id = 9 AND kind = 'purchase'")
+	finish(t, pool, worker(pool, p))
+
+	if got := states(t, pool, 1); got != "sms purchased bought, email purchased bought" {
+		t.Errorf("Ece's messages: %q", got)
+	}
+	status, got := progress(t, pool)
+	if status != campaign.Done || got.SMS != (campaign.Counts{Sent: 4, Purchased: 1, Total: 5}) || got.Email != (campaign.Counts{Sent: 6, Purchased: 1, Total: 7}) {
+		t.Errorf("status %q, %+v", status, got)
+	}
+	if p.Got("sms", ece).Body != "" || p.Got("email", "musteri1@example.com").Body != "" {
+		t.Error("the provider was handed a message for somebody who bought")
+	}
+	if states(t, pool, 9) != "" {
+		t.Error("somebody who was not on the approved list got a message")
+	}
+	p.onceEach(10)
+}
+
+// Only a rule that says "did not buy" is asked again. A campaign whose brief
+// says nothing of the kind goes to somebody who bought a minute ago too.
+func TestAPurchaseHoldsNothingBackWhenTheBriefDidNotAskForPeopleWhoDidNotBuy(t *testing.T) {
+	pool, p := sending(t), startProvider(t)
+	do(t, pool, "INSERT INTO customer_events (customer_id, kind, occurred_at) VALUES (1, 'purchase', now())")
+	finish(t, pool, worker(pool, p))
+	if _, got := progress(t, pool); got.SMS.Sent != 6 || got.Email.Sent != 8 {
+		t.Errorf("%+v, want all sent", got)
+	}
+	p.onceEach(14)
+}
+
+// A number that was changed or removed after the approval gets no message:
+// not the old one, which may be somebody else's by now, and not the new one,
+// which nobody approved.
+func TestAnAddressThatIsNoLongerTheApprovedOneGetsNoMessage(t *testing.T) {
+	pool, p := sending(t), startProvider(t)
+	do(t, pool, "UPDATE customers SET phone = '+905550009999' WHERE id = 1")
+	do(t, pool, "UPDATE customers SET email = NULL WHERE id = 4")
+	finish(t, pool, worker(pool, p))
+
+	if got := states(t, pool, 1); got != "sms failed address, email sent " {
+		t.Errorf("Ece's messages: %q", got)
+	}
+	if got := states(t, pool, 4); got != "sms sent , email failed address" {
+		t.Errorf("the nameless witness's messages: %q", got)
+	}
+	if p.Got("sms", ece).Body != "" || p.Got("sms", "+905550009999").Body != "" {
+		t.Error("the provider was handed a message for the old or for the new number")
+	}
+	p.onceEach(12)
+}
+
+// A message went to the provider and no answer came; then its consent was
+// withdrawn. It gets no further try. Whether it went out is the provider's
+// to say: it took it, "sent"; it did not and now will not, "consent
+// withdrawn, not sent"; no answer, "result unknown", and never "not sent".
+func TestAMessageInDoubtWhoseConsentIsThenWithdrawnIsNotCalledUnsent(t *testing.T) {
+	for name, c := range map[string]struct {
+		answers bool
+		took    bool
+		want    string
+	}{
+		"the provider took it":         {true, true, "sms sent , email sent "},
+		"the provider never took it":   {true, false, "sms consent_withdrawn refused, email sent "},
+		"the provider does not answer": {false, true, "sms unknown no_answer, email sent "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			pool, p := sending(t), startProvider(t)
+			w := worker(pool, p)
+			w.Trip, w.Backoff = 100, time.Hour // one try, and the next one far away
+			id := key(t, pool, ece)
+			p.Instead(func(rw http.ResponseWriter, r *http.Request) bool {
+				switch {
+				case r.URL.Path == "/messages" && r.Header.Get("Idempotency-Key") == id:
+					if c.took {
+						p.real.ServeHTTP(httptest.NewRecorder(), r)
+					}
+					panic(http.ErrAbortHandler) // no answer either way
+				case strings.Contains(r.URL.Path, id) && !c.answers:
+					http.Error(rw, "busy", http.StatusInternalServerError)
+					return true
+				}
+				return false
+			})
+			run(t, func() bool {
+				return one[int](t, pool, "SELECT count(*) FROM messages WHERE status = 'sent'") == 13 &&
+					one[int](t, pool, "SELECT count(*) FROM messages WHERE id = $1 AND status = 'retrying' AND doubt AND locked_by IS NULL", id) == 1
+			}, w)
+
+			if _, err := campaign.Withdraw(ctx, pool, 1, db.SMS, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			do(t, pool, "UPDATE messages SET next_try_at = now() WHERE id = $1", id)
+			finish(t, pool, w)
+			if got := states(t, pool, 1); got != c.want {
+				t.Errorf("Ece's messages: %q, want %q", got, c.want)
+			}
+			if requests := p.Requests()[id]; requests != 1 {
+				t.Errorf("%d requests carried the message, want the one from before the consent was withdrawn", requests)
+			}
+		})
+	}
+}
