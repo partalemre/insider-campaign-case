@@ -37,8 +37,17 @@ test('a promise lights the words it rests on, for the pointer and for the keyboa
   await expect(said.locator('mark')).toHaveText('%30 indirim')
   await expect(claims.first()).toHaveAccessibleDescription('İsteğinde: “%30 indirim”')
 
+  // On a laptop what can be done with a text is seen without scrolling.
+  await page.setViewportSize({ width: 1440, height: 790 })
+  const ends = async (what: string) => (await page.locator(what).first().boundingBox())!
+  const hands = await ends('.checked .hands')
+  expect(hands.y + hands.height).toBeLessThanOrEqual((await ends('.actions')).y)
+
   // On a phone the brief is far above the e-mail; its lit words come into view.
   await page.setViewportSize({ width: 390, height: 844 })
+  // The two views of the dots stand clear of the number above them.
+  const number = await ends('[data-test="headline"]')
+  expect((await ends('.views')).y).toBeGreaterThanOrEqual(number.y + number.height + 4)
   await page.locator('[data-test="email"] .claim').focus()
   await expect(said.locator('mark')).toBeInViewport({ ratio: 1 })
   await expect(page.locator('[data-test="email"] .claim')).toBeInViewport({ ratio: 1 })

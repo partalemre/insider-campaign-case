@@ -439,7 +439,6 @@ const footer = (channel: Channel) =>
         </div>
         <!-- What is lit above, for whoever does not see it. -->
         <p v-for="(claim, n) in claims(one.channel)" :id="`rests-${one.channel}-${n}`" :key="n" class="hidden">{{ restsOn(claim) }}</p>
-        <p v-if="one.channel === 'sms' && parts" class="counted" data-test="parts">{{ parts }}</p>
         <!-- What the check changed before the marketer saw the text, and why. -->
         <p v-if="typed === null && correctedLine(one)" class="corrected" :data-test="`corrected-${one.channel}`">{{ correctedLine(one) }}</p>
         <p v-if="blocked(one.channel)" class="blocked" :data-test="`blocked-${one.channel}`">{{ blocked(one.channel) }}</p>
@@ -535,6 +534,7 @@ const footer = (channel: Channel) =>
         </div>
         <p v-if="answered[one.key] && !draft(one.key)" class="problem answered" role="alert" :data-test="`answered-${one.channel}`">{{ answered[one.key] }}</p>
         <p v-if="refusal && !draft(one.key)" class="problem" role="alert">{{ refusal }}</p>
+        <p v-if="one.channel === 'sms' && parts" class="counted" data-test="parts">{{ parts }}</p>
       </div>
     </div>
 
@@ -583,10 +583,6 @@ const footer = (channel: Channel) =>
 
 <style scoped>
 .counted{margin-top:10px;font-size:14px;line-height:1.45;color:var(--soft)}
-.hands{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
-.hands button{margin:0;background:#fff;border:1.5px solid var(--line);border-radius:9px;padding:8px 14px;font-size:15px;font-weight:600;color:var(--ink)}
-.hands button:hover:enabled{border-color:var(--pine);background:var(--read)}
-.hands button:disabled{opacity:.55}
 .try{align-items:center;margin-top:18px}
 .try span{font-size:14px;color:var(--soft)}
 .rewrite label{font-weight:600}

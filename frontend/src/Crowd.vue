@@ -498,9 +498,9 @@ defineExpose({ focus: () => box.value?.focus() })
 .views button[aria-pressed=true]{background:#fff;color:var(--pine)}
 .views button:focus-visible{outline-offset:-4px}
 .views button[aria-pressed=true]:focus-visible{outline-color:var(--pine)}
-/* A phone has 33 pixels between the number and the dots. */
+/* A phone has 43 pixels between the number and the dots. */
 @media (max-width:860px){
-  .views{bottom:calc(100% + 3px)}
+  .views{bottom:calc(100% + 6px)}
   .views button{padding:3px 11px}
 }
 .below{position:absolute;inset:auto 0 0;z-index:1;pointer-events:none;color:var(--on-pine);font-size:12px;line-height:16px}

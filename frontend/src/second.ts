@@ -25,7 +25,7 @@ export function halvesLine(campaign: Pick<Campaign, 'second' | 'sending' | 'list
 
 // What this test does not tell. Nothing is measured after a message was
 // handed over, so no text is ever called the better one.
-export const NO_WINNER = 'Hangisinin daha iyi olduğunu söyleyemeyiz: mesajın açılıp açılmadığını ölçmüyoruz.'
+export const NO_WINNER = 'Hangisi daha iyi, söyleyemeyiz: mesajın açılıp açılmadığını ölçmüyoruz.'
 
 // Which second texts were on the screen in this tab: the campaign is not
 // approved with one that was never shown.
