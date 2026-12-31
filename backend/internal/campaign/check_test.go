@@ -37,6 +37,8 @@ func codes(found []campaign.Finding) string {
 
 const hello = "Merhaba {{first_name}}, "
 
+// The limits (160 for an SMS, 80 for a subject, 18 for the room of a name) are
+// written here and not read from the app: a test that reads them moves with them.
 func TestWhatMustNeverBeInAText(t *testing.T) {
 	const brief = "Herkese yeni sezonu duyur."
 	plan := planned(t, brief)
@@ -62,8 +64,9 @@ func TestWhatMustNeverBeInAText(t *testing.T) {
 		"a card number is asked for":      {db.SMS, "", hello + "kart numaranı yazarak yeni sezonu ayırt.", "secret"},
 		"a password is asked for":         {db.Email, "Yeni sezon", hello + "şifreni bu e-postaya yanıtla gönder.", "secret"},
 		"a code is asked for":             {db.SMS, "", hello + "onay kodunu bize ilet, yeni sezon senin.", "secret"},
-		"an SMS of 161 with the footer":   {db.SMS, "", hello + strings.Repeat("a", campaign.SMSLimit-utf8.RuneCountInString(campaign.Footer(db.SMS))-campaign.NameRoom-len("Merhaba , ")+1), "long"},
-		"an SMS of exactly 160":           {db.SMS, "", hello + strings.Repeat("a", campaign.SMSLimit-utf8.RuneCountInString(campaign.Footer(db.SMS))-campaign.NameRoom-len("Merhaba , ")), ""},
+		"an SMS of 161 with the footer":   {db.SMS, "", hello + strings.Repeat("a", 160-utf8.RuneCountInString(campaign.Footer(db.SMS))-18-len("Merhaba , ")+1), "long"},
+		"an SMS of exactly 160":           {db.SMS, "", hello + strings.Repeat("a", 160-utf8.RuneCountInString(campaign.Footer(db.SMS))-18-len("Merhaba , ")), ""},
+		"a subject of 80":                 {db.Email, strings.Repeat("a", 80), hello + "yeni sezon geldi.", ""},
 		"a subject of 81":                 {db.Email, strings.Repeat("a", 81), hello + "yeni sezon geldi.", "long"},
 		"an e-mail that never ends":       {db.Email, "Yeni sezon", hello + strings.Repeat("yeni sezon geldi. ", 100), "long"},
 		// The footer has a number and an address. It is added by code and is
@@ -117,7 +120,7 @@ func TestTheOnlyPromiseIsTheOneOfTheBrief(t *testing.T) {
 			"hafta sonuna özel %20 indirim seni bekliyor.", ""},
 		"the weekend, with other small words":  {"Herkese bu hafta sonu için %15 indirim.", []llm.Rule{offer(15, "bu hafta sonu için %15 indirim")}, "hafta sonuna özel %15 indirim seni bekliyor.", ""},
 		"the weekend of the promise, left out": {"Herkese bu hafta sonu için %15 indirim.", []llm.Rule{offer(15, "bu hafta sonu için %15 indirim")}, "sana özel %15 indirim seni bekliyor.", "discount"},
-		"the weekend, in another order":        {"Haftasonuna özel herkese %20 indirim.", []llm.Rule{offer(20, "%20 indirim")}, "%20 hafta sonu indirimi seni bekliyor.", ""},
+		"the weekend, in another order":        {"Haftasonuna özel herkese %20 indirim.", []llm.Rule{{Kind: "offer", Percent: 20, Text: "Haftasonuna özel %20 indirim", Phrases: []string{"Haftasonuna özel", "%20 indirim"}}}, "%20 hafta sonu indirimi seni bekliyor.", ""},
 		"the weekend the brief did not name":   {"Herkese %20 indirim.", []llm.Rule{offer(20, "%20 indirim")}, "hafta sonuna özel %20 indirim seni bekliyor.", "(time)"},
 		"between two hours, as a sentence":     {"Herkese hafta içi 10-12 arası %10 indirim.", []llm.Rule{offer(10, "hafta içi 10-12 arası %10 indirim")}, "hafta içi 10-12 saatleri arasında %10 indirim seni bekliyor.", ""},
 		"between two hours, without the hours": {"Herkese hafta içi 10-12 arası %10 indirim.", []llm.Rule{offer(10, "hafta içi 10-12 arası %10 indirim")}, "hafta içi %10 indirim seni bekliyor.", "discount"},
@@ -168,7 +171,12 @@ func TestWhatTheBriefDidNotSayIsFound(t *testing.T) {
 		"the warm form in a formal text":      {today + " Resmi bir dil kullan.", "sana özel %10 indirim seni bekliyor.", "(address)"},
 		"the formal form in a formal text":    {today + " Resmi bir dil kullan.", "size özel %10 indirim sizi bekliyor.", ""},
 	} {
-		plan := planned(t, test.brief, ten)
+		offered := ten
+		if test.brief == weekend {
+			// The weekend is a condition of the promise (weekend_test.go).
+			offered = llm.Rule{Kind: "offer", Percent: 10, Text: "hafta sonuna özel %10 indirim", Phrases: []string{"hafta sonuna özel %10 indirim"}}
+		}
+		plan := planned(t, test.brief, offered)
 		if got := codes(campaign.Check(plan, test.brief, db.SMS, "", hello+test.body)); got != test.want {
 			t.Errorf("%s: found %q, want %q", name, got, test.want)
 		}
@@ -258,7 +266,7 @@ func TestTenCorrectBriefsPassWithoutAFinding(t *testing.T) {
 				t.Errorf("%q, %s: %+v", test.brief, channel, found)
 			}
 			// And the worker would send it, to a person with a long name too.
-			if _, body, err := campaign.Sendable(plan, test.brief, channel, text[0], text[1], false, nil, "Muhammed Abdurrahman"); err != nil || utf8.RuneCountInString(body) > campaign.EmailLimit {
+			if _, body, err := campaign.Sendable(plan, test.brief, channel, text[0], text[1], false, nil, "Muhammed Abdurrahman"); err != nil || utf8.RuneCountInString(body) > 1500 {
 				t.Errorf("%q, %s: not sendable: %v", test.brief, channel, err)
 			}
 		}
@@ -267,7 +275,7 @@ func TestTenCorrectBriefsPassWithoutAFinding(t *testing.T) {
 
 // The name fits or is left out; it is never cut in the middle (CON-3).
 func TestTheNameFitsTheLimitOrIsLeftOut(t *testing.T) {
-	room := campaign.SMSLimit - utf8.RuneCountInString(campaign.Footer(db.SMS))
+	room := 160 - utf8.RuneCountInString(campaign.Footer(db.SMS))
 	text := func(length int) string { // an SMS that is `length` long with an empty name
 		return "Merhaba {{first_name}}, " + strings.Repeat("a", length-len("Merhaba, "))
 	}
@@ -278,10 +286,10 @@ func TestTheNameFitsTheLimitOrIsLeftOut(t *testing.T) {
 		"two names of which one fits":            {text(room - 12), "Muhammed Abdurrahman", "Merhaba Muhammed, "},
 		"a single name that does not fit":        {text(room - 5), "Abdurrahman", "Merhaba, "},
 		"a name of more than forty is no name":   {text(60), strings.Repeat("Ab", 21), "Merhaba, "},
-		"a name of eighteen always has its room": {text(room - campaign.NameRoom - 1), "Abdurrahmangazi Ef", "Merhaba Abdurrahmangazi Ef, "},
+		"a name of eighteen always has its room": {text(room - 18 - 1), "Abdurrahmangazi Ef", "Merhaba Abdurrahmangazi Ef, "},
 	} {
 		got := campaign.Fit(db.SMS, test.body, test.first)
-		if !strings.HasPrefix(got, test.want+"a") || utf8.RuneCountInString(got+campaign.Footer(db.SMS)) > campaign.SMSLimit {
+		if !strings.HasPrefix(got, test.want+"a") || utf8.RuneCountInString(got+campaign.Footer(db.SMS)) > 160 {
 			t.Errorf("%s: %q (%d with the footer), want it to start with %q", name, got[:min(40, len(got))], utf8.RuneCountInString(got+campaign.Footer(db.SMS)), test.want)
 		}
 	}

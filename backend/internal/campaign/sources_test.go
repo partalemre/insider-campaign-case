@@ -44,6 +44,10 @@ func TestWhatATextSaysRestsOnTheMarketersWords(t *testing.T) {
 			"İNDİRİM ZAMANI: Yüzde otuz İNDİRİM senin.", "Yüzde otuz İNDİRİM ← %30 indirim"},
 		"the time of the promise": {"Herkese bu hafta sonu için %15 indirim.", []llm.Rule{offer("bu hafta sonu için %15 indirim", 15)},
 			"hafta sonuna özel %15 indirim seni bekliyor.", "hafta sonuna özel %15 indirim ← bu hafta sonu için %15 indirim"},
+		"the promise and its time are one": {"Herkese hafta sonuna özel %20 indirim.", []llm.Rule{offer("hafta sonuna özel %20 indirim", 20)},
+			"hafta sonuna özel %20 indirim seni bekliyor.", "hafta sonuna özel %20 indirim ← hafta sonuna özel %20 indirim"},
+		"the promise without its time": {"Herkese hafta sonuna özel %20 indirim.", []llm.Rule{offer("hafta sonuna özel %20 indirim", 20)},
+			"%20 indirim seni bekliyor.", ""},
 		"a condition": {"Herkese %40'a varan indirim.", []llm.Rule{offer("%40'a varan indirim", 40)},
 			"%40'a varan indirim başladı.", "%40'a varan indirim ← %40'a varan indirim"},
 		"a condition away from the percentage": {"Herkese hafta içi %10 indirim.", []llm.Rule{offer("hafta içi %10 indirim", 10)},
@@ -73,6 +77,31 @@ func TestWhatATextSaysRestsOnTheMarketersWords(t *testing.T) {
 		}
 		if got := restsOn(campaign.Claims(plan, test.brief, answers, db.SMS, "", hello+test.body)); got != test.want {
 			t.Errorf("%s:\n got %s\nwant %s", name, got, test.want)
+		}
+	}
+}
+
+// The brief may say when and how much in two places, and in one word what the
+// text says in two: the claim is one, and lights both places.
+func TestAPromiseInTwoPlacesOfTheBriefLightsBoth(t *testing.T) {
+	// The brief's words, and the ways to write them in a text that the check takes.
+	for when, texts := range map[string][]string{
+		"Haftasonuna özel":  {"hafta sonuna özel %20 indirim", "haftasonuna özel %20 indirim"},
+		"Hafta sonuna özel": {"hafta sonuna özel %20 indirim"},
+	} {
+		brief := when + " herkese %20 indirim."
+		plan, err := campaign.Build(brief, llm.Plan{Rules: []llm.Rule{{Kind: "everyone", Phrases: []string{"herkese"}},
+			{Kind: "offer", Text: when + " %20 indirim", Percent: 20, Phrases: []string{when, "%20 indirim"}}}}, nil, cities)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, text := range texts {
+			if found := campaign.Check(plan, brief, db.SMS, "", hello+text+" seni bekliyor."); len(found) > 0 {
+				t.Fatalf("%q does not pass the check: %+v", text, found)
+			}
+			if got, want := restsOn(campaign.Claims(plan, brief, nil, db.SMS, "", hello+text+" seni bekliyor.")), text+" ← "+when+" + %20 indirim"; got != want {
+				t.Errorf("%q: got %s, want %s", brief, got, want)
+			}
 		}
 	}
 }

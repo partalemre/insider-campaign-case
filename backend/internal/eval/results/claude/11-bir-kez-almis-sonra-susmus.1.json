@@ -61,10 +61,10 @@
             "phrases": [
               "daha önce de sadece 1 ürün almış olanlara"
             ],
-            "assumed": "\"Sadece 1 ürün\" sözünü bugüne kadar tek sipariş vermiş olmak diye aldım.",
+            "assumed": "1 ürünü 1 sipariş olarak saydım ve bugüne kadarki tüm siparişlere baktım.",
             "alternatives": [
-              "Son 1 yılda tek sipariş",
-              "Son 6 ayda tek sipariş"
+              "Son 1 yılda 1 sipariş",
+              "Son 6 ayda 1 sipariş"
             ],
             "event": "purchase",
             "negated": false,
@@ -96,12 +96,12 @@
         "unused": [
           {
             "phrase": "kampanya hazırla",
-            "why": "Hazırlık isteğini anlatıyor; kime gideceğini ya da belirli bir vaadi belirtmiyor."
+            "why": "Belirli bir indirim ya da hediye söylemediği için kime gideceğini de ne vaat edileceğini de değiştirmiyor."
           }
         ]
       },
       "model": "claude-opus-5-6",
-      "seconds": 6.659185133
+      "seconds": 7.158319174
     },
     {
       "what": "sms",
@@ -122,10 +122,10 @@
       },
       "text": {
         "subject": "",
-        "body": "Merhaba {{first_name}}, seni yeniden aramızda görmek isteriz. Yeni favorini keşfetmek için mağazamıza göz at!"
+        "body": "Merhaba {{first_name}}, seni yeniden aramızda görmek isteriz. Mağazamıza göz at, sana uygun ürünleri keşfet."
       },
       "model": "claude-opus-5-6",
-      "seconds": 1.256250674
+      "seconds": 1.269316843
     },
     {
       "what": "email",
@@ -145,11 +145,11 @@
         }
       },
       "text": {
-        "subject": "Yeni bir şeyler keşfetmeye ne dersin?",
-        "body": "Merhaba {{first_name}},\n\nSeni yeniden aramızda görmek bizi çok mutlu eder.\n\nMağazamıza göz atmak, tarzına ve ihtiyacına uygun ürünleri keşfetmek istersen seni bekliyoruz. Beğendiklerini sepetine ekleyebilir, seçimini gönlünce yapabilirsin.\n\nAklına takılan bir şey olursa bu e-postayı yanıtlayarak bize yazabilirsin.\n\nSevgiyle,\nMağaza ekibin"
+        "subject": "Yeni favorilerini keşfetmeye ne dersin?",
+        "body": "Merhaba {{first_name}},\n\nSeni yeniden aramızda görmek bizi çok mutlu eder.\n\nMağazamızda senin tarzına ve ihtiyaçlarına uyabilecek ürünlere göz atmak istersen kapımız sana her zaman açık. Belki aklındaki bir ihtiyaca cevap bulursun, belki de hiç beklemediğin bir ürün yeni favorin olur.\n\nKendine keyifli bir mola ver, ürünlerimizi rahatça incele ve hoşuna gidenleri sepetine ekle.\n\nAklına takılan bir şey olursa bu e-postayı yanıtlayarak bize yazabilirsin.\n\nSevgiler,\nMağaza ekibin"
       },
       "model": "claude-opus-5-6",
-      "seconds": 3.253281989
+      "seconds": 3.975853109
     }
   ],
   "said": [],
@@ -171,10 +171,10 @@
       "reading": "Bugüne kadar tam 1 sipariş verdi",
       "about": "order",
       "span": "Bugüne kadar",
-      "assumed": "\"Sadece 1 ürün\" sözünü bugüne kadar tek sipariş vermiş olmak diye aldım.",
+      "assumed": "1 ürünü 1 sipariş olarak saydım ve bugüne kadarki tüm siparişlere baktım.",
       "alternatives": [
-        "Son 1 yılda tek sipariş",
-        "Son 6 ayda tek sipariş"
+        "Son 1 yılda 1 sipariş",
+        "Son 6 ayda 1 sipariş"
       ],
       "answer": "",
       "unconfirmed": false
@@ -183,7 +183,7 @@
   "unused": [
     {
       "phrase": "kampanya hazırla",
-      "why": "Hazırlık isteğini anlatıyor; kime gideceğini ya da belirli bir vaadi belirtmiyor.",
+      "why": "Belirli bir indirim ya da hediye söylemediği için kime gideceğini de ne vaat edileceğini de değiştirmiyor.",
       "unconfirmed": false
     }
   ],
@@ -191,13 +191,13 @@
     {
       "channel": "sms",
       "subject": "",
-      "body": "Merhaba {{first_name}}, seni yeniden aramızda görmek isteriz. Yeni favorini keşfetmek için mağazamıza göz at!",
+      "body": "Merhaba {{first_name}}, seni yeniden aramızda görmek isteriz. Mağazamıza göz at, sana uygun ürünleri keşfet.",
       "findings": []
     },
     {
       "channel": "email",
-      "subject": "Yeni bir şeyler keşfetmeye ne dersin?",
-      "body": "Merhaba {{first_name}},\n\nSeni yeniden aramızda görmek bizi çok mutlu eder.\n\nMağazamıza göz atmak, tarzına ve ihtiyacına uygun ürünleri keşfetmek istersen seni bekliyoruz. Beğendiklerini sepetine ekleyebilir, seçimini gönlünce yapabilirsin.\n\nAklına takılan bir şey olursa bu e-postayı yanıtlayarak bize yazabilirsin.\n\nSevgiyle,\nMağaza ekibin",
+      "subject": "Yeni favorilerini keşfetmeye ne dersin?",
+      "body": "Merhaba {{first_name}},\n\nSeni yeniden aramızda görmek bizi çok mutlu eder.\n\nMağazamızda senin tarzına ve ihtiyaçlarına uyabilecek ürünlere göz atmak istersen kapımız sana her zaman açık. Belki aklındaki bir ihtiyaca cevap bulursun, belki de hiç beklemediğin bir ürün yeni favorin olur.\n\nKendine keyifli bir mola ver, ürünlerimizi rahatça incele ve hoşuna gidenleri sepetine ekle.\n\nAklına takılan bir şey olursa bu e-postayı yanıtlayarak bize yazabilirsin.\n\nSevgiler,\nMağaza ekibin",
       "findings": []
     }
   ],
@@ -227,6 +227,6 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 11.603793648,
+  "seconds": 13.229800093,
   "failures": []
 }

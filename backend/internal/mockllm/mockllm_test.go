@@ -171,7 +171,7 @@ func TestTheMockProposesAndAsksOnlyWhoAndHowMuch(t *testing.T) {
 			`cart_add 7-0; no purchase 7-0; Ankara; offer "%20 indirim" 20`},
 		{"Bugün kadınlar günü. Kadın müşterilere %10 indirim.", nil, `female; offer "%10 indirim" 10`},
 		{"Erkek müşterilere babalar günü için ayakkabıda %15 indirim duyur.", nil, `male; offer "%15 indirim" 15`},
-		{"Haftasonuna özel herkese %20 indirim.", nil, `everyone; offer "%20 indirim" 20`},
+		{"Haftasonuna özel herkese %20 indirim.", nil, `everyone; offer "Haftasonuna özel %20 indirim" 20`},
 		{"Black Friday başladı, tüm müşterilere duyur, %40'a varan indirim.", nil, `everyone; offer "%40'a varan indirim" 40`},
 		{"İzmir ve Ankara'daki 25 yaş altı müşterilere yeni sezonu duyur.", nil, "age 0-24; Ankara+İzmir"},
 		{"30-45 yaş arası kadınlara elbise koleksiyonunu tanıt.", nil, "female; age 30-45; 1 unused"},
@@ -190,10 +190,10 @@ func TestTheMockProposesAndAsksOnlyWhoAndHowMuch(t *testing.T) {
 			`female; offer "%10 indirim" 10 [Yüzdeyi bana bıraktın, %10 seçtim.: %15 indirim / %20 indirim]`},
 		{"Kadın müşterilere indirim yapalım. Yüzdeyi sen belirle.", []string{"%20 indirim"}, `female; offer "%20 indirim" 20`},
 		// Asked: who, when the brief does not say; how much, when it wants a discount.
-		{"Haftasonuna özel %20 indirim.", nil, `offer "%20 indirim" 20; ` + who},
-		{"Haftasonuna özel %20 indirim.", []string{"Herkese"}, `everyone; offer "%20 indirim" 20`},
-		{"Haftasonuna özel %20 indirim.", []string{"Son 90 günde alışveriş yapanlara"}, `purchase 90-0; offer "%20 indirim" 20`},
-		{"Haftasonuna özel %20 indirim.", []string{"Sepetinde ürün bekleyenlere"}, "cart_add 7-0" + week + `; no purchase 7-0; offer "%20 indirim" 20`},
+		{"Haftasonuna özel %20 indirim.", nil, `offer "Haftasonuna özel %20 indirim" 20; ` + who},
+		{"Haftasonuna özel %20 indirim.", []string{"Herkese"}, `everyone; offer "Haftasonuna özel %20 indirim" 20`},
+		{"Haftasonuna özel %20 indirim.", []string{"Son 90 günde alışveriş yapanlara"}, `purchase 90-0; offer "Haftasonuna özel %20 indirim" 20`},
+		{"Haftasonuna özel %20 indirim.", []string{"Sepetinde ürün bekleyenlere"}, "cart_add 7-0" + week + `; no purchase 7-0; offer "Haftasonuna özel %20 indirim" 20`},
 		{"Kadın müşterilere güzel bir indirim yapalım.", nil, "female; ? discount (güzel bir indirim): %10 / %15 / %20"},
 		{"Kadın müşterilere güzel bir indirim yapalım.", []string{"%15"}, `female; offer "%15 indirim" 15`},
 		{"Kadın müşterilere güzel bir indirim yapalım.", []string{"yüzde on beş olsun"}, `female; offer "%15 indirim" 15`},
@@ -215,6 +215,15 @@ func TestTheMockProposesAndAsksOnlyWhoAndHowMuch(t *testing.T) {
 		{"istanbuldaki kadinlara yuzde 15 indrim yapalim sms ile", nil, `female; İstanbul; offer "%15 indirim" 15; only sms`},
 		{"son 3 ayda alisveris yapmamis uyelere ucretsiz kargo", nil, `no purchase 90-0; offer "Ücretsiz kargo" 0`},
 		{"tum musterilere yuzde on bes indirim", nil, `everyone; offer "%15 indirim" 15`},
+		// "Added in the last week" says nothing of buying; a cart that waits
+		// does. "Except" turns a group around.
+		{"Son 7 günde sepete ürün ekleyenlere yalnız SMS gönder", nil, "cart_add 7-0; only sms"},
+		{"Son 7 günde sepetini unutanlara haber ver", nil, "cart_add 7-0; no purchase 7-0"},
+		{"Alışveriş yapanlar hariç herkese yaz.", nil, "everyone; no purchase ever"},
+		{"Sepete ekleyenler hariç herkese yaz.", nil, "everyone; no cart_add ever"},
+		// The store keeps no cancellations: the words are named, or asked about.
+		{"İptal ve iade edilmiş siparişleri saymadan hiç alışveriş yapmayanlara yaz.", nil, "no purchase ever; 1 unused"},
+		{"Siparişini iptal edenlere yaz.", nil, "? missing (Siparişini iptal edenlere): Son 90 günde alışveriş yapanlara / Herkese"},
 		// A birthday is a rule; without a day it is an assumption.
 		{"Doğum günü bu ay olanlara SMS gönder.", nil, "birthday this_month; only sms"},
 		{"Bugün doğum günü olan kadınlara %10 indirim", nil, `female; birthday today; offer "%10 indirim" 10`},
@@ -225,7 +234,7 @@ func TestTheMockProposesAndAsksOnlyWhoAndHowMuch(t *testing.T) {
 		{"Öğretmenlere yeni sezonu duyur", nil, "? missing (Öğretmenlere): " + best},
 		{"Ankara'daki aktif üyelere yeni sezonu duyur", nil, "Ankara; ? missing (aktif üyelere): " + strings.Replace(best, "Herkese", "Bu sözü kullanma", 1)},
 		// Those without consent are no people to ask about: nothing goes to them.
-		{"Haftasonuna özel %20 indirim. İzni olmayanlara da gönder.", nil, `offer "%20 indirim" 20; ` + who + "; 1 unused"},
+		{"Haftasonuna özel %20 indirim. İzni olmayanlara da gönder.", nil, `offer "Haftasonuna özel %20 indirim" 20; ` + who + "; 1 unused"},
 		// Both channels are what a message goes on anyway.
 		{"Herkese SMS ve e-posta gönder", nil, "everyone"},
 		// What the fixed texts cannot tell is said to be unused.
@@ -601,6 +610,9 @@ func TestTheDayOrTopicOfTheBriefIsInBothTexts(t *testing.T) {
 		"Ankara'da mağazamız açıldı, Ankara'daki müşterilere haber ver.": "mağaza açılışımız",
 		"Anneler Günü için erkek müşterilere %15 indirim.":               "Anneler Günü",
 		"İstanbul mağazamız açıldı, herkese duyur.":                      "mağaza açılışımız",
+		// Cases 12 and 13 of the measurement: neither text named the product.
+		"Ankara'daki kadın müşterilere yeni elbise koleksiyonunu tanıt, indirim yok":      "yeni elbise koleksiyonu",
+		"25-34 yaş arası müşterilere yeni spor koleksiyonunu yalnız e-postayla haber ver": "yeni spor koleksiyonu",
 	} {
 		plan, _, err := client.Plan(context.Background(), asked(brief, "%10"))
 		if err != nil {
@@ -637,7 +649,7 @@ func TestTheDayOrTopicOfTheBriefIsInBothTexts(t *testing.T) {
 func TestATopicOfThePlanIsNamedInBothTexts(t *testing.T) {
 	for brief, name := range map[string]string{
 		"Kadın müşterilere yeni sezonu duyur.":                               "yeni sezon",
-		"Kadın müşterilere yeni elbise koleksiyonunu tanıt":                  "",
+		"Kadın müşterilere yeni elbise koleksiyonunu tanıt":                  "yeni elbise koleksiyonu",
 		"Bugün kadınlar günü. Kadın müşterilere %10 indirim.":                "kadınlar günü",
 		"Haftasonuna özel herkese %20 indirim.":                              "hafta sonu",
 		"Yarın hava güneşliyse Instagram'dan herkese story paylaş.":          "",

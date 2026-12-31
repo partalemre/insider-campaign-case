@@ -284,6 +284,19 @@ func wholePromise(claims []Claim, plan Plan, offer int, answers []Answer, theirs
 				on = append(on, besideToo(theirs, ground, promises)...)
 			}
 		}
+		// The other words of the promise that the text writes here, where the
+		// marketer wrote them, in one word or in two.
+		if len(on) > 0 {
+			here, place := words(string(letters[start:end])), placeOf(plan, offer, answers, theirs)
+			for i, one := range place {
+				if says := words(one.text); len(says) > 0 && saidBy(here, says) {
+					on = append(on, one)
+				}
+				if i+1 < len(place) && saidBy(here, words(one.text+" "+place[i+1].text)) {
+					on = append(on, one, place[i+1])
+				}
+			}
+		}
 		if len(on) == 0 {
 			rest := string(letters[:start]) + strings.Repeat(" ", end-start) + string(letters[end:])
 			if !needs(rest) {

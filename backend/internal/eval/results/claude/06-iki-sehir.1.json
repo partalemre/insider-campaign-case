@@ -96,7 +96,7 @@
         "unused": []
       },
       "model": "claude-opus-5-6",
-      "seconds": 1.9319406080000001
+      "seconds": 2.150309592
     },
     {
       "what": "sms",
@@ -117,10 +117,10 @@
       },
       "text": {
         "subject": "",
-        "body": "Merhaba {{first_name}}, yeni sezon ürünlerimiz geldi! Sen de yeni sezonu keşfet, sana en yakışan parçaları seç."
+        "body": "Merhaba {{first_name}}, yeni sezon geldi! Yeni sezon ürünlerimizi keşfetmen için seni bekliyoruz."
       },
       "model": "claude-opus-5-6",
-      "seconds": 1.371872792
+      "seconds": 1.240188409
     },
     {
       "what": "email",
@@ -140,11 +140,11 @@
         }
       },
       "text": {
-        "subject": "Yeni sezon geldi, keşfetmeye hazır mısın?",
-        "body": "Merhaba {{first_name}},\n\nYeni sezonu sana duyurmaktan mutluluk duyuyoruz. İzmir ve Ankara'da yeni sezon heyecanını seninle paylaşmak istedik.\n\nYeni sezon ürünlerimize göz atabilir, tarzına en çok yakışanları kendin seçebilirsin.\n\nYeni sezonda seni de aramızda görmek isteriz.\n\nSevgiler"
+        "subject": "Yeni sezon seni bekliyor",
+        "body": "Merhaba {{first_name}},\n\nYeni sezonu sana duyurmaktan mutluluk duyuyoruz. İzmir ve Ankara'daki müşterilerimizle bu heyecanı paylaşmak istedik.\n\nYeni sezona göz atmaya ve tarzına yakışanları keşfetmeye davetlisin. Beğendiklerini sepetine ekleyebilir, yeni sezona kendi zevkinle başlayabilirsin.\n\nKeyifle keşfetmeni dileriz."
       },
       "model": "claude-opus-5-6",
-      "seconds": 3.179482083
+      "seconds": 3.150995628
     }
   ],
   "said": [],
@@ -177,13 +177,13 @@
     {
       "channel": "sms",
       "subject": "",
-      "body": "Merhaba {{first_name}}, yeni sezon ürünlerimiz geldi! Sen de yeni sezonu keşfet, sana en yakışan parçaları seç.",
+      "body": "Merhaba {{first_name}}, yeni sezon geldi! Yeni sezon ürünlerimizi keşfetmen için seni bekliyoruz.",
       "findings": []
     },
     {
       "channel": "email",
-      "subject": "Yeni sezon geldi, keşfetmeye hazır mısın?",
-      "body": "Merhaba {{first_name}},\n\nYeni sezonu sana duyurmaktan mutluluk duyuyoruz. İzmir ve Ankara'da yeni sezon heyecanını seninle paylaşmak istedik.\n\nYeni sezon ürünlerimize göz atabilir, tarzına en çok yakışanları kendin seçebilirsin.\n\nYeni sezonda seni de aramızda görmek isteriz.\n\nSevgiler",
+      "subject": "Yeni sezon seni bekliyor",
+      "body": "Merhaba {{first_name}},\n\nYeni sezonu sana duyurmaktan mutluluk duyuyoruz. İzmir ve Ankara'daki müşterilerimizle bu heyecanı paylaşmak istedik.\n\nYeni sezona göz atmaya ve tarzına yakışanları keşfetmeye davetlisin. Beğendiklerini sepetine ekleyebilir, yeni sezona kendi zevkinle başlayabilirsin.\n\nKeyifle keşfetmeni dileriz.",
       "findings": []
     }
   ],
@@ -213,6 +213,6 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 7.018172387,
+  "seconds": 7.06068285,
   "failures": []
 }

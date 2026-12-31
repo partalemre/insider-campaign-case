@@ -412,6 +412,9 @@ test('the big number is the number of the step, with a line that says what it co
   expect(headlineOf('kitle', { ...ready, status: 'asking', audience: null }, 5000, null).text).toContain('soru açıkken')
   expect(headlineOf('kitle', ready, 5000, 1927)).toEqual({ n: 1927, text: 'kişi kaldı' })
   expect(headlineOf('kitle', ready, 5000, null)).toEqual({ n: 371, text: 'kişi isteğine uyuyor' })
+  // With something the marketer has not accepted the number does not claim to be what they asked for.
+  const waiting = { ...ready, unused: [{ phrase: 'mavi gözlü', why: '', unconfirmed: true }] }
+  expect(headlineOf('kitle', waiting, 5000, null).text).toBe('kişi bu kurallara uyuyor; kabul etmediğin bir şey var')
   expect(headlineOf('mesajlar', ready, 5000, null)).toEqual({ n: 371, text: 'kişiden kime ne gidecek' })
   // On the approval it is the frozen list's number, the one on the button.
   expect(headlineOf('onay', ready, 5000, null)).toEqual({ n: 523, text: 'mesaj listede' })
@@ -425,9 +428,9 @@ test('the legend writes what the colours say, and its groups are the audience', 
   ])
   expect(legendOf('onay', ready, 1).map((key) => [key.swatch, key.n, key.text])).toEqual([
     ['both', '190', 'kişi ikisini de alacak'],
-    ['sms', '72', 'yalnız SMS'],
-    ['email', '69', 'yalnız e-posta'],
-    ['hollow', '40', 'mesaj almayacak: izin, adres ya da ortak adres'],
+    ['sms', '72', 'kişi yalnız SMS alacak'],
+    ['email', '69', 'kişi yalnız e-posta alacak'],
+    ['hollow', '40', 'kişi mesaj almayacak: izni ya da adresi yok, ya da adresini başkasıyla paylaşıyor'],
   ])
   expect(legendOf('gonderim', sample, 1).map((key) => [key.swatch, key.n, key.text])).toEqual([
     ['sms', '160', 'SMS gönderildi'],

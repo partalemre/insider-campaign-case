@@ -27,19 +27,19 @@ import (
 //
 // A brief written without Turkish letters is read as one with them (plain).
 //
+// Two things no rule can say, so a rule that claims their words does not
+// account for them: the store keeps no cancellation and no return, and the
+// rules of a plan are counted apart, not one after the other ("o eklemeden
+// sonra").
+//
 // It returns the places in the brief, in order, each a run of such words.
 func leftover(parts []Part, rules []Rule) [][2]int {
-	type token struct {
-		from, to int
-		word     string
-		cover    int
-	}
 	brief := ""
 	covers := []int{} // for every byte of the brief
 	for _, part := range parts {
 		cover := bare
 		if part.Question > 0 || part.Unused > 0 {
-			cover = used
+			cover = settled
 		}
 		for _, n := range part.Rules {
 			switch rules[n-1].Kind {
@@ -48,18 +48,15 @@ func leftover(parts []Part, rules []Rule) [][2]int {
 			case KindOffer:
 				cover = max(cover, offered)
 			default:
-				cover = used
+				cover = max(cover, used)
 			}
 		}
 		brief += part.Text
 		covers = append(covers, slices.Repeat([]int{cover}, len(part.Text))...)
 	}
-	var all []token
-	for _, at := range tokens.FindAllStringIndex(brief, -1) {
-		word, _, _ := strings.Cut(strings.ReplaceAll(plain(brief[at[0]:at[1]]), "’", "'"), "'")
-		// A rule may cite a part of a word: "İstanbul" of "İstanbul'daki".
-		all = append(all, token{at[0], at[1], word, slices.Max(covers[at[0]:at[1]])})
-	}
+	all := tokensOf(brief)
+	// A rule may cite a part of a word: "İstanbul" of "İstanbul'daki".
+	coverOf := func(t token) int { return slices.Max(covers[t.from:t.to]) }
 	// together says whether a word and the next one stand in one sentence.
 	together := func(i int) bool {
 		return i+1 < len(all) && !strings.ContainsAny(brief[all[i].to:all[i+1].from], ".!?;\n")
@@ -79,16 +76,39 @@ func leftover(parts []Part, rules []Rule) [][2]int {
 		}
 		switch {
 		case channelKept && (bySMS.MatchString(t.word) || byEmail.MatchString(t.word)):
-		case t.cover == bare:
+		case coverOf(t) == bare:
 			lost[i] = lost[i] || !filler.MatchString(t.word) || (t.word == "ozel" && person.MatchString(next))
-		case t.cover == offered:
+		case coverOf(t) == offered:
 			lost[i] = lost[i] || whom(t.word, next)
-		case t.cover == shaped:
+		case coverOf(t) == shaped:
 			lost[i] = lost[i] || whom(t.word, next) || elsewhere(t.word) ||
 				(toMany.MatchString(t.word) && !filler.MatchString(t.word) && !goods.MatchString(t.word))
 			// "1 kere", "bir kez", "3 aydır".
 			if (t.word == "bir" && times.MatchString(next)) || (anyNumber.MatchString(t.word) && (times.MatchString(next) || units.MatchString(next))) {
 				lost[i], lost[i+1] = true, true
+			}
+		}
+	}
+
+	for i, t := range all {
+		if cover := coverOf(t); cover != bare && cover != used {
+			continue
+		}
+		switch {
+		case notKept.MatchString(t.word):
+			// To the end of what is said of them: "iade edilmiş siparişleri saymadan".
+			lost[i] = true
+			for j := i + 1; j < len(all) && together(j-1) && ofNotKept.MatchString(all[j].word); j++ {
+				if all[j].word != "ve" && all[j].word != "veya" {
+					for k := i; k <= j; k++ {
+						lost[k] = true
+					}
+				}
+			}
+		case inOrder.MatchString(t.word) && together(i) && thenWord.MatchString(all[i+1].word):
+			lost[i], lost[i+1] = true, true
+			if i > 0 && together(i-1) && (all[i-1].word == "o" || all[i-1].word == "bu") {
+				lost[i-1] = true
 			}
 		}
 	}
@@ -100,13 +120,13 @@ func leftover(parts []Part, rules []Rule) [][2]int {
 		}
 		// "Son" belongs to the number after it: "Son 3 ayda".
 		first := i
-		if i > 0 && all[i-1].word == "son" && all[i-1].cover == bare && together(i-1) && anyNumber.MatchString(all[i].word) {
+		if i > 0 && all[i-1].word == "son" && coverOf(all[i-1]) == bare && together(i-1) && anyNumber.MatchString(all[i].word) {
 			first--
 		}
 		// On to the next lost word over at most two everyday ones, and to the
 		// word that finishes the phrase: "almış" + "olanlara".
 		last := i
-		for next := i + 1; next < len(all) && next <= last+3 && together(next-1) && all[next].cover != used; next++ {
+		for next := i + 1; next < len(all) && next <= last+3 && together(next-1) && (lost[next] || coverOf(all[next]) < used); next++ {
 			if lost[next] || (next == last+1 && (person.MatchString(all[next].word) || helper.MatchString(all[next].word))) {
 				last = next
 			}
@@ -122,8 +142,53 @@ const (
 	bare    = iota // nothing covers it
 	shaped         // the topic or the tone
 	offered        // the promise
-	used           // a rule about who, the channel, a ban, a question, a note
+	used           // a rule about who, the channel, a ban
+	settled        // a question, a note
 )
+
+// mayMatter says whether words that the model says it did not use may change
+// who gets the message, the channel or the promise. The words decide, by the
+// lists of leftover, and not what the model says of them. Words about the
+// tone, the hour or what the message tells do not matter here, and neither do
+// those about consent: the system alone decides that. from and to are where
+// the words stand in the brief.
+func mayMatter(brief string, from, to int, cities map[string]bool) bool {
+	phrase := brief[from:to]
+	if slices.ContainsFunc(quantitiesOf(phrase), func(q quantity) bool { return q.sort != bareNumber }) || born.MatchString(plain(phrase)) {
+		return true
+	}
+	for city := range cities {
+		if holds(words(phrase), words(city)) {
+			return true
+		}
+	}
+	all := tokensOf(brief)
+	named := func(channel *regexp.Regexp) bool {
+		return slices.ContainsFunc(all, func(t token) bool { return channel.MatchString(t.word) })
+	}
+	both := named(bySMS) && named(byEmail)
+	for i, t := range all {
+		if t.to <= from || to <= t.from {
+			continue
+		}
+		next := ""
+		if i+1 < len(all) {
+			next = all[i+1].word
+		}
+		permission := (i > 0 && consent.MatchString(all[i-1].word)) || (i > 1 && consent.MatchString(all[i-2].word))
+		switch {
+		case !both && (bySMS.MatchString(t.word) || byEmail.MatchString(t.word)), otherWay.MatchString(t.word),
+			only.MatchString(t.word), ifWord.MatchString(t.word) && t.word != "bursa",
+			notKept.MatchString(t.word), inOrder.MatchString(t.word) && thenWord.MatchString(next),
+			narrows.MatchString(t.word), promises.MatchString(t.word), goodsAt.MatchString(t.word), dweller.MatchString(t.suffix):
+			return true
+		case filler.MatchString(t.word), permission:
+		case whom(t.word, next), toMany.MatchString(t.word) && !goods.MatchString(t.word), deedOf(all, i).what != "":
+			return true
+		}
+	}
+	return false
+}
 
 // whom says whether a word inside the topic, the tone or the promise says who
 // gets the message: "almayanlara", "uğramayan", "aktif" before "üyelere". A
@@ -203,4 +268,19 @@ var (
 	// "Güneşliyse", "varsa", "alırsa", "eğer".
 	ifWord = folded(`^eğer$|^\p{L}+(?:[ıu]ys[ae]|[rk]s[ae])$`)
 	only   = folded(`^(?:sadece|yalnız|yalnızca|hariç|dışında|haricinde)$`)
+
+	// A cancelled order and a return: the data has neither. And what may be
+	// said of them before the next thought begins.
+	notKept   = folded(`^(?:iptal|iade)`)
+	ofNotKept = folded(`^(?:ve|veya|iptal\p{L}*|iade\p{L}*|ed\p{L}*|et\p{L}*|yapan|yapmış|yapmayan|yapmamış|olan|olmayan|sipariş\p{L}*|ürün\p{L}*|say\p{L}*|hariç|dışında|haricinde)$`)
+	// One thing after another: "o eklemeden sonra", "aldıktan sonra".
+	inOrder  = folded(`^(?:(?:ekle|at|koy|al|yap|ver)(?:m[ae]|[dt][ıu]k)|sipariş\p{L}*|alışveriş\p{L}*)[dt][ae]n$`)
+	thenWord = folded(`^(?:sonra|önce|beri|itibaren)`)
+
+	// More words that narrow an audience, for mayMatter.
+	narrows  = folded(`^(?:alışveriş|sipariş|sepet|geçen$|geçmiş$|süredir|zamandır|hiç$|hiçbir$|yarısı|çeyre|bazı|çoğu|birkaç$)`)
+	promises = folded(`^(?:indirim|ücretsiz|bedava|hediye|kupon|taksit|çekiliş|puan|kargo|yüzde)`)
+	goodsAt  = folded(`^(?:elbise|giyim|ayakkabı|çanta|aksesuar)\p{L}*[dt][ae]$`)
+	dweller  = folded(`^[dt][ae]ki`)
+	born     = folded(`doğum günü (?:\p{L}+ )*ol(?:an|up)`)
 )

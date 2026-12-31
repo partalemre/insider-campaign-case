@@ -57,38 +57,6 @@
             "channel": ""
           },
           {
-            "kind": "topic",
-            "phrases": [
-              "teşekkür edelim"
-            ],
-            "assumed": "",
-            "alternatives": [],
-            "event": "",
-            "negated": false,
-            "period": {
-              "all_time": false,
-              "from_days_ago": 0,
-              "to_days_ago": 0
-            },
-            "min_count": 0,
-            "max_count": 0,
-            "categories": null,
-            "price": "",
-            "min_total": 0,
-            "max_total": 0,
-            "by": "",
-            "people": 0,
-            "cities": null,
-            "excluded": false,
-            "gender": "",
-            "min": 0,
-            "max": 0,
-            "when": "",
-            "text": "Uzun süredir üyemiz oldukları için teşekkür",
-            "percent": 0,
-            "channel": ""
-          },
-          {
             "kind": "tone",
             "phrases": [
               "resmi bir dille"
@@ -119,13 +87,45 @@
             "text": "resmi",
             "percent": 0,
             "channel": ""
+          },
+          {
+            "kind": "topic",
+            "phrases": [
+              "teşekkür edelim"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "1 yıldan uzun süredir üye olanlara teşekkür",
+            "percent": 0,
+            "channel": ""
           }
         ],
         "questions": [],
         "unused": []
       },
       "model": "claude-opus-5-6",
-      "seconds": 2.4080233030000002
+      "seconds": 2.3549121
     },
     {
       "what": "plan",
@@ -179,38 +179,6 @@
             "channel": ""
           },
           {
-            "kind": "topic",
-            "phrases": [
-              "teşekkür edelim"
-            ],
-            "assumed": "",
-            "alternatives": [],
-            "event": "",
-            "negated": false,
-            "period": {
-              "all_time": false,
-              "from_days_ago": 0,
-              "to_days_ago": 0
-            },
-            "min_count": 0,
-            "max_count": 0,
-            "categories": null,
-            "price": "",
-            "min_total": 0,
-            "max_total": 0,
-            "by": "",
-            "people": 0,
-            "cities": null,
-            "excluded": false,
-            "gender": "",
-            "min": 0,
-            "max": 0,
-            "when": "",
-            "text": "Üyelikleri için teşekkür",
-            "percent": 0,
-            "channel": ""
-          },
-          {
             "kind": "tone",
             "phrases": [
               "resmi bir dille"
@@ -241,13 +209,45 @@
             "text": "resmi",
             "percent": 0,
             "channel": ""
+          },
+          {
+            "kind": "topic",
+            "phrases": [
+              "teşekkür edelim"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "1 yıldan uzun süredir üye olanlara teşekkür",
+            "percent": 0,
+            "channel": ""
           }
         ],
         "questions": [],
         "unused": []
       },
       "model": "claude-opus-5-6",
-      "seconds": 4.949733248
+      "seconds": 6.211806591
     },
     {
       "what": "sms",
@@ -268,10 +268,10 @@
       },
       "text": {
         "subject": "",
-        "body": "Sayın {{first_name}}, üyemiz olduğunuz ve bize duyduğunuz güven için size içtenlikle teşekkür ederiz."
+        "body": "Merhaba {{first_name}}, üyeliğiniz ve bize duyduğunuz güven için size içtenlikle teşekkür ederiz."
       },
       "model": "claude-opus-5-6",
-      "seconds": 1.176458667
+      "seconds": 1.521124653
     },
     {
       "what": "email",
@@ -292,10 +292,10 @@
       },
       "text": {
         "subject": "Üyeliğiniz için teşekkür ederiz",
-        "body": "Merhaba {{first_name}},\n\nBir yılı aşkın süredir üyemiz olduğunuz için size içtenlikle teşekkür ederiz.\n\nBize duyduğunuz güven ve gösterdiğiniz bağlılık bizim için çok kıymetlidir. Sizi üyelerimiz arasında görmekten onur duyuyoruz.\n\nİlginiz ve desteğiniz için teşekkürlerimizi sunarız.\n\nSaygılarımızla"
+        "body": "Merhaba {{first_name}},\n\nBir yılı aşkın süredir üyemiz olduğunuz için size içtenlikle teşekkür ederiz.\n\nBize duyduğunuz güven ve göstermiş olduğunuz bağlılık bizim için büyük bir değer taşımaktadır. Sizi üyelerimiz arasında görmekten memnuniyet duyuyoruz.\n\nİlginiz ve desteğiniz için size bir kez daha teşekkür eder, saygılarımızı sunarız."
       },
       "model": "claude-opus-5-6",
-      "seconds": 3.01683497
+      "seconds": 3.223955993
     }
   ],
   "said": [],
@@ -314,7 +314,7 @@
     },
     {
       "scope": "message",
-      "reading": "Mesajın konusu. Başka indirim, süre ya da söz eklenmez.",
+      "reading": "Mesajın tonu ve uzunluğu",
       "about": "",
       "span": "",
       "assumed": "",
@@ -324,7 +324,7 @@
     },
     {
       "scope": "message",
-      "reading": "Mesajın tonu ve uzunluğu",
+      "reading": "Mesajın konusu. Başka indirim, süre ya da söz eklenmez.",
       "about": "",
       "span": "",
       "assumed": "",
@@ -338,13 +338,13 @@
     {
       "channel": "sms",
       "subject": "",
-      "body": "Sayın {{first_name}}, üyemiz olduğunuz ve bize duyduğunuz güven için size içtenlikle teşekkür ederiz.",
+      "body": "Merhaba {{first_name}}, üyeliğiniz ve bize duyduğunuz güven için size içtenlikle teşekkür ederiz.",
       "findings": []
     },
     {
       "channel": "email",
       "subject": "Üyeliğiniz için teşekkür ederiz",
-      "body": "Merhaba {{first_name}},\n\nBir yılı aşkın süredir üyemiz olduğunuz için size içtenlikle teşekkür ederiz.\n\nBize duyduğunuz güven ve gösterdiğiniz bağlılık bizim için çok kıymetlidir. Sizi üyelerimiz arasında görmekten onur duyuyoruz.\n\nİlginiz ve desteğiniz için teşekkürlerimizi sunarız.\n\nSaygılarımızla",
+      "body": "Merhaba {{first_name}},\n\nBir yılı aşkın süredir üyemiz olduğunuz için size içtenlikle teşekkür ederiz.\n\nBize duyduğunuz güven ve göstermiş olduğunuz bağlılık bizim için büyük bir değer taşımaktadır. Sizi üyelerimiz arasında görmekten memnuniyet duyuyoruz.\n\nİlginiz ve desteğiniz için size bir kez daha teşekkür eder, saygılarımızı sunarız.",
       "findings": []
     }
   ],
@@ -374,6 +374,6 @@
   "asked_again": 0,
   "plans_refused": 1,
   "texts_refused": 0,
-  "seconds": 12.53005132,
+  "seconds": 14.243327744,
   "failures": []
 }

@@ -64,9 +64,10 @@ func (q *Question) UnmarshalJSON(data []byte) error {
 type Unused struct {
 	Phrase string `json:"phrase"`
 	Why    string `json:"why"`
-	// Code found these words itself: no rule, no question and no note of the
-	// model covers them. They may narrow the audience, so the texts are not
-	// written until the marketer has said "go on without them".
+	// These words may change who gets the message, the channel or the
+	// promise: code found them itself (no rule, no question and no note of
+	// the model covers them), or the model said it did not use them. The
+	// texts are not written until the marketer has said "go on without them".
 	Unconfirmed bool `json:"unconfirmed"`
 }
 
@@ -432,6 +433,9 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 
 	var top *Rule
 	var topSpans []*span
+	// The quantities in the answers that each rule of the plan cites.
+	var topChosen []quantity
+	var inAnswers [][]quantity
 	oneChannel := ""
 	for _, r := range raw.Rules {
 		rule := Rule{Kind: r.Kind}
@@ -532,7 +536,9 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 				theirs := words(strings.Join(r.Phrases, " ") + " " + answered)
 				kept := saysPercent(rule.Text, rule.Percent, false)
 				for _, word := range words(rule.Text) {
-					kept = kept && (strings.HasPrefix(word, "indirim") || saidBy(theirs, []string{word}))
+					// The number itself may be the model's proposal (the gate
+					// below asks about it); the words around it may not.
+					kept = kept && (strings.HasPrefix(word, "indirim") || word == strconv.Itoa(rule.Percent) || saidBy(theirs, []string{word}))
 				}
 				if !kept {
 					rule.Text = fmt.Sprintf("%%%d indirim", rule.Percent)
@@ -555,11 +561,10 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 		default:
 			return Plan{}, fmt.Errorf("unknown rule kind %q", r.Kind)
 		}
-		if err := saysTheOpposite(rule, r.Phrases); err != nil {
-			return Plan{}, err
-		}
 
 		var placed []*span
+		var cites []cite
+		var chosen []quantity // in the words of an answer that the rule cites
 		said := ""
 		for _, phrase := range r.Phrases {
 			s, err := find(phrase)
@@ -569,9 +574,17 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 			said += phrase + "\n"
 			if s != nil {
 				placed = append(placed, s)
-			} else if rule.Answer == "" {
+				cites = append(cites, cite{brief, s.start, s.end})
+				continue
+			}
+			cites = append(cites, cite{phrase, 0, len(phrase)})
+			chosen = append(chosen, quantitiesOf(phrase)...)
+			if rule.Answer == "" {
 				rule.Answer = phrase
 			}
+		}
+		if err := saysTheOpposite(rule, cites, raw.Rules, brief+"\n"+answered); err != nil {
+			return Plan{}, err
 		}
 		// "Ankara dışındaki herkese": a city rule whose words, or the word
 		// after them in the brief, say "except" leaves those cities out.
@@ -598,6 +611,11 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 			rule.Assumed = strings.TrimSpace(r.Assumed)
 			if rule.Assumed == "" && len(r.Phrases) == 0 {
 				rule.Assumed = "İstekte yazmıyordu, bunu ben ekledim."
+			}
+			// "Whose cart waits" is read as "did not buy" by the model, not
+			// by the marketer.
+			if rule.Assumed == "" && !speaksOf(rule, cites) {
+				rule.Assumed = "İstekte “" + strings.Join(r.Phrases, " … ") + "” yazıyordu, bu kuralı oradan ben çıkardım."
 			}
 			for _, alternative := range r.Alternatives {
 				if alternative = strings.TrimSpace(alternative); alternative != "" && rule.Assumed != "" && len(rule.Alternatives) < 3 {
@@ -650,16 +668,16 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 				plan.Unused = append(plan.Unused, Unused{Phrase: strings.Join(r.Phrases[:min(1, len(r.Phrases))], ""), Why: "Yalnız bir “en çok” sıralaması kullanılabilir; ilki alındı."})
 				continue
 			}
-			top, topSpans = &rule, placed
+			top, topSpans, topChosen = &rule, placed, chosen
 			continue
 		}
-		plan.Rules = append(plan.Rules, rule)
+		plan.Rules, inAnswers = append(plan.Rules, rule), append(inAnswers, chosen)
 		for _, s := range placed {
 			s.rules = append(s.rules, len(plan.Rules))
 		}
 	}
 	if top != nil {
-		plan.Rules = append(plan.Rules, *top)
+		plan.Rules, inAnswers = append(plan.Rules, *top), append(inAnswers, topChosen)
 		for _, s := range topSpans {
 			s.rules = append(s.rules, len(plan.Rules))
 		}
@@ -704,12 +722,21 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 
 	for _, u := range raw.Unused {
 		if why := strings.TrimSpace(u.Why); why != "" && len(plan.Unused) < 6 {
+			note := Unused{Phrase: u.Phrase, Why: why}
+			// The model does not decide that its own omission is harmless:
+			// code looks at the words, as it does at those it finds itself.
+			if s, err := find(u.Phrase); err == nil && s != nil {
+				note.Unconfirmed = mayMatter(brief, s.start, s.end, cities) && !goOnWithout(u.Phrase, answers)
+			}
 			// A reason speaks of the plan. What the message will say is not
 			// known before it is written, so nothing is promised about it.
 			if aboutText.MatchString(lower(why)) {
-				why = "Bu söz kimin seçileceğini değiştirmedi."
+				note.Why = "Bu söz kimin seçileceğini değiştirmedi."
+				if note.Unconfirmed {
+					note.Why = noRule
+				}
 			}
-			plan.Unused = append(plan.Unused, Unused{Phrase: u.Phrase, Why: why})
+			plan.Unused = append(plan.Unused, note)
 		}
 	}
 	for i, u := range plan.Unused {
@@ -785,9 +812,9 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 		}
 	}
 
-	// claimed is the rules whose phrases cover a part of the brief, and
-	// whether a question or a note about unused words covers it.
-	claimed := func(from, to int) (rules []Rule, any bool) {
+	// claimed is the numbers of the rules whose phrases cover a part of the
+	// brief, and whether a question or a note about unused words covers it.
+	claimed := func(from, to int) (numbers []int, any bool) {
 		for _, s := range spans {
 			if s.end <= from || to <= s.start {
 				continue
@@ -798,18 +825,17 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 				// them: they are no part of a rule to hold it to.
 				return nil, true
 			}
-			for _, n := range s.rules {
-				rules = append(rules, plan.Rules[n-1])
-			}
+			numbers = append(numbers, s.rules...)
 		}
-		return rules, any
+		return numbers, any
 	}
+	chooses := func(n int) bool { return plan.Rules[n-1].Audience() }
 	// A condition that stands beside the promise in the brief ("%40'a
 	// varan", "500 TL üzeri", "10-12 arası") is a part of the promise. A plan
 	// whose promise lost it would let "%40 indirim" pass as what was asked.
 	for _, at := range besideOffer.FindAllStringIndex(brief, -1) {
 		rules, cited := claimed(at[0], at[1])
-		if slices.ContainsFunc(rules, Rule.Audience) || (cited && len(rules) == 0) {
+		if slices.ContainsFunc(rules, chooses) || (cited && len(rules) == 0) {
 			continue // the words choose people ("500 TL üzeri harcayanlara"), or are asked about
 		}
 		said := brief[at[0]:at[1]]
@@ -818,6 +844,10 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 				continue
 			}
 			for _, word := range words(said) {
+				// The weekend is the weekend however it is spelled and ended.
+				if weekend.MatchString(said) && weekend.MatchString(r.Text) {
+					break
+				}
 				if utf8.RuneCountInString(word) > 1 && !saidBy(words(r.Text), []string{word}) {
 					return Plan{}, Mismatch{
 						Why:      "İstekte sözün yanında “" + said + "” yazıyor, ama plandaki söz (“" + r.Text + "”) bu koşulu taşımıyordu.",
@@ -827,54 +857,51 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 			}
 		}
 	}
-	// A period the brief names ("30 gündür") is the period of the rule that
-	// cites it: "who has not ordered for 30 days" is not "who never ordered".
-	for _, at := range lasting.FindAllStringSubmatchIndex(brief, -1) {
-		if next, _ := utf8.DecodeRuneInString(brief[at[1]:]); unicode.IsLetter(next) {
-			continue // "2 ayakkabı" is no two months
+	// A number the brief names (an age, how often, how much, how many days) is
+	// the number of the rule that cites it: "18 ile 25 yaş" is not 60 to 80,
+	// and "30 gündür sipariş vermeyen" is not "who never ordered". What the
+	// marketer chose in an answer is their word too, and may replace it.
+	disagree := func(q quantity, r Rule) error {
+		return Mismatch{
+			Why: "İstekte “" + q.said + "” yazıyor, ama o sözü kullanan kural başka bir şey diyordu: “" + r.Reading() + "”.",
+			ForModel: fmt.Sprintf("The brief says %q, and the rule of the kind %q that cites those words does not say the same. Give a rule the numbers the words name "+
+				"(the last N days are from_days_ago N, to_days_ago 0 and all_time false). If no rule can carry them, cite them in no rule and list them under unused.", q.said, r.Kind),
 		}
-		n, _ := strconv.Atoi(brief[at[2]:at[3]])
-		unit, said := plain(brief[at[4]:at[5]]), brief[at[0]:at[1]]
-		rules, cited := claimed(at[0], at[1])
-		// Words that no rule cites are still the period of a rule that
-		// counts those days.
-		if !cited {
-			rules = plan.Rules
+	}
+	inBrief, chosen := make([][]quantity, len(plan.Rules)), quantitiesOf(answered)
+	for _, q := range quantitiesOf(brief) {
+		says := func(r Rule) bool { return r.Audience() && r.says(q) }
+		by, cited := claimed(q.from, q.to)
+		for _, n := range by {
+			inBrief[n-1] = append(inBrief[n-1], q)
 		}
-		counted, fits, by := false, false, 0
-		for i, r := range rules {
-			if r.Period == nil || !r.Audience() {
-				continue
-			}
-			counted = true
-			for _, days := range []int{r.Period.FromDaysAgo, r.Period.ToDaysAgo} {
-				low, high := n, n
-				switch unit {
-				case "hafta":
-					low, high = 7*n, 7*n
-				case "ay":
-					low, high = 28*n, 31*n
-				case "yil":
-					low, high = 365*n, 366*n
-				}
-				if !r.Period.AllTime && days >= low-1 && days <= high+1 {
-					fits, by = true, i+1
-				}
-			}
-		}
-		// "3 gün sürecek" is how long the campaign lasts; "son 30 günde" and
-		// "30 gündür" say who.
-		choosing := at[6] >= 0 && strings.HasSuffix(brief[at[6]:at[7]], "r") || strings.HasSuffix(lower(brief[:at[0]]), "son ")
 		switch {
-		case cited && counted && !fits:
-			return Plan{}, Mismatch{
-				Why:      "İstekte “" + said + "” yazıyor, ama o sözü kullanan kural başka bir dönemi sayıyordu.",
-				ForModel: fmt.Sprintf("The brief says %q, and the rule that cites those words counts another period. Give that rule the period the words name, in days ago, and all_time false.", said),
+		case !cited:
+			// A rule that counts these days and did not cite them.
+			if n := slices.IndexFunc(plan.Rules, says); n >= 0 && q.sort == days && (q.last || q.lasting) {
+				if s, err := find(q.said); err == nil && s != nil {
+					s.rules = append(s.rules, n+1)
+				}
 			}
-		case !cited && fits && choosing:
-			// The rule counts these days and did not cite them.
-			if s, err := find(said); err == nil && s != nil {
-				s.rules = append(s.rules, by)
+		case len(by) == 0 || q.sort == bareNumber || slices.ContainsFunc(plan.Rules, says) || slices.ContainsFunc(by, func(n int) bool { return !chooses(n) }):
+			// Asked about, said by a rule, or a part of the promise or the topic.
+		default:
+			carrier := slices.IndexFunc(by, func(n int) bool { return plan.Rules[n-1].carries(q.sort) })
+			if carrier < 0 && slices.ContainsFunc(by, func(n int) bool { return plan.Rules[n-1].Assumed != "" }) {
+				continue // the screen says what was made of the words
+			}
+			if !slices.ContainsFunc(by, func(n int) bool { return plan.Rules[n-1].saysOne(chosen, q.sort) }) {
+				return Plan{}, disagree(q, plan.Rules[by[max(0, carrier)]-1])
+			}
+		}
+	}
+	for i, r := range plan.Rules {
+		if !r.Audience() {
+			continue
+		}
+		for _, sort := range []sortOf{bareNumber, years, days, often, money, headcount, percents} {
+			if cited := r.about(append(inBrief[i], inAnswers[i]...), sort); len(cited) > 0 && !r.saysOne(cited, sort) && !r.saysOne(chosen, sort) {
+				return Plan{}, disagree(cited[0], r)
 			}
 		}
 	}
@@ -918,7 +945,7 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 	// marketer's word: they may change who gets the message, on which channel
 	// or with what promise.
 	for _, at := range leftover(plan.Parts, plan.Rules) {
-		note := Unused{Phrase: brief[at[0]:at[1]], Why: "Bu söz için bir kural kurmadım; kime, hangi kanaldan ya da hangi sözle gideceğini değiştiriyor olabilir.", Unconfirmed: true}
+		note := Unused{Phrase: brief[at[0]:at[1]], Why: noRule, Unconfirmed: true}
 		if goOnWithout(note.Phrase, answers) {
 			note.Why, note.Unconfirmed = "Bu söz için bir kural yok; cevabınla devam ediliyor.", false
 		}
@@ -930,6 +957,9 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 	return plan, nil
 }
 
+// noRule is what the marketer reads about words that may matter.
+const noRule = "Bu söz için bir kural kurmadım; kime, hangi kanaldan ya da hangi sözle gideceğini değiştiriyor olabilir."
+
 // goOnWithout says whether the marketer has settled these words: they said to
 // go on without them, or answered the question that was asked about them. A
 // plan made again may cut the brief elsewhere, so the words are compared and
@@ -937,7 +967,9 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 func goOnWithout(phrase string, answers []Answer) bool {
 	return slices.ContainsFunc(answers, func(a Answer) bool {
 		settled, asked := strings.CutPrefix(a.About, "missing:")
-		if a.Kind == "accept" && a.About == AboutUnused {
+		// A question about a promise names it: "“hediye çeki” ... yerine ne
+		// söz verelim?". One about how much names no word of the brief.
+		if (a.Kind == "accept" && a.About == AboutUnused) || (a.Kind == "question" && a.About == "discount") {
 			settled, asked = a.Question, true
 		}
 		return asked && saidBy(words(settled), words(phrase))
@@ -1053,41 +1085,729 @@ func (m Mismatch) Error() string { return m.ForModel }
 var (
 	// A condition beside a promise: up to a percentage, above or below an
 	// amount, between two hours, on weekdays.
-	besideOffer = regexp.MustCompile(`(?i)%\s?\d{1,3}\s?['’]?\p{L}{0,2} (varan|kadar)|\d+(\.\d{3})* ?(tl|lira\p{L}*|₺) (ve )?([üu]zeri|[üu]st[üu]|[üu]zerinde|[üu]st[üu]nde|alt[ıi]|alt[ıi]nda)\p{L}*|\d{1,2}\s?[-–]\s?\d{1,2}( saat\p{L}*)? aras\p{L}*|hafta i[çc]i\p{L}*`)
-	// A number of days, weeks, months or years: "30 gündür", "son 3 ayda".
-	lasting = regexp.MustCompile(`(?i)(\d{1,4}) ?(g[üu]n|hafta|ay|y[ıi]l)(d[ıiuü]r|d[ae]n?|l[ıiuü]k|[ıiuü])?`)
+	besideOffer = regexp.MustCompile(`(?i)%\s?\d{1,3}\s?['’]?\p{L}{0,2} (varan|kadar)|\d+(\.\d{3})* ?(tl|lira\p{L}*|₺) (ve )?([üu]zeri|[üu]st[üu]|[üu]zerinde|[üu]st[üu]nde|alt[ıi]|alt[ıi]nda)\p{L}*|\d{1,2}\s?[-–]\s?\d{1,2}( saat\p{L}*)? aras\p{L}*|hafta i[çc]i\p{L}*|hafta ?son\p{L}*`)
+	// The weekend, in one word or in two: "haftasonuna" is "hafta sonuna".
+	weekend = regexp.MustCompile(`(?i)hafta ?son`)
 	// A reason that says what the message will or will not say.
 	aboutText = regexp.MustCompile(`(mesaj|metin|metn)\p{L}*.*(yaz|geç|kullan|ekle|belirt)|(yaz|geç|kullan|ekle|belirt)\p{L}*.*(mesaj|metin|metn)`)
 	// Words of a brief that speak of buying, and of the cart.
 	bought = regexp.MustCompile(`(?i)al[ıi][şs]veri[şs]\p{L}*|sat[ıi]n\s+al\p{L}*|sipari[şs]\p{L}*`)
 	carted = regexp.MustCompile(`(?i)sepet\p{L}*`)
-	// "did not buy", "did not add to the cart": the verb, negated.
-	notBought = folded(`(alışveriş|sipariş|satın|ürün|bir şey)\p{L}* (\p{L}+ )?(yap|al|ver|et)\p{L}*m[ae](y[ae]n|m[ıi]ş|d[ıi])\p{L}*|^(al|satın al)m[ae](y[ae]n|m[ıi]ş)\p{L}*`)
 	// "Except": in the words of a city rule, or right after them in the brief.
 	leftOut     = folded(`hariç|dışında|haricinde`)
 	leftOutNext = folded(`^[^\p{L}]*(hariç|dışında|haricinde)`)
-	notCarted   = folded(`sepet\p{L}* (\p{L}+ )?(ekle|at|koy)\p{L}*m[ae](y[ae]n|m[ıi]ş|d[ıi])\p{L}*`)
 )
 
-// saysTheOpposite refuses a rule that selects those who did something when
-// its own words say "who did not": the buyers instead of the non-buyers.
-func saysTheOpposite(rule Rule, phrases []string) error {
-	if rule.Kind != KindEvent || rule.Negated || rule.MaxCount > 0 {
-		return nil
+// cite is a stretch of the brief, or of an answer, that a rule cites.
+type cite struct {
+	text     string
+	from, to int
+}
+
+// token is a word or a number of a text, and as the patterns see it: small
+// letters, none of them Turkish, and apart from it what stands after an
+// apostrophe, or directly after a number.
+type token struct {
+	from, to     int
+	word, suffix string
+}
+
+var gluedOn = regexp.MustCompile(`^(%?\d[\d.,–-]*)(\p{L}+)$`)
+
+func tokensOf(text string) []token {
+	var all []token
+	for _, at := range tokens.FindAllStringIndex(text, -1) {
+		word, suffix, _ := strings.Cut(strings.ReplaceAll(plain(text[at[0]:at[1]]), "’", "'"), "'")
+		if m := gluedOn.FindStringSubmatch(word); m != nil {
+			word, suffix = m[1], m[2]
+		}
+		all = append(all, token{at[0], at[1], word, suffix})
 	}
-	not, what := notBought, "alışveriş yapmayanları"
-	if rule.Event == db.CartAdd {
-		not, what = notCarted, "sepete eklemeyenleri"
+	return all
+}
+
+// deed is what a verb says somebody did, or did not do: an order, the cart,
+// becoming a member. The zero deed is no such verb.
+type deed struct {
+	what string
+	not  bool
+}
+
+const (
+	anOrder    = "order"
+	theCart    = "cart"
+	membership = "member"
+)
+
+var (
+	// "Yapan", "almış", "verip", "harcayanlara"; "altı" is a number.
+	ordered    = folded(`^(?:(?:yap|al|ver|harca)y?(?:an|en|ıp|mış)|yaptı|aldı|verdi|harcadı)(?:l[ae]r\p{L}*|[ae]|k)?$`)
+	notOrdered = folded(`^(?:yap|al|ver|harca|uğra|gel)m[ae](?:y[ae]n|yıp|mış|dı|z)(?:l[ae]r\p{L}*|[ae])?$`)
+	added      = folded(`^(?:(?:ekle|at|koy|bırak)y?(?:an|en|[ıu]p|m[ıu]ş)|ekledi|attı|bekleyen|bekleten|unutan|unutmuş|kalan|kalmış|duran|terk)(?:l[ae]r\p{L}*|[ae])?$`)
+	notAdded   = folded(`^(?:ekle|at|koy|bırak)m[ae](?:y[ae]n|yıp|mış|dı|z)(?:l[ae]r\p{L}*|[ae])?$`)
+	being      = folded(`^(?:ol|bulun)(m[ae]y[ae]n|m[ae]mış|an|muş|up)(?:l[ae]r\p{L}*|[ae])?$`)
+	stopped    = folded(`^(?:yap|al|ver)m[ae]yı$`)
+	consent    = folded(`^(?:izin|izn|onay|rıza)`)
+	except     = folded(`^(?:hariç|dışında|haricinde)`)
+	// "Bunlara gönderme": whom the words mean is turned around.
+	doNotSend = folded(`^(?:gönder|yolla|ilet|at)m[ae](?:yın(?:ız)?|y[ae]lım)?$|^gitmesin$`)
+	// Words that leave somebody out, anywhere in what the marketer wrote.
+	leavesOut = folded(`(?:^|\P{L})(?:hariç|dışı|haricinde|değil|başka|çıkar|istisna|gitmesin|(?:ol|yaşa|otur|bulun)m[ae]y[ae]n)|(?:gönder|yolla|ilet|at)m[ae](?:\P{L}|y[ıa]|$)`)
+	fewOnly   = folded(`(?:^| )(?:nadir\p{L}*|seyrek|az|fazla|en çok \d+)(?: |$)`)
+)
+
+// deedOf is what the word at i says somebody did.
+func deedOf(all []token, i int) deed {
+	before := func(n int) string {
+		if i >= n {
+			return all[i-n].word
+		}
+		return ""
 	}
-	for _, phrase := range phrases {
-		if said := not.FindString(strings.Join(words(plain(phrase)), " ")); said != "" {
+	word := all[i].word
+	starts := strings.HasPrefix
+	if m := being.FindStringSubmatch(word); m != nil {
+		not := starts(m[1], "ma")
+		switch {
+		case starts(before(1), "alisveris") || starts(before(1), "siparis"):
+			return deed{anOrder, not}
+		case starts(before(1), "sepet") || (starts(before(1), "urun") && starts(before(2), "sepet")):
+			return deed{theCart, not}
+		case starts(before(1), "uye"):
+			return deed{membership, not}
+		}
+		return deed{}
+	}
+	switch {
+	case consent.MatchString(before(1)):
+		return deed{}
+	case ordered.MatchString(word):
+		return deed{anOrder, false}
+	case notOrdered.MatchString(word), stopped.MatchString(word) && i+1 < len(all) && (starts(all[i+1].word, "birak") || starts(all[i+1].word, "kes")):
+		return deed{anOrder, true}
+	case added.MatchString(word):
+		return deed{theCart, false}
+	case notAdded.MatchString(word):
+		return deed{theCart, true}
+	}
+	return deed{}
+}
+
+// subject is what an event rule, or one of the model's rules, is about, and
+// whether it chooses those who did not do it.
+func subject(kind, event string, negated bool) deed {
+	switch {
+	case kind == KindEvent && event == db.CartAdd:
+		return deed{theCart, negated}
+	case kind == KindEvent:
+		return deed{anOrder, negated}
+	case kind == KindSpend, kind == KindTop:
+		return deed{anOrder, false}
+	case kind == KindJoined:
+		return deed{membership, false}
+	}
+	return deed{}
+}
+
+// saysTheOpposite refuses a rule that chooses the other people than its own
+// words name: the buyers instead of the non-buyers, or the other way round,
+// the cities that are left out, men for women. "Except" turns the words
+// around. Words that say both ("alıp ... almayan") need a rule for each.
+func saysTheOpposite(rule Rule, cites []cite, plan []llm.Rule, theirs string) error {
+	said, words := "", " "
+	did, not := false, false
+	about := subject(rule.Kind, rule.Event, rule.Negated)
+	for _, c := range cites {
+		said = strings.TrimSpace(said + " " + c.text[c.from:c.to])
+		all := tokensOf(c.text)
+		for i, t := range all {
+			if t.to <= c.from || c.to <= t.from {
+				continue
+			}
+			words += t.word + " "
+			d := deedOf(all, i)
+			if d.what == "" || d.what != about.what {
+				continue
+			}
+			// To the end of the clause: "alışveriş yapanlara mesaj gönderme".
+			spared := false
+			for j := i + 1; j < len(all) && !strings.ContainsAny(c.text[all[j-1].to:all[j].from], ",.;!?\n"); j++ {
+				spared = spared || doNotSend.MatchString(all[j].word)
+			}
+			if spared {
+				return nil
+			}
+			turned := i+1 < len(all) && except.MatchString(all[i+1].word)
+			did, not = did || d.not == turned, not || d.not != turned
+		}
+	}
+	opposite := func(names, field string) error {
+		return Mismatch{
+			Why:      "İstek “" + said + "” diyor, ama kural " + names + " seçiyordu: tersi.",
+			ForModel: fmt.Sprintf("The words %q name other people than the rule chooses: the opposite. %s", said, field),
+		}
+	}
+	switch {
+	case rule.Kind == KindCity && rule.Excluded && len(cites) > 0 && !leavesOut.MatchString(plain(theirs)):
+		return opposite("o şehirlerin dışını", "Nothing in the brief leaves these cities out. Set excluded to false.")
+	case rule.Kind == KindGender && !leavesOut.MatchString(plain(theirs)):
+		women, men := strings.Contains(words, " kadin") || strings.Contains(words, " hanim"), strings.Contains(words, " erkek")
+		if rule.Gender == "male" && women && !men {
+			return opposite("erkekleri", "Set gender to female.")
+		}
+		if rule.Gender == "female" && men && !women {
+			return opposite("kadınları", "Set gender to male.")
+		}
+	}
+	if (about.what != anOrder && about.what != theCart) || rule.MaxCount > 0 || rule.MaxTotal > 0 {
+		return nil // "at most two orders" is of those who did, and of those who did not
+	}
+	names := map[deed]string{
+		{anOrder, false}: "alışveriş yapanları", {anOrder, true}: "alışveriş yapmayanları",
+		{theCart, false}: "sepete ekleyenleri", {theCart, true}: "sepete eklemeyenleri",
+	}[about]
+	switch {
+	case did && not:
+		if !slices.ContainsFunc(plan, func(r llm.Rule) bool {
+			return subject(r.Kind, r.Event, r.Negated) == deed{about.what, !about.not}
+		}) {
 			return Mismatch{
-				Why:      "İstek “" + phrase + "” diyor, ama kural " + strings.TrimSuffix(what, "mayanları") + " seçiyordu: tersi.",
-				ForModel: fmt.Sprintf("The phrase %q says who did NOT do it, and the rule selects those who did. Set negated to true.", phrase),
+				Why:      "İstek “" + said + "” ile hem yapanları hem yapmayanları anlatıyor, ama kural yalnız " + names + " sayıyordu.",
+				ForModel: fmt.Sprintf("The words %q say both who did it and who did not, and the plan has a rule for only one of them. Give one rule to each, one of them with negated true, each with its own words and period.", said),
+			}
+		}
+	case not && !about.not:
+		return opposite(names, "The words say who did NOT do it. Set negated to true, or use a negated event rule.")
+	case did && about.not && !(rule.least() > 1 && fewOnly.MatchString(words)):
+		return opposite(names, "The words say who DID it. Set negated to false.")
+	}
+	return nil
+}
+
+// speaksOf says whether the words an event rule cites speak of what it
+// counts: buying, or the cart. A rule of another kind is not asked.
+func speaksOf(rule Rule, cites []cite) bool {
+	if rule.Kind != KindEvent || len(cites) == 0 {
+		return true
+	}
+	about := subject(rule.Kind, rule.Event, false).what
+	for _, c := range cites {
+		all := tokensOf(c.text)
+		for i, t := range all {
+			if t.to <= c.from || c.to <= t.from {
+				continue
+			}
+			if names := map[string]*regexp.Regexp{anOrder: buying, theCart: carted}[about]; names.MatchString(t.word) || (deedOf(all, i).what == about && !visited.MatchString(t.word)) {
+				return true
 			}
 		}
 	}
-	return nil
+	return false
+}
+
+var (
+	buying  = folded(`^(?:alışveriş|sipariş|satın|harca)`)
+	visited = folded(`^(?:uğra|gel)`) // "uğramayan" is read as "did not buy"
+)
+
+// quantity is a number of a text with what it counts: "18 ile 25 yaş", "en az
+// iki kez", "son 30 günde", "500 TL üzeri".
+type quantity struct {
+	from, to  int
+	said      string
+	sort      sortOf
+	low, high int
+	bound     boundOf
+	// Of a number of days: how many days are one ("ay" is about 30), "son",
+	// "-dır", and "önce" or "hariç".
+	unit               int
+	last, lasting, ago bool
+	// The other side has a limit of its own: "18'den büyük, 30'dan küçük".
+	paired bool
+	// What the next verb says was done.
+	deed deed
+}
+
+type sortOf int
+
+const (
+	bareNumber sortOf = iota // "25-35 arası": of what is not said
+	years
+	days
+	often
+	money
+	headcount
+	percents
+)
+
+type boundOf int
+
+const (
+	plainly boundOf = iota // "3 kez alışveriş yapan"
+	exactly                // "sadece 1 kere", "2-4 kez", "30'lu yaşlar"
+	least                  // "en az 3", "3 ve üzeri"
+	over                   // "3'ten fazla"
+	above                  // "25 yaş üstü": with the 25 or without it
+	most                   // "en fazla 3", "3 ve altı"
+	under                  // "3'ten az"
+	below                  // "25 yaş altı"
+	roughly                // "30 yaş civarı": nobody can hold a rule to it
+)
+
+// ofTime is what "gün" may end in and still be a day: "ayakkabı" is no month.
+const ofTime = `(?:$|[dt][ae]n?$|d[ıu]r|l[ae]r|l[ıu]k|y?[ıuae]n?$|nın$)`
+
+var counted = []struct {
+	word *regexp.Regexp
+	sort sortOf
+	days int
+}{
+	{folded(`^yaş(?:$|ın|la|t|[ae]$|ı$)`), years, 0},
+	{folded(`^gün` + ofTime), days, 1},
+	{folded(`^hafta` + ofTime), days, 7},
+	{folded(`^ay` + ofTime), days, 30},
+	{folded(`^(?:yıl|sene)` + ofTime), days, 365},
+	{folded(`^(?:kez|kere|defa|sefer$|adet|sipariş|alışveriş|ürün|parça)`), often, 0},
+	{folded(`^(?:tl|lira)`), money, 0},
+	{folded(`^(?:müşteri|kişi|üye|kullanıcı)`), headcount, 0},
+}
+
+var (
+	ablative = folded(`[dt][ae]n$`)
+	decade   = folded(`^l(?:ı|u|ar|er)`)
+	joining  = folded(`^(?:ile|ila)$`)
+	onlyThis = folded(`^(?:sadece|yalnız|yalnızca|tam|tek)$`)
+	grouped  = regexp.MustCompile(`^\d{1,3}(?:\.\d{3})+$`)
+)
+
+// numberAt reads a number at a word, in digits or in words, and where the
+// words after it begin. A token such as "18-25" has two.
+func numberAt(all []token, i int) (low, high, next int, ok bool) {
+	word := strings.TrimPrefix(all[i].word, "%")
+	if word[0] >= '0' && word[0] <= '9' {
+		var parts []int
+		for _, part := range strings.FieldsFunc(word, func(r rune) bool { return r == '-' || r == '–' }) {
+			if grouped.MatchString(part) {
+				part = strings.ReplaceAll(part, ".", "")
+			}
+			n, err := strconv.Atoi(part)
+			if err != nil {
+				return 0, 0, i + 1, false // "1,5" and a date
+			}
+			parts = append(parts, n)
+		}
+		if len(parts) == 0 || len(parts) > 2 {
+			return 0, 0, i + 1, false
+		}
+		low, high, next = parts[0], parts[len(parts)-1], i+1
+		if next < len(all) && all[next].word == "bin" {
+			low, high, next = low*1000, high*1000, next+1
+		}
+		return low, high, next, true
+	}
+	total, group, at := 0, 0, i
+read:
+	for ; at < len(all); at++ {
+		word := all[at].word
+		one, ten := plainOnes[word], plainTens[word]
+		switch {
+		case one > 0 && group%10 == 0:
+			group += one
+		case ten > 0 && group%100 == 0:
+			group += ten
+		case word == "yuz" && group < 10:
+			group = max(1, group) * 100
+		case word == "bin" && total == 0:
+			total, group = max(1, group)*1000, 0
+		default:
+			break read
+		}
+		if all[at].suffix != "" {
+			at++
+			break
+		}
+	}
+	return total + group, total + group, at, at > i
+}
+
+// quantitiesOf reads the quantities of a text. A number whose kind cannot be
+// told ("8 Mart", "saat 10'da", "2. ürün") is none.
+func quantitiesOf(text string) []quantity {
+	all := tokensOf(text)
+	// together says whether nothing but spaces, a dash or a bracket stands
+	// between two neighbours.
+	together := func(i int) bool {
+		return i+1 < len(all) && !strings.ContainsAny(text[all[i].to:all[i+1].from], ".,!?;:\n")
+	}
+	var found []quantity
+	for i := 0; i < len(all); i++ {
+		// "25 yaş altı": under, and no six.
+		if all[i].word == "alti" && i > 0 && together(i-1) && (unitOf(all[i-1]) >= 0 || all[i-1].word[0] <= '9') {
+			continue
+		}
+		q := quantity{from: all[i].from}
+		at := i
+		tek := all[i].word == "tek"
+		if tek { // "tek bir sipariş"
+			if at++; at < len(all) && all[at].word == "bir" {
+				at++
+			}
+			q.low, q.high, q.bound = 1, 1, exactly
+		} else {
+			var ok bool
+			if q.low, q.high, at, ok = numberAt(all, i); !ok {
+				continue
+			}
+		}
+		end := at - 1 // the last word of the quantity
+		// The second number of "18 ile 25", "18 - 25", "18'den 25'e", "iki üç".
+		second := func() {
+			next, need := at, false
+			switch {
+			case at >= len(all) || !together(at-1):
+				return
+			case joining.MatchString(all[at].word):
+				next++
+			case all[at].word == "ve":
+				next, need = next+1, true
+			case strings.ContainsAny(text[all[at-1].to:all[at].from], "-–"), ablative.MatchString(all[at-1].word + all[at-1].suffix), plainOnes[all[at].word] > 0:
+			default:
+				return
+			}
+			if next >= len(all) {
+				return
+			}
+			low, high, after, ok := numberAt(all, next)
+			for j := after; need && ok; j++ { // "18 ve 25 yaş arası"
+				if j >= len(all) || j > after+1 {
+					return
+				}
+				need = !strings.HasPrefix(all[j].word, "ara")
+			}
+			if ok && low == high && low > q.low {
+				q.high, at, end = low, after, after-1
+			}
+		}
+		if !tek {
+			second()
+		}
+		if q.high < q.low {
+			continue
+		}
+		if q.high > q.low {
+			q.bound = exactly
+		}
+		// What is counted, over "den fazla" and "ve üzeri".
+		unit := -1
+		if end < len(all) {
+			unit = unitOf(token{word: all[end].suffix})
+		}
+		for j := at; unit < 0 && j < len(all) && j < at+4 && together(j-1); j++ {
+			if unit = unitOf(all[j]); unit >= 0 {
+				end = j
+			} else if !q.limit(all, j) && !between.MatchString(all[j].word) {
+				break
+			}
+		}
+		if unit >= 0 {
+			q.sort, q.unit = counted[unit].sort, counted[unit].days
+			at = max(at, end+1)
+			// "18 yaş ile 25 yaş", "30 günden 60 güne".
+			if q.high == q.low && !tek {
+				kept := end
+				if second(); end > kept {
+					if at < len(all) && unitOf(all[at]) == unit {
+						end, at = at, at+1
+					}
+					q.bound = exactly
+				}
+			}
+			for j := at; j < len(all) && j < at+2 && together(j-1); j++ {
+				if !q.limit(all, j) && !between.MatchString(all[j].word) {
+					break
+				}
+			}
+			tail := all[end].word + all[end].suffix
+			q.lasting = lastingUntilNow.MatchString(tail)
+			if m := end + 1; m < len(all) && q.sort == days {
+				q.ago = strings.HasPrefix(all[m].word, "once") || except.MatchString(all[m].word)
+			}
+		}
+		// What stands before it.
+		first, percent := false, strings.HasPrefix(all[i].word, "%")
+		j := i - 1
+	before:
+		for ; j >= 0 && together(j); j-- {
+			before, word := "", all[j].word
+			if j > 0 {
+				before = all[j-1].word
+			}
+			switch {
+			case word == "son":
+				q.last = true
+			case word == "ilk":
+				first = true
+			case word == "yuzde":
+				percent = true
+			case word == "en" && all[j+1].word == "az", word == "asgari", word == "minimum":
+				q.bound = least
+			case word == "en" && (all[j+1].word == "cok" || all[j+1].word == "fazla"), word == "azami", word == "maksimum":
+				q.bound = most
+			case before == "en" && (word == "az" || word == "cok" || word == "fazla"), strings.HasPrefix(word, "toplam"):
+			case strings.HasPrefix(word, "yaklasik"), word == "ortalama":
+				q.bound = roughly
+			case onlyThis.MatchString(word):
+				if q.bound == plainly && unit >= 0 && q.sort != days && q.sort != years {
+					q.bound = exactly
+				}
+			default:
+				break before
+			}
+		}
+		if j >= 0 && q.bound == most {
+			_, _, _, q.paired = numberAt(all, j) // "en az 2, en fazla 5 kez"
+		}
+		switch {
+		case percent:
+			q.sort = percents
+		case unit < 0 && first:
+			q.sort = headcount // "ilk 100"
+		case unit < 0 && q.high > q.low && at < len(all) && strings.HasPrefix(all[at].word, "ara"):
+			// "25-35 arası"
+		case unit < 0 || (first && q.sort == days) || (q.unit == 365 && q.low >= 1900):
+			continue // "ilk 30 günde", "2025 yılında"
+		case q.sort == years && q.low == q.high && decade.MatchString(all[i].suffix):
+			q.high, q.bound = q.low+9, exactly
+		}
+		// "Bir" is a number only where something else says so.
+		if all[i].word == "bir" && at-i <= 2 && q.high == 1 && q.bound == plainly {
+			if !(q.sort == often && timesOver.MatchString(all[end].word)) && !(q.sort == days && (q.last || q.lasting || q.ago)) {
+				continue
+			}
+		}
+		q.to = all[end].to
+		q.said = text[q.from:q.to]
+		for j := end + 1; j < len(all) && q.deed.what == "" && !strings.ContainsAny(text[all[j-1].to:all[j].from], ".!?;\n"); j++ {
+			q.deed = deedOf(all, j)
+		}
+		// "Over 18" and then "under 30".
+		if n := len(found) - 1; n >= 0 && found[n].sort == q.sort && slices.Contains([]boundOf{least, over, above}, found[n].bound) && slices.Contains([]boundOf{most, under, below}, q.bound) {
+			found[n].paired, q.paired = true, true
+		}
+		found = append(found, q)
+		i = end
+	}
+	return found
+}
+
+var (
+	lastingUntilNow = folded(`d[ıu]r(?:l[ae]r)?$`)
+	between         = folded(`^(?:ve|veya|ya|da|daha|farklı|ayrı)$`)
+	timesOver       = folded(`^(?:kez|kere|defa|sefer)`)
+)
+
+func unitOf(t token) int {
+	for i, u := range counted {
+		if t.word != "" && u.word.MatchString(t.word) {
+			return i
+		}
+	}
+	return -1
+}
+
+// limit reads the word at j as one that makes a number a limit ("den fazla",
+// "ve üzeri", "altı"), and says whether it is one.
+func (q *quantity) limit(all []token, j int) bool {
+	if j > 1 && all[j-1].word == "daha" {
+		all = slices.Delete(slices.Clone(all), j-1, j) // "ve daha fazla"
+		j--
+	}
+	before := all[j-1].word + all[j-1].suffix
+	than, and := ablative.MatchString(before), before == "ve" || before == "veya" || before == "da"
+	starts := func(words ...string) bool {
+		return slices.ContainsFunc(words, func(word string) bool { return strings.HasPrefix(all[j].word, word) })
+	}
+	bound := plainly
+	switch {
+	case than && starts("fazla", "cok", "uzun", "buyuk", "eski", "once"):
+		bound = over
+	case than && starts("az", "kisa", "kucuk", "yeni"):
+		bound = under
+	case and && starts("uzer", "ust", "fazla", "yukari", "buyuk"):
+		bound = least
+	case and && starts("alti", "asagi", "kucuk", "az"):
+		bound = most
+	case starts("uzer", "ust", "yukari", "buyuk"):
+		bound = above
+	case starts("alti", "asagi", "kucuk"):
+		bound = below
+	case starts("civar", "kadar"):
+		bound = roughly
+	default:
+		return false
+	}
+	q.bound = bound
+	return true
+}
+
+// carries says whether a rule of this kind has a place for such a number.
+func (r Rule) carries(sort sortOf) bool {
+	switch sort {
+	case years, bareNumber:
+		return r.Kind == KindAge
+	case days:
+		return r.Period != nil && r.Audience()
+	case often:
+		return r.Kind == KindEvent
+	case money:
+		return r.Kind == KindSpend
+	}
+	return r.Kind == KindTop
+}
+
+// about is the cited quantities of one sort that are the rule's own. Where
+// the verb after them tells ("son 90 günde alıp son 30 günde almayan"), only
+// those of its own verb.
+func (r Rule) about(cited []quantity, sort sortOf) []quantity {
+	var all, own []quantity
+	subject := subject(r.Kind, r.Event, r.Negated)
+	for _, q := range cited {
+		if q.sort != sort || !r.carries(sort) {
+			continue
+		}
+		if q.deed == subject {
+			own = append(own, q)
+		}
+		// "Twice" of "added twice and did not buy" is not the order's.
+		if sort != often || q.deed.what == "" || (q.deed.what == subject.what && !(r.Negated && !q.deed.not && r.least() == 1)) {
+			all = append(all, q)
+		}
+	}
+	if len(own) > 0 {
+		return own
+	}
+	return all
+}
+
+// saysOne says whether the rule says one of the quantities of this sort.
+func (r Rule) saysOne(all []quantity, sort sortOf) bool {
+	return slices.ContainsFunc(all, func(q quantity) bool { return q.sort == sort && r.says(q) })
+}
+
+// says says whether the numbers of the rule are those of the quantity.
+func (r Rule) says(q quantity) bool {
+	const noLimit = 1 << 30
+	upTo := func(limit int) int {
+		if limit == 0 {
+			return noLimit
+		}
+		return limit
+	}
+	if !r.carries(q.sort) {
+		return false
+	}
+	switch q.sort {
+	case years, bareNumber:
+		return q.within(r.MinAge, upTo(r.MaxAge), true)
+	case money:
+		return q.within(r.MinTotal, upTo(r.MaxTotal), true)
+	case often:
+		if r.Negated {
+			return q.within(0, r.least()-1, false)
+		}
+		return q.within(r.least(), upTo(r.MaxCount), false)
+	case headcount:
+		return r.People == q.low
+	case percents:
+		return r.TopPercent == q.low
+	}
+	return r.counts(q)
+}
+
+// within says whether "from low to high" is what the quantity says. loose is
+// for an age and an amount: "older than 25" may begin with 25 or with 26. A
+// number of times is exact: "more than 3" begins with 4.
+func (q quantity) within(low, high int, loose bool) bool {
+	const noLimit = 1 << 30
+	n := q.low
+	if q.deed.not && q.sort != years && q.sort != bareNumber {
+		// "Did not buy twice" is at most once.
+		switch q.bound {
+		case plainly, least:
+			return low <= 1 && high == n-1
+		case over, above:
+			return low <= 1 && (high == n || high == n-1)
+		}
+		return true
+	}
+	if q.paired {
+		// Each of the two looks at its own side.
+		if q.bound == least || q.bound == over || q.bound == above {
+			high = noLimit
+		} else {
+			low = 0
+		}
+	}
+	switch q.bound {
+	case roughly:
+		return true
+	case exactly:
+		return low == n && high == q.high
+	case least:
+		return low == n && high == noLimit
+	case over:
+		return (low == n+1 || (loose && low == n)) && high == noLimit
+	case above:
+		return (low == n || low == n+1) && high == noLimit
+	case most:
+		return low <= 1 && high == n
+	case under:
+		return low <= 1 && (high == n-1 || (loose && high == n))
+	case below:
+		return low <= 1 && (high == n-1 || high == n)
+	}
+	return low == n && (high == n || high == noLimit)
+}
+
+// counts says whether the period of the rule is the days the quantity names.
+// "Son 30 gün" is from 30 to 0 and nothing near it: a day has one length. A
+// month and a year do not, so "3 ay" may be 90 or 92 days, and "1 yıl" 366.
+// "Longer ago than a year" may begin with the day after it.
+func (r Rule) counts(q quantity) bool {
+	from, to := r.Period.FromDaysAgo, r.Period.ToDaysAgo
+	if r.Period.AllTime {
+		return false
+	}
+	near := func(n, day int) bool {
+		low, high := n*q.unit, n*q.unit
+		switch q.unit {
+		case 30:
+			low, high = min(low, n*365/12-2), min(31*n, n*365/12+2)
+		case 365:
+			high = 366 * n
+		}
+		return min(low, 3650) <= day && day <= high // a period reaches back ten years
+	}
+	after := func(n, day int) bool { return near(n, day) || near(n, day-1) }
+	lastDays := to == 0 && near(q.low, from)
+	before := after(q.low, to) && from > to
+	switch {
+	case q.bound == roughly:
+		return true
+	case q.high > q.low:
+		return (after(q.low, to) && near(q.high, from)) || (to == 0 && (q.last || q.lasting || r.Negated) && (near(q.low, from) || near(q.high, from)))
+	case q.bound == most || q.bound == under || q.bound == below:
+		return (to == 0 || q.paired) && (near(q.low, from) || near(q.low, from+1))
+	case q.ago:
+		return before || (from == to && near(q.low, to))
+	case r.Kind == KindJoined && !q.last:
+		return before || (from == to && near(q.low, to)) || (lastDays && !q.lasting && q.bound == plainly)
+	case q.bound != plainly && r.Negated:
+		return to == 0 && after(q.low, from)
+	case q.bound != plainly, q.lasting && !q.last && !r.Negated:
+		return before || lastDays // "3 gündür sepetinde bekleyen"
+	}
+	return lastDays
 }
 
 // holds says whether the words have the name in them, one word after the

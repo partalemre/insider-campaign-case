@@ -93,7 +93,7 @@
         "unused": []
       },
       "model": "claude-opus-5-6",
-      "seconds": 2.106113025
+      "seconds": 2.210177881
     },
     {
       "what": "sms",
@@ -114,10 +114,10 @@
       },
       "text": {
         "subject": "",
-        "body": "Merhaba {{first_name}}, sana ücretsiz kargo hediye ediyoruz. Beğendiğin ürünleri sepetine ekle, kargosu bizden olsun!"
+        "body": "Merhaba {{first_name}}, sana ücretsiz kargo hediye ediyoruz! Beğendiğin ürünleri sepetine ekle, kargon bizden olsun."
       },
       "model": "claude-opus-5-6",
-      "seconds": 1.231848741
+      "seconds": 1.638170048
     },
     {
       "what": "sms",
@@ -133,15 +133,15 @@
         "Feedback": "The text promises \"hediye\", which the brief does not. Remove it.",
         "Draft": {
           "subject": "",
-          "body": "Merhaba {{first_name}}, sana ücretsiz kargo hediye ediyoruz. Beğendiğin ürünleri sepetine ekle, kargosu bizden olsun!"
+          "body": "Merhaba {{first_name}}, sana ücretsiz kargo hediye ediyoruz! Beğendiğin ürünleri sepetine ekle, kargon bizden olsun."
         }
       },
       "text": {
         "subject": "",
-        "body": "Merhaba {{first_name}}, sana ücretsiz kargo sunuyoruz. Beğendiğin ürünleri sepetine ekle, kargosu bizden olsun!"
+        "body": "Merhaba {{first_name}}, sana ücretsiz kargo sunuyoruz! Beğendiğin ürünleri sepetine ekle, kargon bizden olsun."
       },
       "model": "claude-opus-5-6",
-      "seconds": 1.265982863
+      "seconds": 1.245967985
     },
     {
       "what": "email",
@@ -161,11 +161,11 @@
         }
       },
       "text": {
-        "subject": "Siparişlerinde kargo ücretsiz",
-        "body": "Merhaba {{first_name}},\n\nBizi tercih ettiğin için sana teşekkür etmek istiyoruz: ücretsiz kargo senin için hazır.\n\nBeğendiğin ürünleri sepetine ekle, siparişini tamamla, kargo ücretini sen ödeme.\n\nMağazamızda seni görmekten mutluluk duyarız.\n\nSevgiler"
+        "subject": "Kargon bizden: ücretsiz kargo seni bekliyor",
+        "body": "Merhaba {{first_name}},\n\nBizi tercih ettiğin için sana teşekkür etmek istiyoruz. Bu yüzden sana ücretsiz kargo sunuyoruz.\n\nBeğendiğin ürünleri sepetine ekle, kargo ücretini düşünmeden alışverişinin keyfini çıkar.\n\nYeni favorilerini keşfetmen için seni mağazamıza bekliyoruz.\n\nSevgilerimizle"
       },
       "model": "claude-opus-5-6",
-      "seconds": 2.883878784
+      "seconds": 3.120152643
     }
   ],
   "said": [],
@@ -198,13 +198,13 @@
     {
       "channel": "sms",
       "subject": "",
-      "body": "Merhaba {{first_name}}, sana ücretsiz kargo sunuyoruz. Beğendiğin ürünleri sepetine ekle, kargosu bizden olsun!",
+      "body": "Merhaba {{first_name}}, sana ücretsiz kargo sunuyoruz! Beğendiğin ürünleri sepetine ekle, kargon bizden olsun.",
       "findings": []
     },
     {
       "channel": "email",
-      "subject": "Siparişlerinde kargo ücretsiz",
-      "body": "Merhaba {{first_name}},\n\nBizi tercih ettiğin için sana teşekkür etmek istiyoruz: ücretsiz kargo senin için hazır.\n\nBeğendiğin ürünleri sepetine ekle, siparişini tamamla, kargo ücretini sen ödeme.\n\nMağazamızda seni görmekten mutluluk duyarız.\n\nSevgiler",
+      "subject": "Kargon bizden: ücretsiz kargo seni bekliyor",
+      "body": "Merhaba {{first_name}},\n\nBizi tercih ettiğin için sana teşekkür etmek istiyoruz. Bu yüzden sana ücretsiz kargo sunuyoruz.\n\nBeğendiğin ürünleri sepetine ekle, kargo ücretini düşünmeden alışverişinin keyfini çıkar.\n\nYeni favorilerini keşfetmen için seni mağazamıza bekliyoruz.\n\nSevgilerimizle",
       "findings": []
     }
   ],
@@ -234,6 +234,6 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 1,
-  "seconds": 7.996200271,
+  "seconds": 9.204690043,
   "failures": []
 }

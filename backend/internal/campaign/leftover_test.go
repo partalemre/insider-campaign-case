@@ -295,6 +295,10 @@ func TestWhatTheOwnerWroteToTheMockIsUnderstoodOrShown(t *testing.T) {
 		{brief: "İyi müşterilerimize güzel bir mesaj at", asked: []string{"İyi müşterilerimize"}},
 		{brief: "Öğretmenlere yeni sezonu duyur", asked: []string{"Öğretmenlere"}, shaping: []string{"yeni sezonu"}},
 		{brief: "Mutlu müşterilerimize selam gönder", asked: []string{"Mutlu müşterilerimize"}},
+		// An outside review (Codex): 3,519 people were chosen and nothing waited.
+		{brief: "Son 30 günde elbise alıp ayakkabı almayanlara yaz.", readings: []string{"Son 30 günde hiç sipariş vermedi"}, waits: []string{"elbise alıp ayakkabı"}},
+		// Here the model says itself that it did not use the words.
+		{brief: "Herkese %20 indirim ve hediye çeki", readings: []string{"Bütün müşteriler", "Mesajda verilecek söz: %20 indirim"}, waits: []string{"hediye çeki"}},
 		// What the texts do name keeps its dotted line.
 		{brief: "Kadın müşterilere yeni sezonu duyur", readings: []string{"Kadın"}, shaping: []string{"yeni sezonu"}},
 	} {
