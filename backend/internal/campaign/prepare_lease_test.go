@@ -120,6 +120,7 @@ func TestAJobThatLostTheCampaignLeavesItsTextsAlone(t *testing.T) {
 	for what, answer := range late {
 		for _, when := range []string{"while the other job writes", "after the other job is done", "after the marketer changed a text"} {
 			t.Run(what+" "+when, func(t *testing.T) {
+				t.Parallel()
 				ctx := context.Background()
 				pool := witnessed(t)
 				id := newCampaign(t, pool)
@@ -192,6 +193,7 @@ func TestAJobThatLostTheCampaignLeavesItsPlanAlone(t *testing.T) {
 	for _, what := range []string{"fails", "succeeds"} {
 		for _, when := range []string{planning, stored, writing, answered} {
 			t.Run(what+" "+when, func(t *testing.T) {
+				t.Parallel()
 				ctx := context.Background()
 				pool := witnessed(t)
 				id := newCampaign(t, pool)
@@ -256,6 +258,7 @@ func TestAJobThatLostTheCampaignLeavesItsPlanAlone(t *testing.T) {
 // A job finds out by itself, at its next renewal, that the campaign is
 // another's: it stops waiting for the model, and the other one goes on.
 func TestAJobThatLostTheCampaignStopsAtItsNextRenewal(t *testing.T) {
+	t.Parallel()
 	pool := witnessed(t)
 	id := newCampaign(t, pool)
 	stopped, other := make(chan struct{}), make(chan struct{})
