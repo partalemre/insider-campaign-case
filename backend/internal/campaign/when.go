@@ -403,3 +403,38 @@ func isTheHour(brief, phrase string) bool {
 	moment := suggest(brief, anyDay)
 	return moment != nil && strings.TrimSpace(phrase) != "" && strings.Contains(plain(moment.Phrase), plain(strings.TrimSpace(phrase)))
 }
+
+// momentIn says whether words hold a day or an hour (some), and whether they
+// are nothing else (only): "yarın sabah 10'da", "cuma günü", "saat 14:30'da".
+// It does not look for a verb of sending: words the plan did not use and
+// that are only a moment make the approval ask when, whatever the brief says
+// around them, for asking costs one press and not asking may send at once.
+// "Bugün", "hemen" and "şimdi" without an hour are no moment here: they ask
+// for now, which is what an approval does.
+func momentIn(phrase string) (some, only bool) {
+	only = true
+	for _, s := range sentencesOf(phrase) {
+		for i := 0; i < len(s); {
+			next := i
+			if m := momentAt(s, i, anyDay); m != nil && (m.next > i+1 || !forNow.MatchString(wordAt(s, i))) {
+				next = m.next
+			} else if h := hourAt(s, i, false); h != nil {
+				next = h.next
+			}
+			if next > i {
+				some, i = true, next
+			} else {
+				only, i = false, i+1
+			}
+		}
+	}
+	return some, some && only
+}
+
+var (
+	forNow = folded(`^(?:bugün|hemen|şimdi)$`)
+	// A reason of the model that speaks of when the message goes. Its
+	// instruction still says that a time of sending cannot be chosen, which
+	// is no longer true, so no such reason is shown.
+	aboutWhen = regexp.MustCompile(`(?:^|[^\p{L}])(?:gönderim\p{L}*\s+(?:zaman|saat|an[ıi]|tarih|gün)|zamanla|ertele|(?:ileri|sonraki|belirli)\s+(?:bir\s+)?(?:saat|tarih|zaman|gün)|onay\p{L}*[^.;]*[^\p{L}](?:gider|gönder|çıkar|yollan|iletil)|(?:saat|zaman|tarih)\p{L}*[^.;]*[^\p{L}](?:seç|ayarla|belirle|planla)\p{L}*m[ae]|ne\s+zaman)`)
+)
