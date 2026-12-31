@@ -4,7 +4,7 @@ import { askSecond, backText, changeText, getPersonTexts, previewText, reviseTex
 import ClaimText from '../ClaimText.vue'
 import { draftOf, dropDraft, dropWish, follow, openDraft, openWish, overtaken, rebase, typeDraft, typeWish, unsaved, unsent, wishOf } from '../drafts'
 import SaidText from '../SaidText.vue'
-import { markRead, textsOf, unread as notRead } from '../second'
+import { markRead, setWritingSecond, textsOf, unread as notRead, writingSecond } from '../second'
 import SecondText from '../SecondText.vue'
 import { partsLine } from '../sms'
 import { noteOf, restsOn, sameClaim } from '../sources'
@@ -210,6 +210,8 @@ const canChange = computed(() => props.campaign.status === 'ready' && typed.valu
 const saving = ref(false)
 // What the server said when it did not store a text.
 const refusal = ref('')
+// The text it was said about: it stands under that text only.
+const refusedAt = ref<TextKey | null>(null)
 
 // A text the marketer is changing is a draft of this tab (drafts.ts): it
 // outlives this step, so going on, going back or a refusal loses nothing.
@@ -220,7 +222,9 @@ watch(() => props.campaign, follow, { immediate: true })
 // The texts that were changed and not stored: with one the campaign does
 // not go on to the approval.
 const pending = computed(() =>
-  unsaved(props.campaign.id).length > 0
+  writingSecond(props.campaign.id)
+    ? 'İkinci metin yazılıyor: bitince devam edebilirsin.'
+    : unsaved(props.campaign.id).length > 0
     ? 'Kaydetmediğin bir metin var: önce kaydet ya da vazgeç.'
     : unsent(props.campaign.id).length > 0
       ? 'Göndermediğin düzeltme var: gönder ya da vazgeç.'
@@ -240,9 +244,10 @@ function giveUp(key: TextKey) {
   refusal.value = ''
 }
 // One request at a time; what comes back is shown, what is refused is said.
-async function doing(what: () => Promise<void>) {
+async function doing(key: TextKey, what: () => Promise<void>) {
   saving.value = true
   refusal.value = ''
+  refusedAt.value = key
   try {
     await what()
   } catch (reason) {
@@ -251,7 +256,7 @@ async function doing(what: () => Promise<void>) {
   saving.value = false
 }
 const store = (key: TextKey) =>
-  doing(async () => {
+  doing(key, async () => {
     const mine = draft(key)
     if (!mine) return
     const now = await changeText(props.campaign.id, key, { version: mine.version, subject: mine.subject, body: mine.body, accept: null })
@@ -260,12 +265,12 @@ const store = (key: TextKey) =>
     if (now) emit('changed', now)
   })
 const preview = (key: TextKey) =>
-  doing(async () => {
+  doing(key, async () => {
     const mine = draft(key)
     if (mine) previews.value[key] = await previewText(props.campaign.id, key, { subject: mine.subject, body: mine.body })
   })
 const accept = (key: TextKey, accepted: NonNullable<Edit['accept']>) =>
-  doing(async () => {
+  doing(key, async () => {
     const now = await changeText(props.campaign.id, key, { version: props.campaign.version, subject: '', body: '', accept: accepted })
     if (now) emit('changed', now)
   })
@@ -321,11 +326,12 @@ async function wishFor(key: TextKey) {
 // --- A second text (an A/B test) ---
 
 // The model is writing the second texts; what the server said when it did not.
-const writing = ref(false)
+const writing = computed(() => writingSecond(props.campaign.id))
 const secondRefusal = ref('')
 async function second(what: 'write' | 'keep' | 'remove') {
   saving.value = true
-  writing.value = what === 'write'
+  const asked = props.campaign.id
+  setWritingSecond(asked, what === 'write')
   secondRefusal.value = ''
   try {
     const now = await askSecond(props.campaign.id, { version: props.campaign.version, do: what })
@@ -335,7 +341,7 @@ async function second(what: 'write' | 'keep' | 'remove') {
   } catch (reason) {
     secondRefusal.value = (reason as Error).message
   }
-  writing.value = false
+  setWritingSecond(asked, false)
   saving.value = false
 }
 // Without a second text there is only one side.
@@ -491,7 +497,7 @@ const footer = (channel: Channel) =>
               </li>
             </ul>
           </div>
-          <p v-if="refusal" class="problem" role="alert" data-test="refused">{{ refusal }}</p>
+          <p v-if="refusal && refusedAt === one.key" class="problem" role="alert" data-test="refused">{{ refusal }}</p>
           <div>
             <button
               type="submit"
@@ -537,7 +543,7 @@ const footer = (channel: Channel) =>
           <button v-if="earlier(one.channel) > 0" type="button" class="hand" :disabled="saving" @click="takeBack(one.key)">Eskiye dön</button>
         </div>
         <p v-if="answered[one.key] && !draft(one.key)" class="problem answered" role="alert" :data-test="`answered-${one.channel}`">{{ answered[one.key] }}</p>
-        <p v-if="refusal && !draft(one.key)" class="problem" role="alert">{{ refusal }}</p>
+        <p v-if="refusal && refusedAt === one.key && !draft(one.key)" class="problem" role="alert">{{ refusal }}</p>
         <p v-if="one.channel === 'sms' && parts" class="counted" data-test="parts">{{ parts }}</p>
       </div>
     </div>

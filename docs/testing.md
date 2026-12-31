@@ -12,7 +12,7 @@ Yalnız make ve Docker gerekir; bilgisayarda Go, Node ya da başka bir araç kur
 
 1. İmajı derler.
 2. `docker compose up` ile açılan aynı `compose.yaml`'ı açar ve beş servisin sağlıklı olmasını bekler.
-3. Her serviste kontrol eder: yalnız sunucunun portu açık ve yalnız `127.0.0.1`'e bağlı, öbür servislerin hiçbir portu açık değil, programlar root olmayan kullanıcıyla çalışıyor.
+3. Her serviste kontrol eder: yalnız sunucunun portu açık ve yalnız `127.0.0.1`'e bağlı, öbür servislerin hiçbir portu açık değil, dört uygulama servisinin programları root olmayan kullanıcıyla çalışıyor (database'in kullanıcısına bakılmıyor).
 4. Backend testlerini gerçek database'e karşı koşar (`gofmt`, `go vet`, `go test`). Her test kendi boş database'inde çalışır.
 5. Frontend'in type kontrolünü ve testlerini koşar (`vue-tsc`, `vitest`).
 6. Browser testlerini gerçek bir Chromium ile, açtığı uygulamaya karşı koşar (Playwright). Test isteği yazar, beş adımı sırayla geçer, onaylar, gönderimin bitmesini bekler ve gönderim servisinin kayıt defterindeki sayıyı ekrandakiyle karşılaştırır. Yol üstünde düğmeye basılmadan metin yazılmadığına ve basınca metnin parça parça geldiğine bakar; noktaları klavyeyle, fareyle ve dokunarak seçer; elenen birinde uymadığı her kuralın, Mesajlar'da seçilen kişinin adının metinde göründüğüne, 1440 ve 390 genişlikte yana taşma olmadığına ve API'nin tarayıcıya telefon ya da e-posta adresi yollamadığına bakar. Hiçbir cevap taklit edilmez.

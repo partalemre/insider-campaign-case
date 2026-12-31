@@ -134,7 +134,18 @@ export function overtaken(draft: Pick<TextDraft, 'base'>, campaign: Stored, key:
 // server refuses it, and the screen shows both. A draft whose text is gone
 // (the texts are being written again) stays as it is.
 export function follow(campaign: Stored) {
+  // Whether the texts stand as they are: while they are being written again
+  // a text is missing for a moment, and its draft must wait for it.
+  const texts = textsOf(campaign)
+  const settled = texts.length > 0 && texts.every((one) => one.status === 'ready')
   for (const key of KEYS) {
+    // So does a text of a channel the campaign no longer writes on (the
+    // brief was changed to "only e-mail" with an SMS half typed).
+    if (settled && storedText(campaign, key) === null && (draftOf(campaign.id, key) || wishOf(campaign.id, key))) {
+      dropDraft(campaign.id, key)
+      dropWish(campaign.id, key)
+      continue
+    }
     // A second text that was removed takes what was typed under it along:
     // there is no box left to show it in, and it would hold the campaign.
     if (key.endsWith('-b') && !campaign.second && (draftOf(campaign.id, key) || wishOf(campaign.id, key))) {

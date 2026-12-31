@@ -73,3 +73,4 @@ Kısa hali README'de, [Sınırlar](../README.md#sınırlar) altında. Bir sını
 - **Sahte gönderim servisinin defteri diske zorla yazılmıyor** (`fsync` yok). Servisin programı ölürse kayıt kalır; elektrik kesilirse son kayıtlar kaybolabilir.
 - Aynı klasörde aynı anda iki `make test` çalıştırılırsa ikisi aynı test projesini kullanır ve birbirini bozar. Bir koşu bitmeden aynı klasörde ikincisini başlatmayın. Farklı klasörlerdeki koşular birbirini etkilemez.
 - Aynı adlı iki klasörden (farklı üst klasörlerde) `docker compose up` çalıştırılırsa ikisi aynı Compose projesini paylaşır. Ayırmak için birinde `COMPOSE_PROJECT_NAME=baska-ad docker compose up` kullanın. Farklı adlı klasörlerde ve `make test`'te bu sorun yoktur.
+- Telefon genişliğinde Tab sırası her yerde görünen sıraya uymuyor, bazı düğmeler 44 pikselden küçük ve `/ledger` tablosu yana kayıyor.

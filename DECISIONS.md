@@ -273,7 +273,7 @@ Bu karar 30 Aralık'ta yeniden yazıldı: ilk halindeki "yeşil yalnız söz ile
   - Her servise ayrı imaj. `make test` süresi artardı.
   - Hazırlamayı da `worker`'a vermek. Worker kapalıyken browser testi daha kitle görünmeden düşerdi; gönderimi sınadığı belli olmazdı.
 - **Neden:** Mesajı gönderen ile mesajı kabul eden ayrı olmalı ki arada olanlar (cevapsız kalan istek, yarıda duran worker) gerçek olsun.
-- **Bedeli:** Beş servis, dört healthcheck. `server` iki iş yapıyor: istek cevaplıyor ve arkada kampanya hazırlıyor.
+- **Bedeli:** Beş servis, beş healthcheck. `server` iki iş yapıyor: istek cevaplıyor ve arkada kampanya hazırlıyor.
 - **Ne olursa değiştiririz:** Hazırlama `server`'ı yavaşlatırsa ayrı bir programa alınır; kod zaten database'deki bir bekletme süresiyle iş alıyor.
 - **Koruyan:** `Makefile`: her servis için port ve kullanıcı kontrolü. Worker kapalıyken browser testinin düştüğü bir kez elle görüldü.
 
@@ -1025,7 +1025,7 @@ Karar 53 bir kuralın yönünü ve sayılarını *alıntıladığı* sözle kar�
   - Kanıtı uygulamanın kendi tablosundan saymak. Tablo, uygulamanın ne sandığını söyler; iki kez giden mesajı ancak karşı taraf gösterir.
   - Yeniden başlatma düğmesi. Durdurmanın ne zaman geri alınabildiği belirsiz kalırdı; yeniden göndermek isteyen yeni bir kampanya açar, daha önce alanlar orada sayılır (karar 40).
 - **Neden:** Pazarlamacı yanlış bir kampanyayı görür görmez durdurabilmeli ve durdurduğunda neyin gittiğini kesin bilmeli. "Kimse iki kez almadı" sözü de uygulamanın kendi sözüyle değil, karşı tarafın kaydıyla gösterilmeli.
-- **Bedeli:** Mesajın durumunu worker dışında yazan ikinci bir yer oldu (yalnız hiç istek yapılmamış mesajlar için). Kanıt kartı her açılışta defterin o kampanyaya ait bütün satırlarını okur; büyük kampanyada megabaytlar. "Satın almış say" yalnız isteği "almayanlar" diyen kampanyada mesajı durdurur; ekran bunu görünümden kesin okuyamadığı için genel bir cümleyle söyler. Durdurulan kampanyada Kitle adımının başlığı hâlâ "Bu kişilere gönderildi" der.
+- **Bedeli:** Mesajın durumunu worker dışında yazan ikinci bir yer oldu (yalnız hiç istek yapılmamış mesajlar için). Kanıt kartı her açılışta defterin o kampanyaya ait bütün satırlarını okur; büyük kampanyada megabaytlar. "Satın almış say" yalnız isteği "almayanlar" diyen kampanyada mesajı durdurur; ekran bunu görünümden kesin okuyamadığı için genel bir cümleyle söyler.
 - **Ne olursa değiştiririz:** Gerçek bir gönderim servisinde iptal isteği yoksa: yoldaki mesaj sorgulanır (`GET /messages/{key}`), sorgu da yoksa "Sonucu bilinmiyor" kalır.
 - **Nereden çıktı:** Kanıt kartı, durdurma ve deneme düğmeleri fikri, herkese açık benzer çözümlere ve gönderim ürünlerinin belgelerine bakınca çıktı. Oralardan kod alınmadı; buradaki her satır bu repo için yazıldı.
 - **Koruyan:** `send/stop_test.go` (dört test), `campaign/stop_test.go`, `web/stop_test.go`; `frontend/src/live.test.ts`, `proof.test.ts`, `trial.test.ts`, `steps.test.ts`; `e2e/alone/stop.spec.ts`, `e2e/alone/trial.spec.ts`.

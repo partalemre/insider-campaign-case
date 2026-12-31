@@ -106,7 +106,7 @@ export function stepsOf(campaign: Where | null, current: StepName): StepView[] {
 // `reading` says that the rules are being read one by one right now.
 export function titleOf(
   step: StepName,
-  campaign: Pick<Campaign, 'status' | 'audience' | 'texts' | 'send_at'>,
+  campaign: Pick<Campaign, 'status' | 'audience' | 'texts' | 'send_at'> & Pick<Where, 'sending'>,
   reading: boolean,
   now = new Date(),
 ): string {
@@ -123,6 +123,8 @@ export function titleOf(
       if (status === 'failed') return 'Hazırlanamadı'
       if (audience?.matching === 0) return 'Bu isteğe uyan kimse yok'
       if (waits) return 'Bu kişilere gönderilecek'
+      // A sending that was stopped did not reach all of them.
+      if (sent && campaign.sending?.stopped_at) return 'Bu kişilere gönderilecekti'
       return sent ? 'Bu kişilere gönderildi' : 'Bu kişileri mi kastettin?'
     case 'mesajlar':
       if (sent) return 'Giden mesajlar'

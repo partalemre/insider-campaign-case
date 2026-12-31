@@ -87,3 +87,24 @@ test('a draft of a second text is its own, and goes with the text when that is r
   follow({ ...both, version: 3, second: null })
   expect(unsaved(9)).toEqual([])
 })
+
+test('a draft of a channel the campaign no longer writes on does not hold the approval', () => {
+  const ready = (channel: 'sms' | 'email', body: string) => ({ ...text(channel, '', body), status: 'ready' }) as MessageText
+  const both = { id: 41, version: 1, second: null, texts: [ready('sms', 'Merhaba'), ready('email', 'Merhaba,')] } as Campaign
+  openDraft(both, 'sms')
+  typeDraft(41, 'sms', { body: 'Merhaba, yarım kaldı' })
+  openWish(both, 'sms')
+  typeWish(41, 'sms', 'daha kısa')
+  expect(unsaved(41)).toEqual(['sms'])
+  // The brief was changed: while the texts are written again the draft waits.
+  follow({ ...both, version: 2, texts: [] })
+  follow({ ...both, version: 2, texts: [{ ...ready('email', ''), status: 'writing' } as MessageText] })
+  expect(unsaved(41)).toEqual(['sms'])
+  // The new texts are there and none is an SMS: nothing is left to show the
+  // draft in, and it goes, with what was typed under it.
+  follow({ ...both, version: 2, texts: [ready('email', 'Merhaba, yalnız e-posta')] })
+  expect(unsaved(41)).toEqual([])
+  expect(unsent(41)).toEqual([])
+  expect(draftOf(41, 'sms')).toBeUndefined()
+  expect(wishOf(41, 'sms')).toBeUndefined()
+})

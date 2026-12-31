@@ -138,6 +138,9 @@ test('the heading of a step says what the campaign is doing there, in every stat
   expect(titleOf('kitle', of('ready'), false)).toBe('Bu kişileri mi kastettin?')
   expect(titleOf('kitle', of('ready', nobody), false)).toBe('Bu isteğe uyan kimse yok')
   expect(titleOf('kitle', of('sending'), false)).toBe('Bu kişilere gönderildi')
+  // A sending that was stopped did not reach everybody: the heading does not say it did.
+  for (const status of ['sending', 'done'] as const)
+    expect(titleOf('kitle', { ...of(status), sending: { stopped_at: '2026-12-31T08:00:00Z' } }, false)).toBe('Bu kişilere gönderilecekti')
   // Could not be prepared: with no plan at all, and with an audience but no texts.
   expect(titleOf('kitle', of('failed', null, []), false)).toBe('Hazırlanamadı')
   expect(titleOf('kitle', of('failed', audience, writing), false)).toBe('Hazırlanamadı')

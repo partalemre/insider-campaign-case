@@ -80,8 +80,10 @@ const canAsk = computed(() => props.campaign.status === 'chosen' && (props.campa
 const busy = ref(false)
 // What the server said when it did not do what was asked.
 const refusal = ref('')
-// What is being typed as an answer to each question.
-const typed = ref<string[]>([])
+// What is being typed as an answer to each question, by the question's own
+// words: by its place, what was typed under the second question stood under
+// another one when the first was answered in another tab.
+const typed = ref<Record<string, string>>({})
 
 // "This is the audience I meant": only now are the texts written. The server
 // starts them once, however often it is asked, and only for the version of
@@ -105,7 +107,7 @@ async function tell(what: Partial<Said>) {
   refusal.value = ''
   try {
     emit('said', await say(props.campaign.id, { version: props.campaign.version, question: 0, rule: 0, answer: 0, unused: 0, text: '', ...what }))
-    typed.value = []
+    typed.value = {}
   } catch (reason) {
     refusal.value = (reason as Error).message
   }
@@ -220,7 +222,7 @@ const ruleOf = (place: object) => ('rule' in place ? (place.rule as number) : 0)
       :class="{ over: bond.lit({ question: i + 1 }) }"
       data-test="question"
       v-on="bond.on({ question: i + 1 })"
-      @submit.prevent="typed[i]?.trim() && tell({ question: i + 1, text: typed[i] })"
+      @submit.prevent="typed[question.text]?.trim() && tell({ question: i + 1, text: typed[question.text] })"
     >
       <p>{{ question.text }}</p>
       <div class="answers">
@@ -233,7 +235,7 @@ const ruleOf = (place: object) => ('rule' in place ? (place.rule as number) : 0)
         >
           {{ answer }}
         </button>
-        <input v-model="typed[i]" :aria-label="`${question.text} Başka bir cevap yaz`" placeholder="Başka bir cevap yaz" maxlength="200" :disabled="busy || !open" />
+        <input v-model="typed[question.text]" :aria-label="`${question.text} Başka bir cevap yaz`" placeholder="Başka bir cevap yaz" maxlength="200" :disabled="busy || !open" />
       </div>
     </form>
 

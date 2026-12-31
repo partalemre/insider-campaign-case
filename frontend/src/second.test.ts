@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import contract from '../../contract/api.json'
 import type { Campaign } from './api'
-import { halvesLine, markRead, NO_WINNER, shareLine, textsOf, unread } from './second'
+import { setWritingSecond, writingSecond, halvesLine, markRead, NO_WINNER, shareLine, textsOf, unread } from './second'
 
 const campaign = contract.campaign as unknown as Campaign
 
@@ -27,4 +27,14 @@ test('the first texts stand before the second ones, and another second text was 
   markRead(campaign)
   expect(unread(campaign)).toBe(false)
   expect(unread(other)).toBe(true)
+})
+
+test('while a second text is being written the campaign says so, in every step, until the request ends', () => {
+  expect(writingSecond(7)).toBe(false)
+  setWritingSecond(7, true)
+  expect(writingSecond(7)).toBe(true)
+  // Another campaign is not held by it.
+  expect(writingSecond(8)).toBe(false)
+  setWritingSecond(7, false)
+  expect(writingSecond(7)).toBe(false)
 })
