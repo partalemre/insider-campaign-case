@@ -316,8 +316,8 @@ export function stripOf(person: Person, verdict: Verdict | null, step: StepName,
   // A channel counts only with a consent and an address of their own. The
   // lines stay short, one to a channel; why a channel is closed is said
   // once, under them. A channel the campaign does not use needs no reason.
-  const closed = (_open?: boolean) => {
-    const reasons = whys.filter((why) => why !== '' && why !== 'off')
+  const closed = (of: readonly string[] = whys) => {
+    const reasons = of.filter((why) => why !== '' && why !== 'off')
     if (reasons.length === 0) return ''
     return reasons.some((why) => why.startsWith('shared')) ? SHARES : `${NO_WAY[0]!.toLocaleUpperCase('tr-TR')}${NO_WAY.slice(1)}.`
   }
@@ -333,7 +333,7 @@ export function stripOf(person: Person, verdict: Verdict | null, step: StepName,
     strip.channels = names.map(([name, may, , swatch]) =>
       may ? { swatch, text: `${name}: var` } : { swatch: 'hollow', text: `${name}: yok` },
     )
-    strip.note = closed(person.sms && person.email)
+    strip.note = closed()
     return strip
   }
 
@@ -354,7 +354,9 @@ export function stripOf(person: Person, verdict: Verdict | null, step: StepName,
             text: `${name}: ${stateLabel(state, stopping)}`,
           },
     )
-    strip.note = closed(verdict.sms !== '' && verdict.email !== '')
+    // A channel with a message has said what became of it; the reason is for
+    // one that has none.
+    strip.note = closed(whys.filter((_, i) => names[i]![2] === ''))
     return strip
   }
   if (verdict.failed.length > 0) {
@@ -368,13 +370,13 @@ export function stripOf(person: Person, verdict: Verdict | null, step: StepName,
     // nothing went. "Gitti" is never said from a consent alone; before the
     // messages are known, nothing is said at all.
     strip.channels = names.map(([name]) => ({ swatch: 'hollow', text: known ? `${name} gitmedi` : `${name}: durumu bekleniyor` }))
-    strip.note = known ? closed(person.sms && person.email) : ''
+    strip.note = known ? closed() : ''
     return strip
   }
   strip.channels = names.map(([name, may, , swatch]) =>
     may ? { swatch, text: `${name} alacak` } : { swatch: 'hollow', text: `${name} almayacak` },
   )
-  strip.note = closed(person.sms && person.email)
+  strip.note = closed()
   return strip
 }
 

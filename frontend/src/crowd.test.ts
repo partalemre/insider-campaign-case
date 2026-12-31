@@ -379,6 +379,13 @@ test('beside the rules the strip says what the person gets on each channel', () 
     'bad E-posta: Sonucu bilinmiyor',
     why,
   ])
+  // Withdrawn after the approval: the state says it, and no second line does.
+  expect(gets(ece, fails(1, [], 'consent_withdrawn', 'consent_withdrawn', [1, 0, 0], ['refused', 'refused']), 'gonderim')).toEqual([
+    'Seçildi',
+    'bad SMS: İzni geri çekildi, gönderilmedi',
+    'bad E-posta: İzni geri çekildi, gönderilmedi',
+    '',
+  ])
   expect(gets(ece, fails(1, [], 'consent_withdrawn', 'failed'), 'gonderim')).toEqual([
     'Seçildi',
     'bad SMS: İzni geri çekildi, gönderilmedi',
