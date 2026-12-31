@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import type { Campaign, MessageText } from './api'
 import { changed, draftOf, dropDraft, dropWish, follow, openDraft, openWish, overtaken, rebase, typeDraft, typeWish, unsaved, unsent, wishOf } from './drafts'
 
-const text = (channel: 'sms' | 'email', subject: string, body: string) => ({ channel, subject, body }) as MessageText
+const text = (channel: 'sms' | 'email', subject: string, body: string) => ({ key: channel, channel, subject, body }) as MessageText
 const campaign = (id: number, version: number, sms: string, mail = 'Merhaba,') =>
   ({ id, version, texts: [text('sms', '', sms), text('email', 'Konu', mail)] }) as Campaign
 
@@ -24,7 +24,7 @@ test('a draft starts from the stored text and keeps what is typed, also when the
   expect(draftOf(1, 'sms')).toBeUndefined()
   expect(unsaved(1)).toEqual([])
   // A campaign with one channel has no draft for the other.
-  expect(openDraft({ id: 3, version: 1, texts: [text('sms', '', 'x')] }, 'email')).toBeUndefined()
+  expect(openDraft({ id: 3, version: 1, second: null, texts: [text('sms', '', 'x')] }, 'email')).toBeUndefined()
 })
 
 test('a draft is stored for the version its text was read in, unless only something else changed', () => {
@@ -46,7 +46,7 @@ test('a draft is stored for the version its text was read in, unless only someth
   expect(draftOf(5, 'sms')).toMatchObject({ version: 6, body: 'Benim metnim', base: { subject: '', body: 'Öbür sekmenin metni' } })
   expect(overtaken(draftOf(5, 'sms')!, theirs, 'sms')).toBe(false)
   // The texts are being written again: the draft is not thrown away.
-  follow({ id: 5, version: 7, texts: [] })
+  follow({ id: 5, version: 7, texts: [], second: null })
   expect(draftOf(5, 'sms')).toMatchObject({ version: 6, body: 'Benim metnim' })
   dropDraft(5, 'sms')
 })
@@ -72,4 +72,18 @@ test('a wish under a text is kept by the same rules: in the tab, for the text it
   dropWish(9, 'sms')
   expect(wishOf(9, 'sms')).toBeUndefined()
   expect(unsent(9)).toEqual([])
+})
+
+test('a draft of a second text is its own, and goes with the text when that is removed', () => {
+  const second = { texts: [{ ...text('sms', '', 'B metni'), key: 'sms-b' }] } as unknown as Campaign['second']
+  const both = { ...campaign(9, 1, 'A metni'), second }
+  openDraft(both, 'sms-b')
+  typeDraft(9, 'sms-b', { body: 'Benim B metnim' })
+  expect(unsaved(9)).toEqual(['sms-b'])
+  expect(draftOf(9, 'sms')).toBeUndefined()
+  follow({ ...both, version: 2 })
+  expect(draftOf(9, 'sms-b')).toMatchObject({ version: 2, body: 'Benim B metnim' })
+  // Nothing is left that could show it, so it does not hold the approval.
+  follow({ ...both, version: 3, second: null })
+  expect(unsaved(9)).toEqual([])
 })

@@ -940,3 +940,16 @@ Bağımsız denetim (Codex, bulgu 1, 5 ve 6) ve sahibinin kendi denemesi. `Build
 - **Bedeli:** Sayı yalnız ekrandaki alıcı içindir. Gerçek bir operatörün sayımıyla karşılaştırılmadı.
 - **Ne olursa değiştiririz:** Operatör belli olunca onun tablosu kullanılır.
 - **Koruyan:** `frontend/src/sms.test.ts`.
+
+## 58. A/B: kimin hangi metni alacağı listeyle birlikte yazılır; kazanan ilan edilmez
+
+- **Seçilen:**
+  - İkinci metin yalnız istenince, Mesajlar adımında yazılır. İstemeyen tek bir düğme görür.
+  - Liste ikiye bölünür (`share`, `campaign/second.go`). Sırayı kampanya ve müşteri numarasının özeti belirler. İki kanalı birden alanlar, yalnız SMS ve yalnız e-posta alanlar ayrı ayrı bölünür; böylece her kanal da yarı yarıya kalır. Bir kişi iki kanalda aynı metni alır.
+  - Kimin hangisini alacağı listeye yazılır (`recipients.second`) ve onayda mesajın `text_id`'si olur. Yeniden deneme ve worker değişimi bunu değiştirmez; gönderim koduna dokunulmadı.
+  - B, A'nın sözünü ve koşulunu korumak zorundadır (karar 55'in kontrolü). A sonradan değişirse B eskir ve onay kapanır: yeniden yazdır, böyle kalsın de ya da kaldır. İkisi aynı metinse de kapanır.
+  - "Aynı mesaj" (karar 40) kişinin gerçekten aldığı metne bakar: B alan biri A'yı almış sayılmaz.
+- **Elenen:** Grubu gönderim anında hesaplamak: listeden biri düşünce öbürleri grup değiştirebilirdi, ekrandaki sayı da tutmazdı. Kazanan göstermek: açılma ve tıklama ölçülmüyor, eldeki sayı yalnız gönderim başarısıdır.
+- **Bedeli:** İkinci metin iki istek daha demektir. İki metin okunur; B ekrana hiç gelmediyse "Son kontrole geç" önce onu gösterir. Onay sayfasına adresinden gidilirse e-postanın gövdesi orada görünmez, yalnız konusu görünür.
+- **Ne olursa değiştiririz:** Sağlayıcı açılma ya da tıklama bildirirse sonuç ekranı ve oran seçimi eklenir.
+- **Koruyan:** `campaign/second_test.go`, `e2e/screen/second.spec.ts`.

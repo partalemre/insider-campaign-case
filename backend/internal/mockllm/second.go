@@ -20,7 +20,7 @@ var otherWords = strings.NewReplacer(
 	"mağazamızda sizi bekleyen yenilikler var.", "mağazamıza yeni ürünler geldi.", "Mağazamızda sizi bekleyen yenilikler var.", "Mağazamıza yeni ürünler geldi.",
 	"seni bekliyor.", "senin için hazır.", "sizi bekliyor.", "sizin için hazır.",
 	"Sepetindeki ürünler için", "Sepetin için", "Sepetinizdeki ürünler için", "Sepetiniz için",
-	"İyi alışverişler!", "Görüşmek üzere!", "Merhaba", "Selam")
+	"İyi alışverişler!", "Görüşmek üzere!")
 
 // second answers with another version of the text that stands before the
 // last question. An SMS that no longer fits says less.
@@ -32,7 +32,8 @@ func second(channel string, req request) any {
 	was := text.Body
 	text.Subject, text.Body = otherWords.Replace(text.Subject), otherWords.Replace(text.Body)
 	if text.Body == was {
-		text.Body = strings.Replace(text.Body, "Selam", "Merhaba", 1)
+		// None of its own sentences: at least another greeting.
+		text.Body = strings.NewReplacer("Merhaba", "Selam", "Selam", "Merhaba").Replace(text.Body)
 	}
 	if channel == "sms" {
 		if utf8.RuneCountInString(text.Body) > smsRoom {

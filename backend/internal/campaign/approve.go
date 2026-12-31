@@ -62,7 +62,7 @@ const approvalLock = 7305001
 // of a campaign (second.go) only the one the person gets, or got, counts.
 const earlier = `FROM texts mine
 	JOIN texts other ON other.channel = mine.channel AND other.subject = mine.subject AND other.body = mine.body AND other.campaign_id <> mine.campaign_id
-	JOIN messages m ON m.text_id = other.id AND m.customer_id = r.customer_id
+	JOIN messages m ON m.campaign_id = other.campaign_id AND m.channel = other.channel AND m.customer_id = r.customer_id AND m.text_id = other.id
 		AND m.status IN ('queued', 'retrying', 'sent', 'unknown')
 	WHERE mine.campaign_id = r.campaign_id AND mine.channel = r.channel AND mine.second = r.second`
 
