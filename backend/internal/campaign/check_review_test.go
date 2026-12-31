@@ -151,6 +151,7 @@ func TestADayOrAnEndTheBriefDidNotNameIsFound(t *testing.T) {
 		{tuesday, "yeni sezon salı biter.", "", nil},
 		{tuesday, "salı gününe kadar yeni sezon seni bekliyor.", "", nil},
 		{tuesday, "yeni sezon cuma biter.", "(time)", nil},
+		{"Herkese duyur: yeni sezon pazartesi günü bitiyor.", "yeni sezon pazar günü bitiyor.", "(time)", nil},
 		{chosen, "fırsat salı günü başlıyor.", "(time)", []llm.Rule{buyers}},
 		// Words that only begin like a day.
 		{news, "yeni sezon salıncakları, pazarlama değil, ne kadar güzel!", "", nil},
