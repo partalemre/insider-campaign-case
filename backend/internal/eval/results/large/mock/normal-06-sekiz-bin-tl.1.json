@@ -1,0 +1,495 @@
+{
+  "case": "normal-06-sekiz-bin-tl",
+  "run": 1,
+  "on": "2026-12-31",
+  "model": "mock-llm",
+  "brief": "Son 1 yılda toplam 8.000 TL'den fazla harcayan müşterilerimize teşekkür edelim, siz diye hitap edin lütfen",
+  "calls": [
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Son 1 yılda toplam 8.000 TL'den fazla harcayan müşterilerimize teşekkür edelim, siz diye hitap edin lütfen",
+        "Answers": null,
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "siz",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "tone",
+            "phrases": [
+              "siz diye hitap edin lütfen"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          }
+        ],
+        "questions": [
+          {
+            "kind": "missing",
+            "phrase": "8.000 TL'den fazla harcayan",
+            "question": "“8.000 TL'den fazla harcayan” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+            "answers": [
+              "En çok harcayan ilk 100 müşteriye",
+              "Son 90 günde alışveriş yapanlara",
+              "Herkese"
+            ]
+          }
+        ],
+        "unused": []
+      },
+      "model": "mock-llm",
+      "seconds": 0.306926511
+    },
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Son 1 yılda toplam 8.000 TL'den fazla harcayan müşterilerimize teşekkür edelim, siz diye hitap edin lütfen",
+        "Answers": [
+          {
+            "Question": "“8.000 TL'den fazla harcayan” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+            "Answer": "Son 1 yılda toplam 8.000 TL'den fazla harcayan müşteriler"
+          }
+        ],
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "siz",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "tone",
+            "phrases": [
+              "siz diye hitap edin lütfen"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          }
+        ],
+        "questions": [
+          {
+            "kind": "who",
+            "phrase": "",
+            "question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "answers": [
+              "Herkese",
+              "Son 90 günde alışveriş yapanlara",
+              "Sepetinde ürün bekleyenlere"
+            ]
+          }
+        ],
+        "unused": [
+          {
+            "phrase": "8.000 TL'den fazla harcayan",
+            "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi."
+          }
+        ]
+      },
+      "model": "mock-llm",
+      "seconds": 0.366360103
+    },
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Son 1 yılda toplam 8.000 TL'den fazla harcayan müşterilerimize teşekkür edelim, siz diye hitap edin lütfen",
+        "Answers": [
+          {
+            "Question": "“8.000 TL'den fazla harcayan” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+            "Answer": "Son 1 yılda toplam 8.000 TL'den fazla harcayan müşteriler"
+          },
+          {
+            "Question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "Answer": "Son 1 yılda toplam 8.000 TL'den fazla harcayan müşteriler"
+          }
+        ],
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "siz",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "tone",
+            "phrases": [
+              "siz diye hitap edin lütfen"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          }
+        ],
+        "questions": [
+          {
+            "kind": "who",
+            "phrase": "",
+            "question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "answers": [
+              "Herkese",
+              "Son 90 günde alışveriş yapanlara",
+              "Sepetinde ürün bekleyenlere"
+            ]
+          }
+        ],
+        "unused": [
+          {
+            "phrase": "8.000 TL'den fazla harcayan",
+            "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi."
+          }
+        ]
+      },
+      "model": "mock-llm",
+      "seconds": 0.525831577
+    },
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Son 1 yılda toplam 8.000 TL'den fazla harcayan müşterilerimize teşekkür edelim, siz diye hitap edin lütfen",
+        "Answers": [
+          {
+            "Question": "“8.000 TL'den fazla harcayan” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+            "Answer": "Son 1 yılda toplam 8.000 TL'den fazla harcayan müşteriler"
+          },
+          {
+            "Question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "Answer": "Son 1 yılda toplam 8.000 TL'den fazla harcayan müşteriler"
+          },
+          {
+            "Question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "Answer": "Son 1 yılda toplam 8.000 TL'den fazla harcayan müşteriler"
+          }
+        ],
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "siz",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "tone",
+            "phrases": [
+              "siz diye hitap edin lütfen"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          }
+        ],
+        "questions": [
+          {
+            "kind": "who",
+            "phrase": "",
+            "question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "answers": [
+              "Herkese",
+              "Son 90 günde alışveriş yapanlara",
+              "Sepetinde ürün bekleyenlere"
+            ]
+          }
+        ],
+        "unused": [
+          {
+            "phrase": "8.000 TL'den fazla harcayan",
+            "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi."
+          }
+        ]
+      },
+      "model": "mock-llm",
+      "seconds": 0.330209877
+    },
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Son 1 yılda toplam 8.000 TL'den fazla harcayan müşterilerimize teşekkür edelim, siz diye hitap edin lütfen",
+        "Answers": [
+          {
+            "Question": "“8.000 TL'den fazla harcayan” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+            "Answer": "Son 1 yılda toplam 8.000 TL'den fazla harcayan müşteriler"
+          },
+          {
+            "Question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "Answer": "Son 1 yılda toplam 8.000 TL'den fazla harcayan müşteriler"
+          },
+          {
+            "Question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "Answer": "Son 1 yılda toplam 8.000 TL'den fazla harcayan müşteriler"
+          },
+          {
+            "Question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "Answer": "Son 1 yılda toplam 8.000 TL'den fazla harcayan müşteriler"
+          }
+        ],
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "siz",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "tone",
+            "phrases": [
+              "siz diye hitap edin lütfen"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          }
+        ],
+        "questions": [
+          {
+            "kind": "who",
+            "phrase": "",
+            "question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "answers": [
+              "Herkese",
+              "Son 90 günde alışveriş yapanlara",
+              "Sepetinde ürün bekleyenlere"
+            ]
+          }
+        ],
+        "unused": [
+          {
+            "phrase": "8.000 TL'den fazla harcayan",
+            "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi."
+          }
+        ]
+      },
+      "model": "mock-llm",
+      "seconds": 0.308713413
+    }
+  ],
+  "said": [
+    {
+      "kind": "missing",
+      "question": "“8.000 TL'den fazla harcayan” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+      "answer": "Son 1 yılda toplam 8.000 TL'den fazla harcayan müşteriler"
+    },
+    {
+      "kind": "who",
+      "question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+      "answer": "Son 1 yılda toplam 8.000 TL'den fazla harcayan müşteriler"
+    },
+    {
+      "kind": "who",
+      "question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+      "answer": "Son 1 yılda toplam 8.000 TL'den fazla harcayan müşteriler"
+    },
+    {
+      "kind": "who",
+      "question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+      "answer": "Son 1 yılda toplam 8.000 TL'den fazla harcayan müşteriler"
+    }
+  ],
+  "status": "asking",
+  "stopped": "cevaplardan sonra hâlâ soruyor",
+  "rules": [
+    {
+      "scope": "message",
+      "reading": "Mesajın tonu ve uzunluğu",
+      "about": "",
+      "span": "",
+      "assumed": "",
+      "alternatives": [],
+      "answer": "",
+      "unconfirmed": false
+    }
+  ],
+  "unused": [
+    {
+      "phrase": "8.000 TL'den fazla harcayan",
+      "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi.",
+      "unconfirmed": false
+    },
+    {
+      "phrase": "Son 1 yılda",
+      "why": "Bu söz için bir kural kurmadım; kime, hangi kanaldan ya da hangi sözle gideceğini değiştiriyor olabilir.",
+      "unconfirmed": true
+    }
+  ],
+  "texts": [],
+  "people": {},
+  "questions": 5,
+  "asked_again": 4,
+  "plans_refused": 0,
+  "texts_refused": 0,
+  "seconds": 2.975375306,
+  "failures": [
+    {
+      "what": "question",
+      "detail": "gereksiz soru: “8.000 TL'den fazla harcayan” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+      "warned": "kendisi ekranda"
+    },
+    {
+      "what": "asked_again",
+      "detail": "cevaptan sonra yeniden sordu: 4",
+      "warned": "kendisi ekranda"
+    },
+    {
+      "what": "needless_stop",
+      "detail": "gereksiz durak: Son 1 yılda",
+      "warned": "kendisi ekranda"
+    },
+    {
+      "what": "stopped",
+      "detail": "cevaplardan sonra hâlâ soruyor",
+      "warned": "kendisi ekranda"
+    }
+  ]
+}

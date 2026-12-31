@@ -38,7 +38,7 @@
               "from_days_ago": 30,
               "to_days_ago": 0
             },
-            "min_count": 1,
+            "min_count": 0,
             "max_count": 0,
             "categories": [],
             "price": "any",
@@ -158,7 +158,7 @@
           {
             "kind": "topic",
             "phrases": [
-              "indirim hatırlatması"
+              "hatırlatması"
             ],
             "assumed": "",
             "alternatives": [],
@@ -183,7 +183,7 @@
             "min": 0,
             "max": 0,
             "when": "",
-            "text": "Sepete eklenen ürünler için indirim hatırlatması",
+            "text": "Sepette bekleyen ürünler için indirim hatırlatması",
             "percent": 0,
             "channel": ""
           },
@@ -224,7 +224,7 @@
         "unused": []
       },
       "model": "claude-opus-5-6",
-      "seconds": 4.038386608
+      "seconds": 4.003909242
     },
     {
       "what": "sms",
@@ -245,10 +245,10 @@
       },
       "text": {
         "subject": "",
-        "body": "Merhaba {{first_name}}, sepetindeki ürünler seni bekliyor! %30 indirimini hatırlatalım dedik, keyifli alışverişler sana."
+        "body": "Merhaba {{first_name}}, beğendiğin ürünleri %30 indirimle alabileceğini hatırlatalım dedik. Seni bekliyoruz!"
       },
       "model": "claude-opus-5-6",
-      "seconds": 1.455541116
+      "seconds": 1.255183915
     },
     {
       "what": "email",
@@ -268,11 +268,11 @@
         }
       },
       "text": {
-        "subject": "Sepetindeki ürünlerde %30 indirim seni bekliyor",
-        "body": "Merhaba {{first_name}},\n\nSepetine eklediğin ürünleri hatırlatmak istedik. Beğendiklerini şimdi %30 indirimle alabilirsin.\n\nSepetine bir göz at, sevdiklerini seç ve alışverişini keyifle tamamla.\n\nSevgiler"
+        "subject": "Sepetin için %30 indirim seni bekliyor",
+        "body": "Merhaba {{first_name}},\n\nSana güzel bir hatırlatmamız var: Alışverişinde %30 indirim seni bekliyor.\n\nSepetine göz at, sevdiğin ürünleri indirimle al.\n\nKeyifli alışverişler dileriz sana!"
       },
       "model": "claude-opus-5-6",
-      "seconds": 2.695466038
+      "seconds": 2.5356463160000002
     }
   ],
   "said": [],
@@ -345,13 +345,13 @@
     {
       "channel": "sms",
       "subject": "",
-      "body": "Merhaba {{first_name}}, sepetindeki ürünler seni bekliyor! %30 indirimini hatırlatalım dedik, keyifli alışverişler sana.",
+      "body": "Merhaba {{first_name}}, beğendiğin ürünleri %30 indirimle alabileceğini hatırlatalım dedik. Seni bekliyoruz!",
       "findings": []
     },
     {
       "channel": "email",
-      "subject": "Sepetindeki ürünlerde %30 indirim seni bekliyor",
-      "body": "Merhaba {{first_name}},\n\nSepetine eklediğin ürünleri hatırlatmak istedik. Beğendiklerini şimdi %30 indirimle alabilirsin.\n\nSepetine bir göz at, sevdiklerini seç ve alışverişini keyifle tamamla.\n\nSevgiler",
+      "subject": "Sepetin için %30 indirim seni bekliyor",
+      "body": "Merhaba {{first_name}},\n\nSana güzel bir hatırlatmamız var: Alışverişinde %30 indirim seni bekliyor.\n\nSepetine göz at, sevdiğin ürünleri indirimle al.\n\nKeyifli alışverişler dileriz sana!",
       "findings": []
     }
   ],
@@ -381,6 +381,6 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 8.759268273,
+  "seconds": 8.480097194,
   "failures": []
 }

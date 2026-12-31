@@ -87,7 +87,7 @@
             "min": 0,
             "max": 0,
             "when": "",
-            "text": "Yeni sezon duyurusu",
+            "text": "yeni sezon duyurusu",
             "percent": 0,
             "channel": ""
           }
@@ -96,7 +96,7 @@
         "unused": []
       },
       "model": "claude-opus-5-6",
-      "seconds": 2.150309592
+      "seconds": 2.119123515
     },
     {
       "what": "sms",
@@ -117,10 +117,10 @@
       },
       "text": {
         "subject": "",
-        "body": "Merhaba {{first_name}}, yeni sezon geldi! Yeni sezon ürünlerimizi keşfetmen için seni bekliyoruz."
+        "body": "Merhaba {{first_name}}, yeni sezon geldi! İzmir ve Ankara'daki mağazalarımızda yeni ürünleri keşfetmeye seni bekliyoruz."
       },
       "model": "claude-opus-5-6",
-      "seconds": 1.240188409
+      "seconds": 1.541897284
     },
     {
       "what": "email",
@@ -141,10 +141,10 @@
       },
       "text": {
         "subject": "Yeni sezon seni bekliyor",
-        "body": "Merhaba {{first_name}},\n\nYeni sezonu sana duyurmaktan mutluluk duyuyoruz. İzmir ve Ankara'daki müşterilerimizle bu heyecanı paylaşmak istedik.\n\nYeni sezona göz atmaya ve tarzına yakışanları keşfetmeye davetlisin. Beğendiklerini sepetine ekleyebilir, yeni sezona kendi zevkinle başlayabilirsin.\n\nKeyifle keşfetmeni dileriz."
+        "body": "Merhaba {{first_name}},\n\nYeni sezonu sana duyurmaktan mutluluk duyuyoruz. İzmir ve Ankara'daki müşterilerimizle bu heyecanı paylaşmak istedik ve seni de aramızda görmek isteriz.\n\nYeni sezon ürünlerine göz at, tarzına en çok yakışanları kendin keşfet. Beğendiklerini sepetine ekleyerek yeni sezona dilediğin gibi başlayabilirsin.\n\nYeni sezonu keşfetmeye hazırsan seni bekliyoruz.\n\nSevgiler"
       },
       "model": "claude-opus-5-6",
-      "seconds": 3.150995628
+      "seconds": 3.625117929
     }
   ],
   "said": [],
@@ -177,13 +177,13 @@
     {
       "channel": "sms",
       "subject": "",
-      "body": "Merhaba {{first_name}}, yeni sezon geldi! Yeni sezon ürünlerimizi keşfetmen için seni bekliyoruz.",
+      "body": "Merhaba {{first_name}}, yeni sezon geldi! İzmir ve Ankara'daki mağazalarımızda yeni ürünleri keşfetmeye seni bekliyoruz.",
       "findings": []
     },
     {
       "channel": "email",
       "subject": "Yeni sezon seni bekliyor",
-      "body": "Merhaba {{first_name}},\n\nYeni sezonu sana duyurmaktan mutluluk duyuyoruz. İzmir ve Ankara'daki müşterilerimizle bu heyecanı paylaşmak istedik.\n\nYeni sezona göz atmaya ve tarzına yakışanları keşfetmeye davetlisin. Beğendiklerini sepetine ekleyebilir, yeni sezona kendi zevkinle başlayabilirsin.\n\nKeyifle keşfetmeni dileriz.",
+      "body": "Merhaba {{first_name}},\n\nYeni sezonu sana duyurmaktan mutluluk duyuyoruz. İzmir ve Ankara'daki müşterilerimizle bu heyecanı paylaşmak istedik ve seni de aramızda görmek isteriz.\n\nYeni sezon ürünlerine göz at, tarzına en çok yakışanları kendin keşfet. Beğendiklerini sepetine ekleyerek yeni sezona dilediğin gibi başlayabilirsin.\n\nYeni sezonu keşfetmeye hazırsan seni bekliyoruz.\n\nSevgiler",
       "findings": []
     }
   ],
@@ -213,6 +213,6 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 7.06068285,
+  "seconds": 8.115007998,
   "failures": []
 }

@@ -95,12 +95,16 @@
         "unused": [
           {
             "phrase": "Yarın",
-            "why": "Gönderim zamanı seçilemiyor; mesaj siz onayladığınızda gider."
+            "why": "Gönderim zamanı seçilemiyor, mesaj siz onayladığınızda gider; yarın gitmesi için yarın onaylayın."
+          },
+          {
+            "phrase": "gönder",
+            "why": "Yalnızca gönderme isteğini belirtiyor, kime gideceğini ya da ne vaat edildiğini değiştirmiyor."
           }
         ]
       },
       "model": "claude-opus-5-6",
-      "seconds": 2.218629581
+      "seconds": 2.860850728
     },
     {
       "what": "sms",
@@ -121,10 +125,10 @@
       },
       "text": {
         "subject": "",
-        "body": "Merhaba {{first_name}}, sana %15 indirim veriyoruz. Alışverişinde indiriminden yararlanabilirsin."
+        "body": "Merhaba {{first_name}}, sana %15 indirim var! Alışverişinde bu indirimden yararlanabilirsin."
       },
       "model": "claude-opus-5-6",
-      "seconds": 1.296202853
+      "seconds": 3.222379474
     },
     {
       "what": "email",
@@ -144,11 +148,11 @@
         }
       },
       "text": {
-        "subject": "Sana %15 indirim var",
-        "body": "Merhaba {{first_name}},\n\nSana güzel bir haberimiz var: alışverişinde %15 indirim seni bekliyor.\n\nBeğendiğin ürünlere göz at, sepetini dilediğin gibi hazırla ve %15 indirimle alışverişinin keyfini çıkar.\n\nSeni mağazamızda görmekten mutluluk duyarız.\n\nSevgilerimizle"
+        "subject": "Bursa'ya özel %15 indirim seni bekliyor",
+        "body": "Merhaba {{first_name}},\n\nBursa'daki müşterilerimize özel %15 indirim seni bekliyor.\n\nBeğendiğin ürünlere göz at, sepetini dilediğin gibi doldur ve alışverişinde %15 indirimden yararlan.\n\nKeyifli alışverişler dileriz sana!"
       },
       "model": "claude-opus-5-6",
-      "seconds": 4.025110459
+      "seconds": 2.8363739040000002
     }
   ],
   "said": [],
@@ -179,7 +183,12 @@
   "unused": [
     {
       "phrase": "Yarın",
-      "why": "Gönderim zamanı seçilemiyor; mesaj siz onayladığınızda gider.",
+      "why": "Gönderim zamanı seçilemiyor, mesaj siz onayladığınızda gider; yarın gitmesi için yarın onaylayın.",
+      "unconfirmed": false
+    },
+    {
+      "phrase": "gönder",
+      "why": "Yalnızca gönderme isteğini belirtiyor, kime gideceğini ya da ne vaat edildiğini değiştirmiyor.",
       "unconfirmed": false
     }
   ],
@@ -187,13 +196,13 @@
     {
       "channel": "sms",
       "subject": "",
-      "body": "Merhaba {{first_name}}, sana %15 indirim veriyoruz. Alışverişinde indiriminden yararlanabilirsin.",
+      "body": "Merhaba {{first_name}}, sana %15 indirim var! Alışverişinde bu indirimden yararlanabilirsin.",
       "findings": []
     },
     {
       "channel": "email",
-      "subject": "Sana %15 indirim var",
-      "body": "Merhaba {{first_name}},\n\nSana güzel bir haberimiz var: alışverişinde %15 indirim seni bekliyor.\n\nBeğendiğin ürünlere göz at, sepetini dilediğin gibi hazırla ve %15 indirimle alışverişinin keyfini çıkar.\n\nSeni mağazamızda görmekten mutluluk duyarız.\n\nSevgilerimizle",
+      "subject": "Bursa'ya özel %15 indirim seni bekliyor",
+      "body": "Merhaba {{first_name}},\n\nBursa'daki müşterilerimize özel %15 indirim seni bekliyor.\n\nBeğendiğin ürünlere göz at, sepetini dilediğin gibi doldur ve alışverişinde %15 indirimden yararlan.\n\nKeyifli alışverişler dileriz sana!",
       "findings": []
     }
   ],
@@ -223,6 +232,6 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 7.992106756,
+  "seconds": 9.811512504,
   "failures": []
 }

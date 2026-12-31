@@ -1,0 +1,306 @@
+{
+  "case": "belirsiz-07-guzel-indirim",
+  "run": 1,
+  "on": "2026-12-31",
+  "model": "mock-llm",
+  "brief": "Erkek müşterilere güzel bir indirim yapalım",
+  "calls": [
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Erkek müşterilere güzel bir indirim yapalım",
+        "Answers": null,
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "gender",
+            "phrases": [
+              "Erkek müşterilere"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "male",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          }
+        ],
+        "questions": [
+          {
+            "kind": "discount",
+            "phrase": "güzel bir indirim",
+            "question": "İndirim ne kadar olsun?",
+            "answers": [
+              "%10",
+              "%15",
+              "%20"
+            ]
+          }
+        ],
+        "unused": []
+      },
+      "model": "mock-llm",
+      "seconds": 0.308649961
+    },
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Erkek müşterilere güzel bir indirim yapalım",
+        "Answers": [
+          {
+            "Question": "İndirim ne kadar olsun?",
+            "Answer": "%25"
+          }
+        ],
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "gender",
+            "phrases": [
+              "Erkek müşterilere"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "male",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          },
+          {
+            "kind": "offer",
+            "phrases": [
+              "%25",
+              "güzel bir indirim"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "%25 indirim",
+            "percent": 25,
+            "channel": ""
+          }
+        ],
+        "questions": [],
+        "unused": []
+      },
+      "model": "mock-llm",
+      "seconds": 0.305725351
+    },
+    {
+      "what": "sms",
+      "asked": {
+        "Brief": "Erkek müşterilere güzel bir indirim yapalım",
+        "Answers": [
+          {
+            "Question": "İndirim ne kadar olsun?",
+            "Answer": "%25"
+          }
+        ],
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "%25 indirim",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "text": {
+        "subject": "",
+        "body": "Merhaba {{first_name}}, sana özel %25 indirim seni bekliyor. İyi alışverişler!"
+      },
+      "model": "mock-llm",
+      "seconds": 0.610140244
+    },
+    {
+      "what": "email",
+      "asked": {
+        "Brief": "Erkek müşterilere güzel bir indirim yapalım",
+        "Answers": [
+          {
+            "Question": "İndirim ne kadar olsun?",
+            "Answer": "%25"
+          }
+        ],
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "%25 indirim",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "text": {
+        "subject": "Sana özel %25 indirim",
+        "body": "Merhaba {{first_name}},\n\nSana özel %25 indirim seni bekliyor. İyi alışverişler!"
+      },
+      "model": "mock-llm",
+      "seconds": 0.73074504
+    }
+  ],
+  "said": [
+    {
+      "kind": "discount",
+      "question": "İndirim ne kadar olsun?",
+      "answer": "%25"
+    }
+  ],
+  "status": "sending",
+  "stopped": "",
+  "rules": [
+    {
+      "scope": "audience",
+      "reading": "Erkek",
+      "about": "gender",
+      "span": "",
+      "assumed": "",
+      "alternatives": [],
+      "answer": "",
+      "unconfirmed": false
+    },
+    {
+      "scope": "offer",
+      "reading": "Mesajda verilecek söz: %25 indirim",
+      "about": "",
+      "span": "",
+      "assumed": "",
+      "alternatives": [],
+      "answer": "",
+      "unconfirmed": false
+    }
+  ],
+  "unused": [],
+  "texts": [
+    {
+      "channel": "sms",
+      "subject": "",
+      "body": "Merhaba {{first_name}}, sana özel %25 indirim seni bekliyor. İyi alışverişler!",
+      "findings": []
+    },
+    {
+      "channel": "email",
+      "subject": "Sana özel %25 indirim",
+      "body": "Merhaba {{first_name}},\n\nSana özel %25 indirim seni bekliyor. İyi alışverişler!",
+      "findings": []
+    }
+  ],
+  "people": {
+    "email": {
+      "expected": 1629,
+      "got": 1629,
+      "missing": 0,
+      "missing_ids": [],
+      "extra": 0,
+      "extra_ids": [],
+      "no_consent": 0,
+      "shared": 0
+    },
+    "sms": {
+      "expected": 1623,
+      "got": 1604,
+      "missing": 0,
+      "missing_ids": [],
+      "extra": 0,
+      "extra_ids": [],
+      "no_consent": 0,
+      "shared": 19
+    }
+  },
+  "questions": 1,
+  "asked_again": 0,
+  "plans_refused": 0,
+  "texts_refused": 0,
+  "seconds": 2.882601538,
+  "failures": []
+}
