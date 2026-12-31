@@ -495,6 +495,33 @@ func TestARuleSaysNoMoreThanItsWords(t *testing.T) {
 	}
 }
 
+// "Everyone" is a word of the brief in "Kadın müşterilerin hepsine" too, but
+// it is every woman. Words that name a gender, a city or an age are not
+// everybody's, unless another rule of the plan carries that.
+func TestEveryoneOfAGroupIsNotEveryone(t *testing.T) {
+	all := func(phrase string) llm.Rule { return llm.Rule{Kind: "everyone", Phrases: []string{phrase}} }
+	women := llm.Rule{Kind: "gender", Gender: "female", Phrases: []string{"Kadın müşterilerin hepsine"}}
+	inCity := llm.Rule{Kind: "city", Cities: []string{"İstanbul"}, Phrases: []string{"İstanbul'daki"}}
+	offer := llm.Rule{Kind: "offer", Percent: 10, Text: "%10 indirim", Phrases: []string{"%10 indirim"}}
+	judged(t, []ruling{
+		{"Kadın müşterilerin hepsine duyur.", []llm.Rule{all("Kadın müşterilerin hepsine")}, false},
+		{"Kadın müşterilerin hepsine duyur.", []llm.Rule{women}, true},
+		{"Kadın müşterilerin hepsine duyur.", []llm.Rule{all("Kadın müşterilerin hepsine"), women}, true},
+		{"Erkeklerin hepsine duyur.", []llm.Rule{all("Erkeklerin hepsine")}, false},
+		{"Kadın ve erkek herkese duyur.", []llm.Rule{all("Kadın ve erkek herkese")}, true},
+		{"İstanbulluların hepsine duyur.", []llm.Rule{all("İstanbulluların hepsine")}, false},
+		{"İstanbul'daki müşterilerin hepsine duyur.", []llm.Rule{all("İstanbul'daki müşterilerin hepsine")}, false},
+		{"İstanbul'daki herkese duyur.", []llm.Rule{all("İstanbul'daki herkese"), inCity}, true},
+		{"30 yaş üstü müşterilerin hepsine duyur.", []llm.Rule{all("30 yaş üstü müşterilerin hepsine")}, false},
+		{"30 yaş üstü müşterilerin hepsine duyur.", []llm.Rule{{Kind: "age", Min: 30, Phrases: []string{"30 yaş üstü müşterilerin hepsine"}}}, true},
+		{"Herkese duyur.", []llm.Rule{all("Herkese")}, true},
+		{"Bütün müşterilere duyur.", []llm.Rule{all("Bütün müşterilere")}, true},
+		{"Tüm müşterilerimize %10 indirim.", []llm.Rule{all("Tüm müşterilerimize"), offer}, true},
+		{"Kadınlar günü için tüm müşterilere duyur.", []llm.Rule{all("Kadınlar günü için tüm müşterilere")}, true},
+		{"Kadın koleksiyonunu herkese duyur.", []llm.Rule{all("Kadın koleksiyonunu herkese")}, true},
+	})
+}
+
 // The mock, through the app's own client and Build: what it cannot read
 // waits, and what it can read is not refused. The briefs of the browser tests
 // are among them: they go on without a tap.

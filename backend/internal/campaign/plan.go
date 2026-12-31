@@ -635,6 +635,12 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 		// marketer's own word, in the rule's phrases or in an answer.
 		switch rule.Kind {
 		case KindEveryone:
+			if kind := groupIn(said, raw.Rules, cities); kind != "" {
+				return Plan{}, Mismatch{
+					Why:      "İstek “" + strings.TrimSpace(strings.ReplaceAll(said, "\n", " ")) + "” diyor, ama kural bütün müşterileri seçiyordu.",
+					ForModel: fmt.Sprintf("The words %q name a group and not every customer. Use a rule of the kind %q for them instead of everyone.", strings.TrimSpace(said), kind),
+				}
+			}
 			rule.Unconfirmed = !saysEveryone(said) && !saysEveryone(answered)
 		case KindOffer:
 			if rule.Percent > 0 {
@@ -1109,6 +1115,40 @@ func words(text string) []string {
 	text = strings.ToLower(strings.NewReplacer("İ", "i", "I", "ı").Replace(text))
 	return strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 }
+
+// groupIn is the kind of rule that words cited for "everyone" ask for instead,
+// because they name a gender, a city or an age and no rule of the plan carries
+// it: "Kadın müşterilerin hepsine" is every woman. "" when they name none.
+// "Kadınlar günü" and "kadın koleksiyonu" name nobody.
+func groupIn(said string, rules []llm.Rule, cities map[string]bool) string {
+	missing := func(kind string) bool {
+		return !slices.ContainsFunc(rules, func(r llm.Rule) bool { return r.Kind == kind })
+	}
+	women, men, city := false, false, false
+	all := tokensOf(said)
+	for i, t := range all {
+		thing := i+1 < len(all) && (strings.HasPrefix(all[i+1].word, "gun") || goods.MatchString(all[i+1].word))
+		women = women || (strings.HasPrefix(t.word, "kadin") && !thing)
+		men = men || (strings.HasPrefix(t.word, "erkek") && !thing)
+		for name := range cities {
+			rest, ok := strings.CutPrefix(t.word, plain(name))
+			city = city || (ok && ofCity.MatchString(rest+t.suffix))
+		}
+	}
+	switch {
+	case women != men && missing(KindGender):
+		return KindGender
+	case city && missing(KindCity):
+		return KindCity
+	case missing(KindAge) && slices.ContainsFunc(quantitiesOf(said), func(q quantity) bool { return q.sort == years }):
+		return KindAge
+	}
+	return ""
+}
+
+// ofCity is what a city carries when it names its people: "İstanbul'daki",
+// "İstanbulluların".
+var ofCity = folded(`^(?:[dt][ae]ki|l[ıu])(?:l[ae]r\p{L}*)?$`)
 
 // saysEveryone says whether the words name all customers: "herkese", "tüm
 // müşterilere", "bütün üyeler", "hepsine". "Tüm ürünlerde" does not.
