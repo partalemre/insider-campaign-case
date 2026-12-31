@@ -47,6 +47,8 @@ type App struct {
 	// Load reads the view of a campaign: campaign.Load, unless a test puts
 	// a reading that fails in its place.
 	Load func(ctx context.Context, pool *pgxpool.Pool, id int64, now time.Time) (campaign.View, error)
+	// Reviser is the model that changes a text at a wish (revise.go).
+	Reviser campaign.Reviser
 }
 
 // Handler returns the routes of the app.
@@ -104,6 +106,8 @@ func Handler(app App) http.Handler {
 	api.HandleFunc("POST /api/campaigns/{id}/texts/{channel}", app.changeText)
 	api.HandleFunc("POST /api/campaigns/{id}/texts/{channel}/preview", app.preview)
 	api.HandleFunc("POST /api/campaigns/{id}/approve", app.approve)
+	api.HandleFunc("POST /api/campaigns/{id}/texts/{channel}/revise", app.revise)
+	api.HandleFunc("POST /api/campaigns/{id}/texts/{channel}/back", app.goBack)
 	mux.Handle("/api/", app.whenPrepared(ownSiteOnly(api)))
 
 	// The provider's own pages, through this server's port.
