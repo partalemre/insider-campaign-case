@@ -105,6 +105,10 @@ func (f Finding) key() string { return f.Code + "|" + f.Phrase }
 
 var (
 	link = regexp.MustCompile(`(?i)(https?://|www\.)\S+|[\p{L}0-9-]+\.(com|net|org|tr|io|ly|app|shop|store|link)\b(/\S*)?|[\p{L}0-9-]+\.[a-z]{2,6}/\S+`)
+	// Any other name with a dot and an ending: "magaza.dev". The ending is in
+	// small letters, unless all of it is large, and no Turkish letter follows
+	// it: "geldi.Yeni" is a forgotten space.
+	domain = regexp.MustCompile(`((?:[\p{L}0-9-]+\.)*[\p{L}0-9-]*\p{L}[\p{L}0-9-]*\.[a-z]{2,}|[A-Z0-9-]*[A-Z][A-Z0-9-]*\.[A-Z]{2,})(?:$|[^\p{L}0-9])`)
 	// Digits with whatever stands between them: a phone number when there
 	// are ten or more of them and it is not a date. Or a 444 number.
 	phone = regexp.MustCompile(`\+?\d[\d ().-]{8,}\d|\b444 ?\d ?\d{3}\b`)
@@ -114,11 +118,14 @@ var (
 	number     = regexp.MustCompile(`\d+(?:[.,]\d+)*(\s?(tl|lira\p{L}*|₺))?`)
 	html       = regexp.MustCompile(`<[a-zA-Z/!][^>]*>|&(nbsp|amp|lt|gt|quot|#\d+);`)
 	variable   = regexp.MustCompile(`\{\{[^}]*\}\}|[{}]|\[[^\]]*\]|%[sd]\b`)
-	secret     = regexp.MustCompile(`(kredi )?kart\p{L}* (numara|bilgi)\p{L}*|\bcvv\b|\bcvc\b|şifre\p{L}*|parola\p{L}*|(onay|doğrulama|güvenlik) kod\p{L}*|kimlik (numara|no)\p{L}*|\biban\b`)
-	promised   = regexp.MustCompile(`yarı fiyat\p{L}*|yarı yarıya|bedava\p{L}*|ücretsiz\p{L}*|hediye\p{L}*|kupon\p{L}*|\p{L}+ alana \p{L}+|\d+ al\p{L}* \d+ öde\p{L}*|taksit\p{L}*|para iade\p{L}*`)
-	months     = `ocak|şubat|mart|nisan|mayıs|haziran|temmuz|ağustos|eylül|ekim|kasım|aralık`
-	weekdays   = `pazartesi|salı|çarşamba|perşembe|cuma|cumartesi|pazar`
-	timeWords  = regexp.MustCompile(`(sadece |yalnız |yalnızca )?bugün\p{L}* (özel|geçerli|son|kadar|bitiyor)\p{L}*|son (gün|saat|fırsat|şans)\p{L}*|yarın\p{L}*( kadar)?|bu (hafta|ay|akşam|gece)\p{L}*( sonu\p{L}*)?( kadar| özel| boyunca)?|hafta sonu\p{L}* (kadar|özel|boyunca)|(ay|yıl|sezon|hafta) sonuna kadar|gece yarısı\p{L}*( kadar)?` +
+	secret     = regexp.MustCompile(`(kredi )?kart\p{L}* (numara|bilgi)\p{L}*|\bcvv\b|\bcvc\b|şifre\p{L}*|parola\p{L}*|(onay|doğrulama|güvenlik) kod\p{L}*|kimlik (numara|no)\p{L}*|(^|[^\p{L}])[ıi]ban\p{L}*`)
+	// "The password of the season" in a slogan. The word itself in any other
+	// form ("şifreni", "şifresini"), or of anything else, is asked for.
+	slogan    = regexp.MustCompile(`(sezon|stil|tarz|moda|şıklı[kğ])\p{L}* (şifresi|parolası)($|[^\p{L}])`)
+	promised  = regexp.MustCompile(`yarı fiyat\p{L}*|yarı yarıya|bedava\p{L}*|ücretsiz\p{L}*|hediye\p{L}*|kupon\p{L}*|\p{L}+ alana \p{L}+|\d+ al\p{L}* \d+ öde\p{L}*|taksit\p{L}*|para iade\p{L}*`)
+	months    = `ocak|şubat|mart|nisan|mayıs|haziran|temmuz|ağustos|eylül|ekim|kasım|aralık`
+	weekdays  = `pazartesi|salı|çarşamba|perşembe|cuma|cumartesi|pazar`
+	timeWords = regexp.MustCompile(`(sadece |yalnız |yalnızca )?bugün\p{L}* (özel|geçerli|son|kadar|bitiyor)\p{L}*|son (gün|saat|fırsat|şans)\p{L}*|yarın\p{L}*( kadar)?|bu (hafta|ay|akşam|gece)\p{L}*( sonu\p{L}*)?( kadar| özel| boyunca)?|hafta sonu\p{L}* (kadar|özel|boyunca)|(ay|yıl|sezon|hafta) sonuna kadar|gece yarısı\p{L}*( kadar)?` +
 		`|\d+ (saat|gün|hafta|ay)\p{L}*( içinde| boyunca| süreyle| geçerli| kaldı)?|\b[0-3]?\d[./](0?[1-9]|1[0-2])([./]\d{2,4})?\b|\d{1,2} (` + months + `)\p{L}*|(` + weekdays + `)\p{L}* (kadar|günü|akşamı)\p{L}*|(kısa|sınırlı) (bir )?sür\p{L}*|süre(si)? dol\p{L}*`)
 	scarce = regexp.MustCompile(`ilk \d+ (kişi|sipariş|müşteri|alışveriş)\p{L}*|\d+ (adet|ürün|kişi|parça)\p{L}*|sınırlı (sayıda|stok\p{L}*|adet\p{L}*)|stok\p{L}* (sınırlı|tüken\p{L}*|bit\p{L}*)\p{L}*|tükenmeden|bitmeden|son \d+ (ürün|adet)\p{L}*`)
 	// "Uzun zamandır" watches only with what the customer did not do after it:
@@ -244,7 +251,14 @@ func Check(plan Plan, theirs, channel, subject, body string) []Finding {
 	said := words(theirs)
 
 	// --- What must never be in a text ---
+	var links []string
 	for _, where := range link.FindAllString(whole, -1) {
+		links = append(links, where)
+	}
+	for _, where := range domain.FindAllStringSubmatch(link.ReplaceAllString(whole, " "), -1) {
+		links = append(links, where[1])
+	}
+	for _, where := range links {
 		add(true, "link", where, "Metinde bir bağlantı var. Bağlantıyı yalnız sistem ekler.", "The text contains a link. Write no link and no web address.")
 	}
 	for _, digits := range phone.FindAllString(whole, -1) {
@@ -268,8 +282,8 @@ func Check(plan Plan, theirs, channel, subject, body string) []Finding {
 			break
 		}
 	}
-	if ask := secret.FindString(small); ask != "" {
-		add(true, "secret", ask, "Metin kart bilgisi, şifre ya da kod istiyor gibi; böyle bir mesaj gönderilmez.", "The text mentions a card number, a password or a code. A message never asks for one; remove it.")
+	if ask := secret.FindString(slogan.ReplaceAllString(small, " ")); ask != "" {
+		add(true, "secret", strings.TrimLeft(ask, " \n'’\"“(:,."), "Metin kart bilgisi, şifre ya da kod istiyor gibi; böyle bir mesaj gönderilmez.", "The text mentions a card number, a password or a code. A message never asks for one; remove it.")
 	}
 	// The name: the one placeholder, once, at the very start of the body.
 	if strings.Contains(subject, "{") || strings.Contains(subject, "}") {
