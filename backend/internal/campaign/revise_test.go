@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -23,6 +24,9 @@ type reviser struct {
 	err     error
 	asked   []llm.Asked
 	during  func()
+	// The second versions of a text, by channel, one after the other.
+	seconds map[string][]llm.Text
+	mu      sync.Mutex
 }
 
 func (r *reviser) Revise(_ context.Context, _ string, asked llm.Asked, _ llm.Text, _ string) (llm.Revision, string, error) {
