@@ -123,7 +123,9 @@ var (
 	slogan   = regexp.MustCompile(`(sezon|stil|tarz|moda|şıklı[kğ])\p{L}* (şifresi|parolası)($|[^\p{L}])`)
 	promised = regexp.MustCompile(`yarı fiyat\p{L}*|yarı yarıya|bedava\p{L}*|ücretsiz\p{L}*|hediye\p{L}*|kupon\p{L}*|\p{L}+ alana \p{L}+|\d+ al\p{L}* \d+ öde\p{L}*|taksit\p{L}*|para iade\p{L}*`)
 	// Half the price, however it is said, and the end of something.
-	halved     = regexp.MustCompile(`yarı fiyat\p{L}*|yarı yarıya|yarıya (düş|in)\p{L}*|fiyat[^.!?\n]* yarı(ya|sın)\p{L}*`)
+	halved = regexp.MustCompile(`yarı fiyat\p{L}*|yarı yarıya|yarıya (düş|in)\p{L}*|fiyat[^.!?\n]* yarı(ya|sın)\p{L}*`)
+	// "Keyfini sonuna kadar çıkar", "kapına kadar": no time at all.
+	noDeadline = regexp.MustCompile(`^(sonuna|kapın\p{L}*|evin\p{L}*|şimdiye|buraya) kadar$`)
 	itEnds     = regexp.MustCompile(`bit(er|iyor|ecek|mek üzere)\p{L}*|son[au] er\p{L}*`)
 	namesAnEnd = regexp.MustCompile(`bit|son[au] er|son gün|sonu|kadar|sürecek|süre|boyunca`)
 	months     = `ocak|şubat|mart|nisan|mayıs|haziran|temmuz|ağustos|eylül|ekim|kasım|aralık`
@@ -684,7 +686,7 @@ func Check(plan Plan, theirs, channel, subject, body string) []Finding {
 	for _, pattern := range []*regexp.Regexp{timeWords, scarce} {
 		for _, when := range pattern.FindAllString(timed, -1) {
 			// "45 gündür" is said below, as what it is.
-			if !watching.MatchString(when) {
+			if !watching.MatchString(when) && !noDeadline.MatchString(when) {
 				times = append(times, when)
 			}
 		}
