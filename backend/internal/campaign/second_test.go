@@ -307,6 +307,70 @@ func TestTheSameMessageIsTheOneThePersonGot(t *testing.T) {
 	}
 }
 
+// Where the two rules meet: "the same message" counts the number as well as
+// the customer, and of two texts only the one that number got. A number
+// that had the first text does not get it again from another campaign,
+// whoever holds the number now; a number that had the second text does.
+func TestTheSameTextDoesNotReachANumberTwiceAlsoWhenOneCampaignHasTwoTexts(t *testing.T) {
+	ctx := context.Background()
+	pool, one := crowded(t)
+	one = ask(t, pool, seconds(), one, "write")
+	if err := campaign.Approve(ctx, pool, one.ID, approval(one), noon); err != nil {
+		t.Fatal(err)
+	}
+	// Two people who fit the brief and got no SMS take over two numbers:
+	// one that got the first text, one that got the second.
+	var newcomers []int64
+	rows, err := pool.Query(ctx, `SELECT customer_id FROM recipients WHERE campaign_id = $1 AND channel = 'email'
+		AND customer_id NOT IN (SELECT customer_id FROM recipients WHERE campaign_id = $1 AND channel = 'sms') ORDER BY customer_id LIMIT 2`, one.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		newcomers = append(newcomers, id)
+	}
+	if len(newcomers) != 2 {
+		t.Fatalf("%d people fit the brief without an SMS, the test wants 2", len(newcomers))
+	}
+	for i, second := range []bool{false, true} {
+		var before int64
+		var number string
+		if err := pool.QueryRow(ctx, `SELECT m.customer_id, m.address FROM messages m JOIN texts t ON t.id = m.text_id
+			WHERE m.campaign_id = $1 AND m.channel = 'sms' AND t.second = $2 ORDER BY m.customer_id LIMIT 1`, one.ID, second).Scan(&before, &number); err != nil {
+			t.Fatal(err)
+		}
+		exec(t, pool, "UPDATE customers SET phone = NULL WHERE id = $1", before)
+		exec(t, pool, "UPDATE customers SET phone = $1 WHERE id = $2", number, newcomers[i])
+		exec(t, pool, `INSERT INTO consents (customer_id, channel, status, changed_at) VALUES ($1, 'sms', 'granted', now())
+			ON CONFLICT (customer_id, channel) DO UPDATE SET status = 'granted'`, newcomers[i])
+	}
+
+	// The next campaign has the first text only.
+	two := again(t, pool)
+	choice := approval(two)
+	choice.Repeat = campaign.RepeatSkip
+	if err := campaign.Approve(ctx, pool, two.ID, choice, noon.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	got := func(customer int64) int {
+		return messages(t, pool, fmt.Sprintf("m.campaign_id = %d AND m.channel = 'sms' AND m.customer_id = %d", two.ID, customer))
+	}
+	if got(newcomers[0]) != 0 {
+		t.Error("the number that had the first text got it again, for the person who holds it now")
+	}
+	if got(newcomers[1]) != 1 {
+		t.Error("the number that had only the second text did not get the first: it never had this message")
+	}
+	if n := number(t, pool, `SELECT count(*) FROM (SELECT m.address, m.channel, t.subject, t.body FROM messages m JOIN texts t ON t.id = m.text_id
+		GROUP BY 1, 2, 3, 4 HAVING count(*) > 1) x`); n != 0 {
+		t.Errorf("%d numbers or addresses got the same message twice", n)
+	}
+}
+
 // The mock writes a second version of its own texts that passes, and says
 // something else.
 func TestTheMockWritesASecondVersion(t *testing.T) {
