@@ -277,7 +277,8 @@ Bu dilim bütün yolu en basit haliyle baştan sona kurar. Aşağıdakiler biler
 - **Ekran iki genişlikte taslakla karşılaştırıldı:** 1440×790 ve 390×844. Browser testleri bu iki genişlikte yana taşma olmadığını ölçer. Öbür genişliklerde yalnız kişi şeridinin metni ölçüldü (900 ile 1920 arasında altı genişlik); düzenin geri kalanına bakılmadı.
 - **Canlı ekranın bazı halleri browser testinde yok.** Gönderim servisinin ulaşılamadığı, uygulamayı reddettiği ve izlenemeyecek bir bekleme istediği cümleler yalnız birim testinde; "kimse göndermiyor" hali elle denendi, testi yok. Sunucu yeniden başlarken kopan canlı bağlantı kendiliğinden yeniden kurulmaz; ekran sayıların eski olabileceğini yazar ve sayfanın yenilenmesini ister.
 - **Bir noktanın birden çok kişi olduğu durum ekranda görülemez.** 5.000'den çok müşteride sunucu bunu yapar ve ekran yazar, ama seed tam 5.000 kişidir; yalnız testte görülür.
-- **Zamanlanmış gönderim, alıcının diline göre içerik ve A/B henüz yok.** Tablolarda yerleri hazır.
+- **Alıcının diline göre içerik ve A/B henüz yok.** Tablolarda yerleri hazır.
+- **İleri saate gönderim tek bir andır.** Onay adımında "şimdi" yerine İstanbul saatiyle ileri bir an seçilebilir; o ana kadar vazgeçilir. Saatinde dondurulmuş listeden hâlâ izni olan ve kurallara uyanlara gider; kitleye sonradan giren eklenmez. Yinelenen gönderim ("her pazartesi") yok. Uygulama kapalıyken saat bir saatten çok geçerse gönderilmez, kampanya nedeniyle onaya döner (karar 54).
 
 ## Sınırlamalar
 

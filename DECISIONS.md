@@ -908,3 +908,32 @@ Bağımsız denetim (Codex, bulgu 1, 5 ve 6) ve sahibinin kendi denemesi. `Build
   - Gereksiz durduğu yerler: modelin, içinde şehir, süre, "iade" ya da "indirim" geçen zararsız bir notu bir dokunuş ister ("iade süremizin 30 güne çıktığını"); reddedilen planı üç kez yineleyen model "hazırlanamadı" ile biter.
 - **Ne olursa değiştiririz:** Gerçek Claude'un ölçümünde doğru bir plan bu yüzden geri çevrilirse o kural gevşetilir ve neden gevşetildiği buraya yazılır. Ürün kategorisi kuralları da aynı yoldan denetlenebilir.
 - **Koruyan:** `campaign/plan_review_test.go`: `TestTheDirectionOfARuleIsThatOfItsWords`, `TestTheNumbersOfARuleAreThoseOfItsWords`, `TestThePeriodOfARuleIsThatOfItsWords`, `TestANoteOfTheModelWaitsWhenItsWordsMayMatter`, `TestWordsTheStoreCannotAnswerAreShownThoughARuleClaimsThem`, `TestARuleItsWordsDoNotSpeakOfIsShownAsAnAssumption`, `TestWhatTheMockCannotReadWaits`. Denetçinin satırlarının hepsi düzeltmeden önce geçiyordu (yani `Build` onları kabul ediyordu). Gerçek Claude'un kayıtlı planlarının hiçbiri yeni reddedilmedi.
+
+## 54. İleri saate gönderim: onay o an hiçbir mesaj yazmaz, saati gelince onayın yaptığını yapar
+
+Case zamanlanmış gönderimi isteğe bağlı sayar (CASE:60). Karar 41 yerini hazırlamıştı: liste dondurulur, mesajları yazan tek fonksiyon (`enqueue`) o anda `from`'a yeniden sorar.
+
+- **Seçilen:**
+  - Onay "şimdi" ya da İstanbul saatiyle ileri bir an ister (`Approval.Later`, `Approval.At`). Boş, okunamayan ya da geçmiş an reddedilir (`ErrWhen`); saat verilip "ileri" denmemişse de reddedilir.
+  - İleri saate onay, şimdiki onayın baktığı her şeye bakar (sürüm, listenin sayıları, liste yaşı, metinlerin son kontrolü, daha önce alanlar için seçim, mesaj gidebilecek en az bir kişi), ama kuyruğa hiçbir şey yazmaz: kampanya `scheduled` durumunda bekler. "Kimse var mı" sorusu aynı fonksiyonla sorulur ve yazdığı geri alınır.
+  - Saati gelince `campaign.StartDue` tek transaction'da, onayın kilidi altında, onayın kullandığı fonksiyonla (`fire` → `enqueue`) mesajları yazar ve durumu `sending` yapar. Giden, dondurulmuş listeden o an hâlâ izni ve adresi olan ve kurallara uyanlardır; kimse eklenmez. Worker'ın gönderimden hemen önceki son bakışı (`LastLook`) aynen çalışır; ikinci bir kopyası yazılmadı.
+  - O anda listenin bir günlük yaşı aranmaz: liste onayın listesidir. Yaş sınırı onay anında aranır.
+  - Onay ile saat arasında aynı metni başka bir kampanyadan almış olanlara, pazarlamacı "yine de gönder" dememişse gitmez. Onay anında böyle kimse yoktu ve ona sorulmadı; iki yoldan güvenlisi seçildi.
+  - Başlatmayı server'ın döngüsü çağırır (saniyede bir); fonksiyon kaç yerden çağrılırsa çağrılsın kampanya bir kez başlar. Bellekte bir şey tutulmaz: yeniden başlayan server sıradaki bakışta vadesi geleni bulur.
+  - Saat bir saatten çok geçmişse (uygulama kapalıydı) hiçbir şey gönderilmez: kampanya nedeniyle birlikte yeniden onaya döner. O saatte kimse kalmamışsa ya da bir metin artık kontrolden geçmiyorsa da öyle; kampanya hiçbir şey göndermeden "bitti" olmaz.
+  - Saatine kadar vazgeçilebilir (`Unschedule`); onay unutulur, aynı sürüm yeniden onaylanabilir. Vazgeçme ile başlatma aynı anda gelirse biri önce olur, öbürü onu görür.
+  - Beklerken kampanyanın isteği, cevapları, metinleri ve listesindeki kişiler değişmez: kod reddeder (`ErrWaits`) ve database de reddeder (migration 0014, 0010'un fonksiyonlarının yanında kendi korumaları). Listedeki bir satır yalnız işaretlenebilir.
+  - İstekte gönderimle ilgili bir an geçiyorsa ("yarın sabah 10'da gönder") onu kod okur ve Onay adımı önerir; seçimi pazarlamacı yapar, varsayılan "şimdi"dir. Kullanmayan biri Onay adımını eskisi gibi görür.
+- **Elenen:**
+  - Mesajları onay anında yazıp "şu saatten önce gönderme" demek. Onay ile saat arasında izni çekilen ya da kuralın dışına çıkan kişi kuyrukta kalırdı; worker'ın son bakışı yalnız izin, adres ve satın almaya bakar, kuralların tamamına değil. Ayrıca `internal/send`'in sırası ve hız kapısı değişirdi.
+  - Başlatmayı worker'a vermek. Birden çok worker'da yine tek transaction'a inerdi; gönderim kodu büyürdü ve worker yokken kampanya durumunu değiştiremezdi.
+  - Geciken kampanyayı kaç saat geçmiş olursa olsun göndermek. "Sabah 9" için yazılmış bir mesaj akşam gitmemeli.
+  - Bekleyen kampanyanın metnini düzenlemeye izin vermek. Onaylanan şey okunan şeydir; değiştirmek için önce vazgeçilir.
+- **Bedeli:**
+  - Onay ile saat arasında kitleye yeni giren kişi mesaj almaz (karar 41'in bedeli, daha uzun bir süre için).
+  - Bir saatlik pay bir sabit (`Late`); kampanyaya göre ayarlanmaz.
+  - Ekranda gösterilen alıcı sayısı onay anınındır; saatinde daha az kişiye gidebilir. Düşenler nedeniyle yazılır.
+  - Saat İstanbul saatidir; başka bir saat diliminde çalışan pazarlamacı bunu ekrandaki yazıdan öğrenir.
+  - Server kapalıyken saat gelirse kampanya server açılana kadar başlamaz (worker başlatmaz).
+- **Ne olursa değiştiririz:** Birden çok server çalışırsa döngü olduğu gibi kalır (fonksiyon bir kez başlatır). Kampanyalar günler önce planlanırsa listenin saatinde yeniden kurulması ("o gün kurala uyan herkes") ayrı bir seçenek olarak düşünülür; bugün bilerek yok, çünkü onaylanan liste okunan listedir.
+- **Koruyan:** `campaign/schedule_test.go`: `TestAnApprovalForALaterHourWritesNothingUntilThatHour`, `TestAnEmptyOrPastHourIsRefused`, `TestAnApprovalForLaterIsCheckedLikeOneForNow`, `TestAnApprovalForLaterCanBeTakenBackAndGivenAgain`, `TestWhileACampaignWaitsForItsHourNothingAboutItChanges`, `TestAnHourMissedByMoreThanAnHourSendsNothing`, `TestWhenNobodyIsLeftAtTheHourNothingIsSentAndTheCampaignSaysSo`, `TestTheSameMessageSentMeanwhileIsNotSentAgainAtTheHour`, `TestSeveralStartersStartACampaignOnce`; `web/schedule_test.go`: `TestASendingForALaterHourThroughTheAPI`. Hiçbiri gerçek saati beklemez.
