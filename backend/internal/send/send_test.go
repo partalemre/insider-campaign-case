@@ -487,7 +487,7 @@ func TestAWorkerThatIsStoppedFinishesWhatIsOnItsWay(t *testing.T) {
 	p.onceEach(14)
 }
 
-// A copy of the app that was installed before this migration has a campaign
+// A copy of the app from before the sending's two migrations has a campaign
 // in the middle of its sending. The new program starts on it: the old rows
 // stay what they were, and what was still queued, also what a worker of the
 // old program held when it stopped, is sent.
@@ -495,10 +495,12 @@ func TestAnOlderCopyWithACampaignInItIsOpenedAndItsQueueIsSent(t *testing.T) {
 	ctx := context.Background()
 	pool, p := sending(t), startProvider(t)
 	// Back to the database as the old program left it, with rows.
-	do(t, pool, "DROP TABLE channels")
-	do(t, pool, "DROP INDEX messages_waiting, messages_open")
-	do(t, pool, "ALTER TABLE messages DROP COLUMN attempts, DROP COLUMN doubt, DROP COLUMN next_try_at")
-	do(t, pool, "DELETE FROM schema_migrations WHERE version = 11")
+	do(t, pool, "DROP TABLE channels, workers")
+	do(t, pool, "DROP INDEX messages_waiting, messages_open, messages_sent")
+	do(t, pool, "ALTER TABLE messages DROP COLUMN attempts, DROP COLUMN doubt, DROP COLUMN next_try_at, DROP COLUMN reason")
+	do(t, pool, `ALTER TABLE messages DROP CONSTRAINT messages_status_check, ADD CONSTRAINT messages_status_check
+		CHECK (status IN ('queued', 'retrying', 'unknown', 'sent', 'failed', 'consent_withdrawn'))`)
+	do(t, pool, "DELETE FROM schema_migrations WHERE version >= 11")
 	do(t, pool, "UPDATE messages SET status = 'unknown', error = 'the worker that held it stopped' WHERE address = $1 AND channel = 'sms'", ece)
 	do(t, pool, "UPDATE messages SET status = 'sent', sent_at = now() WHERE address = $1 AND channel = 'sms'", nameless)
 	do(t, pool, "UPDATE messages SET locked_by = gen_random_uuid(), locked_until = now() - interval '1 hour' WHERE address = '+905550000007'")

@@ -824,16 +824,7 @@ CI hatası aranırken görülen ayrı bir şey: 32 koşunun 1'inde `/write` ceva
 - **Ne olursa değiştiririz:** Hız 80'in çok üstüne çıkarsa ve sorgu darboğaz olursa: bakış kişi başına tek satırlık bir sorguya iner.
 - **Koruyan:** `send_test.go`: `TestAConsentWithdrawnAfterTheApprovalHoldsTheMessageBack`, `TestSomebodyWhoBoughtAfterTheApprovalIsNotRemindedOfIt`, `TestAPurchaseHoldsNothingBackWhenTheBriefDidNotAskForPeopleWhoDidNotBuy`, `TestAnAddressThatIsNoLongerTheApprovedOneGetsNoMessage`, `TestAMessageInDoubtWhoseConsentIsThenWithdrawnIsNotCalledUnsent`. `web/withdraw_test.go`: `TestAConsentIsWithdrawnThroughTheAPI`.
 
-## 50. Migration numarası bir kez kullanılır, arada boşluk olabilir; database'e dosya dosya sorulur
-
-- **Seçilen:** Yan yana yazılan iki iş kendi numaralarını alabilsin diye sunucu, en büyük numaraya değil her dosyanın uygulanıp uygulanmadığına bakar. Sonradan birleşen küçük numaralı dosya da uygulanır; programın tanımadığı bir migration'ı olan database yine reddedilir.
-- **Elenen:** "Boşluksuz 0001, 0002, ..." kuralı: iki branch aynı numarayı alınca biri yeniden adlandırılmadan test koşamıyordu. "En büyük numaranın üstünü uygula": sonradan gelen küçük numara sessizce atlanırdı.
-- **Neden:** Gönderim ile onay aynı gün iki ayrı branch'te yazıldı.
-- **Bedeli:** Dosyalar yazıldıkları sırayla değil numara sırasıyla uygulanır; sonradan gelen küçük numaralı dosya, kendinden büyük numaralıların eklediklerine dayanamaz.
-- **Ne olursa değiştiririz:** Tek kişi tek branch'te çalışırsa boşluksuz kurala dönülebilir.
-- **Koruyan:** `db/seed_test.go`: `TestTheLaterMigrationsRunOnADatabaseThatHasCampaigns`; `send_test.go`: `TestAnOlderCopyWithACampaignInItIsOpenedAndItsQueueIsSent`.
-
-## 51. Gönderim servisinin kendi arızaları açık; defter sayfasında elle arıza paneli
+## 50. Gönderim servisinin kendi arızaları açık; defter sayfasında elle arıza paneli
 
 - **Seçilen:**
   - `docker compose up` ile açılan mock servis, gerçek bir servis gibi ara sıra hata, 429, geç cevap ve cevapsızlık üretir (yaklaşık iki yüz mesajda bir, kısa bir dizi). Worker bunlarla baş eder; gönderim adımı o sırada ne yaptığını gösterir. `PROVIDER_FAULTS=off` arızasız servis verir.

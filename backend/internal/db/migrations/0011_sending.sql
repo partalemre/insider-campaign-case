@@ -3,8 +3,7 @@
 -- is marked, and the rate and the pauses of a channel are one row that every
 -- worker reads and writes.
 --
--- Every statement can run on a database that already has what it adds: the
--- number of this file was given out before the files below it were written.
+-- Every statement can run on a database that already has what it adds.
 
 ALTER TABLE messages
     -- How many tries were started. It is counted in the database right

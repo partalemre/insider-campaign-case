@@ -86,7 +86,7 @@ Five services in `compose.yaml`, one image for the four programs of `backend/cmd
 
 Packages under `backend/internal/`:
 - `db`: numbered migrations (`migrations/NNNN_*.sql`, applied in order at
-  start, file by file; a number is never used twice, a gap is fine), the seed, and `dbtest`, which gives every test its own database.
+  start), the seed, and `dbtest`, which gives every test its own database.
   A schema change is a new numbered file; never edit an applied one. The
   files are numbered with no gap (`migrations` in `db.go` refuses a gap at
   start), so a number cannot be set aside for a branch: a migration takes
