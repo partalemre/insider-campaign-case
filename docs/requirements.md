@@ -259,6 +259,6 @@ The sources call these optional (CASE:59-60, MAIL:205-206) and say extras earn n
 | ID | Requirement | Source | Verified by |
 |---|---|---|---|
 | BON-1 | A CI pipeline runs on every push to every branch, on a clean machine, as five separate jobs: `make test`, `make race`, `make screen`, `make test-load`, and `docker compose up` with no `.env` and no key. It uses no secret and can only read the repository. | CASE:60; Owner | `.github/workflows/ci.yml`: the `test`, `race`, `screen`, `load` and `start` jobs |
-| BON-2 | Scheduled sending. | CASE:60; Owner | |
+| BON-2 | Scheduled sending. The approval starts the sending now or at a later moment on Istanbul's clock; an empty or past moment is refused. At that moment the messages go once, to the people of the frozen list who may still be sent one and still fit the rules (the list's age of a day is not asked then). Until then the approval can be taken back. A moment that passed by more than an hour while the app was down sends nothing: the campaign waits for approval again and says why. A moment the brief names ("yarın sabah") is proposed, never chosen for the marketer. With several callers the campaign starts once. Whoever does not use it sees the approval as it was. | CASE:60; Owner; owner's preparation session | |
 | BON-3 | Content in the recipient's language. | CASE:60; Owner | |
 | BON-4 | A/B variants. | CASE:60; Owner | |

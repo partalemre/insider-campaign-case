@@ -1,9 +1,9 @@
 {
-  "campaign_statuses": ["understanding", "asking", "chosen", "writing", "ready", "sending", "done", "failed"],
+  "campaign_statuses": ["understanding", "asking", "chosen", "writing", "ready", "scheduled", "sending", "done", "failed"],
   "app": {"writer": "mock-llm"},
   "new_campaign": {"brief": "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun."},
   "created": {"id": 12},
-  "approval": {"version": 1, "sms": 262, "email": 259, "repeat": "skip"},
+  "approval": {"version": 1, "sms": 262, "email": 259, "repeat": "skip", "later": true, "at": "2027-01-01T09:00"},
   "seen": {"version": 3},
   "rebrief": {"version": 3, "brief": "İstanbul'daki kadınlara yeni sezonu duyur."},
   "draft": {"subject": "", "body": "Merhaba {{first_name}}, sepetindeki ürünler seni bekliyor."},
@@ -51,7 +51,9 @@
     "audience": null,
     "texts": [],
     "list": null,
-    "sending": null
+    "sending": null,
+    "send_at": "2027-01-01T06:00:00Z",
+    "suggested": {"at": "2027-01-01T09:00", "phrase": "yarın sabah"}
   },
   "list": [
     {"id": 12, "brief": "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun.", "status": "sending", "created_at": "2026-12-30T06:15:00Z", "sent": 419}
@@ -152,6 +154,8 @@
           "next_try": null
         }
       }
-    }
+    },
+    "send_at": null,
+    "suggested": null
   }
 }

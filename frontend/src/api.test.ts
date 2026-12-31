@@ -29,11 +29,11 @@ import { statusLabel } from './campaign'
 const BRIEF =
   "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun."
 
-const campaign_statuses: CampaignStatus[] = ['understanding', 'asking', 'chosen', 'writing', 'ready', 'sending', 'done', 'failed']
+const campaign_statuses: CampaignStatus[] = ['understanding', 'asking', 'chosen', 'writing', 'ready', 'scheduled', 'sending', 'done', 'failed']
 const app: AppInfo = { writer: 'mock-llm' }
 const new_campaign: NewCampaign = { brief: BRIEF }
 const created: Created = { id: 12 }
-const approval: Approval = { version: 1, sms: 262, email: 259, repeat: 'skip' }
+const approval: Approval = { version: 1, sms: 262, email: 259, repeat: 'skip', later: true, at: '2027-01-01T09:00' }
 const seen: Seen = { version: 3 }
 const rebrief: Rebrief = { version: 3, brief: "İstanbul'daki kadınlara yeni sezonu duyur." }
 const draft: Draft = { subject: '', body: 'Merhaba {{first_name}}, sepetindeki ürünler seni bekliyor.' }
@@ -216,6 +216,8 @@ const campaign: Campaign = {
       },
     },
   },
+  send_at: null,
+  suggested: null,
 }
 
 // What the marketer says on the audience step, and a campaign that proposes,
@@ -279,6 +281,8 @@ const proposal: Campaign = {
   texts: [],
   list: null,
   sending: null,
+  send_at: '2027-01-01T06:00:00Z',
+  suggested: { at: '2027-01-01T09:00', phrase: 'yarın sabah' },
 }
 
 test('the TypeScript types say what contract/api.json says, key for key', () => {

@@ -11,6 +11,7 @@ export const statusLabel: Record<CampaignStatus, string> = {
   chosen: 'Kitle hazır, seni bekliyor',
   writing: 'Mesajlar yazılıyor',
   ready: 'Onayını bekliyor',
+  scheduled: 'Saatini bekliyor',
   sending: 'Gönderiliyor',
   done: 'Tamamlandı',
   failed: 'Hazırlanamadı',

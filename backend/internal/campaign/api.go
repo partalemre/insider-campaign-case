@@ -18,12 +18,13 @@ const (
 	Chosen        = "chosen"        // the audience is known; the texts wait to be asked for
 	Writing       = "writing"       // the texts are being written
 	Ready         = "ready"         // waits for approval
+	Scheduled     = "scheduled"     // approved; waits for its hour (SendAt)
 	Sending       = "sending"
 	Done          = "done"
 	Failed        = "failed" // could not be prepared; Error says why
 )
 
-var Statuses = []string{Understanding, Asking, Chosen, Writing, Ready, Sending, Done, Failed}
+var Statuses = []string{Understanding, Asking, Chosen, Writing, Ready, Scheduled, Sending, Done, Failed}
 
 // View is everything the screen shows about one campaign. The same view is
 // the answer of GET /api/campaigns/{id} and the data of every SSE event.
@@ -57,7 +58,26 @@ type View struct {
 	List *Recipients `json:"list"`
 	// Null before the approval.
 	Sending *Progress `json:"sending"`
+	// When the sending starts, while the campaign waits for its hour
+	// (Scheduled); null otherwise.
+	SendAt *time.Time `json:"send_at"`
+	// A moment the brief itself speaks of ("yarın sabah"), while the campaign
+	// waits for approval: the approval proposes it, the marketer chooses.
+	// Null when the brief names none.
+	Suggested *Suggested `json:"suggested"`
 }
+
+// Suggested is a moment for the sending that code read in the brief.
+type Suggested struct {
+	// As Approval.At is written: "2006-01-02T15:04" on Istanbul's clock.
+	At string `json:"at"`
+	// The words of the brief it was read from.
+	Phrase string `json:"phrase"`
+}
+
+// AtLayout is how a moment for the sending is written, on Istanbul's clock:
+// what an <input type="datetime-local"> gives.
+const AtLayout = "2006-01-02T15:04"
 
 // Recipients is the frozen list of recipients: what the marketer reads on
 // the approval step and approves. Nobody who is not on it gets a message.
@@ -416,6 +436,10 @@ type Approval struct {
 	// message from another campaign: "skip" or "send". "" when the screen
 	// showed none; if there are some by now, nothing is sent.
 	Repeat string `json:"repeat"`
+	// Later says the sending starts at At and not now. At is a moment on
+	// Istanbul's clock (AtLayout) that has not come yet; "" without Later.
+	Later bool   `json:"later"`
+	At    string `json:"at"`
 }
 
 // Rebrief is the brief of a campaign written anew, for the version on the

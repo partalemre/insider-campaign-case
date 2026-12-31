@@ -11,6 +11,7 @@ export type CampaignStatus =
   | 'chosen' // the audience is known; the texts wait to be asked for
   | 'writing' // the texts are being written
   | 'ready' // waits for approval
+  | 'scheduled' // approved; waits for its hour (`send_at`)
   | 'sending'
   | 'done'
   | 'failed' // could not be prepared; `error` says why
@@ -358,6 +359,20 @@ export interface Campaign {
   list: Recipients | null
   // Null before the approval.
   sending: Progress | null
+  // When the sending starts, while the campaign waits for its hour
+  // ('scheduled'); null otherwise.
+  send_at: string | null
+  // A moment the brief itself speaks of, while the campaign waits for
+  // approval: the approval proposes it, the marketer chooses.
+  suggested: Suggested | null
+}
+
+// A moment for the sending that the server read in the brief.
+export interface Suggested {
+  // As `Approval.at`: "2027-01-01T09:00" on Istanbul's clock.
+  at: string
+  // The words of the brief it was read from.
+  phrase: string
 }
 
 // The frozen list of recipients: what the marketer reads on the approval
@@ -419,6 +434,11 @@ export interface Approval {
   sms: number
   email: number
   repeat: Repeat
+  // `later` says the sending starts at `at` and not now. `at` is a moment
+  // on Istanbul's clock, as an <input type="datetime-local"> writes it
+  // ("2027-01-01T09:00"), that has not come yet; '' without `later`.
+  later: boolean
+  at: string
 }
 
 // The brief of a campaign written anew, for the version on the screen.
@@ -483,6 +503,10 @@ export const createCampaign = (campaign: NewCampaign) => ask<Created>('/api/camp
 // view failed on the server. That is not a failure: the live view brings it.
 export const approveCampaign = (id: number, approval: Approval) =>
   ask<Campaign | null>(`/api/campaigns/${id}/approve`, approval)
+// Takes back the approval of a campaign that waits for its hour: it waits
+// for approval again, with nothing sent.
+export const unschedule = (id: number, version: number) =>
+  ask<Campaign | null>(`/api/campaigns/${id}/unschedule`, { version } satisfies Seen)
 // Writes the brief of a campaign anew: the same campaign is read from the start.
 export const changeBrief = (id: number, rebrief: Rebrief) => ask<Campaign | null>(`/api/campaigns/${id}/brief`, rebrief)
 export const say = (id: number, said: Said) => ask<Campaign | null>(`/api/campaigns/${id}/say`, said)
