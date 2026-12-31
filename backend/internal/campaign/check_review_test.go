@@ -26,6 +26,112 @@ func checked(t *testing.T, brief, body string, rules ...llm.Rule) string {
 
 var everybody = llm.Rule{Kind: "everyone", Phrases: []string{"Herkese"}}
 
+func TestAnAmountOfMoneyIsTheMarketersOnlyAsMoney(t *testing.T) {
+	const recent = "Son 30 günde alışveriş yapanlara yeni sezonu duyur."
+	buyers := llm.Rule{Kind: "event", Event: db.Purchase, Period: last(30), Phrases: []string{"Son 30 günde alışveriş yapanlara"}}
+	const rich = "Son 1 yılda 5.000 TL üzeri harcayanlara yeni sezonu duyur."
+	spenders := llm.Rule{Kind: "event", Event: db.Purchase, Period: last(365), Phrases: []string{"Son 1 yılda 5.000 TL üzeri harcayanlara"}}
+	const third = "Herkese %30 indirim."
+	offer := llm.Rule{Kind: "offer", Percent: 30, Text: "%30 indirim", Phrases: []string{"%30 indirim"}}
+	const voucher = "Herkese 500 TL üzeri alışverişe 50 TL hediye çeki."
+	gift := llm.Rule{Kind: "offer", Text: "500 TL üzeri alışverişe 50 TL hediye çeki", Phrases: []string{"500 TL üzeri alışverişe 50 TL hediye çeki"}}
+	for _, test := range []struct {
+		brief, body, want string
+		rules             []llm.Rule
+	}{
+		{recent, "yeni sezon ürünleri 30 TL.", "promise", []llm.Rule{buyers}},
+		{recent, "yeni sezon ürünleri 30 liradan başlıyor.", "promise", []llm.Rule{buyers}},
+		{recent, "yeni sezon ürünleri ₺30.", "promise", []llm.Rule{buyers}},
+		{recent, "yeni sezon ürünleri otuz lira.", "promise", []llm.Rule{buyers}},
+		{recent, "yeni sezon ürünleri 30 euro.", "promise", []llm.Rule{buyers}},
+		{recent, "yeni sezonda 30 mağazamızda bekleriz.", "(number)", []llm.Rule{buyers}},
+		{recent, "yeni sezonda %30 indirim.", "discount", []llm.Rule{buyers}},
+		{rich, "yeni sezon ürünleri 5.000 TL.", "promise", []llm.Rule{spenders}},
+		{third, "%30 indirim, üstüne 30 TL indirim daha.", "promise", []llm.Rule{everybody, offer}},
+		{voucher, "500 TL üzeri alışverişe 50 TL hediye çeki senin.", "", []llm.Rule{everybody, gift}},
+		{voucher, "500 lira üzeri alışverişe 50₺ hediye çeki senin.", "", []llm.Rule{everybody, gift}},
+		{voucher, "beş yüz lira üzeri alışverişe elli lira hediye çeki senin.", "", []llm.Rule{everybody, gift}},
+		{voucher, "500 euro üzeri alışverişe 50 TL hediye çeki senin.", "promise", []llm.Rule{everybody, gift}},
+		{"Herkese 100-250 TL arası elbiseleri duyur.", "100-250 TL arası elbiseler mağazamızda.", "", []llm.Rule{everybody}},
+		{"Herkese 100 TL ile 250 TL arası elbiseleri duyur.", "100 ile 250 TL arası elbiseler mağazamızda.", "", []llm.Rule{everybody}},
+		{"Herkese 500 üzeri alışverişte ücretsiz kargo.", "500 TL üzeri alışverişte ücretsiz kargo.", "", []llm.Rule{everybody}},
+		// Words that chose the people and that the promise of the plan has too.
+		{"1.000 TL üzeri alışveriş yapanlara ücretsiz kargo.", "1.000 TL üzeri alışverişinde ücretsiz kargo senin.", "", []llm.Rule{
+			{Kind: "event", Event: db.Purchase, Period: last(90), MinTotal: 1000, Phrases: []string{"1.000 TL üzeri alışveriş yapanlara"}},
+			{Kind: "offer", Text: "1.000 TL üzeri ücretsiz kargo", Phrases: []string{"ücretsiz kargo"}}}},
+		{"1.000 TL üzeri alışveriş yapanlara ücretsiz kargo.", "ücretsiz kargo ve 1.000 TL senin.", "promise", []llm.Rule{
+			{Kind: "event", Event: db.Purchase, Period: last(90), MinTotal: 1000, Phrases: []string{"1.000 TL üzeri alışveriş yapanlara"}},
+			{Kind: "offer", Text: "ücretsiz kargo", Phrases: []string{"ücretsiz kargo"}}}},
+		{"Herkese duyur: 3 yeni mağaza açtık.", "3 yeni mağazamız açıldı.", "", []llm.Rule{everybody}},
+		{"Herkese duyur: 3 yeni mağaza açtık.", "yeni mağazalarımız 3 şehirde.", "(number)", []llm.Rule{everybody}},
+		{"Herkese duyur: 3 yeni mağaza açtık.", "mağaza sayımız arttı: 3.", "", []llm.Rule{everybody}},
+	} {
+		if got := checked(t, test.brief, test.body, test.rules...); got != test.want {
+			t.Errorf("%q, %q: found %q, want %q", test.brief, test.body, got, test.want)
+		}
+	}
+}
+
+func TestWhatIsFreeIsWhatTheMarketerSaidIsFree(t *testing.T) {
+	const free, bedava, wrap = "Herkese ücretsiz kargo.", "Herkese kargo bedava.", "Herkese hediye paketi ücretsiz."
+	const voucher = "Herkese 50 TL hediye çeki."
+	for _, test := range []struct{ brief, body, want string }{
+		{free, "ücretsiz kargo ve ücretsiz iade.", "promise"},
+		{free, "ücretsiz kargo, ücretsiz iade.", "promise"},
+		{free, "ücretsiz iade, ücretsiz kargo.", "promise"},
+		{free, "ücretsiz iade ve ücretsiz kargo.", "promise"},
+		{free, "ücretsiz kargo\nücretsiz iade", "promise"},
+		{free, "ücretsiz kargo ve iade.", "promise"},
+		{free, "kargo ve iade ücretsiz.", "promise"},
+		{free, "kargo ücretsiz, iade bedava.", "promise"},
+		{"Herkese ücretsiz kargo, iade süresini de hatırlat.", "ücretsiz kargo, ücretsiz iade.", "promise"},
+		{free, "bu siparişinde kargo ücretsiz.", ""},
+		{free, "kargo artık tamamen ücretsiz!", ""},
+		{free, "ücretsiz ve hızlı kargo seni bekliyor.", ""},
+		{free, "ücretsiz kargo ve yeni sezon seni bekliyor.", ""},
+		{free, "kargo bizden: ücretsiz kargo senin için hazır.", ""},
+		{bedava, "kargo bedava, iyi alışverişler!", ""},
+		{bedava, "ücretsiz kargo seni bekliyor.", ""},
+		{wrap, "ücretsiz hediye paketi seni bekliyor.", ""},
+		{wrap, "hediye paketin ücretsiz.", ""},
+		{wrap, "ücretsiz kargo seni bekliyor.", "promise"},
+		{voucher, "50 TL hediye çekin hazır.", ""},
+		{voucher, "50 TL çek hediye ediyoruz.", ""},
+		{voucher, "50 TL değerinde hediyen hazır.", ""},
+		{voucher, "50 TL hediye çeki ve hediye paketi senin.", "promise"},
+	} {
+		if got := checked(t, test.brief, test.body, everybody); got != test.want {
+			t.Errorf("%q, %q: found %q, want %q", test.brief, test.body, got, test.want)
+		}
+	}
+}
+
+func TestAPriceThatFellIsADiscountUnderAnotherName(t *testing.T) {
+	const news, third, forbidden = "Herkese yeni sezonu duyur.", "Herkese %30 indirim.", "Herkese yeni sezonu duyur. İndirim yok."
+	for _, test := range []struct{ brief, body, want string }{
+		{news, "tüm ürünlerde fiyatlar yarıya düştü.", "discount promise"},
+		{news, "her şey yarıya indi.", "promise"},
+		{news, "ürünler artık yarı fiyatına.", "promise"},
+		{news, "ürünleri fiyatının yarısına al.", "promise"},
+		{news, "yeni sezonda fiyatlar düştü.", "discount"},
+		{news, "yeni sezonda düşen fiyatları kaçırma.", "discount"},
+		{news, "yeni sezon ürünleri ucuzladı.", "discount"},
+		{news, "yeni sezonda fiyatları indirdik.", "discount"},
+		{forbidden, "yeni sezonda fiyatlar düştü.", "discount"},
+		{third, "fiyatlar düştü: %30 indirim seni bekliyor.", ""},
+		{third, "beğendiğin ürünleri %30 indirimli fiyatlarla al.", ""},
+		{third, "fiyatlar yarıya düştü, %30 indirim seni bekliyor.", "promise"},
+		{"Herkese duyur: fiyatlar yarıya düştü.", "fiyatlar yarıya düştü!", ""},
+		// None of these words is about a price.
+		{news, "yeni sezon mağazamıza indi. Fiyatları mağazamızda gör.", ""},
+		{news, "yolun mağazamıza düşerse bekleriz.", ""},
+	} {
+		if got := checked(t, test.brief, test.body, everybody); got != test.want {
+			t.Errorf("%q, %q: found %q, want %q", test.brief, test.body, got, test.want)
+		}
+	}
+}
+
 func TestADomainNameIsALinkWhateverItEndsWith(t *testing.T) {
 	const news = "Herkese yeni sezonu duyur."
 	for body, want := range map[string]string{
