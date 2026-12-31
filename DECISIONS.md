@@ -740,3 +740,19 @@ CI hatası aranırken görülen ayrı bir şey: 32 koşunun 1'inde `/write` ceva
   - Mock artık 20 örnek isteğin dördünde bu yüzden bekliyor (07, 08, 14, 17): o sözleri gerçekten kaybediyor. `TestOrdinaryBriefsDoNotStop` hangilerinin neden beklediğini adıyla sayar.
 - **Ne olursa değiştiririz:** Gereksiz durak ölçümde ya da kullanımda sıklaşırsa liste büyür; başka bir dil gelirse liste o dil için yeniden yazılır, kural aynı kalır.
 - **Koruyan:** `campaign/leftover_test.go` (sekiz test; sahibinin dört bulgusu `TestWhatTheOwnerWroteToTheMockIsUnderstoodOrShown` ve `TestLostWordsAreFoundWithoutTurkishLettersToo` içinde), `mockllm/mockllm_test.go`: `TestATopicOfThePlanIsNamedInBothTexts`, `e2e/screen/leftover.spec.ts`, `frontend/src/campaign.test.ts`, ölçümün `needless_stop` sayacı.
+
+## 45. "Son 30 günde sepete ekleyip alışveriş yapmayan" iki ayrı koşuldur: o dönemde sepete ekledi, o dönemde hiç almadı
+
+Bağımsız denetim (Codex, bulgu 6) Case'in örnek cümlesinin başka bir okunuşunu gösterdi: "sepete ekledi ve **o eklemeden sonra** almadı". Biz cümleyi aynı dönem üzerinde iki bağımsız koşul olarak okuyoruz: son 30 günde en az bir kez sepete ekledi, ve son 30 günde hiç sipariş vermedi. Sahibi 31 Aralık'ta bu okuyuşun kalmasına karar verdi.
+
+- **Seçilen:**
+  - İki kural, ikisi de aynı dönemi sayar (`event: cart_add` ve `event: purchase, negated`); kişi ikisine de uyuyorsa seçilir. Ekranda iki ayrı satırdır ve her kişinin yanında hangisine uyduğu yazar.
+  - Bu okuyuşun seçtiği herkesi öbür okuyuş da seçer: dönemde hiç almamış biri, sepete ekledikten sonra da almamıştır. Yani bizim okuyuşumuz **eksik** seçebilir, **fazla** seçmez.
+  - İstek sırayı açıkça yazarsa ("o eklemeden sonra") o söz hiçbir kurala bağlanmaz; kod onu "Bunu kullanmadım" diye gösterir ve pazarlamacı kabul etmeden mesaj yazılmaz (karar 44).
+- **Elenen:**
+  - Olayların sırasına bakan bir kural türü ("ekledi, sonra almadı"). Kişinin son sepet olayından sonraki siparişlerine bakmak gerekir; kapalı kural listesine yeni bir tür, `conditions`'a iki olayı birbirine bağlayan bir sorgu ve her kişinin yanında yazacak yeni bir cümle ister. Case'in cümlesi bunu söylemiyor.
+  - Sırayı sessizce varsaymak. Pazarlamacının yazmadığı bir koşul kitleyi değiştirirdi.
+- **Bedeli:** Dönemin başında alışveriş yapıp sonra sepetine yeniden ürün ekleyen ve onu almayan kişi seçilmez; hatırlatma ona da yarardı. Seed'de bu kişilerin sayısı ölçülmedi.
+- **Ne olursa değiştiririz:** İstekler sırayı sık yazarsa ya da hatırlatmanın "terk edilmiş sepet" için olduğu kesinleşirse sıralı kural türü eklenir; o zaman örnek cümle için hangi okuyuşun seçileceği ekranda bir öneri olarak sorulur.
+- **Koruyan:** `campaign/campaign_test.go`: `TestTheQueryAgreesWithAPlainCountOverTheWholeSeed` (örnek cümlenin iki kuralı, seed'in tamamında elle sayımla aynı); "o eklemeden sonra" sözünün gösterilmesi `campaign/plan_review_test.go`'da.
+
