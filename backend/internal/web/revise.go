@@ -49,6 +49,8 @@ func (app App) answerRevision(w http.ResponseWriter, r *http.Request, id int64, 
 		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
 	case errors.Is(err, campaign.ErrSettled):
 		fail(w, http.StatusConflict, "Gönderim başladıktan sonra mesajlar değişmez.")
+	case errors.Is(err, campaign.ErrWaits):
+		fail(w, http.StatusConflict, waitsForItsHour)
 	case errors.Is(err, campaign.ErrChanged):
 		fail(w, http.StatusConflict, "Kampanya bu arada değişti: başka bir sekmede ya da başka biri değiştirdi. Metne dokunulmadı; ekrandaki yeni hâline bakıp yeniden dene.")
 	case errors.Is(err, campaign.ErrNoSuch):

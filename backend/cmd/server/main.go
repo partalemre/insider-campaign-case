@@ -93,6 +93,8 @@ func main() {
 		}
 		prepared.Store(true)
 		log.Print("the database is ready")
+		// Campaigns approved for a later hour are started when it comes.
+		go campaign.ScheduleLoop(context.Background(), pool, app.Now)
 		campaign.PrepareLoop(context.Background(), pool, writer, app.Now)
 	}()
 

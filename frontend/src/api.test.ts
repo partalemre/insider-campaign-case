@@ -15,6 +15,7 @@ import {
   type NewCampaign,
   type People,
   type PersonTexts,
+  type Proof,
   type Preview,
   type Rebrief,
   type Said,
@@ -31,11 +32,11 @@ import { statusLabel } from './campaign'
 const BRIEF =
   "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun."
 
-const campaign_statuses: CampaignStatus[] = ['understanding', 'asking', 'chosen', 'writing', 'ready', 'sending', 'done', 'failed']
+const campaign_statuses: CampaignStatus[] = ['understanding', 'asking', 'chosen', 'writing', 'ready', 'scheduled', 'sending', 'done', 'failed']
 const app: AppInfo = { writer: 'mock-llm' }
 const new_campaign: NewCampaign = { brief: BRIEF }
 const created: Created = { id: 12 }
-const approval: Approval = { version: 1, sms: 262, email: 259, repeat: 'skip' }
+const approval: Approval = { version: 1, sms: 262, email: 259, repeat: 'skip', later: true, at: '2027-01-01T09:00' }
 const seen: Seen = { version: 3 }
 const rebrief: Rebrief = { version: 3, brief: "İstanbul'daki kadınlara yeni sezonu duyur." }
 const draft: Draft = { subject: '', body: 'Merhaba {{first_name}}, sepetindeki ürünler seni bekliyor.' }
@@ -87,6 +88,14 @@ const person_texts: PersonTexts = {
     next_try: '2026-12-31T09:00:16Z',
   },
 }
+const proof: Proof = {
+  sms: { people: 262, none: 2, one: 260, more: 0, busiest: 84 },
+  email: { people: 259, none: 0, one: 259, more: 0, busiest: 85 },
+  agrees: false,
+  only_ours: 0,
+  only_theirs: 1,
+}
+
 const campaign: Campaign = {
   id: 12,
   brief: BRIEF,
@@ -197,12 +206,13 @@ const campaign: Campaign = {
     ],
   },
   sending: {
-    sms: { queued: 100, retrying: 0, unknown: 1, sent: 160, failed: 1, consent_withdrawn: 0, purchased: 0, total: 262 },
-    email: { queued: 0, retrying: 0, unknown: 0, sent: 259, failed: 0, consent_withdrawn: 0, purchased: 0, total: 259 },
+    sms: { queued: 100, retrying: 0, unknown: 1, sent: 160, failed: 1, consent_withdrawn: 0, purchased: 0, stopped: 0, total: 262 },
+    email: { queued: 0, retrying: 0, unknown: 0, sent: 259, failed: 0, consent_withdrawn: 0, purchased: 0, stopped: 0, total: 259 },
     reasons: [
       { channel: 'sms', state: 'failed', why: 'refused', n: 1 },
       { channel: 'sms', state: 'unknown', why: 'no_answer', n: 1 },
     ],
+    stopped_at: null,
     flow: {
       at: '2026-12-31T09:00:12Z',
       limit: 100,
@@ -257,6 +267,8 @@ const campaign: Campaign = {
     first: { sms: 132, email: 130 },
     other: { sms: 131, email: 129 },
   },
+  send_at: null,
+  suggested: null,
 }
 
 // What the marketer says on the audience step, and a campaign that proposes,
@@ -322,6 +334,8 @@ const proposal: Campaign = {
   sending: null,
   notes: [],
   second: null,
+  send_at: '2027-01-01T06:00:00Z',
+  suggested: { at: '2027-01-01T09:00', phrase: 'yarın sabah' },
 }
 
 test('the TypeScript types say what contract/api.json says, key for key', () => {
@@ -347,6 +361,7 @@ test('the TypeScript types say what contract/api.json says, key for key', () => 
     people,
     verdicts,
     person_texts,
+    proof,
     campaign,
   }).toEqual(contract)
 })

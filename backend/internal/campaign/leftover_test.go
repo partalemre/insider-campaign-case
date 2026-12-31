@@ -50,7 +50,10 @@ func TestTheWordsAPlanLostAreFound(t *testing.T) {
 		{"kadınlara mesaj at, izin vermeyenlere gönderme", nil, []string{"izin vermeyenlere gönderme"}},
 		{"30 gündür uğramayan kadınlara haber ver", nil, []string{"30 gündür uğramayan"}},
 		{"geçen ay gelen kadınlara haber ver", nil, []string{"geçen ay gelen"}},
-		{"Yarın kadınlara mesaj gönder", nil, []string{"Yarın"}},
+		// A day that is not the day of the sending. The day of the sending
+		// ("Yarın kadınlara mesaj gönder") no longer waits: the approval
+		// proposes it (schedule_test.go).
+		{"Dün gelen kadınlara mesaj gönder", nil, []string{"Dün gelen"}},
 		{"Kadıköy'deki kadınlara mesaj gönder", nil, []string{"Kadıköy'deki"}},
 		{"elbise alan kadınlara mesaj gönder", nil, []string{"elbise alan"}},
 		{"yeni üye olan kadınlara merhaba diyelim", nil, []string{"yeni üye olan", "diyelim"}},
@@ -218,7 +221,8 @@ func TestWordsThatWereAskedAboutAreSettledByTheAnswer(t *testing.T) {
 func TestOrdinaryBriefsDoNotStop(t *testing.T) {
 	stops := map[string][]string{
 		// It cannot be sent tomorrow: the measurement expects the note.
-		"08-yarin": {"Yarın"},
+		// 08-yarin waited for "Yarın" until the sending could be put off to a
+		// later hour: now the approval proposes that day (decision 60).
 		// The mock has no rule for a category, so the period has none either.
 		// "Their next order" is a condition of the discount that it cannot keep.
 		"14-elbise-alanlar": {"Son 3 ayda", "sonraki alışverişlerinde"},

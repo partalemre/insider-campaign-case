@@ -38,6 +38,9 @@ of the architecture is added to this file in the same commit that makes it real.
   ledger must agree, nothing is accepted twice, and no channel is above 100
   in any second. It takes minutes; run it after a change to
   `backend/internal/send`, with nothing else running in Docker.
+- `make demo-ariza`: one campaign in the Compose project of the load test,
+  its only worker killed in the middle and started again; it prints the
+  numbers of the proof card from the provider's ledger at the end.
 - `make eval-mock`: the 20 example briefs of `backend/internal/eval`
   through the real flow, against the mock. `make eval`: the same against
   real Claude with the key of `.env`; it costs money (about 1.4 dollars)
@@ -160,14 +163,28 @@ Rules of this code:
   (`texts.corrected`). The screen never types a text again from its start.
   What `Build` asks of a plan about the
   brief itself (the city, "did not buy", the cart) is in `plan.go`.
-- A message is in exactly one of seven states (the seventh, `purchased`, is
-  "bought between the approval and the sending, not sent"); counts are
+- A message is in exactly one of eight states (the seventh, `purchased`, is
+  "bought between the approval and the sending, not sent"; the eighth,
+  `stopped`, is "the marketer stopped the sending before it went"); counts are
   grouped rows, never stored counters. "Being sent" is the lease columns,
   not a state. Every result carries a reason word (`messages.reason`) from
   the closed list beside `Reason` in `campaign/api.go`; the screen has a
   sentence for each, so a new word is added there and on the screen together.
 - An approval that would write no message is refused (`ErrNobody`): a
   campaign never becomes "done" with nothing sent.
+- A sending is stopped by `campaign.Stop` (`campaign/stop.go`), in one
+  statement: the campaign is marked (`stopped_at`), every message no request
+  was ever made for is `stopped` at once, and the rest is left to the
+  worker, which asks the provider to cancel the key before it calls the
+  message anything. This is the one place besides the worker that writes a
+  message's state. The gate reads the mark in the statement that lets a
+  request leave. A stopped campaign stays `sending` until its last message
+  is settled and then is `done`; nothing clears `stopped_at`, and the
+  database refuses it (migration 0017).
+- The proof card is counted from the provider's own ledger
+  (`campaign.ProofOf`, asked through `GET /api/campaigns/{id}/proof` at the
+  moment of the question), never from the app's tables alone, and an answer
+  that does not come is said, not replaced by the app's own count.
 - No text is written before the marketer has seen the audience and gone on:
   a campaign waits as `chosen` until `StartWriting`, which starts the texts
   once however often it is asked.
@@ -225,7 +242,7 @@ Rules of this code:
   else, and do not count or limit anything in a worker's memory: the rate,
   the pauses and the requests on their way (`flying`, at most
   `most_flying`) of a channel are its row in `channels`, shared by every
-  worker. The row's own check keeps pace + 5 + `most_flying` at 100 or
+  worker. The row's own check keeps pace + 5 + 2 × `most_flying` at 100 or
   less, so the limit holds with any number of workers.
 - A retry carries the same idempotency key, and Go's client must not repeat
   a request by itself (`GetBody = nil` in `send/request.go`). A message that
@@ -257,6 +274,14 @@ Rules of this code:
   added. A list older than `ListAge`, or of another version, is not
   approved and is made anew (`Refresh`). Do not count recipients for an
   approval any other way.
+- An approval may be for a later hour on Istanbul's clock (decision 60,
+  `campaign/schedule.go`). It writes no message: the campaign waits as
+  `scheduled`, and `StartDue` writes the messages at the hour with the
+  function the approval uses (`fire`, which calls `enqueue`), once, however
+  many programs call it. A new way to start a sending goes through `fire`;
+  do not write messages anywhere else. While a campaign waits nothing
+  about it changes (`ErrWaits`, and the guards of the migration `…_scheduled.sql`); the
+  hour, "now" and "late" are passed in, so no test waits for a clock.
 - "The same message" across campaigns is said in one place, `earlier` in
   `approve.go` (decision 40). The marketer chooses what happens to people
   who had it (`Approval.Repeat`); the server refuses an approval that does
@@ -301,8 +326,10 @@ Frontend and tests:
   same paint, the same chosen person. It follows decisions 13 to 17, 30 and 32 in
   `DECISIONS.md`. Which step opens, its heading, which dots are drawn and
   the sentences that depend on the campaign are plain functions (`steps.ts`,
-  `crowd.ts`, `campaign.ts`, and `live.ts` for the sending step) with their
-  tests beside them. Put new logic
+  `crowd.ts`, `campaign.ts`, `schedule.ts` for a sending at a later hour,
+  `live.ts` for the sending step, `proof.ts` for
+  the proof card and `trial.ts` for the two trials with a chosen person)
+  with their tests beside them. Put new logic
   there, not in a component.
 - Whether a person fits a rule, and why a channel is closed to them, is
   said by the server. The screen only puts their record into a sentence.
@@ -338,7 +365,8 @@ Frontend and tests:
   nothing in it. `backend-race` is in the profile `race` and `e2e-screen` in
   the profile `screen`, so only their own command builds and removes them.
 - `e2e/alone` is run by `make screen` after `e2e/screen`, with nothing
-  beside it: its tests switch a fault of the provider on (the panel, through
+  beside it and one file at a time (`playwright.config.ts`): its tests
+  switch a fault of the provider on (the panel, through
   `POST /ledger/faults`), and a fault closes a channel for every campaign.
 - `e2e/tests` is what `make test` runs; `e2e/screen` is what `make screen`
   runs (`E2E_DIR`). A browser test that measures how something arrives, or

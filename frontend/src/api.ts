@@ -11,6 +11,7 @@ export type CampaignStatus =
   | 'chosen' // the audience is known; the texts wait to be asked for
   | 'writing' // the texts are being written
   | 'ready' // waits for approval
+  | 'scheduled' // approved; waits for its hour (`send_at`)
   | 'sending'
   | 'done'
   | 'failed' // could not be prepared; `error` says why
@@ -277,7 +278,28 @@ export interface Counts {
   // The brief asked for people who did not buy, and they bought between the
   // approval and the moment their message was due: not sent.
   purchased: number
+  // The marketer stopped the sending before this message went out.
+  stopped: number
   total: number
+}
+
+// What the sending service's own ledger says about a campaign, beside the
+// app's record: how many people got how many messages. `none`, `one` and
+// `more` add up to `people`. When `agrees` is false, `only_ours` messages
+// are called sent by the app and missing in the ledger, and `only_theirs`
+// are in the ledger without being called sent by the app.
+export interface ProofLane {
+  people: number
+  none: number
+  one: number
+  more: number
+  // The most messages of this campaign accepted within any one second.
+  busiest: number
+}
+export interface Proof extends Record<Channel, ProofLane> {
+  agrees: boolean
+  only_ours: number
+  only_theirs: number
 }
 
 // Why messages wait for another try or ended without being sent. The words
@@ -298,6 +320,7 @@ export type Why =
   | 'shared_refused'
   | 'no_answer'
   | 'bought'
+  | 'stopped'
 
 export interface Reason {
   channel: Channel
@@ -337,6 +360,10 @@ export interface Progress extends Record<Channel, Counts> {
   reasons: Reason[]
   // null once the campaign is done.
   flow: Flow | null
+  // When the marketer stopped the sending; null when nobody did. A stopped
+  // campaign stays "sending" until the sending service has said what became
+  // of the messages that were on their way, and never starts again.
+  stopped_at: string | null
 }
 
 // Everything the screen shows about one campaign: the answer of
@@ -369,6 +396,12 @@ export interface Campaign {
   notes: Note[]
   // The second text of each channel; null for a campaign with one.
   second: Second | null
+  // When the sending starts, while the campaign waits for its hour
+  // ('scheduled'); null otherwise.
+  send_at: string | null
+  // A moment the brief itself speaks of, while the campaign waits for
+  // approval: the approval proposes it, the marketer chooses.
+  suggested: Suggested | null
 }
 
 // The second texts of a campaign, for an A/B test. Who gets which is written
@@ -423,6 +456,14 @@ export interface Ground {
 export interface Wish {
   version: number
   wish: string
+}
+
+// A moment for the sending that the server read in the brief.
+export interface Suggested {
+  // As `Approval.at`: "2027-01-01T09:00" on Istanbul's clock.
+  at: string
+  // The words of the brief it was read from.
+  phrase: string
 }
 
 // The frozen list of recipients: what the marketer reads on the approval
@@ -484,6 +525,11 @@ export interface Approval {
   sms: number
   email: number
   repeat: Repeat
+  // `later` says the sending starts at `at` and not now. `at` is a moment
+  // on Istanbul's clock, as an <input type="datetime-local"> writes it
+  // ("2027-01-01T09:00"), that has not come yet; '' without `later`.
+  later: boolean
+  at: string
 }
 
 // The brief of a campaign written anew, for the version on the screen.
@@ -548,6 +594,10 @@ export const createCampaign = (campaign: NewCampaign) => ask<Created>('/api/camp
 // view failed on the server. That is not a failure: the live view brings it.
 export const approveCampaign = (id: number, approval: Approval) =>
   ask<Campaign | null>(`/api/campaigns/${id}/approve`, approval)
+// Takes back the approval of a campaign that waits for its hour: it waits
+// for approval again, with nothing sent.
+export const unschedule = (id: number, version: number) =>
+  ask<Campaign | null>(`/api/campaigns/${id}/unschedule`, { version } satisfies Seen)
 // Writes the brief of a campaign anew: the same campaign is read from the start.
 export const changeBrief = (id: number, rebrief: Rebrief) => ask<Campaign | null>(`/api/campaigns/${id}/brief`, rebrief)
 export const say = (id: number, said: Said) => ask<Campaign | null>(`/api/campaigns/${id}/say`, said)
@@ -573,3 +623,10 @@ export const getPersonTexts = (id: number, person: number) => ask<PersonTexts>(`
 export const startWriting = (id: number, version: number) => ask<Campaign | null>(`/api/campaigns/${id}/write`, { version } satisfies Seen)
 export const getVerdicts = (id: number) => ask<Verdict[]>(`/api/campaigns/${id}/people`)
 export const eventsPath = (id: number) => `/api/campaigns/${id}/events`
+// Stops the sending for good; the answer is the new view.
+export const stopCampaign = (id: number) => ask<Campaign | null>(`/api/campaigns/${id}/stop`, {})
+// Asks the sending service's own ledger; fails with a sentence when it does not answer.
+export const getProof = (id: number) => ask<Proof>(`/api/campaigns/${id}/proof`)
+// Two trials with a made-up customer of the seed: they change that customer's record.
+export const withdrawConsent = (person: number, channel: Channel) => ask<null>(`/api/people/${person}/consents/${channel}/withdraw`, {})
+export const markBought = (id: number, person: number) => ask<null>(`/api/campaigns/${id}/people/${person}/bought`, {})

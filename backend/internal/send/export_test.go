@@ -17,7 +17,7 @@ func (m Held) ID() string { return m.id }
 // Take takes up to n messages of a channel, as the worker's loop does.
 func (w *Worker) Take(ctx context.Context, channel string, n int) ([]Held, error) {
 	w.start()
-	return w.take(ctx, channel, false, n)
+	return w.take(ctx, channel, false, false, n)
 }
 
 // Gate asks the gate for one message and tells whether its request may go out.

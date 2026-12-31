@@ -197,7 +197,9 @@ const caret = computed(() => {
 })
 const waits = (channel: Channel) => text(channel)?.status === 'writing' && caret.value === 'sms' && channel !== 'sms'
 const sent = computed(() => props.campaign.sending !== null)
-const ready = computed(() => (props.campaign.status === 'ready' && typed.value === null) || sent.value)
+// Approved for a later hour: the texts are only shown (decision 60).
+const scheduled = computed(() => props.campaign.status === 'scheduled')
+const ready = computed(() => ((props.campaign.status === 'ready' || scheduled.value) && typed.value === null) || sent.value)
 
 // --- What the check found, and the marketer's own hand ---
 
@@ -379,9 +381,11 @@ const footer = (channel: Channel) =>
       {{
         sent
           ? 'Gönderim başladı; mesajlar artık değişmez.'
-          : sms && email
-            ? 'Müşteri bu iki mesajı böyle görecek.'
-            : `Bu kampanya yalnız ${sms ? 'SMS' : 'e-posta'} ile gidiyor; öbür kanal hazırlanmadı.`
+          : scheduled
+            ? 'Gönderim saatini bekliyor. Metni değiştirmek için önce onay adımında vazgeç.'
+            : sms && email
+              ? 'Müşteri bu iki mesajı böyle görecek.'
+              : `Bu kampanya yalnız ${sms ? 'SMS' : 'e-posta'} ile gidiyor; öbür kanal hazırlanmadı.`
       }}
     </p>
 
@@ -443,7 +447,7 @@ const footer = (channel: Channel) =>
         <p v-if="typed === null && correctedLine(one)" class="corrected" :data-test="`corrected-${one.channel}`">{{ correctedLine(one) }}</p>
         <p v-if="blocked(one.channel)" class="blocked" :data-test="`blocked-${one.channel}`">{{ blocked(one.channel) }}</p>
 
-        <form v-if="draft(one.key)" class="rewrite" :data-test="`draft-${one.channel}`" @submit.prevent="store(one.key)">
+        <form v-if="draft(one.key) && !scheduled" class="rewrite" :data-test="`draft-${one.channel}`" @submit.prevent="store(one.key)">
           <input
             v-if="one.channel === 'email'"
             :value="draft(one.key)!.subject"
@@ -565,18 +569,18 @@ const footer = (channel: Channel) =>
       {{
         !ready
           ? 'Mesajlar bitince devam edebilirsin.'
-          : sent
+          : sent || scheduled
             ? ''
             : pending || stopsNote(textsOf(campaign)) || (unread ? 'B metnini henüz okumadın.' : '')
       }}
     </p>
     <!-- While a finding stands in the way the button leads to it, not on. -->
-    <button v-if="ready && !sent && stopping" type="button" class="main" data-test="to-finding" @click="toFinding">
+    <button v-if="ready && !sent && !scheduled && stopping" type="button" class="main" data-test="to-finding" @click="toFinding">
       Bekleyen bulguyu göster
     </button>
     <button v-else-if="ready && unread" type="button" class="main" data-test="to-second" @click="show('second')">B metnini oku</button>
-    <button v-else type="button" class="main" :disabled="!ready || (!sent && pending !== '')" @click="emit('go', 'onay')">
-      {{ sent ? 'Onaya geç' : 'Son kontrole geç' }}
+    <button v-else type="button" class="main" :disabled="!ready || (!sent && !scheduled && pending !== '')" @click="emit('go', 'onay')">
+      {{ sent || scheduled ? 'Onaya geç' : 'Son kontrole geç' }}
     </button>
   </div>
 </template>

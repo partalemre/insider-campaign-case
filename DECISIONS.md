@@ -198,7 +198,7 @@ Bu karar 30 Aralık'ta yeniden yazıldı: ilk halindeki "yeşil yalnız söz ile
 ## 17. Ekranın uyduğu kurallar
 
 - **Seçilen, ölçülebilenler:**
-  - Durum adları sabit bir listedir: "Gönderildi", "Sırada", "Yeniden denenecek", "Sonucu bilinmiyor", "Gönderilemedi", "İzni geri çekildi, gönderilmedi", "Bu arada satın aldı, gönderilmedi" (yedincisi son andaki kontrolle geldi, karar 49). "Ulaştı" diye bir durum yoktur; ekran "Gönderildi"nin ne demek olduğunu yazar: gönderim servisi mesajı kabul etti (ilke 2).
+  - Durum adları sabit bir listedir: "Gönderildi", "Sırada", "Yeniden denenecek", "Sonucu bilinmiyor", "Gönderilemedi", "İzni geri çekildi, gönderilmedi", "Bu arada satın aldı, gönderilmedi", "Durduruldu, gönderilmedi" (yedincisi son andaki kontrolle geldi, karar 49; sekizincisi durdurmayla, karar 59). Durdurulan bir gönderimde servise sorulan mesajlar sonuçlanana kadar "Kontrol ediliyor" diye görünür; bu bir durum değil, "Sırada" ile "Yeniden denenecek"in o andaki adıdır. "Ulaştı" diye bir durum yoktur; ekran "Gönderildi"nin ne demek olduğunu yazar: gönderim servisi mesajı kabul etti (ilke 2).
   - Gönderim adımında her kanalın bir şeridi var: kaçının gönderildiği ve toplamı, altında boş olmayan öbür durumların her biri adıyla ve sayısıyla. Bir şeridin sayıları toplamına eşittir. Seçilen kişinin şeridi de kendi mesajının durumunu aynı adlarla yazar.
   - Metinleri kimin yazdığı her ekranda, üstte görünür. API key yokken "Claude bağlı değil" yazar (ilke 2).
   - Kurala uyan kişi sayısı ile mesaj alacak kişi sayısı ayrı yazılır; mesaj almayacak kişi sayısı da nedeniyle yazılır.
@@ -636,7 +636,7 @@ Case "Aynı kişiye aynı mesaj iki kez gitmez" diyor. `94e52d1` sürümünde ö
 
 - **Seçilen:**
   - **Bir kampanyanın içinde** aynı mesaj, aynı kişiye aynı kanaldan giden mesajdır ve iki kez gidemez: database ikinci satırı reddeder, mesajın kimliği gönderim servisine key olarak gider, sonucu bilinmeyen mesaj yeniden gönderilmez (karar 26). Burada seçim yok.
-  - **Kampanyalar arasında** aynı mesaj şudur: aynı kanal, saklanan konu ve gövde harfi harfine aynı (ad henüz içinde değil), aynı müşteri; ve önceki mesaj ona ulaşmış ya da hâlâ ulaşabilir durumda: gönderildi, sırada, yeniden denenecek ya da sonucu bilinmiyor. "Gönderilemedi" ve "izni geri çekildi" kimseye ulaşmadı, sayılmaz. Süre sınırı yok: geçen yılın metni de aynı metindir; ekran en son ne zaman gittiğini yazar.
+  - **Kampanyalar arasında** aynı mesaj şudur: aynı kanal, saklanan konu ve gövde harfi harfine aynı (ad henüz içinde değil), aynı müşteri ya da o müşterinin bugünkü numarası ya da adresi; ve önceki mesaj ona ulaşmış ya da hâlâ ulaşabilir durumda: gönderildi, sırada, yeniden denenecek ya da sonucu bilinmiyor. "Gönderilemedi" ve "izni geri çekildi" kimseye ulaşmadı, sayılmaz. Süre sınırı yok: geçen yılın metni de aynı metindir; ekran en son ne zaman gittiğini yazar.
   - Onay adımı bunu sayar ve söyler: "Bu listeden 295 kişi aynı SMS'i, 278 kişi aynı e-postayı başka bir kampanyayla daha önce aldı; en son dün." Pazarlamacı seçer: "Onlara gönderme" ya da "Yine de gönder". İkisi de baştan seçili gelmez; seçmeden düğme açılmaz ve sunucu seçimsiz onayı reddeder (ekran ne yaparsa yapsın). Sayım onay anında yeniden yapılır; o an çıkan tekrarlar için de seçim istenir.
   - "Onlara gönderme" herkesi kapsıyorsa (mock her istekte aynı metni yazar, örnek istek ikinci kez gönderilince böyle olur) ekran o seçeneği kapalı gösterir ve nedenini yazar; iki yol kalır: "Yine de gönder" ya da mesajlara dönüp metni değiştirmek. Sunucu da böyle bir onayda hiçbir şey göndermez ve aynı iki yolu söyler; kampanya "alıcı yok" diye kilitlenmez.
   - Onaylar sırayla işlenir (database'de tek bir kilit): aynı metinli iki kampanya aynı anda onaylanırsa ikincisi birincinin mesajlarını görür.
@@ -644,13 +644,13 @@ Case "Aynı kişiye aynı mesaj iki kez gitmez" diyor. `94e52d1` sürümünde ö
   - Aynı metni ikinci kez hiç göndermemek. Hatırlatma, yinelenen duyuru ve mock ile deneme meşru; karar pazarlamacının.
   - Sessizce atlamak ya da sessizce göndermek. İkisinde de pazarlamacı ne olduğunu bilmez (ilke 2).
   - "Aynı"yı benzerlikle ölçmek (bir kelimesi değişmiş metin). Eşiği kimse savunamaz; harfi harfine karşılaştırma test edilebilir ve ne dediği bellidir.
-  - Kişiyi adresle eşlemek. Bir adrese tek mesaj kuralı zaten kampanya içinde aynı müşteriyi seçer (karar 36).
+  - Kişiyi yalnız müşteri numarasıyla eşlemek. İlk hali buydu, gerekçesi "bir adrese tek mesaj kuralı zaten aynı müşteriyi seçer" idi (karar 36). O kural yalnız bir kampanyanın içinde geçerli: telefonu paylaşan bir kadın ile bir erkek, biri kadınlara biri erkeklere giden iki kampanyanın kitlesindeyse aynı numara aynı SMS'i iki kez alıyordu. Bozma denemesinde 13 numarada görüldü; "onlara gönderme" seçiliydi ve ekran bu kişileri saymamıştı.
 - **Bedeli:**
   - Bir harfi değişen metin başka bir mesajdır; uyarı çıkmaz. Adın yerine konmuş hali değil saklanan metin karşılaştırılır.
-  - Telefonu ya da e-postası değişen müşteri aynı kişidir; aynı numarayı sonradan alan başka bir müşteri "almış" sayılmaz.
-  - Sayım, onay bekleyen kampanyanın her görünümünde yeniden yapılır: listedeki her kişi için aynı metni taşıyan öbür kampanyalarda bir index araması.
+  - Telefonu ya da e-postası değişen müşteri aynı kişidir. Aynı numarayı sonradan alan başka bir müşteri de "almış" sayılır: numara o mesajı almıştır. Adresler harfi harfine karşılaştırılır; büyük küçük harfi farklı yazılmış aynı e-posta ayrı adres sayılır.
+  - Sayım, onay bekleyen kampanyanın her görünümünde yeniden yapılır: listedeki her kişi için aynı metni taşıyan öbür kampanyalarda iki index araması (müşteri ve adres; `messages_by_address`, migration 0016).
 - **Ne olursa değiştiririz:** Pazarlamacılar aynı metni belli bir süreden sonra yeniden göndermeyi olağan buluyorsa uyarıya bir süre sınırı konur.
-- **Koruyan:** `campaign/approve_test.go`: `TestTheSameTextFromAnotherCampaignIsSaidAndTheMarketerChooses`; `web/approve_test.go`: `TestTheSameMessageASecondTimeNeedsAChoiceThroughTheAPI`; `frontend/src/approval.test.ts`; `e2e/screen/approval.spec.ts`: "the same brief sent twice" (örnek istek ikinci kez, baştan sona).
+- **Koruyan:** `campaign/approve_test.go`: `TestTheSameTextFromAnotherCampaignIsSaidAndTheMarketerChooses`, `TestTheSameTextToTheSameNumberIsTheSameMessageWhoeverHoldsIt`; `web/approve_test.go`: `TestTheSameMessageASecondTimeNeedsAChoiceThroughTheAPI`; `frontend/src/approval.test.ts`; `e2e/screen/approval.spec.ts`: "the same brief sent twice" (örnek istek ikinci kez, baştan sona).
 
 ## 41. Onaylanan şey donmuş bir listedir; onay o listeden hâlâ gönderilebilenlere gider, kimse eklenmez
 
@@ -761,36 +761,38 @@ CI hatası aranırken görülen ayrı bir şey: 32 koşunun 1'inde `/write` ceva
 - **Ne olursa değiştiririz:** Gerçek serviste iptal yoksa: düz soru ve "almadım" cevabında "Sonucu bilinmiyor".
 - **Koruyan:** `send_test.go`: `TestAConnectionThatBreaksAfterTheProviderTookTheMessageIsATryAndNotASecondMessage` (database'deki deneme sayısı, servise gelen istek sayısına eşit), `TestWhileTheProviderCannotBeReachedNothingIsFailedOrUnknownAndNoTryIsUsed`, `TestAnErrorOfTheProviderIsTriedAgainAndFiveTriesAreTheMost`, `TestTheWaitBeforeTheNextTryDoublesAndIsALittleRandom`, `TestAnAnswerThatComesTooLateIsTriedAgainWithTheSameKey`, `TestWhenTheTriesAreSpentTheProviderIsAskedWhetherItTookTheMessage`, `TestAnAcceptanceWithABrokenBodyIsSentAndNotSentAgain`, `TestAMessageThatCouldNotGoWithinADayIsClosedWithTheReason`.
 
-## 46. Hız sınırı database'de tek satır: saniyede 80, birikmiş hak yok
+## 46. Hız sınırı database'de tek satır: saniyede 70, birikmiş hak yok
 
 - **Seçilen:**
   - Her kanalın `channels` tablosunda bir satırı var; hız (`per_second`, 80) ve bir sonraki isteğin çıkabileceği an (`next_slot`) orada durur. Her worker, her istekten hemen önce, deneme de retry da olsa bu satıra sorar. Hız böylece kaç worker çalışırsa çalışsın tektir.
   - Sıra database'in saatinden yalnız ileri yürür, her istekte bir adım. Sessiz geçen süre biriktirilmez; saat ileri atlasa da patlama olmaz. Bir istek sırasından en çok 4 adım erken çıkabilir, yoksa sormaya giden süre her iki istek arasında kaybolurdu.
-  - Servisin sınırı 100; 80 ile arasındaki pay, ayrı çıkıp birlikte varan istekler içindir. Aynı anda yolda olan istekler de aynı satırda sayılır (`flying`) ve en çok 12 olabilir (`most_flying`); kapı, yer yoksa isteği bırakmaz. Hesap: 80 + 5 (erken çıkanlar) + 12 (yoldakiler) = 97, kaç worker çalışırsa çalışsın. Toplamın 100'ü geçmesini database'in kendi kontrolü reddeder. (İlk halinde yoldaki istek worker başına 4 ile sınırlıydı; 3 worker'da 97, 4 worker'da 101 ederdi.)
+  - Servisin sınırı 100; 70 ile arasındaki pay, ayrı çıkıp birlikte varan istekler içindir. Aynı anda yolda olan istekler de aynı satırda sayılır (`flying`) ve en çok 12 olabilir (`most_flying`); kapı, yer yoksa isteği bırakmaz. Hesap: 70 + 5 (erken çıkanlar) + 12 (yoldakiler) = 87, kaç worker çalışırsa çalışsın.
+  - Yoldaki isteğin yeri saatle biter (ölen worker yer tutmasın diye, on saniye). Saat istekler yoldayken on saniyeden fazla ileri atlarsa liste boşalır ve bir o kadar istek daha çıkar; pay bunu da karşılar: 70 + 5 + 2 × 12 = 99. Toplamın 100'ü geçmesini database'in kendi kontrolü reddeder (`never_above_the_limit`, migration 0016).
+  - Önceki iki hali: yoldaki istek worker başına 4 ile sınırlıydı (3 worker'da 97, 4 worker'da 101 ederdi); sonra hız 80 oldu, yer 12 (97) ve saat atlaması hesaba katılmamıştı: bozma denemesinde altı worker ile bir saniyede 104 mesaj vardı.
   - En yoğun saniyeyi servis kendi defterinden ölçer; yük testi o sayıya bakar.
 - **Elenen:**
   - Worker'ın belleğinde sayaç: üç worker üç katı gönderirdi.
   - Token bucket: sessiz geçen süre hak biriktirir; Docker'ın saati uyandıktan sonra ileri atlayınca hepsi birden çıkar.
   - Bir partiye topluca sıra vermek: alınıp bekleyen mesajlar saat atlayınca birlikte çıkardı.
 - **Neden:** Sınırı aşan gönderim servisten 429 getirir; sınır gerçek serviste sözleşmedir.
-- **Bedeli:** Her istek database'e bir soru daha. Servis 100 alabilirken 80 hızla gönderilir. Yolda en çok 12 istek olabildiği için, bir isteğe 150 milisaniyeden geç cevap veren bir servise saniyede 80'den az gider (12 / 0,15). Saat geri alınırsa kanal, saat yetişene kadar nedensiz bekler (fazla ya da çift gönderim olmaz).
-- **Ne olursa değiştiririz:** Ölçümde pay gereksiz çıkarsa (en yoğun saniye hep 86'nın altında kalırsa) hız 85'e çıkarılabilir; toplam 100'ü geçemez.
-- **Koruyan:** `limit_test.go`: `TestThreeWorkersTogetherKeepToTheOneRateOfAChannel` (hız worker başına sayılınca 60 görür, sınır 38), `TestTheRateTheAppRunsWithStaysBelowAHundredASecond` (toplamı 100'ü geçen ayarı database almaz), `TestHoweverManyWorkersSendOnlyAFewRequestsOfAChannelAreOnTheirWayAtOnce` (altı worker, en çok 12 istek yolda; satırdaki sayı 30 yapılınca 24), `TestTriesThatAreRepeatedKeepToTheSameRate`, `TestAClockThatJumpsAheadGivesNoBurst`. `make test-load`: bir ve üç worker ile binlerce mesaj, servisin ölçtüğü en yoğun saniye en çok 100.
+- **Bedeli:** Her istek database'e bir soru daha. Servis 100 alabilirken 70 hızla gönderilir. Yolda en çok 12 istek olabildiği için, bir isteğe 170 milisaniyeden geç cevap veren bir servise saniyede 70'ten az gider (12 / 0,17). Aynı saniyede iki ayrı saat atlaması olursa sınır aşılabilir. İzni alıp isteği göndermeden on saniyeden uzun donan bir worker, çözülünce eski izinle gönderir ve o istekler sayılmaz (worker başına kanalda en çok dört); "kaç worker olursa olsun" bu istisnayla geçerlidir. Gönderim sırası onay sırasıdır: büyük bir kampanyanın ardından onaylanan küçük kampanya onun kuyruğunu bekler. Saat geri alınırsa kanal, saat yetişene kadar nedensiz bekler (fazla ya da çift gönderim olmaz).
+- **Ne olursa değiştiririz:** Yoldaki isteğin yeri saate bağlı olmadan tutulabilirse (worker'ın nabzına bağlanırsa) çift pay gerekmez ve hız 85'e çıkar.
+- **Koruyan:** `limit_test.go`: `TestThreeWorkersTogetherKeepToTheOneRateOfAChannel` (hız worker başına sayılınca 60 görür, sınır 38), `TestAClockThatJumpsAheadWithRequestsOnTheirWayStaysBelowAHundred` (`review_test.go`; altı worker, saat bir dakika ileri), `TestTheRateTheAppRunsWithStaysBelowAHundredASecond` (toplamı 100'ü geçen ayarı database almaz), `TestHoweverManyWorkersSendOnlyAFewRequestsOfAChannelAreOnTheirWayAtOnce` (altı worker, en çok 12 istek yolda; satırdaki sayı 30 yapılınca 24), `TestTriesThatAreRepeatedKeepToTheSameRate`, `TestAClockThatJumpsAheadGivesNoBurst`. `make test-load`: bir ve üç worker ile binlerce mesaj, servisin ölçtüğü en yoğun saniye en çok 100.
 
 ## 47. Servis bozulunca mesaj değil kanal bekler; kapalı kanalı tek mesaj yoklar ve hakkı yanmaz
 
 - **Seçilen:**
   - 429 ve `Retry-After`'lı 503 o kanalı istenen süre kadar kapatır; öbür kanal sürer. Başlık saniye ya da tarih olabilir; tarih, cevabın kendi `Date` başlığından sayılır. Başlık yalnız 429 ve 503'te dinlenir.
-  - Okunamayan ya da 24 saatten uzun `Retry-After`, 401 ve 403 kanalı nedeniyle durdurur. Art arda 3 hata (5xx, cevapsızlık, bağlantı yok) da kapatır. Neden `channels.reason`'da yazılıdır, ekran oradan okur.
+  - Okunamayan ya da 15 dakikadan uzun `Retry-After`, 401, 403, 404 ve 405 kanalı nedeniyle durdurur; kanal her molada tek mesajla yoklanır ve servis bir mesajı alınca açılır. (İlk halinde sınır 24 saatti: tek bir `Retry-After: 86400` kanalı bir gün kapatıyor, bütün kuyruk "süresi doldu" diye kapanıyordu. 404 ve 405 ise mesajı kesin reddediyordu: 0,4 saniyelik bir 404, 60 mesajın 36'sını geri dönüşsüz düşürdü. İkisi de bozma denemesinde görüldü.) Art arda 3 hata (5xx, cevapsızlık, bağlantı yok) da kapatır. Neden `channels.reason`'da yazılıdır, ekran oradan okur.
   - Kapalı kanal her moladan sonra tek mesajla yoklanır; aralık 1 saniyeden 30 saniyeye kadar ikiye katlanır. İlk iyi cevap kanalı açar. Yoklayan mesajın hakkı yanmaz.
   - Mola başlamadan önce yola çıkmış bir isteğin cevabı molayı değiştirmez; yalnız servisin istediği bekleme her zaman tutulur.
 - **Elenen:**
   - Her mesajın kendi başına beklemesi: servis kapalıyken yüzlerce mesaj beşer hakkını yakıp "Gönderilemedi" olurdu.
   - Yoklamanın hak yakması: kanalında tek kalan mesaj, 30 saniyelik bir kesintide beş hakkını bitirirdi. Mola eşiği (3) bu yüzden deneme sayısından (5) küçük.
 - **Neden:** Kalabalık ya da bozuk olan servistir, mesajın suçu yok.
-- **Bedeli:** Hep hata alan tek bir mesaj kanalında yalnız kalırsa 24 saat bekler. Kesinti bittikten sonra kanalın açılması 30 saniyeyi bulabilir. Donup çözülen bir worker'ın eski hataları sağlıklı kanala bir kısa mola verdirebilir.
+- **Bedeli:** Kapalı kanalı yoklayan mesajın hakkı onaydan sonraki ilk 15 dakikada yanmaz (`Worker.Patience`); sonra her deneme gibi sayılır. Böylece hep hata alan bir mesaj kanalında yalnız kalsa da biter ("Gönderilemedi") ve kampanyasını bir gün "gönderiliyor"da tutmaz; ilk halinde hak hiç yanmıyor, mesaj 24 saat bekliyordu. Bunun karşılığı: 15 dakikadan uzun süren bir kesintide yoklamaya giden mesajlar hak yakar. Yalnız değilse kanalı tutamaz: yoklamaya en uzun süredir denenmemiş mesaj gider, hiç denenmemiş olan hepsinden önce (ilk halinde en eski mesaj giderdi; tek bir bozuk adres, başka bir kampanyanın 100 SMS'ini beş dakika boyunca hiç denetmedi). Servis 15 dakikadan uzun bekleme isterse 30 saniyede bir tek mesajla yoklanır; isteğe harfiyen uyulmaz. Kesinti bittikten sonra kanalın açılması 30 saniyeyi bulabilir. Donup çözülen bir worker'ın eski hataları sağlıklı kanala bir kısa mola verdirebilir.
 - **Ne olursa değiştiririz:** Pazarlamacı kesintide beklemek yerine iptal etmek isterse: kampanyayı durdurma düğmesi.
-- **Koruyan:** `limit_test.go`: `TestAChannelThatIsAskedToWaitWaitsThatLongAndTheOtherGoesOn`, `TestARetryAfterOnAnotherErrorIsNotFollowed`, `TestAChannelThatIsStoppedSaysWhyAndCostsNobodyATry`, `TestAnOutageLongerThanFiveTriesFailsNobody`, `TestOneMessageAtATimeTriesAClosedChannelHoweverManyWorkersThereAre`, `TestAnAnswerToARequestFromBeforeThePauseDoesNotChangeThePause`, `TestAChannelThatAnOldAnswerClosesAgainSaysWhy`, `TestAWaitThatWasAskedForIsKeptWhenAMessageIsAlreadyTryingTheChannel`. `channel_internal_test.go`: `TestWhatAResultMakesOfAChannel`, `TestHowARetryAfterIsRead`.
+- **Koruyan:** `limit_test.go`: `TestAChannelThatIsAskedToWaitWaitsThatLongAndTheOtherGoesOn`, `TestARetryAfterOnAnotherErrorIsNotFollowed`, `TestAChannelThatIsStoppedSaysWhyAndCostsNobodyATry`, `TestAnOutageLongerThanFiveTriesFailsNobody`, `TestOneMessageAtATimeTriesAClosedChannelHoweverManyWorkersThereAre`, `TestAnAnswerToARequestFromBeforeThePauseDoesNotChangeThePause`, `TestAChannelThatAnOldAnswerClosesAgainSaysWhy`, `TestAWaitThatWasAskedForIsKeptWhenAMessageIsAlreadyTryingTheChannel`. `channel_internal_test.go`: `TestWhatAResultMakesOfAChannel`, `TestHowARetryAfterIsRead`. `review_test.go`: `TestOneAddressThatAlwaysFailsDoesNotHoldTheChannelForEverybody`, `TestAMessageTheProviderNeverTakesEndsAlsoWhenItIsAloneOnItsChannel`, `TestOneAnswerThatAsksForADayDoesNotFailTheQueue`, `TestAMomentOfNotFoundGivesNobodyUp`.
 
 ## 48. Ölen worker'ın mesajı devralınır; durdurulan worker yoldakini bitirir; bir günde gidemeyen kapanır
 
@@ -813,16 +815,16 @@ CI hatası aranırken görülen ayrı bir şey: 32 koşunun 1'inde `/write` ceva
   - İzin gitmişse mesaj "İzni geri çekildi, gönderilmedi" olur. Numara ya da adres onaylanandan başkaysa ya da yoksa "Gönderilemedi" olur; yenisine de gönderilmez, onu kimse onaylamadı.
   - İstekte "satın almayan" kuralı varsa yalnız o kural yeniden sorulur. Onaydan sonra alışveriş yapan kişiye mesaj gitmez ve ayrı sayılır: "Bu arada satın aldı, gönderilmedi" (yedinci durum). Aldığı ürünü ona yeniden hatırlatmak markayı kötü gösterir.
   - Başka hiçbir kural yeniden sorulmaz (geçmiş bir doğum günü, başkasının aldığı "ilk 100" sırası): liste onaylandığı gibi kalır. Kimse eklenmez, yalnız çıkarılır.
-  - Cevapsız kalmış (gitmiş olabilecek) bir mesajın izni sonradan çekilirse yeniden denenmez; servise sorulur: aldıysa "Gönderildi", almadıysa "İzni geri çekildi, gönderilmedi", cevap yoksa hemen "Sonucu bilinmiyor".
+  - Cevapsız kalmış (gitmiş olabilecek) bir mesajın izni sonradan çekilirse yeniden denenmez; servise sorulur: aldıysa "Gönderildi", almadıysa "İzni geri çekildi, gönderilmedi"; cevap yoksa mesaj değil soru yinelenir, günü dolunca "Sonucu bilinmiyor" olur. (İlk halinde tek cevapsız soruda "Sonucu bilinmiyor" yazılıyordu; bozma denemesinde servisin defterinde duran bir mesaj böyle kaldı. `review_test.go`: `TestAHeldBackMessageInDoubtIsAskedAboutAgain`.) Tek istisna servisin kesin reddettiği mesajdır: onu yeniden almak yeniden göndermek olurdu.
   - İzni geri çeken adres: `POST /api/people/{kişi}/consents/{kanal}/withdraw`.
 - **Elenen:**
-  - Bakışı mesaj başına yapmak: saniyede 160 kez bütün kitle sorgusu. Parti başına bir kez sorulur; bir parti (8 mesaj) kanalın hızında bir an içinde yola çıkar, beklemesi gereken parti bırakılıp yeniden bakılır.
+  - Bakışı mesaj başına yapmak: saniyede 160 kez bütün kitle sorgusu. Parti başına bir kez sorulur; bir parti (8 mesaj) kanalın hızında bir an içinde yola çıkar. Çıkamayan (servis yavaş cevap veriyor, şeritler dolu ya da kanal dolu) mesaj, bakışın üstünden bir saniye geçince (`Worker.Fresh`) geri bırakılır ve yeniden bakılır. İlk halinde bu sınır yoktu: bozma denemesinde, cevabı 4,8 saniye geciktirilen serviste izni çekilen iki kişiye 4,5 saniye sonra mesaj gitti.
   - Bütün kuralları yeniden sormak: onaylanan listeden, pazarlamacının haberi olmadan başka nedenlerle de kişi düşerdi.
   - Adresi değişen kişiye yeni adresinden göndermek.
 - **Neden:** Onay ile gönderim arasında saatler geçebilir (kesinti, retry). İzin o arada çekilebilir (ilke 1).
-- **Bedeli:** Her parti için bir sorgu daha. Bakış ile istek arasında (bir partinin sırasını beklediği an) çekilen izin kaçar. "Sepete eklemeyen" gibi öbür "yapmadı" kuralları yeniden sorulmuyor: yalnız satın alma.
-- **Ne olursa değiştiririz:** Hız 80'in çok üstüne çıkarsa ve sorgu darboğaz olursa: bakış kişi başına tek satırlık bir sorguya iner.
-- **Koruyan:** `send_test.go`: `TestAConsentWithdrawnAfterTheApprovalHoldsTheMessageBack`, `TestSomebodyWhoBoughtAfterTheApprovalIsNotRemindedOfIt`, `TestAPurchaseHoldsNothingBackWhenTheBriefDidNotAskForPeopleWhoDidNotBuy`, `TestAnAddressThatIsNoLongerTheApprovedOneGetsNoMessage`, `TestAMessageInDoubtWhoseConsentIsThenWithdrawnIsNotCalledUnsent`. `web/withdraw_test.go`: `TestAConsentIsWithdrawnThroughTheAPI`.
+- **Bedeli:** Her parti için bir sorgu daha. Bakış ile isteğin yola çıkışı arasında en çok bir saniye vardır; o bir saniyede ya da istek yoldayken (en çok 5 saniye) çekilen izin o mesajı durdurmaz. "Sepete eklemeyen" gibi öbür "yapmadı" kuralları yeniden sorulmuyor: yalnız satın alma.
+- **Ne olursa değiştiririz:** Hız 70'in çok üstüne çıkarsa ve sorgu darboğaz olursa: bakış kişi başına tek satırlık bir sorguya iner.
+- **Koruyan:** `send_test.go`: `TestAConsentWithdrawnAfterTheApprovalHoldsTheMessageBack`, `TestSomebodyWhoBoughtAfterTheApprovalIsNotRemindedOfIt`, `TestAPurchaseHoldsNothingBackWhenTheBriefDidNotAskForPeopleWhoDidNotBuy`, `TestAnAddressThatIsNoLongerTheApprovedOneGetsNoMessage`, `TestAMessageInDoubtWhoseConsentIsThenWithdrawnIsNotCalledUnsent`; `fresh_test.go`: `TestAMessageThatWaitedForALaneIsLookedAtAgainBeforeItLeaves`. `web/withdraw_test.go`: `TestAConsentIsWithdrawnThroughTheAPI`.
 
 ## 50. Gönderim görülür ve bilerek bozulabilir: arızalar açık, defterde arıza paneli, canlı ekran ve `/metrics`
 
@@ -976,3 +978,58 @@ Karar 53 bir kuralın yönünü ve sayılarını *alıntıladığı* sözle kar�
 - **Bedeli:** İkinci metin iki istek daha demektir. İki metin okunur; B o sekmede ekrana hiç gelmediyse onay kapalıdır; sayfa yenilenince bir kez daha okunur. Bunu ekran bekletir, sunucu bilemez.
 - **Ne olursa değiştiririz:** Sağlayıcı açılma ya da tıklama bildirirse sonuç ekranı ve oran seçimi eklenir.
 - **Koruyan:** `campaign/second_test.go`, `e2e/screen/second.spec.ts`.
+
+## 59. Gönderim durdurulabilir; bitince kanıtı gönderim servisinin kendi defteri verir
+
+- **Seçilen:**
+  - **Durdurma tek cümledir** (`campaign.Stop`): kampanya işaretlenir (`stopped_at`), hiç istek yapılmamış her mesaj o anda "Durduruldu, gönderilmedi" olur (sekizinci durum), gerisine dokunulmaz. Worker'ın kapısı işareti, isteği bırakan cümlenin içinde okur; işaretten sonra hiçbir istek çıkmaz.
+  - **Yolda olan mesaja kendi sözümüzle bir şey denmez.** Servise "bu key'i artık kabul etme" denir (`POST /messages/{key}/cancel`, karar 45'teki kapatma sorusu): aldıysa "Gönderildi", almadıysa "Durduruldu". Cevap gelene kadar ekran "Kontrol ediliyor" yazar; cevap gelmezse soru yinelenir, günü dolunca "Sonucu bilinmiyor" olur.
+  - **Durdurulan kampanya yeniden başlamaz.** Uygulamada bunu yapan bir yol yok; `stopped_at` bir kez ve yalnız gönderilirken yazılabilir, database gerisini reddeder (migration 0017). Kampanya son mesajı sonuçlanana kadar "gönderiliyor", sonra "bitti" durumundadır; yeni bir kampanya durumu eklenmedi, böylece onaylanmış kampanyayı koruyan her kural durdurulanı da korur.
+  - **Düğme önce ne olacağını söyler ve onay ister**; adımın ana düğmesi değildir.
+  - **Kanıt kartı** gönderim bitince çıkar: kanal kanal, kaç kişi hiç mesaj almadı, kaç kişi bir, kaç kişi iki ya da daha çok aldı; yanında en yoğun saniye. Sayılar sorulduğu anda gönderim servisinin defterinden sayılır (`campaign.ProofOf`), kişiler onayın yazdığı numara ya da adresle eşlenir; böylece aynı adrese başka bir key ile giden ikinci mesaj "iki ya da daha çok" görünür. Uygulamanın "Gönderildi" dedikleri ile defterdekiler aynı değilse kart iki sayıyı da yazar. Defter okunamazsa kart sayı göstermez, bunu söyler.
+  - **İki deneme düğmesi** ("İznini geri çek", "Satın almış say") seçili kişinin şeridinde, Onay adımından başlayarak durur ve bunların örnek müşterinin kaydını değiştiren denemeler olduğunu yazar. Kimin mesaj alacağına yine tek yer karar verir: onayda `from`, gönderimde son bakış.
+  - **`make demo-ariza`** tek worker'ı gönderim ortasında öldürüp açar ve kanıt kartının sayılarını yazar.
+- **Elenen:**
+  - Durdurulan kampanya için yeni bir durum ("stopped"). 0010'daki korumalar `sending` ve `done` durumlarına bağlı; yeni durum hepsini yeniden yazdırırdı.
+  - Yoldaki mesajı hemen "Durduruldu" saymak. Servis onu almış olabilir; müşteri mesajı alır, ekran "gitmedi" derdi (ilke 2).
+  - Durdurmayı worker'a bırakmak (mesajları sırası geldikçe kapatmak). Worker yokken durdurma hiçbir şey yapmazdı; "hemen" olmazdı.
+  - Kanıtı uygulamanın kendi tablosundan saymak. Tablo, uygulamanın ne sandığını söyler; iki kez giden mesajı ancak karşı taraf gösterir.
+  - Yeniden başlatma düğmesi. Durdurmanın ne zaman geri alınabildiği belirsiz kalırdı; yeniden göndermek isteyen yeni bir kampanya açar, daha önce alanlar orada sayılır (karar 40).
+- **Neden:** Pazarlamacı yanlış bir kampanyayı görür görmez durdurabilmeli ve durdurduğunda neyin gittiğini kesin bilmeli. "Kimse iki kez almadı" sözü de uygulamanın kendi sözüyle değil, karşı tarafın kaydıyla gösterilmeli.
+- **Bedeli:** Mesajın durumunu worker dışında yazan ikinci bir yer oldu (yalnız hiç istek yapılmamış mesajlar için). Kanıt kartı her açılışta defterin o kampanyaya ait bütün satırlarını okur; büyük kampanyada megabaytlar. "Satın almış say" yalnız isteği "almayanlar" diyen kampanyada mesajı durdurur; ekran bunu görünümden kesin okuyamadığı için genel bir cümleyle söyler. Durdurulan kampanyada Kitle adımının başlığı hâlâ "Bu kişilere gönderildi" der.
+- **Ne olursa değiştiririz:** Gerçek bir gönderim servisinde iptal isteği yoksa: yoldaki mesaj sorgulanır (`GET /messages/{key}`), sorgu da yoksa "Sonucu bilinmiyor" kalır.
+- **Nereden çıktı:** Kanıt kartı, durdurma ve deneme düğmeleri fikri, herkese açık benzer çözümlere ve gönderim ürünlerinin belgelerine bakınca çıktı. Oralardan kod alınmadı; buradaki her satır bu repo için yazıldı.
+- **Koruyan:** `send/stop_test.go` (dört test), `campaign/stop_test.go`, `web/stop_test.go`; `frontend/src/live.test.ts`, `proof.test.ts`, `trial.test.ts`, `steps.test.ts`; `e2e/alone/stop.spec.ts`, `e2e/alone/trial.spec.ts`.
+
+## 60. İleri saate gönderim: onay o an hiçbir mesaj yazmaz, saati gelince onayın yaptığını yapar
+
+Case zamanlanmış gönderimi isteğe bağlı sayar (CASE:60). Karar 41 yerini hazırlamıştı: liste dondurulur, mesajları yazan tek fonksiyon (`enqueue`) o anda `from`'a yeniden sorar.
+
+- **Seçilen:**
+  - Onay "şimdi" ya da İstanbul saatiyle ileri bir an ister (`Approval.Later`, `Approval.At`). Boş, okunamayan ya da geçmiş an reddedilir (`ErrWhen`); saat verilip "ileri" denmemişse de reddedilir.
+  - İleri saate onay, şimdiki onayın baktığı her şeye bakar (sürüm, listenin sayıları, liste yaşı, metinlerin son kontrolü, daha önce alanlar için seçim, mesaj gidebilecek en az bir kişi), ama kuyruğa hiçbir şey yazmaz: kampanya `scheduled` durumunda bekler. "Kimse var mı" sorusu aynı fonksiyonla sorulur ve yazdığı geri alınır.
+  - Saati gelince `campaign.StartDue` tek transaction'da, onayın kilidi altında, onayın kullandığı fonksiyonla (`fire` → `enqueue`) mesajları yazar ve durumu `sending` yapar. Giden, dondurulmuş listeden o an hâlâ izni ve adresi olan ve kurallara uyanlardır; kimse eklenmez. Worker'ın gönderimden hemen önceki son bakışı (`LastLook`) aynen çalışır; ikinci bir kopyası yazılmadı.
+  - O anda listenin bir günlük yaşı aranmaz: liste onayın listesidir. Yaş sınırı onay anında aranır.
+  - Onay ile saat arasında aynı metni başka bir kampanyadan almış olanlara, pazarlamacı "yine de gönder" dememişse gitmez. Onay anında böyle kimse yoktu ve ona sorulmadı; iki yoldan güvenlisi seçildi.
+  - Başlatmayı server'ın döngüsü çağırır (saniyede bir); fonksiyon kaç yerden çağrılırsa çağrılsın kampanya bir kez başlar. Bellekte bir şey tutulmaz: yeniden başlayan server sıradaki bakışta vadesi geleni bulur.
+  - Saat bir saatten çok geçmişse (uygulama kapalıydı) hiçbir şey gönderilmez: kampanya nedeniyle birlikte yeniden onaya döner. O saatte kimse kalmamışsa ya da bir metin artık kontrolden geçmiyorsa da öyle; kampanya hiçbir şey göndermeden "bitti" olmaz.
+  - Saatine kadar vazgeçilebilir (`Unschedule`); onay unutulur, aynı sürüm yeniden onaylanabilir. Vazgeçme ile başlatma aynı anda gelirse biri önce olur, öbürü onu görür.
+  - Beklerken kampanyanın isteği, cevapları, metinleri ve listesindeki kişiler değişmez: kod reddeder (`ErrWaits`) ve database de reddeder (`…_scheduled.sql` migration'ı, 0010'un fonksiyonlarının yanında kendi korumaları). Listedeki bir satır yalnız işaretlenebilir.
+  - İstekte gönderimle ilgili bir an geçiyorsa ("yarın sabah 10'da gönder") onu kod okur ve Onay adımı önerir; seçimi pazarlamacı yapar, varsayılan "şimdi"dir. Kullanmayan biri Onay adımını eskisi gibi görür. O söz Kitle adımında artık "kullanmadım" diye bekletmez (karar 44'ün istisnası): kimseyi seçmez, bir şey vadetmez; notu saatin Onay'da önerileceğini söyler. İçinde andan başka bir şey olan söz ("yarın sabah mağazaya gelenlere") eskisi gibi bekler.
+  - İstekte ileride bir an okunmuşsa Onay adımı "Ne zaman?" sorusunu başlığın hemen altında, hiçbiri seçili olmadan sorar ve seçilmeden gönder düğmesi açılmaz: isteğine "yarın sabah" yazan biri aşağı kaydırmadan tek düğmeye basıp hemen göndermemeli.
+  - İki metinli (A/B) kampanyada kimin hangi metni alacağı listede onaydan önce yazılıdır (karar 58); saatinde kuyruk oradan okur, beklerken ikinci metin ve yarılar değişmez.
+  - Bekleyen kampanya durdurulamaz (gönderilmiyor; vazgeçilir). Saatinde başlamış kampanya durdurulabilir ve durdurulan bir daha başlamaz (karar 59).
+  - Bekleyen bir kampanyaya "şimdi" ya da başka bir saat için gelen onay yapılmış sayılmaz: reddedilir (`ErrWaits`), önce vazgeçilir. Aynı tıklamanın yeniden gelmesi hata değildir.
+- **Elenen:**
+  - Mesajları onay anında yazıp "şu saatten önce gönderme" demek. Onay ile saat arasında izni çekilen ya da kuralın dışına çıkan kişi kuyrukta kalırdı; worker'ın son bakışı yalnız izin, adres ve satın almaya bakar, kuralların tamamına değil. Ayrıca `internal/send`'in sırası ve hız kapısı değişirdi.
+  - Başlatmayı worker'a vermek. Birden çok worker'da yine tek transaction'a inerdi; gönderim kodu büyürdü ve worker yokken kampanya durumunu değiştiremezdi.
+  - Geciken kampanyayı kaç saat geçmiş olursa olsun göndermek. "Sabah 9" için yazılmış bir mesaj akşam gitmemeli.
+  - Bekleyen kampanyanın metnini düzenlemeye izin vermek. Onaylanan şey okunan şeydir; değiştirmek için önce vazgeçilir.
+- **Bedeli:**
+  - Onay ile saat arasında kitleye yeni giren kişi mesaj almaz (karar 41'in bedeli, daha uzun bir süre için).
+  - Bir saatlik pay bir sabit (`Late`); kampanyaya göre ayarlanmaz.
+  - Ekranda gösterilen alıcı sayısı onay anınındır; saatinde daha az kişiye gidebilir. Düşenler nedeniyle yazılır.
+  - Saat İstanbul saatidir; başka bir saat diliminde çalışan pazarlamacı bunu ekrandaki yazıdan öğrenir.
+  - Server kapalıyken saat gelirse kampanya server açılana kadar başlamaz (worker başlatmaz).
+- **Ne olursa değiştiririz:** Birden çok server çalışırsa döngü olduğu gibi kalır (fonksiyon bir kez başlatır). Kampanyalar günler önce planlanırsa listenin saatinde yeniden kurulması ("o gün kurala uyan herkes") ayrı bir seçenek olarak düşünülür; bugün bilerek yok, çünkü onaylanan liste okunan listedir.
+- **Koruyan:** `campaign/schedule_test.go`: `TestAnApprovalForALaterHourWritesNothingUntilThatHour`, `TestAnEmptyOrPastHourIsRefused`, `TestAnApprovalForLaterIsCheckedLikeOneForNow`, `TestAnApprovalForLaterCanBeTakenBackAndGivenAgain`, `TestWhileACampaignWaitsForItsHourNothingAboutItChanges`, `TestAnHourMissedByMoreThanAnHourSendsNothing`, `TestWhenNobodyIsLeftAtTheHourNothingIsSentAndTheCampaignSaysSo`, `TestTheSameMessageSentMeanwhileIsNotSentAgainAtTheHour`, `TestSeveralStartersStartACampaignOnce`, `TestAMomentTheBriefNamesIsProposedAndNotChosen`, `TestTheHourOfTheSendingDoesNotHoldTheCampaignOnTheAudienceStep`, `TestACampaignWithTwoTextsSentLaterGivesEverybodyTheTextOfTheirHalf`, `TestAStopAndAnHourDoNotStartACampaignASecondTime`; `e2e/tests/schedule.spec.ts`; `campaign/when_test.go`; `web/schedule_test.go`: `TestASendingForALaterHourThroughTheAPI`. Hiçbiri gerçek saati beklemez.

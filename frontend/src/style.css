@@ -65,6 +65,9 @@ h1:focus{outline:0}
 h2{font-size:16px;font-weight:700;margin-top:32px}
 .sub{color:var(--soft);font-size:17px;margin-top:10px;max-width:56ch}
 .quiet-note{margin-top:14px;font-size:15px;color:var(--soft)}
+/* The hour of a sending for later (approval step): a field of the page, not the browser's bare one. */
+.quiet-note input[type="datetime-local"]{display:block;margin-top:6px;border:1.5px solid var(--line);border-radius:9px;padding:8px 12px;background:#fff;color:var(--ink);font:inherit}
+.quiet-note .second{margin-left:10px}
 .problem{margin-top:14px;font-weight:600}
 
 /* The foot of a step: where it leads back to, and its one main button. */

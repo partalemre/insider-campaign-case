@@ -56,13 +56,20 @@ const approvalLock = 7305001
 // that other campaigns wrote for the same person on the same channel. This
 // is the one place that says what "the same message" is (decision 40): the
 // same channel, the same subject and body letter for letter as they are
-// stored (the name is not yet in them), to the same customer, in a state in
-// which it reached them or still may: not one that failed for good, and not
-// one that was held back because the consent was withdrawn. Of the two texts
-// of a campaign (second.go) only the one the person gets, or got, counts.
+// stored (the name is not yet in them), to the same customer or to the
+// number or address that customer has today, in a state in which it reached
+// them or still may: not one that failed for good, and not one that was
+// held back because the consent was withdrawn. Of the two texts of a
+// campaign (second.go) only the one the person gets, or got, counts.
+//
+// The number counts as well as the customer because "one message to an
+// address" holds inside one campaign only: two people who share a phone and
+// are in the audiences of two campaigns would both get the same SMS on it.
 const earlier = `FROM texts mine
 	JOIN texts other ON other.channel = mine.channel AND other.subject = mine.subject AND other.body = mine.body AND other.campaign_id <> mine.campaign_id
-	JOIN messages m ON m.campaign_id = other.campaign_id AND m.channel = other.channel AND m.customer_id = r.customer_id AND m.text_id = other.id
+	JOIN customers me ON me.id = r.customer_id
+	JOIN messages m ON m.campaign_id = other.campaign_id AND m.channel = other.channel AND m.text_id = other.id
+		AND (m.customer_id = r.customer_id OR m.address = CASE r.channel WHEN 'sms' THEN me.phone ELSE me.email END)
 		AND m.status IN ('queued', 'retrying', 'sent', 'unknown')
 	WHERE mine.campaign_id = r.campaign_id AND mine.channel = r.channel AND mine.second = r.second`
 
@@ -155,20 +162,29 @@ func Approve(ctx context.Context, pool *pgxpool.Pool, id int64, seen Approval, n
 		var status string
 		var version int
 		var approved, listedVersion *int
-		var listedAt *time.Time
-		err := tx.QueryRow(ctx, "SELECT status, version, approved_version, listed_version, listed_at FROM campaigns WHERE id = $1 FOR UPDATE", id).
-			Scan(&status, &version, &approved, &listedVersion, &listedAt)
+		var listedAt, sendAt *time.Time
+		err := tx.QueryRow(ctx, "SELECT status, version, approved_version, listed_version, listed_at, send_at FROM campaigns WHERE id = $1 FOR UPDATE", id).
+			Scan(&status, &version, &approved, &listedVersion, &listedAt, &sendAt)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 			return ErrNotFound
 		case err != nil:
 			return err
+		case status == Scheduled && approved != nil && *approved == seen.Version && !seen.asks(sendAt):
+			return ErrWaits // it waits for another hour than this approval asks for: taken back first
 		case approved != nil && *approved == seen.Version:
 			return nil // already approved, by this same click arriving again
 		case status != Ready || version != seen.Version:
 			return ErrChanged
 		case seen.Repeat != "" && seen.Repeat != RepeatSkip && seen.Repeat != RepeatSend:
 			return ErrNoSuch
+		}
+		// Now, or at a later moment that has not come yet (schedule.go).
+		at, err := seen.moment(now)
+		if err != nil {
+			return err
+		}
+		switch {
 		case listedAt == nil:
 			// A campaign that was ready before there were lists: its list is
 			// made now, and the numbers the marketer saw must be the numbers
@@ -195,13 +211,18 @@ func Approve(ctx context.Context, pool *pgxpool.Pool, id int64, seen Approval, n
 		if had > 0 && seen.Repeat == "" {
 			return ErrChoose
 		}
-		if seen.Repeat == RepeatSkip {
-			if _, err := tx.Exec(ctx, fmt.Sprintf(`UPDATE recipients r SET dropped = '%s' WHERE r.campaign_id = $1 AND EXISTS (SELECT 1 %s)`,
-				DroppedRepeat, earlier), id); err != nil {
+		// For a later hour nothing is written now: the messages are written
+		// at that hour, of the list as it may be sent to then (StartDue).
+		// Whether there is anybody at all is asked the same way all the
+		// same, and what that wrote is taken back.
+		writes := tx
+		if !at.IsZero() {
+			if writes, err = tx.Begin(ctx); err != nil {
 				return err
 			}
+			defer writes.Rollback(ctx)
 		}
-		written, err := enqueue(ctx, tx, id, version, now)
+		written, err := fire(ctx, writes, id, version, seen.Repeat, now)
 		if err != nil {
 			return err
 		}
@@ -211,10 +232,32 @@ func Approve(ctx context.Context, pool *pgxpool.Pool, id int64, seen Approval, n
 			}
 			return ErrNobody
 		}
-		_, err = tx.Exec(ctx, "UPDATE campaigns SET status = 'sending', approved_at = $2, approved_version = version, repeat = $3 WHERE id = $1",
+		if !at.IsZero() {
+			if err := writes.Rollback(ctx); err != nil {
+				return err
+			}
+			_, err = tx.Exec(ctx, `UPDATE campaigns SET status = 'scheduled', send_at = $2, approved_at = $3, approved_version = version, repeat = $4, error = ''
+				WHERE id = $1`, id, at, now, seen.Repeat)
+			return err
+		}
+		_, err = tx.Exec(ctx, "UPDATE campaigns SET status = 'sending', approved_at = $2, approved_version = version, repeat = $3, error = '' WHERE id = $1",
 			id, now, seen.Repeat)
 		return err
 	})
+}
+
+// fire writes the messages of an approved campaign, at the moment its
+// sending starts: at the approval, or at the hour it was approved for. With
+// repeat "skip" the people of the list who already had the same message are
+// marked first and get none. It returns how many messages it wrote.
+func fire(ctx context.Context, tx pgx.Tx, id int64, version int, repeat string, now time.Time) (int, error) {
+	if repeat == RepeatSkip {
+		if _, err := tx.Exec(ctx, fmt.Sprintf(`UPDATE recipients r SET dropped = '%s' WHERE r.campaign_id = $1 AND r.dropped = '' AND EXISTS (SELECT 1 %s)`,
+			DroppedRepeat, earlier), id); err != nil {
+			return 0, err
+		}
+	}
+	return enqueue(ctx, tx, id, version, now)
 }
 
 // enqueue writes the messages of a campaign to the queue: one for everybody
@@ -223,11 +266,19 @@ func Approve(ctx context.Context, pool *pgxpool.Pool, id int64, seen Approval, n
 // asked of from once more, with today's records; whoever is on the list and
 // may not is marked with the reason. It returns how many messages it wrote.
 //
-// The approval calls it today. Scheduled sending will call the same function
-// later, at the scheduled moment.
+// The approval calls it (through fire), and so does the start of a campaign
+// that was approved for a later hour, at that hour.
 func enqueue(ctx context.Context, tx pgx.Tx, id int64, version int, now time.Time) (int, error) {
 	var plan Plan
 	if err := tx.QueryRow(ctx, "SELECT plan FROM campaigns WHERE id = $1", id).Scan(&plan); err != nil {
+		return 0, err
+	}
+	// The people of the list are held while they are looked at and written:
+	// the two statements below each read the customers as they are at that
+	// moment, and a number that became somebody else's between them would
+	// get two messages, one for each.
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM customers c WHERE c.id IN (SELECT customer_id FROM recipients WHERE campaign_id = $1)
+		ORDER BY c.id FOR SHARE OF c`, id); err != nil {
 		return 0, err
 	}
 	written := 0
