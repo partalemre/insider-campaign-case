@@ -6,6 +6,8 @@ import { count, nobodyReason, sharedNote, stopsNote, timeOf } from '../campaign'
 import { GETS_NOTHING } from '../crowd'
 import { unsaved } from '../drafts'
 import { sendLabel, startsLine, suggestLine, whenMissing } from '../schedule'
+import { textsOf, unread } from '../second'
+import SecondApproved from '../SecondApproved.vue'
 import { titleOf, type StepName } from '../steps'
 import WhenChoice from './WhenChoice.vue'
 
@@ -49,7 +51,9 @@ const going = computed(() => goes(list.value, chosen.value) ?? on.value)
 const nobody = computed(
   () =>
     nobodyReason(audience.value) ||
-    stopsNote(props.campaign.texts) ||
+    stopsNote(textsOf(props.campaign)) ||
+    props.campaign.second?.problem ||
+    (unread(props.campaign) ? 'B metnini henüz okumadın: Mesajlar adımında oku.' : '') ||
     (unsaved(props.campaign.id).length > 0 ? 'Mesajlar adımında kaydetmediğin bir metin var: önce kaydet ya da vazgeç.' : '') ||
     (on.value.sms + on.value.email === 0 ? 'Listede mesaj gönderilebilecek kimse yok.' : ''),
 )
@@ -154,6 +158,7 @@ async function stay(view: Campaign | null) {
         <dd v-if="sms">
           <b><span data-test="recipients-sms">{{ count(on.sms) }}</span> kişiye</b>
           <span class="serif final">{{ sms.body_named }}{{ sms.footer }}</span>
+          <SecondApproved :campaign="campaign" channel="sms" />
         </dd>
         <dd v-else data-test="no-sms">Bu kampanyada SMS yok.</dd>
       </div>
@@ -162,6 +167,7 @@ async function stay(view: Campaign | null) {
         <dd v-if="email">
           <b><span data-test="recipients-email">{{ count(on.email) }}</span> kişiye</b>
           <span class="serif">{{ email.subject_named }}</span>
+          <SecondApproved :campaign="campaign" channel="email" />
         </dd>
         <dd v-else data-test="no-email">Bu kampanyada e-posta yok.</dd>
       </div>

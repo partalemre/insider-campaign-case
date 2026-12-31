@@ -504,7 +504,10 @@ func TestAnOlderCopyWithACampaignInItIsOpenedAndItsQueueIsSent(t *testing.T) {
 	do(t, pool, "ALTER TABLE campaigns DROP COLUMN locked_by")
 	// And 0014: the texts that stood before a revision.
 	do(t, pool, "ALTER TABLE texts DROP COLUMN earlier")
-	// And 0015: a campaign may wait for its hour.
+	// And 0015: the second text of a campaign, and who gets it.
+	do(t, pool, "ALTER TABLE texts DROP COLUMN second, DROP COLUMN made_for")
+	do(t, pool, "ALTER TABLE recipients DROP COLUMN second")
+	// And the migration after it: a campaign may wait for its hour.
 	do(t, pool, `DROP TRIGGER texts_keep_what_waits ON texts; DROP TRIGGER recipients_keep_what_waits ON recipients;
 		DROP TRIGGER campaigns_keep_what_waits ON campaigns; DROP FUNCTION keep_the_texts_that_wait();
 		DROP FUNCTION keep_the_list_that_waits(); DROP FUNCTION keep_the_waiting_campaign();

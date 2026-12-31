@@ -51,9 +51,10 @@ BEGIN
         END IF;
         RETURN NEW;
     END IF;
-    -- A mark on a row is the one change: the same person, the same channel.
+    -- A mark on a row is the one change: the same person, the same channel,
+    -- and the same of the two texts (who gets which was approved with the list).
     IF TG_OP = 'UPDATE' THEN
-        IF ROW(NEW.campaign_id, NEW.customer_id, NEW.channel) IS NOT DISTINCT FROM ROW(OLD.campaign_id, OLD.customer_id, OLD.channel) THEN
+        IF ROW(NEW.campaign_id, NEW.customer_id, NEW.channel, NEW.second) IS NOT DISTINCT FROM ROW(OLD.campaign_id, OLD.customer_id, OLD.channel, OLD.second) THEN
             RETURN NEW;
         END IF;
     END IF;

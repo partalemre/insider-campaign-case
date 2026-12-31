@@ -205,12 +205,19 @@ export interface ChannelText {
 
 export interface PersonTexts {
   id: number
+  // They get the second text of the campaign.
+  second: boolean
   sms: ChannelText
   email: ChannelText
 }
 
+// What a text is called in a request: its channel, and "-b" for the second
+// text of the channel.
+export type TextKey = Channel | `${Channel}-b`
+
 export interface MessageText {
   id: number
+  key: TextKey
   channel: Channel
   language: string
   variant: string
@@ -361,12 +368,35 @@ export interface Campaign {
   sending: Progress | null
   // One for each text that is ready.
   notes: Note[]
+  // The second text of each channel; null for a campaign with one.
+  second: Second | null
   // When the sending starts, while the campaign waits for its hour
   // ('scheduled'); null otherwise.
   send_at: string | null
   // A moment the brief itself speaks of, while the campaign waits for
   // approval: the approval proposes it, the marketer chooses.
   suggested: Suggested | null
+}
+
+// The second texts of a campaign, for an A/B test. Who gets which is written
+// into the list of recipients before the approval.
+export interface Second {
+  kind: 'ab'
+  texts: MessageText[]
+  notes: Note[]
+  // Why the two cannot be approved together; '' when they can.
+  problem: string
+  // A first text was changed since the second was written for it.
+  stale: boolean
+  // How many of the list get the first text, and how many the second.
+  first: Channels
+  other: Channels
+}
+
+// What the marketer does about the second texts, for the version on their screen.
+export interface AskSecond {
+  version: number
+  do: 'write' | 'keep' | 'remove'
 }
 
 // What stands beside a text that is ready: what its words rest on, and how
@@ -546,18 +576,20 @@ export const unschedule = (id: number, version: number) =>
 export const changeBrief = (id: number, rebrief: Rebrief) => ask<Campaign | null>(`/api/campaigns/${id}/brief`, rebrief)
 export const say = (id: number, said: Said) => ask<Campaign | null>(`/api/campaigns/${id}/say`, said)
 // Stores a text the marketer wrote, or their acceptance of a finding.
-export const changeText = (id: number, channel: Channel, edit: Edit) =>
-  ask<Campaign | null>(`/api/campaigns/${id}/texts/${channel}`, edit)
+export const changeText = (id: number, key: TextKey, edit: Edit) =>
+  ask<Campaign | null>(`/api/campaigns/${id}/texts/${key}`, edit)
 // A draft as two customers would get it. Nothing is stored.
-export const previewText = (id: number, channel: Channel, draft: Draft) =>
-  ask<Preview>(`/api/campaigns/${id}/texts/${channel}/preview`, draft)
+export const previewText = (id: number, key: TextKey, draft: Draft) =>
+  ask<Preview>(`/api/campaigns/${id}/texts/${key}/preview`, draft)
 // Changes one text at a wish; answers when the model has. A wish that
 // changed nothing throws the reason, and the text is as it was.
-export const reviseText = (id: number, channel: Channel, wish: Wish) =>
-  ask<Campaign | null>(`/api/campaigns/${id}/texts/${channel}/revise`, wish)
+export const reviseText = (id: number, key: TextKey, wish: Wish) =>
+  ask<Campaign | null>(`/api/campaigns/${id}/texts/${key}/revise`, wish)
 // Puts back the text that stood before the last revision.
-export const backText = (id: number, channel: Channel, version: number) =>
-  ask<Campaign | null>(`/api/campaigns/${id}/texts/${channel}/back`, { version } satisfies Seen)
+export const backText = (id: number, key: TextKey, version: number) =>
+  ask<Campaign | null>(`/api/campaigns/${id}/texts/${key}/back`, { version } satisfies Seen)
+// Writes the second texts, keeps them beside a changed first one, or removes them.
+export const askSecond = (id: number, ask_: AskSecond) => ask<Campaign | null>(`/api/campaigns/${id}/second`, ask_)
 export const getPeople = () => ask<People>('/api/people')
 export const getPersonTexts = (id: number, person: number) => ask<PersonTexts>(`/api/campaigns/${id}/people/${person}`)
 // Asks for the texts of a campaign whose audience is known, for the version

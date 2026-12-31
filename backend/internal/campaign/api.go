@@ -61,6 +61,8 @@ type View struct {
 	Sending *Progress `json:"sending"`
 	// What the words of each text that is ready rest on (revise.go).
 	Notes []Note `json:"notes"`
+	// The second text of each channel; null for a campaign with one.
+	Second *Second `json:"second"`
 	// When the sending starts, while the campaign waits for its hour
 	// (Scheduled); null otherwise.
 	SendAt *time.Time `json:"send_at"`
@@ -254,7 +256,10 @@ type Verdict struct {
 }
 
 type TextView struct {
-	ID        int64  `json:"id"`
+	ID int64 `json:"id"`
+	// What the text is called in a request: its channel, or for the second
+	// text of a campaign its channel and "-b" (keyed, second.go).
+	Key       string `json:"key"`
 	Channel   string `json:"channel"`
 	Language  string `json:"language"`
 	Variant   string `json:"variant"`
@@ -289,9 +294,11 @@ type TextView struct {
 
 // PersonTexts is the texts of a campaign as one person would get them.
 type PersonTexts struct {
-	ID    int64       `json:"id"`
-	SMS   ChannelText `json:"sms"`
-	Email ChannelText `json:"email"`
+	ID int64 `json:"id"`
+	// They get the second text of the campaign (View.Second).
+	Second bool        `json:"second"`
+	SMS    ChannelText `json:"sms"`
+	Email  ChannelText `json:"email"`
 }
 
 // ChannelText is one text with the person's name in it, put there by Render.

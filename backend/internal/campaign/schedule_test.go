@@ -3,6 +3,7 @@ package campaign_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -459,5 +460,48 @@ func TestTheHourOfTheSendingDoesNotHoldTheCampaignOnTheAudienceStep(t *testing.T
 	built, err := campaign.Build("Herkese %10 indirim duyur. Yarın sabah 10'da gönder.", noted, nil, cities)
 	if err != nil || len(built.Unused) != 1 || built.Unused[0].Unconfirmed || !strings.Contains(built.Unused[0].Why, "Onay adımında") {
 		t.Errorf("the model's own note: %+v, %v", built.Unused, err)
+	}
+}
+
+// A campaign with two texts that is sent later. Who gets which text was
+// written into the list before the approval and is settled once: nothing
+// about it changes while the campaign waits, and at the hour everybody gets
+// the text of their half.
+func TestACampaignWithTwoTextsSentLaterGivesEverybodyTheTextOfTheirHalf(t *testing.T) {
+	ctx := context.Background()
+	pool, view := crowded(t)
+	view = ask(t, pool, seconds(), view, "write")
+	put := approval(view)
+	put.Later, put.At = true, "2026-12-30T18:00"
+	if err := campaign.Approve(ctx, pool, view.ID, put, noon); err != nil {
+		t.Fatal(err)
+	}
+	exec(t, pool, fmt.Sprintf("CREATE TABLE told AS SELECT customer_id, channel, second FROM recipients WHERE campaign_id = %d", view.ID))
+	for _, do := range []string{"write", "keep", "remove"} {
+		if err := campaign.ChangeSecond(ctx, pool, seconds(), view.ID, campaign.AskSecond{Version: view.Version, Do: do}); !errors.Is(err, campaign.ErrWaits) {
+			t.Errorf("%q for the second texts while the campaign waits: %v, want ErrWaits", do, err)
+		}
+	}
+	if _, err := pool.Exec(ctx, "UPDATE recipients SET second = NOT second WHERE campaign_id = $1", view.ID); err == nil || !strings.Contains(err.Error(), "waits for its hour") {
+		t.Errorf("the halves changed behind the approval: %v, want the database to refuse it", err)
+	}
+	if started, err := campaign.StartDue(ctx, pool, evening); err != nil || started != 1 {
+		t.Fatalf("at the hour: %d started, %v", started, err)
+	}
+	listed := number(t, pool, "SELECT count(*) FROM told")
+	if n := number(t, pool, "SELECT count(*) FROM messages WHERE campaign_id = $1", view.ID); n != listed || n < 100 {
+		t.Errorf("%d messages for a list of %d", n, listed)
+	}
+	if n := number(t, pool, `SELECT count(*) FROM messages m JOIN texts t ON t.id = m.text_id
+		JOIN told ON told.customer_id = m.customer_id AND told.channel = m.channel WHERE m.campaign_id = $1 AND t.second <> told.second`, view.ID); n != 0 {
+		t.Errorf("%d people got the other text than the one of their half", n)
+	}
+	for _, half := range []bool{false, true} {
+		if n := number(t, pool, "SELECT count(*) FROM messages m JOIN texts t ON t.id = m.text_id WHERE m.campaign_id = $1 AND t.second = $2", view.ID, half); n < 40 {
+			t.Errorf("%d messages with the text of the half second=%v, want about half of %d", n, half, listed)
+		}
+	}
+	if n := number(t, pool, "SELECT count(*) FROM (SELECT 1 FROM messages GROUP BY campaign_id, customer_id, channel HAVING count(*) > 1) twice"); n != 0 {
+		t.Errorf("%d people are in the queue twice", n)
 	}
 }

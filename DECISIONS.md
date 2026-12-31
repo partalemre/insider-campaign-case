@@ -964,7 +964,20 @@ Karar 53 bir kuralın yönünü ve sayılarını *alıntıladığı* sözle kar�
 - **Ne olursa değiştiririz:** Büyük ölçümde geri çevrilen plan belirgin artarsa kategori ve sayı kuralları "varsayım olarak göster"e çevrilir. Varsayımın da beklemesi (kabul edilmeden mesaj yazılmaması) bir sonraki adımdır.
 - **Koruyan:** `campaign/hostile_test.go`: `TestWhateverTheModelAnswersNoWrongMessageIsQueued` (48 satır); `campaign/plan_review_test.go`: `TestARuleSaysNoMoreThanItsWords`, `TestEveryoneOfAGroupIsNotEveryone`; `campaign/check_review_test.go`: `TestTheModelWritesNoWayOutOfItsOwn`, `TestALookAlikeIsReadAsWhatItLooksLike`; `campaign/name_test.go`: `TestANameThatIsNotANameGetsTheTextWithoutOne`. Her biri düzeltmeden önce düştü.
 
-## 58. İleri saate gönderim: onay o an hiçbir mesaj yazmaz, saati gelince onayın yaptığını yapar
+## 58. A/B: kimin hangi metni alacağı listeyle birlikte yazılır; kazanan ilan edilmez
+
+- **Seçilen:**
+  - İkinci metin yalnız istenince, Mesajlar adımında yazılır. İstemeyen tek bir düğme görür.
+  - Liste ikiye bölünür (`share`, `campaign/second.go`). Sırayı kampanya ve müşteri numarasının özeti belirler. İki kanalı birden alanlar, yalnız SMS ve yalnız e-posta alanlar ayrı ayrı bölünür; böylece her kanal da yarı yarıya kalır. Bir kişi iki kanalda aynı metni alır.
+  - Kimin hangisini alacağı listeye yazılır (`recipients.second`) ve onayda mesajın `text_id`'si olur. Yeniden deneme ve worker değişimi bunu değiştirmez; gönderim koduna dokunulmadı.
+  - B, A'nın sözünü ve koşulunu korumak zorundadır (karar 55'in kontrolü). A sonradan değişirse B eskir ve onay kapanır: yeniden yazdır, böyle kalsın de ya da kaldır. İkisi aynı metinse de kapanır.
+  - "Aynı mesaj" (karar 40) kişinin gerçekten aldığı metne bakar: B alan biri A'yı almış sayılmaz.
+- **Elenen:** Grubu gönderim anında hesaplamak: listeden biri düşünce öbürleri grup değiştirebilirdi, ekrandaki sayı da tutmazdı. Kazanan göstermek: açılma ve tıklama ölçülmüyor, eldeki sayı yalnız gönderim başarısıdır.
+- **Bedeli:** İkinci metin iki istek daha demektir. İki metin okunur; B o sekmede ekrana hiç gelmediyse onay kapalıdır; sayfa yenilenince bir kez daha okunur. Bunu ekran bekletir, sunucu bilemez.
+- **Ne olursa değiştiririz:** Sağlayıcı açılma ya da tıklama bildirirse sonuç ekranı ve oran seçimi eklenir.
+- **Koruyan:** `campaign/second_test.go`, `e2e/screen/second.spec.ts`.
+
+## 59. İleri saate gönderim: onay o an hiçbir mesaj yazmaz, saati gelince onayın yaptığını yapar
 
 Case zamanlanmış gönderimi isteğe bağlı sayar (CASE:60). Karar 41 yerini hazırlamıştı: liste dondurulur, mesajları yazan tek fonksiyon (`enqueue`) o anda `from`'a yeniden sorar.
 
@@ -977,7 +990,7 @@ Case zamanlanmış gönderimi isteğe bağlı sayar (CASE:60). Karar 41 yerini h
   - Başlatmayı server'ın döngüsü çağırır (saniyede bir); fonksiyon kaç yerden çağrılırsa çağrılsın kampanya bir kez başlar. Bellekte bir şey tutulmaz: yeniden başlayan server sıradaki bakışta vadesi geleni bulur.
   - Saat bir saatten çok geçmişse (uygulama kapalıydı) hiçbir şey gönderilmez: kampanya nedeniyle birlikte yeniden onaya döner. O saatte kimse kalmamışsa ya da bir metin artık kontrolden geçmiyorsa da öyle; kampanya hiçbir şey göndermeden "bitti" olmaz.
   - Saatine kadar vazgeçilebilir (`Unschedule`); onay unutulur, aynı sürüm yeniden onaylanabilir. Vazgeçme ile başlatma aynı anda gelirse biri önce olur, öbürü onu görür.
-  - Beklerken kampanyanın isteği, cevapları, metinleri ve listesindeki kişiler değişmez: kod reddeder (`ErrWaits`) ve database de reddeder (migration 0015, 0010'un fonksiyonlarının yanında kendi korumaları). Listedeki bir satır yalnız işaretlenebilir.
+  - Beklerken kampanyanın isteği, cevapları, metinleri ve listesindeki kişiler değişmez: kod reddeder (`ErrWaits`) ve database de reddeder (`…_scheduled.sql` migration'ı, 0010'un fonksiyonlarının yanında kendi korumaları). Listedeki bir satır yalnız işaretlenebilir.
   - İstekte gönderimle ilgili bir an geçiyorsa ("yarın sabah 10'da gönder") onu kod okur ve Onay adımı önerir; seçimi pazarlamacı yapar, varsayılan "şimdi"dir. Kullanmayan biri Onay adımını eskisi gibi görür. O söz Kitle adımında artık "kullanmadım" diye bekletmez (karar 44'ün istisnası): kimseyi seçmez, bir şey vadetmez; notu saatin Onay'da önerileceğini söyler. İçinde andan başka bir şey olan söz ("yarın sabah mağazaya gelenlere") eskisi gibi bekler.
   - Bekleyen bir kampanyaya "şimdi" ya da başka bir saat için gelen onay yapılmış sayılmaz: reddedilir (`ErrWaits`), önce vazgeçilir. Aynı tıklamanın yeniden gelmesi hata değildir.
 - **Elenen:**
