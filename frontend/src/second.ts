@@ -34,3 +34,13 @@ const keyOf = (campaign: Pick<Campaign, 'id' | 'second'>): string =>
   JSON.stringify([campaign.id, ...(campaign.second?.texts ?? []).map((one) => [one.subject, one.body])])
 export const markRead = (campaign: Pick<Campaign, 'id' | 'second'>) => void read.add(keyOf(campaign))
 export const unread = (campaign: Pick<Campaign, 'id' | 'second'>): boolean => campaign.second !== null && !read.has(keyOf(campaign))
+
+// The model is writing a second text because this tab asked for it. The
+// request takes seconds and the view says nothing of it meanwhile: a
+// campaign approved in those seconds would go with one text and nobody
+// would say so. It is kept here, outside the step that asked, so that the
+// approval step holds too, and so that it ends when the request ends also
+// after the marketer left the step.
+const asked = reactive(new Set<number>())
+export const writingSecond = (campaign: number): boolean => asked.has(campaign)
+export const setWritingSecond = (campaign: number, on: boolean) => void (on ? asked.add(campaign) : asked.delete(campaign))

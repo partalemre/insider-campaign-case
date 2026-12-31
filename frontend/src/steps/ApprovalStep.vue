@@ -4,9 +4,9 @@ import { approveCampaign, unschedule, type Campaign, type Repeat } from '../api'
 import { canSkip, droppedLines, droppedNote, goes, goesLine, mustChoose, repeatNote } from '../approval'
 import { count, nobodyReason, sharedNote, stopsNote, timeOf } from '../campaign'
 import { GETS_NOTHING } from '../crowd'
-import { unsaved } from '../drafts'
+import { unsaved, unsent } from '../drafts'
 import { sendLabel, startsLine, whenMissing } from '../schedule'
-import { textsOf, unread } from '../second'
+import { textsOf, unread, writingSecond } from '../second'
 import SecondApproved from '../SecondApproved.vue'
 import { titleOf, type StepName } from '../steps'
 import WhenChoice from './WhenChoice.vue'
@@ -53,8 +53,10 @@ const nobody = computed(
     nobodyReason(audience.value) ||
     stopsNote(textsOf(props.campaign)) ||
     props.campaign.second?.problem ||
+    (writingSecond(props.campaign.id) ? 'Mesajlar adımında ikinci metin yazılıyor: bitince onaylayabilirsin.' : '') ||
     (unread(props.campaign) ? 'B metnini henüz okumadın: Mesajlar adımında oku.' : '') ||
     (unsaved(props.campaign.id).length > 0 ? 'Mesajlar adımında kaydetmediğin bir metin var: önce kaydet ya da vazgeç.' : '') ||
+    (unsent(props.campaign.id).length > 0 ? 'Mesajlar adımında göndermediğin bir düzeltme var: önce gönder ya da vazgeç.' : '') ||
     (on.value.sms + on.value.email === 0 ? 'Listede mesaj gönderilebilecek kimse yok.' : ''),
 )
 

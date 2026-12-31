@@ -2,8 +2,10 @@ package campaign_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -561,5 +563,108 @@ func TestAStopAndAnHourDoNotStartACampaignASecondTime(t *testing.T) {
 	}
 	if n, waiting := messages(t, pool, "true"), messages(t, pool, "m.status IN ('queued', 'retrying')"); n != 10 || waiting != 0 || messages(t, pool, "m.status = 'stopped'") != 10 {
 		t.Errorf("after the stop: %d messages, %d still waiting; want the 10 of the list, all stopped", n, waiting)
+	}
+}
+
+// The sentence real Claude was given on the last morning, with what it
+// answered. Its verb ("duyurusu yap") was not one the reading of the moment
+// knew, so the words went by as unused with the model's own reason, which is
+// no longer true ("a time of sending cannot be chosen"), and the view told
+// the approval nothing: it would not have asked, "now" would have been
+// chosen, and one press would have sent at once. Words that are nothing
+// but a day or an hour make the approval ask when, whatever the verb; the
+// reason beside them is code's; and none of this takes a wait away.
+func TestWordsThatAreOnlyAMomentMakeTheApprovalAskWhen(t *testing.T) {
+	ctx := context.Background()
+	const brief = "Yarın sabah 10'da İzmir'deki kadın müşterilere yeni sezon duyurusu yap, indirim yok."
+	const itsReason = "Gönderim zamanı seçilemiyor, mesaj siz onayladığınızda gider."
+	izmir := map[string]bool{"İzmir": true}
+	answer := func(unused ...llm.Unused) llm.Plan {
+		return llm.Plan{Rules: []llm.Rule{
+			{Kind: "city", Cities: []string{"İzmir"}, Phrases: []string{"İzmir'deki"}},
+			{Kind: "gender", Gender: "female", Phrases: []string{"kadın müşterilere"}},
+			{Kind: "topic", Phrases: []string{"yeni sezon duyurusu yap"}},
+			{Kind: "no_offer", Phrases: []string{"indirim yok"}},
+		}, Unused: unused}
+	}
+	noteOf := func(plan campaign.Plan, phrase string) campaign.Unused {
+		t.Helper()
+		at := slices.IndexFunc(plan.Unused, func(u campaign.Unused) bool { return u.Phrase == phrase })
+		if at < 0 {
+			t.Fatalf("the unused words are %+v, want %q among them", plan.Unused, phrase)
+		}
+		return plan.Unused[at]
+	}
+	built, err := campaign.Build(brief, answer(llm.Unused{Phrase: "Yarın sabah 10'da", Why: itsReason}), nil, izmir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if note := noteOf(built, "Yarın sabah 10'da"); note.Unconfirmed || !strings.Contains(note.Why, "Onay adımında sen seçeceksin") || strings.Contains(note.Why, "seçilemiyor") {
+		t.Errorf("the note on the audience step: %+v; want code's sentence about the approval, not waiting", note)
+	}
+	pool, id := ready(t)
+	store := func(brief string, plan campaign.Plan) campaign.View {
+		t.Helper()
+		stored, err := json.Marshal(plan)
+		if err != nil {
+			t.Fatal(err)
+		}
+		exec(t, pool, "UPDATE campaigns SET brief = $2, plan = $3 WHERE id = $1", id, brief, stored)
+		view, err := campaign.Load(ctx, pool, id, noon)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return view
+	}
+	if view := store(brief, built); view.Suggested == nil || view.Suggested.Phrase != "Yarın sabah 10'da" {
+		t.Errorf("the approval is told %+v; want it to ask when, for \"Yarın sabah 10'da\"", view.Suggested)
+	}
+
+	// No reason that says the time of a sending cannot be chosen gets to the
+	// screen, whatever words it stands beside; and what the words wait for
+	// is the same as with any other reason.
+	for _, row := range []struct{ phrase, why string }{
+		{"Yarın sabah 10'da", itsReason},
+		{"Yarın sabah 10'da", "Gönderim saati ayarlanamaz."},
+		{"Yarın", "Mesaj onaylandığında gönderilir; ileri bir tarihe planlanamaz."},
+		{"sabah 10'da", "Gönderim zamanı bu araçta belirlenemiyor."},
+		{"yeni sezon duyurusu yap", "Mesajın ne zaman gideceği seçilemez, onayladığında gider."},
+	} {
+		plain, err := campaign.Build(brief, answer(llm.Unused{Phrase: row.phrase, Why: "Bunu kullanmadım."}), nil, izmir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		timed, err := campaign.Build(brief, answer(llm.Unused{Phrase: row.phrase, Why: row.why}), nil, izmir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		note := noteOf(timed, row.phrase)
+		if note.Why == row.why || regexp.MustCompile(`seçilem|ayarlana|planlana|belirlene|onayla`).MatchString(note.Why) {
+			t.Errorf("%q beside %q reached the screen: %q", row.why, row.phrase, note.Why)
+		}
+		if waited := noteOf(plain, row.phrase).Unconfirmed; note.Unconfirmed != waited {
+			t.Errorf("%q with the reason %q: waits = %v, and %v with any other reason", row.phrase, row.why, note.Unconfirmed, waited)
+		}
+	}
+
+	// "Bugün" alone asks for now, which is what an approval does: the briefs
+	// the other tests send at once are not held up.
+	const today = "Bugün kadınlar günü. Kadın müşterilere %10 indirim."
+	women := llm.Plan{Rules: []llm.Rule{
+		{Kind: "gender", Gender: "female", Phrases: []string{"Kadın müşterilere"}},
+		{Kind: "offer", Percent: 10, Text: "%10 indirim", Phrases: []string{"%10 indirim"}},
+	}}
+	for _, unused := range []string{"", "Bugün", "Bugün kadınlar günü"} {
+		plan := women
+		if unused != "" {
+			plan.Unused = []llm.Unused{{Phrase: unused, Why: "Bunu kullanmadım."}}
+		}
+		built, err := campaign.Build(today, plan, nil, izmir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if view := store(today, built); view.Suggested != nil {
+			t.Errorf("%q with %q unused: the approval asks when (%+v), and nothing names a later moment", today, unused, view.Suggested)
+		}
 	}
 }

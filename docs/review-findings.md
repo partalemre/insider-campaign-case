@@ -65,9 +65,9 @@ Onayı ve gönderimi yazmamış iki Claude ajanı (Opus 5.6), birbirinin bulgusu
 | D7 | Büyük bir kampanyanın ardından onaylanan küçük kampanya onun bitmesini bekliyor (70 saniye). | Çalışan uygulamada. | Doğru; kayıp değil gecikme. Hız ikisi için ortak. | Değişmedi; README'nin sınırlarında. |
 | E1 | Aynı telefon, iki ayrı kampanyadan aynı mesajı iki kez alıyor; "daha önce alanlara gönderme" seçiliyken bile. | Çalışan uygulamada, yalnız API ile: 13 numara. | Doğru. "Aynı mesaj" yalnız müşteri numarasıyla eşleniyordu; telefonu paylaşan iki kişi iki ayrı kitledeydi. | Müşteriyle birlikte bugünkü numara ya da adres de eşleniyor (karar 40 güncellendi). `TestTheSameTextToTheSameNumberIsTheSameMessageWhoeverHoldsIt`. |
 | E2 | İstek çıkmadan 4,5 saniye önce çekilen izin mesajı durdurmuyor. | Çalışan uygulamada: servisin cevabı 4,8 saniye geciktirildi. | Doğru. Son bakış 8'lik parti başına bir kezdi; 4 şerit doluyken kalan mesajlar bakıştan sonra bir istek süresi bekliyordu. | Bakıştan sonra bir saniyeden uzun bekleyen mesaj geri bırakılıp yeniden bakılıyor. Kalan aralık README'de. `TestAMessageThatWaitedForALaneIsLookedAtAgainBeforeItLeaves`. |
-| E3 | Müşterinin adı denetlenmeden metne giriyor: bağlantı, telefon numarası, HTML, görünmez karakter. | Çalışan uygulamada; adlar SQL ile kondu, API'den ad konamıyor. | Hazırlık oturumu yeni main'de yeniden denedi: hâlâ doğru. | Onay oturumunda (`check.go`); bu dalda dokunulmadı. |
-| E4 | Alıntıladığı sözün tersini ya da fazlasını seçen plan `Build`'den geçiyor. | Elle kurulmuş planlarla Go testi. | Hazırlık oturumu yeni main'de denedi: altı örneğin beşi artık yakalanıyor; kalan "Kadın müşterilerin hepsine" → herkes. | Onay oturumunda (`plan.go`). |
-| E5 | Denetim, yaygın uzantılı çıplak adresi (`evil.xyz`) kaçırıyor. | Çalışan uygulamada, pazarlamacı olarak yazıldı: 61 numaraya gitti. | Hazırlık oturumu yeni main'de denedi: çıplak adresler artık yakalanıyor; kalan benzer noktalı `evil․com`. | Onay oturumunda (`check.go`). |
+| E3 | Müşterinin adı denetlenmeden metne giriyor: bağlantı, telefon numarası, HTML, görünmez karakter. | Çalışan uygulamada; adlar SQL ile kondu, API'den ad konamıyor. | Hazırlık oturumu yeni main'de yeniden denedi: hâlâ doğru. | Onay turunda düzeltildi: B1. |
+| E4 | Alıntıladığı sözün tersini ya da fazlasını seçen plan `Build`'den geçiyor. | Elle kurulmuş planlarla Go testi. | Hazırlık oturumu yeni main'de denedi: altı örneğin beşi artık yakalanıyor; kalan "Kadın müşterilerin hepsine" → herkes. | Onay turunda düzeltildi: B2. |
+| E5 | Denetim, yaygın uzantılı çıplak adresi (`evil.xyz`) kaçırıyor. | Çalışan uygulamada, pazarlamacı olarak yazıldı: 61 numaraya gitti. | Hazırlık oturumu yeni main'de denedi: çıplak adresler artık yakalanıyor; kalan benzer noktalı `evil․com`. | Onay turunda düzeltildi: B3. |
 | E6 | Kuyruk tablosu (`messages`) SQL'e karşı korumasız; worker satırı onayla karşılaştırmıyor. | SQL ile; API'den bu duruma giden yol bulunmadı. | Doğru. | Sahibinin hazırlık oturumunun kararıyla kod yazılmadı: veritabanına SQL yazabilen birine karşı korunmak kapsam dışı. README'nin sınırlarında. |
 | E7 | Onay sürerken SQL ile değişen metin korumadan geçiyor ve gidiyor. | Çalışan uygulamada; onay bir satır kilidiyle açık tutuldu. | Doğru. Koruma kampanyanın durumunu satırı kilitlemeden okuyordu. | Koruma önce satırı kilitliyor, sonra duruma bakıyor (migration 0016). `TestAChangeDuringAnApprovalWaitsForItAndIsRefused`. İlk düzeltme denemesi (durum koşulu kilitleyen cümlenin içinde) işe yaramadı; test gösterdi. |
 
@@ -92,6 +92,48 @@ Sınırı: tarayıcıyı ve Docker'ı açamadı, yalnız okudu. A/B, ileri saat 
 | AA2 | README turunda 2. adım "Harita"yı açtırıyor, 6. adım ızgaranın ilk noktalarını istiyor; görünüm kendiliğinden dönmüyor. | Doğru. | 2. adıma "Kişiler"e dönmek eklendi. |
 | AA3 | CON-16, "Ne değişsin?"in gerçek Claude ile denendiğini söylüyor ama kaydının repo'da olmadığını yazıyor. | Doğru. Sekiz isteğin komutu ve çıktısı oturum kaydında duruyor. | Satır kaydın yerini söylüyor: `ai-sessions/records/`, `aba70e2d`. |
 | AA4 | Modelin plan talimatı hâlâ gönderim saatinin seçilemeyeceğini söylüyor. | Doğru. Tanınan gönderim anının notunu kod yazdığı için pazarlamacı o durumda doğrusunu okuyor. | Talimat değişmedi, çünkü 24 koşuluk ölçüm onunla yapıldı; `docs/limits.md`'de sınır olarak yazılı. |
+
+## Codex, teslimden önceki inceleme (`35f8f18`, 31 Aralık 2026)
+
+Dört ekran hatası Codex'ten, beşincisi (CX5) sahibinin hazırlık oturumundan. Hepsi önce düşen bir browser testine çevrildi (`e2e/screen/nothing-unseen.spec.ts`, CX5 `e2e/alone/trial.spec.ts`); beşi de düştü, yani doğruydu.
+
+| # | Bulgu | Ne gördük | Ne yaptık |
+|---|---|---|---|
+| CX1 | "Ne değişsin?" kutusuna yazılıp gönderilmemiş bir istek, üstteki "Onay" adımından geçilince onayı durdurmuyor. | Doğru: Mesajlar'ın kendi düğmesi kapalıydı, Onay adımı yalnız kaydedilmemiş metne bakıyordu. | Onay ikisine de bakıyor ve nedenini yazıyor. |
+| CX2 | İstek adımı açıkken istek başka bir sekmede değişirse kutuda eskisi kalıyor; "Yeniden hazırla" onu yenisinin üstüne yazabiliyor. | Doğru. | Bir şey yazılmadıysa kutu yeni isteği gösteriyor. Yazıldıysa yazılan kalıyor ve üstüne yazıldığı sürümle gidiyor; istek bu arada değiştiyse sunucu reddediyor (`brief.ts`, `brief.test.ts`). |
+| CX3 | 390 pikselde klavyeyle gezerken odaktaki söz alttaki düğme şeridinin arkasında kalıyor. | Doğru: Kitle adımında iki söz, 59 piksele kadar. | Telefonda sayfa odağı şeridin üstünde durduruyor (`scroll-padding-bottom`). Test Kitle, Mesajlar ve Onay adımlarını geziyor. |
+| CX4 | 390 pikselde boşluksuz 80 harf önizlenince sayfa telefondan geniş oluyor. | Doğru: 766 piksel. | Uzun kelime önizlemede, telefon ve e-posta çiziminde ve onay özetinde kırılıyor. |
+| CX5 | Kişi şeridinde "Bırak", "İzni geri çekildi, gönderilmedi" yazısının üstüne biniyor. | Doğru: 861 pikselde de. | Düğme durum satırının sağında, kendi yerinde. Test 390 ile 1440 arasında sekiz genişliğe bakıyor. |
+
+## Codex ve Antigravity, üçüncü inceleme: ekran (`35f8f18`, 31 Aralık 2026)
+
+İkisi de tarayıcıda buldu; nedenleri kodda okundu ve gönderim oturumu düzeltti (`screen-last-fixes`). Düzeltmeleri tarayıcıda sahibinin hazırlık oturumu denedi (kendi kopyasında, `39ed6c7` üzerinde; Y6'yı kendisi ölçtü), düzelten oturum denemedi.
+
+| # | Bulgu | Ne gördük | Ne yaptık |
+|---|---|---|---|
+| Y1 | İkinci metin (A/B) yazılırken "Son kontrole geç" ve onay açık; o anda onaylanırsa kampanya tek metinle gidiyor ve kimse söylemiyor. | Doğru: yazım isteği saniyeler sürüyor, görünüm o sırada bir şey demiyor. | Yazım sürerken Mesajlar'ın düğmesi ve Onay adımındaki onay bekliyor, nedenini yazıyor (`second.ts`). Birim testi bayrağı ölçüyor; düğmeleri hazırlık oturumu cevabı 5 saniye bekleterek denedi. Bekleme sekmenin belleğinde: sayfa yenilenirse ya da başka sekmeden onaylanırsa sunucu reddetmiyor. |
+| Y2 | SMS taslağı açıkken istek "yalnız e-posta" yapılırsa SMS kartı gidiyor ama "Kaydetmediğin bir metin var" kalıyor; yenilemek de açmıyor. | Doğru: kaldırılan B için olan temizlik, artık olmayan kanal için yoktu. | Kampanya hazırken kanalı olmayan taslak ve düzeltme isteği siliniyor; metinler yazılırken ya da biri yazılamadığında duruyor (`drafts.ts`, `drafts.test.ts`). |
+| Y3 | Yazılan cevap, başka sekmede ilk soru cevaplanınca ikinci sorunun kutusunda çıkıyor. | Doğru: yazılan, sorunun sırasıyla tutuluyordu. | Sorunun metniyle tutuluyor (`AudienceStep.vue`). Testi yok, elle denendi. |
+| Y4 | Durdurulan kampanyada Kitle başlığı "Bu kişilere gönderildi" diyor. | Doğru. | "Bu kişilere gönderilecekti" (`steps.ts`, `steps.test.ts`). |
+| Y5 | SMS'in kaydetme hatası e-postanın altında da çıkıyor. | Doğru: hata tek bir yazıydı. | Hata yalnız kendi metninin altında. Testi yok, elle denendi. |
+| Y6 | 390×844'te, soru açıkken sayının yanındaki cümle iki satıra iniyor; ikinci satır "Kişiler / Harita" düğmelerinin altında kalıyor. | Doğru: 11 piksel. | 860 pikselin altında sayı ile noktalar arası açıldı; 320 ile 860 arasında altı genişlikte 7 piksel ara kalıyor (hazırlık oturumunun ölçümü). Testi yok. |
+| Y7 | "Önceki kampanyalar"da uzun başlık üç nokta olmadan kesiliyor, saatle hizası kayıyor. | Doğru: cevap düğmelerinin `.said` kuralı listeye sızıyordu. | Liste o kuralın ızgarasını ve boşluğunu almıyor. Testi yok, elle denendi. |
+
+Tutmayan bir bulgu: Antigravity'nin P-2'si ("varsayım değişince eski kural kalıyor"). Hazırlık oturumu sekiz denemede göremedi; Antigravity'nin iki kampanyasında da tek seçim kayıtlı. Kod değişmedi.
+
+Sonradan bir yazım düzeltmesi: gönderilen A/B kampanyasının özetinde "aşağıdaki B." ile "Hangisi daha iyi" arasındaki boşluk düşüyordu (Vue şablondaki baştaki boşluğu atıyor); boşluk artık yazının içinde. Testi yok.
+
+Aynı incelemelerden belgede düzeltilenler: `/ledger` adresi sabit port olmadan yazıldı, healthcheck sayısı beş, kullanıcı kontrolünün dört uygulama servisini kapsadığı, ve `docs/limits.md`'de telefon maddesi (Tab sırası, 44 pikselden küçük düğmeler, `/ledger` tablosu).
+
+## Antigravity, üçüncü inceleme: belgeler ve kod (`58b91a4`, 31 Aralık 2026)
+
+**Belgeler:** kodla çelişen satırlar (eski sayılar, yanlış dosyada gösterilen testler, eksik `make` komutları, `CLAUDE.md`'deki eski satırlar) koda bakılarak düzeltildi. Bu tabloda yalnız koddaki üç küçük bulgu var. Üçü de koda bakılarak doğrulandı, denenmedi; teslimden hemen önce kod değiştirmemek için **düzeltilmediler**:
+
+| # | Bulgu | Etkisi |
+|---|---|---|
+| AB1 | `0018_scheduled.sql`'deki iki koruma, kampanyanın satırını `0016`'daki gibi kilitlemeden okuyor (`FOR SHARE` yok). | Uygulama o satırı kendisi kilitler; açık, yalnız database'e aynı anda elle yazan biri içindir. |
+| AB2 | API, JSON gövdesinin ardından gelen fazladan veriye bakmıyor (`readJSON`, `web.go`). | Fazlası okunmaz, reddedilmez de. |
+| AB3 | Kanıt kartı gönderim servisine Go'nun varsayılan istemcisiyle soruyor (`ledgerOf`, `web.go`). | Sınırı 5 saniyedir; worker'ın istemcisinden farkı, yönlendirmeyi izlemesi ve proxy ayarını okumasıdır. |
 
 ## Açık kalanlar
 

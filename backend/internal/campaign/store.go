@@ -196,9 +196,18 @@ func load(ctx context.Context, pool querier, id int64, now time.Time) (View, err
 	// approval is told, and asks when before anything goes, for those words
 	// did not hold the campaign on the audience step. The moment is proposed,
 	// never chosen. One that has passed, or is far away (more likely a
-	// misreading than a plan), is not proposed: At stays empty.
+	// misreading than a plan), is not proposed: At stays empty. So it does
+	// when the plan left words unused that are only a day or an hour, with a
+	// verb the reading of the moment does not know ("duyurusu yap"): asking
+	// costs one press, and not asking may send at once.
 	if view.Status == Ready {
-		if named := suggest(view.Brief, anyDay); named != nil {
+		named := suggest(view.Brief, anyDay)
+		for _, note := range view.Unused {
+			if _, only := momentIn(note.Phrase); only && named == nil {
+				named = &Suggested{Phrase: note.Phrase}
+			}
+		}
+		if named != nil {
 			view.Suggested = &Suggested{Phrase: named.Phrase}
 			if proposed := suggest(view.Brief, now); proposed != nil {
 				if at, err := time.ParseInLocation(AtLayout, proposed.At, db.Istanbul); err == nil && at.Sub(now) <= furthestProposal {

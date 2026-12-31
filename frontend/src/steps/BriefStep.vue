@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, useTemplateRef } from 'vue'
+import { computed, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { changeBrief, createCampaign, listCampaigns, type Campaign, type Summary } from '../api'
+import { briefOf, followed } from '../brief'
 import { summaryLine, timeOf } from '../campaign'
 import { hashOf, isLocked, titleOf, type StepName } from '../steps'
 
@@ -24,7 +25,13 @@ const EXAMPLES = [
   'Bugün kadınlar günü. Kadın müşterilere %10 indirim.',
 ]
 
-const brief = ref(props.campaign?.brief ?? '')
+// The brief may be changed in another tab while this step is open (brief.ts).
+const draft = ref(briefOf(props.campaign))
+const brief = computed({ get: () => draft.value.text, set: (text) => (draft.value = { ...draft.value, text }) })
+watch(
+  () => props.campaign,
+  (now) => now && (draft.value = followed(draft.value, now)),
+)
 const field = useTemplateRef<HTMLTextAreaElement>('field')
 const onItsWay = ref(false)
 const problem = ref('')
@@ -62,14 +69,14 @@ async function prepare() {
   }
 }
 
-// Sends the changed brief for the version on this screen. The server reads
+// Sends the changed brief for the version it was typed over. The server reads
 // the campaign from the start; an older tab changes nothing.
 async function prepareAgain() {
   if (!props.campaign) return
   onItsWay.value = true
   problem.value = ''
   try {
-    emit('rewritten', await changeBrief(props.campaign.id, { version: props.campaign.version, brief: brief.value }))
+    emit('rewritten', await changeBrief(props.campaign.id, { version: draft.value.version, brief: brief.value }))
   } catch (reason) {
     problem.value = (reason as Error).message
   }

@@ -37,7 +37,7 @@ cp .env.example .env
 1. **İstek.** "Bir örnekle başla" altındaki ilk cümleye, sonra "Hazırla"ya basın.
 2. **Bir noktaya bakın.** Sağdaki her nokta bir müşteri. Birine tıklayın: altta kim olduğu ve her kurala uyup uymadığı yazar. "Elenenleri göster" deyip soluk bir noktaya tıklayınca neden elendiği görünür. "Harita" aynı kişileri kendi ilinde gösterir; baktıktan sonra "Kişiler"e dönün.
 3. **Sözün kaynağına bakın.** "Mesajlara geç" deyin. Metinler gelince altı çizili bir sözün, örneğin indirimin, üstüne gelin: yukarıda, isteğinizde dayandığı yer yanar.
-4. **Servisi bekletin.** "Son kontrole geç" deyin ama henüz göndermeyin. Yeni sekmede http://localhost:8080/ledger sayfasını açın ve "429 ver"e basın: gönderim servisi 30 saniye boyunca hiçbir mesajı almaz. Bu sayfa servisin kendi kayıt defteridir.
+4. **Servisi bekletin.** "Son kontrole geç" deyin ama henüz göndermeyin. Yeni sekmede uygulamanın adresinin sonuna `/ledger` yazıp o sayfayı açın ve "429 ver"e basın: gönderim servisi 30 saniye boyunca hiçbir mesajı almaz. Bu sayfa servisin kendi kayıt defteridir.
 5. **Onaylayın.** Öbür sekmeye dönüp "... mesajı gönder"e basın. Ekran "Gönderim bekliyor" der ve nedenini yazar. (Örnek kampanya birkaç saniyede gider; servisi bu yüzden önce bekletiyoruz.) "Gönderimi durdur" da bu adımdadır: önce ne olacağını söyler, onaylarsanız henüz çıkmamış mesajlar gitmez ve kampanya yeniden başlamaz.
 6. **Birinin iznini çekin.** 30 saniye dolmadan ilk noktalardan birine tıklayın ve altta çıkan "İznini geri çek"e basın. Ekran, o kişinin mesajının gönderilmeyeceğini yazar. (Örnek müşterinin izni kalıcı çekilir.)
 7. **Sonucu okuyun.** Arıza bitince kampanya kendiliğinden tamamlanır ve o kişi "İzni geri çekildi, gönderilmedi" diye sayılır. En altta "Kaç kişi kaç mesaj aldı?" kartı çıkar. Sayıları uygulama değil, gönderim servisinin defteri verir: izni çekilen kişi "0 mesaj"da, geri kalanlar "1 mesaj"da, "2 ve üstü" 0 olmalı.
@@ -98,7 +98,7 @@ CI her push'ta ilk dördünü, bir de `.env` olmadan `docker compose up`'ı temi
 | **Yanlış ama ekranda uyarı yok** | **0** | **0** |
 | Ücret | 1,33 dolar | 0 |
 
-Gerçek API ile denendi; modelin ham cevapları `backend/internal/eval/results/claude` altında. Küçük bir kümedir: örnek dışındaki istekler birer kez koştu. 80 isteklik ikinci küme yalnız mock'tan geçti (25'i beklendiği gibi, uyarısız fazla kişi 0). `make eval-mock` ücretsizdir; `make eval` para harcar. Efor denemeleri ve düşen her örneğin nedeni: [docs/measurement.md](docs/measurement.md).
+Gerçek API ile denendi; modelin ham cevapları `backend/internal/eval/results/claude` altında. Küçük bir kümedir: örnek dışındaki istekler birer kez koştu. 80 isteklik ikinci küme yalnız mock'tan geçti (25'i beklendiği gibi, 50'sinin yanlışı ekranda görünür, 5'inde uyarı yok: metin konuyu anmıyor; uyarısız fazla kişi 0). `make eval-mock` ücretsizdir; `make eval` para harcar. Efor denemeleri ve düşen her örneğin nedeni: [docs/measurement.md](docs/measurement.md).
 
 ## Sınırlar
 

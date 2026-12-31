@@ -134,3 +134,35 @@ func TestTheMomentOfTheSendingIsReadInTheBrief(t *testing.T) {
 		}
 	}
 }
+
+// Words that are nothing but a day or an hour, whatever the verb beside them
+// in the brief.
+func TestWordsThatAreOnlyADayOrAnHour(t *testing.T) {
+	for phrase, want := range map[string]bool{
+		"Yarın sabah 10'da":       true,
+		"yarın":                   true,
+		"Cuma günü":               true,
+		"cuma günü saat 14:30'da": true,
+		"saat 10'da":              true,
+		"sabah 10'da":             true,
+		"5 Ocak'ta akşam 8'de":    true,
+		"Bugün akşam 8'de":        true,
+		"öbür gün öğlen":          true,
+		// They ask for now.
+		"Bugün": false,
+		"Hemen": false,
+		"şimdi": false,
+		// More than a moment, or none.
+		"Yarın sabah 10'da mağazaya gelenlere": false,
+		"Bugün kadınlar günü":                  false,
+		"geçen cuma":                           false,
+		"Son 30 günde":                         false,
+		"%10 indirim":                          false,
+		"10":                                   false,
+		"":                                     false,
+	} {
+		if _, only := momentIn(phrase); only != want {
+			t.Errorf("%q: only a moment = %v, want %v", phrase, only, want)
+		}
+	}
+}

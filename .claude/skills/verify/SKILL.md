@@ -132,7 +132,7 @@ docker compose -p cc-dev start worker
 ```
 
 Within seconds the step says "Gönderim bitti", the dots are filled and the
-ledger has grown by the number of the campaign's messages (577 on the day
+ledger has grown by the number of the campaign's messages (573 on the day
 of the installation).
 
 ## 5. The tests
