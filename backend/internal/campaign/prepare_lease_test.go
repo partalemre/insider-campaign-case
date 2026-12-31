@@ -282,3 +282,34 @@ func TestAJobThatLostTheCampaignStopsAtItsNextRenewal(t *testing.T) {
 		t.Errorf("the plan was asked for %d times, want 2", calls)
 	}
 }
+
+// A hold that cannot be renewed ends the work before somebody else may have
+// the campaign; one renewal that fails does not.
+func TestAHoldThatCannotBeRenewedEndsTheWork(t *testing.T) {
+	const hold, every = 400 * time.Millisecond, 50 * time.Millisecond
+	kept := func(renew func(ctx context.Context, call int) error) (time.Duration, int) {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*hold)
+		defer cancel()
+		start, calls := time.Now(), 0
+		campaign.Keep(ctx, hold, every, func(ctx context.Context) error { calls++; return renew(ctx, calls) })
+		return time.Since(start), calls
+	}
+	broken := errors.New("no connection")
+	if took, calls := kept(func(context.Context, int) error { return broken }); took >= 2*hold || calls < 2 {
+		t.Errorf("no renewal succeeds: the work ended after %v and %d renewals, want the end of the hold and more than one try", took, calls)
+	}
+	if took, _ := kept(func(ctx context.Context, _ int) error { <-ctx.Done(); return ctx.Err() }); took >= 2*hold {
+		t.Errorf("a renewal that never answers: the work ended after %v, want the end of the hold", took)
+	}
+	if _, calls := kept(func(context.Context, int) error { return campaign.ErrLost }); calls != 1 {
+		t.Errorf("the hold is another's: %d renewals, want the work to end at the first", calls)
+	}
+	if took, _ := kept(func(_ context.Context, call int) error {
+		if call%2 == 1 {
+			return broken
+		}
+		return nil
+	}); took < 3*hold {
+		t.Errorf("every other renewal fails: the work ended after %v, want it to go on", took)
+	}
+}
