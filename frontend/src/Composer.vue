@@ -195,9 +195,24 @@ watch(step, async (now, before) => {
   // The heading of the new step takes the focus, so a keyboard and a screen
   // reader start where the eye does.
   if (before === undefined) return
-  await nextTick()
-  document.querySelector<HTMLElement>('.work h1')?.focus({ preventScroll: true })
+  toHeading()
 })
+// A step that opens before its campaign has been read (right after
+// "Hazırla") has no heading yet. It takes the focus when it comes, unless
+// the person has gone somewhere else meanwhile.
+let owed = false
+async function toHeading() {
+  await nextTick()
+  const heading = document.querySelector<HTMLElement>('.work h1')
+  owed = heading === null
+  heading?.focus({ preventScroll: true })
+}
+watch(
+  () => campaign.value !== null,
+  (there) => {
+    if (there && owed && (document.activeElement ?? document.body) === document.body) toHeading()
+  },
+)
 
 // --- What the pane of dots shows and says ---
 
@@ -283,10 +298,13 @@ const steps = computed(() => stepsOf(campaign.value, step.value))
           type="button"
           :disabled="!one.open || id === null"
           :aria-current="one.state === 'now' ? 'step' : undefined"
-          :aria-label="one.note ? `${one.label}, ${one.note}` : one.label"
+          :aria-label="`${i + 1} ${one.label} ${one.note}`.trim()"
           @click="go(one.name)"
         >
-          <i>{{ i + 1 }}</i><b>{{ one.label }}</b><small>{{ one.note }}</small>
+          <!-- The button is called by all it can show, number first: a narrow
+               screen hides the word or the note, and somebody who speaks to
+               the screen says what they see. -->
+          <i>{{ i + 1 }}</i> <b>{{ one.label }}</b> <small>{{ one.note }}</small>
         </button>
       </li>
     </ol>

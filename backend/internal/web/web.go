@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"campaign/internal/campaign"
+	"campaign/internal/db"
 )
 
 // readyTimeout is the longest /readyz waits for the database. Without it a
@@ -76,6 +77,7 @@ func Handler(app App) http.Handler {
 		}
 		writeStatus(w, http.StatusOK, "ready")
 	})
+	mux.Handle("GET /metrics", app.whenPrepared(http.HandlerFunc(app.metrics)))
 
 	api := http.NewServeMux()
 	api.HandleFunc("GET /api/app", func(w http.ResponseWriter, r *http.Request) {
@@ -89,6 +91,7 @@ func Handler(app App) http.Handler {
 		}
 		writeJSON(w, http.StatusOK, people)
 	})
+	api.HandleFunc("POST /api/people/{person}/consents/{channel}/withdraw", app.withdraw)
 	api.HandleFunc("GET /api/campaigns", app.list)
 	api.HandleFunc("POST /api/campaigns", app.create)
 	api.HandleFunc("GET /api/campaigns/{id}", app.show)
@@ -110,6 +113,10 @@ func Handler(app App) http.Handler {
 		for _, path := range []string{"/ledger", "/ledger.json", "/ledger/entries.json"} {
 			mux.Handle("GET "+path, proxy)
 		}
+		// The panel on the ledger's page: its buttons switch a fault of the
+		// provider on. Like every request that changes something it passes
+		// the guard first: asked for by this server's name, from its own page.
+		mux.Handle("POST /ledger/faults", proxy)
 	}
 
 	// Everything else is a file of the built frontend. The file server would
@@ -301,6 +308,26 @@ func (app App) textsFor(w http.ResponseWriter, r *http.Request) {
 
 // write starts the writing of the texts: the marketer has seen the audience
 // and goes on. Asking again changes nothing.
+// withdraw writes down that a customer no longer wants messages on a
+// channel, as an unsubscribe link or an answer to an SMS would. A message
+// that is still in a queue for them is held back when its turn comes.
+func (app App) withdraw(w http.ResponseWriter, r *http.Request) {
+	person, err := strconv.ParseInt(r.PathValue("person"), 10, 64)
+	channel := r.PathValue("channel")
+	if err != nil || (channel != db.SMS && channel != db.Email) {
+		fail(w, http.StatusNotFound, "Böyle bir kişi ya da kanal yok.")
+		return
+	}
+	switch found, err := campaign.Withdraw(r.Context(), app.DB, person, channel, app.Now()); {
+	case err != nil:
+		unexpected(w, err)
+	case !found:
+		fail(w, http.StatusNotFound, "Böyle bir kişi ya da kanal yok.")
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
 func (app App) write(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {

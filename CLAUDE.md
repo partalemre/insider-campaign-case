@@ -30,6 +30,14 @@ of the architecture is added to this file in the same commit that makes it real.
   They watch the page at every change or send whole campaigns and are too
   slow for `make test`; run it after a change to `arrive.ts`, the audience,
   messages or approval step, `check.go`, `approve.go` or `guard.go`.
+- `make test-load`: large campaigns through the real workers, in a Compose
+  project of its own (`compose.load.yaml`), with the provider's own faults
+  on: one worker, three workers, then a worker killed, a worker frozen, the
+  database, the provider and the server restarted in the middle, and 30
+  seconds without a provider. After each the database and the provider's
+  ledger must agree, nothing is accepted twice, and no channel is above 100
+  in any second. It takes minutes; run it after a change to
+  `backend/internal/send`, with nothing else running in Docker.
 - `make eval-mock`: the 20 example briefs of `backend/internal/eval`
   through the real flow, against the mock. `make eval`: the same against
   real Claude with the key of `.env`; it costs money (about 1.4 dollars)
@@ -41,8 +49,8 @@ of the architecture is added to this file in the same commit that makes it real.
   recorded). A recorded failure needs its reason in `known.json`; never
   change `cases.json` to make a case pass.
 - CI (`.github/workflows/ci.yml`) runs on every push to every branch, as
-  four separate jobs on a clean machine: `make test`, `make race`,
-  `make screen`, and `docker compose up` with no `.env`. No secrets, a read-only token, no
+  five separate jobs on a clean machine: `make test`, `make race`,
+  `make screen`, `make test-load`, and `docker compose up` with no `.env`. No secrets, a read-only token, no
   cache. `gh run list` shows the runs.
 - There is no Go or Node on the host on purpose. Run them through Docker:
   `docker run --rm -v "$PWD/backend":/src -w /src golang:1.27.5 go mod tidy`
@@ -58,10 +66,16 @@ Five services in `compose.yaml`, one image for the four programs of `backend/cmd
   seed when it starts; prepares campaigns (asks the model for the plan and the
   two texts). Until the database is prepared `/readyz` and the API answer 503.
 - `worker` (`cmd/worker`): takes queued messages, hands them to the provider,
-  writes the result.
+  writes the result. Several may run (`--scale worker=3`). On SIGTERM it
+  takes nothing more and finishes what is on its way.
 - `provider` (`cmd/provider`): the mock SMS/e-mail provider. Its ledger is a
   file on its own volume, never the app's database. `server` shows its pages
-  at `/ledger`.
+  at `/ledger`, and passes on the form of the fault panel on that page
+  (`POST /ledger/faults`); only `/ledger` may send a form (`guard.go`). Its
+  faults of its own accord are on in `compose.yaml` (`PROVIDER_FAULTS`); the
+  `Makefile` turns them off (`CALM`) for `make test`, `make race` and
+  `make screen`, whose tests count requests, and `make test-load` runs with
+  them on.
 - `llm` (`cmd/llm`): the mock LLM. It speaks the Messages API, and the app
   reaches it through the official SDK. Who writes is decided in one place,
   `cmd/server/main.go`: Claude when `ANTHROPIC_API_KEY` is set, the mock when
@@ -97,6 +111,9 @@ Packages under `backend/internal/`:
   app answers to, the origin of a changing request, the security headers and
   the build of the page. A new name goes into `ALLOWED_HOSTS`, which only
   the test setup sets. Something new the page loads needs the policy there.
+  `/metrics` (`metrics.go`) is the sending in numbers, counted in the
+  database when asked, with labels from closed lists only, so nothing of a
+  person can get into it.
   `send`: the worker. `provider`, `mockllm`: the two mocks.
 
 Rules of this code:
@@ -140,8 +157,12 @@ Rules of this code:
   (`texts.corrected`). The screen never types a text again from its start.
   What `Build` asks of a plan about the
   brief itself (the city, "did not buy", the cart) is in `plan.go`.
-- A message is in exactly one of six states; counts are grouped rows, never
-  stored counters. "Being sent" is the lease columns, not a state.
+- A message is in exactly one of seven states (the seventh, `purchased`, is
+  "bought between the approval and the sending, not sent"); counts are
+  grouped rows, never stored counters. "Being sent" is the lease columns,
+  not a state. Every result carries a reason word (`messages.reason`) from
+  the closed list beside `Reason` in `campaign/api.go`; the screen has a
+  sentence for each, so a new word is added there and on the screen together.
 - An approval that would write no message is refused (`ErrNobody`): a
   campaign never becomes "done" with nothing sent.
 - No text is written before the marketer has seen the audience and gone on:
@@ -182,8 +203,40 @@ Rules of this code:
   Every new kind of rule gets a row in
   `TestEveryKindOfRuleChoosesWhomAPlainLookChooses`.
 - Approval and enqueue are one transaction; only the worker that holds a
-  message writes its result; a message with no known result becomes
-  `unknown` and is not sent again.
+  message writes its result.
+- The way of a message is in the head of `send/send.go`: take, last look,
+  gate, request, result. A try is counted only at the gate (`gate` in
+  `send/channel.go`), one statement in the database right before the
+  request: the channel is open, it has a moment and a place for this
+  request, the message is still this worker's. Do not send from anywhere
+  else, and do not count or limit anything in a worker's memory: the rate,
+  the pauses and the requests on their way (`flying`, at most
+  `most_flying`) of a channel are its row in `channels`, shared by every
+  worker. The row's own check keeps pace + 5 + `most_flying` at 100 or
+  less, so the limit holds with any number of workers.
+- A retry carries the same idempotency key, and Go's client must not repeat
+  a request by itself (`GetBody = nil` in `send/request.go`). A message that
+  may have reached the provider (`doubt`) is never called "failed" on the
+  app's own word: the provider is asked (`ask`), and with no answer by the
+  end of its day it becomes `unknown`, which is final.
+- A try that never left (no connection), a 429, a 503 with Retry-After, a
+  401 or 403, and a try of a closed channel do not cost a message one of
+  its tries: the provider is what failed.
+- Right before sending the worker looks at each person once more
+  (`lastLook` in `send/send.go`, which asks `campaign.LastLook`, once for a
+  batch): consent and address as `from` reads them, and only the rules that
+  say "did not buy". It holds people back and adds nobody; a new last check
+  goes there and nowhere else. `campaign.Withdraw` (and
+  `POST /api/people/{person}/consents/{channel}/withdraw`) writes a refusal.
+- After the approval the database refuses any change to the texts, the list
+  and the campaign's own words (migration 0010). The worker writes only
+  `messages`, `channels` and `workers`; a test that needs another text after
+  the approval writes its queue by hand, it does not switch the guard off.
+- What the sending step shows comes from `flowOf` and `progressOf` in
+  `campaign/store.go`, read in the view's snapshot: the pace and the pauses
+  of a channel, the last 30 seconds, the reasons, the worker's newest sign
+  of life (`workers`, written every 2 seconds). Moments are the database's;
+  the screen compares them with `flow.at`, never with its own clock.
 - What is approved is a frozen list (`recipients`, `campaign/approve.go`,
   decision 41): written when the texts are ready, for that version. An
   approval sends to the people of the list who may still be sent a message
@@ -230,10 +283,13 @@ Frontend and tests:
 - `frontend/`: the page, Vue and TypeScript, built with Vite. UI text is
   Turkish. The screen is five steps, one at a time with one main button
   (`src/steps/`), beside the customers as dots (`Crowd.vue`); `Composer.vue`
-  holds them together. It follows decisions 13 to 17, 30 and 32 in
+  holds them together. The dots have a second view, a map of the provinces
+  (`map.ts`, `map-border.ts`, drawn by `Crowd.vue`): the same people, the
+  same paint, the same chosen person. It follows decisions 13 to 17, 30 and 32 in
   `DECISIONS.md`. Which step opens, its heading, which dots are drawn and
   the sentences that depend on the campaign are plain functions (`steps.ts`,
-  `crowd.ts`, `campaign.ts`) with their tests beside them. Put new logic
+  `crowd.ts`, `campaign.ts`, and `live.ts` for the sending step) with their
+  tests beside them. Put new logic
   there, not in a component.
 - Whether a person fits a rule, and why a channel is closed to them, is
   said by the server. The screen only puts their record into a sentence.
@@ -268,6 +324,9 @@ Frontend and tests:
   `make screen`. It adds test services on top of `compose.yaml` and changes
   nothing in it. `backend-race` is in the profile `race` and `e2e-screen` in
   the profile `screen`, so only their own command builds and removes them.
+- `e2e/alone` is run by `make screen` after `e2e/screen`, with nothing
+  beside it: its tests switch a fault of the provider on (the panel, through
+  `POST /ledger/faults`), and a fault closes a channel for every campaign.
 - `e2e/tests` is what `make test` runs; `e2e/screen` is what `make screen`
   runs (`E2E_DIR`). A browser test that measures how something arrives, or
   that needs many seconds, goes to `e2e/screen`. Do not assert how many
@@ -275,10 +334,12 @@ Frontend and tests:
 - `Dockerfile`: one file with a stage per image; the last stage is the app.
   The test image starts from the stage that builds the programs, so the SDK
   is compiled once. Keep it so: compiling it again is what made CI slow.
-- `.github/workflows/ci.yml`: the four CI jobs. Actions are pinned to a commit.
+- `.github/workflows/ci.yml`: the five CI jobs. Actions are pinned to a commit.
 - `.gitattributes`: text files are checked out with LF on every machine.
   Nothing under `ai-sessions/` is converted.
-- `Makefile`: `make test`, `make race` and `make screen`. To add a test group, add its service to
+- `Makefile`: `make test`, `make race`, `make screen` and `make test-load`
+  (its scenarios are `backend/cmd/load/test-load.sh`, its checks
+  `backend/cmd/load/main.go`). To add a test group, add its service to
   `compose.test.yaml` and its name to `GROUPS`; a new service of the app goes
   into `SERVICES`.
 

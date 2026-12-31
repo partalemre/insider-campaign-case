@@ -9,7 +9,7 @@ test.use({ viewport: { width: 1440, height: 790 } })
 const SMS_FOOTER = "Ret için RET yaz 0000'a gönder."
 
 test('one channel only, a finding that must be accepted before the approval, and a text the marketer writes', async ({ page, request }) => {
-  test.setTimeout(60_000)
+  test.setTimeout(120_000)
   await page.goto('/')
   // Formal, and SMS only. "[mock: acele]" makes the mock end its SMS in
   // "Son gün yarın!", also when it is asked again, so the check has
@@ -100,7 +100,8 @@ test('one channel only, a finding that must be accepted before the approval, and
   await page.getByRole('button', { name: 'Son kontrole geç' }).click()
   await expect(send).toBeEnabled()
   await send.click()
-  await expect(stage).toHaveAttribute('data-status', 'done', { timeout: 20_000 })
+  // Every woman of the store gets an SMS, and a channel sends 80 a second.
+  await expect(stage).toHaveAttribute('data-status', 'done', { timeout: 75_000 })
   const entries: { channel: string; to: string; body: string }[] = await (await request.get(`/ledger/entries.json?tag=${id}`)).json()
   expect(entries.length).toBe(view.audience.sms)
   expect(entries.every((entry) => entry.channel === 'sms')).toBe(true)

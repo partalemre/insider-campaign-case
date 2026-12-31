@@ -14,12 +14,14 @@ import (
 // The policies say what a browser may load for a page and that no other site
 // may show it in a frame. The app needs only its own files and its own API;
 // no form of it is ever sent by the browser itself. The ledger is a page
-// without scripts, written by the provider, with its style inside it.
+// without scripts, written by the provider, with its style inside it; it has
+// one form, the panel that switches a fault on, and that form goes to this
+// server and nowhere else.
 const (
 	appPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; " +
-		noOtherSite
-	ledgerPolicy = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; " + noOtherSite
-	noOtherSite  = "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		"base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+	ledgerPolicy = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; " +
+		"base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 )
 
 // Guard stands in front of everything the server serves. It answers only

@@ -87,6 +87,10 @@ func TestAChangingRequestComesFromTheAppsOwnPage(t *testing.T) {
 				t.Errorf("%s from Origin %q: %d, want %d", method, origin, got.Code, want)
 			}
 		}
+		// The form of the ledger's page is no exception.
+		if got := ask("", "", "POST", "/ledger/faults", "localhost:8080", headers); got.Code != want {
+			t.Errorf("POST /ledger/faults from Origin %q: %d, want %d", origin, got.Code, want)
+		}
 		// A request that only reads changes nothing, and its answer is not shown to another site.
 		if got := ask("", "", "GET", "/api/campaigns", "localhost:8080", headers); got.Code != 200 {
 			t.Errorf("GET from Origin %q: %d, want 200", origin, got.Code)
@@ -109,10 +113,19 @@ func TestEveryAnswerCarriesTheSecurityHeaders(t *testing.T) {
 			t.Errorf("%s: X-Content-Type-Options %q", name, got)
 		}
 		policy := answer.Header().Get("Content-Security-Policy")
-		for _, part := range []string{"default-src 'none'", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'"} {
+		// Only the ledger has a form, the panel of faults, and it may be sent
+		// to this server alone. No other page may send a form anywhere.
+		forms := "form-action 'none'"
+		if name == "a ledger" {
+			forms = "form-action 'self'"
+		}
+		for _, part := range []string{"default-src 'none'", "base-uri 'none'", forms, "frame-ancestors 'none'"} {
 			if !strings.Contains(policy, part) {
 				t.Errorf("%s: the policy %q does not say %s", name, policy, part)
 			}
+		}
+		if strings.Count(policy, "form-action") != 1 {
+			t.Errorf("%s: the policy %q speaks of forms more than once", name, policy)
 		}
 		// Only the ledger, which has no script, may have its style inside the page.
 		if strings.Contains(policy, "unsafe") != (name == "a ledger") || strings.Contains(policy, "script-src") == (name == "a ledger") {
