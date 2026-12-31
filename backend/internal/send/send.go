@@ -201,7 +201,7 @@ func (w *Worker) pass(ctx context.Context, channel string) (int, error) {
 	if trying {
 		limit = 1 // a channel that is being tried gets one message at a time
 	}
-	batch, err := w.take(started, channel, closed, limit)
+	batch, err := w.take(started, channel, closed, trying, limit)
 	if err != nil {
 		return 0, err
 	}
@@ -279,7 +279,14 @@ func (w *Worker) pass(ctx context.Context, channel string) (int, error) {
 // tried, waiting for another try whose time has come, or held by a worker
 // whose hold ran out. From a closed channel it takes only those that are to
 // be closed, which need no request.
-func (w *Worker) take(ctx context.Context, channel string, closed bool, limit int) ([]message, error) {
+//
+// The oldest goes first. A channel that is being tried gets the message
+// that was tried longest ago instead, one that was never tried before all
+// others: a message the provider answers with an error every time would
+// otherwise be the oldest one due at every try, its try would be given back
+// each time, and no other message of any campaign would ever try the
+// channel again.
+func (w *Worker) take(ctx context.Context, channel string, closed, trying bool, limit int) ([]message, error) {
 	rows, err := w.DB.Query(ctx, `UPDATE messages m SET locked_by = $1::uuid, locked_until = clock_timestamp() + $2::interval
 		FROM texts t, campaigns c
 		WHERE t.id = m.text_id AND c.id = m.campaign_id AND m.id IN (SELECT id FROM messages
@@ -287,11 +294,11 @@ func (w *Worker) take(ctx context.Context, channel string, closed bool, limit in
 				AND (locked_until IS NULL OR locked_until < clock_timestamp())
 				AND (next_try_at IS NULL OR next_try_at <= clock_timestamp())
 				AND (NOT $4 OR attempts >= $5 OR created_at < clock_timestamp() - $6::interval)
-			ORDER BY created_at, id LIMIT $7 FOR UPDATE SKIP LOCKED)
+			ORDER BY (CASE WHEN $8 THEN next_try_at END) NULLS FIRST, created_at, id LIMIT $7 FOR UPDATE SKIP LOCKED)
 		RETURNING m.id::text, m.campaign_id, m.customer_id, m.channel, m.address, coalesce(m.first_name, ''), t.subject, t.body,
 			c.brief, c.answers, c.plan, t.edited, t.accepted,
 			m.attempts, m.doubt, m.error, m.created_at < clock_timestamp() - $6::interval`,
-		w.name, w.Hold, channel, closed, w.Attempts, w.Deadline, limit)
+		w.name, w.Hold, channel, closed, w.Attempts, w.Deadline, limit, trying)
 	if err != nil {
 		return nil, err
 	}
@@ -439,10 +446,12 @@ func (m message) spent(w *Worker) string {
 // close ends a message that gets no further try, in the state and for the
 // reason the caller gives. A message in doubt is not closed on our own word:
 // the provider is asked first. It took it: sent. It did not, and now never
-// will: the state the caller gave. No answer: a message that only ran out of
-// tries is asked about again later, until its day is over; any other, which
-// must not go out any more whatever the provider says, is "result unknown"
-// at once, and so is every message whose day is over.
+// will: the state the caller gave. No answer: it is asked about again later,
+// until its day is over, and only then is it "result unknown". Asking again
+// repeats the question, never the message: whoever takes it next closes it
+// for the same reason before any request. The one exception is a message
+// the provider itself refused for good: taking that one again would hand it
+// over again, so it is "result unknown" at once.
 func (w *Worker) close(ctx context.Context, m message, status, reason, why string) {
 	if m.doubt {
 		switch w.ask(ctx, m) {
@@ -451,7 +460,7 @@ func (w *Worker) close(ctx context.Context, m message, status, reason, why strin
 		case "cancelled":
 			why += "; the provider answered that it did not take the message and will not take it any more"
 		default:
-			if !m.late && reason == "tries" {
+			if !m.late && !(status == "failed" && reason == "refused") {
 				wait := w.backoff(w.Attempts)
 				w.record(ctx, m, "retrying", "asking", why+"; the provider has not said yet whether it took the message", 0, true, &wait)
 				return

@@ -38,3 +38,15 @@ END $$;
 -- "The same message" across campaigns is asked by the number or address too
 -- (approve.go, earlier): two people who share a phone, in two campaigns.
 CREATE INDEX IF NOT EXISTS messages_by_address ON messages (campaign_id, channel, address);
+
+-- The places of the requests on their way (channels.flying) end by the
+-- clock, so that a worker that died keeps none. A clock that jumps ahead by
+-- more than their ten seconds empties the list while those requests are
+-- still out, and as many again may leave: with 80 a second and 12 places a
+-- reviewer saw 104 messages arrive in one second, with six workers. The
+-- sum the database keeps at 100 now counts the places twice, and the pace
+-- and the places are set so that it holds: 75 + 5 + 2 x 10 = 100.
+UPDATE channels SET per_second = 75, most_flying = 10;
+ALTER TABLE channels ALTER COLUMN per_second SET DEFAULT 75, ALTER COLUMN most_flying SET DEFAULT 10;
+ALTER TABLE channels DROP CONSTRAINT never_above_the_limit,
+    ADD CONSTRAINT never_above_the_limit CHECK (per_second + 5 + 2 * most_flying <= 100);

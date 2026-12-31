@@ -20,8 +20,11 @@ import (
 const maxAnswer = 4 << 10
 
 // longestWait is the longest wait a provider may ask for. A longer one is
-// not followed: the channel stops, and says why.
-const longestWait = 24 * time.Hour
+// not followed to the letter: the channel closes, says why, and is tried
+// with one message at every pause, as for a provider that is down. It is
+// far below the day a message has: one answer that asks for 24 hours would
+// otherwise let every message of the channel run out of time untried.
+const longestWait = 5 * time.Minute
 
 // newClient returns the client for the provider. It follows no redirect: a
 // request that is passed on to another address would be a second sending
@@ -109,7 +112,10 @@ func (w *Worker) hand(ctx context.Context, m message, subject, text string) outc
 			return outcome{wait: wait, reason: "asked", problem: problem, event: event{kind: asked, wait: wait, detail: problem}}
 		}
 		return outcome{maybe: true, reason: "error", problem: problem, event: event{kind: down, detail: problem}}
-	case code == http.StatusUnauthorized, code == http.StatusForbidden:
+	case code == http.StatusUnauthorized, code == http.StatusForbidden, code == http.StatusNotFound, code == http.StatusMethodNotAllowed:
+		// Not about this message: the provider does not know the app (401,
+		// 403) or not this address of its own (404, 405: a wrong route, a
+		// deploy). The channel closes and is tried; no message is given up.
 		return outcome{reason: "app_refused", problem: problem, event: event{kind: refused, detail: problem}}
 	case code/100 == 4 && code != http.StatusRequestTimeout:
 		return outcome{final: true, reason: "refused", problem: problem}
@@ -119,7 +125,7 @@ func (w *Worker) hand(ctx context.Context, m message, subject, text string) outc
 
 // waitAsked reads the Retry-After of an answer: a number of seconds or an
 // HTTP date. given tells whether the header is there, ok whether it can be
-// followed: readable, and not longer than a day.
+// followed: readable, and not longer than longestWait.
 func waitAsked(header http.Header, now time.Time) (wait time.Duration, given, ok bool) {
 	value := strings.TrimSpace(header.Get("Retry-After"))
 	if value == "" {
