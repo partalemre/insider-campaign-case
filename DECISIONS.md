@@ -276,7 +276,7 @@ Bu karar 30 Aralık'ta yeniden yazıldı: ilk halindeki "yeşil yalnız söz ile
 - **Neden:** Hem metin ekrana aksın hem çıktı JSON olsun ve denetlensin. Hazırlık denemesinde şemasız JSON 8 ile 12 parça geldi ve 24 cevabın 24'ü denetimden geçti.
 - **Bedeli:** İki metinde biçimi API garanti etmiyor; bozuk bir cevap kampanyayı "hazırlanamadı" yapar. 12 SMS'in 5'inde parçalar neredeyse aynı anda ulaşmıştı; gerçek Claude ile yeniden ölçülecek.
 - **Ne olursa değiştiririz:** Gerçek Claude'da denetimden geçmeyen cevap görülürse o çağrı da şemaya alınır.
-- **Koruyan:** `llm/llm_test.go`: `TestPartialReadsUnfinishedJSON`, `TestACompleteAnswerIsCheckedStrictly`. Gerçek Claude ile henüz denenmedi.
+- **Koruyan:** `llm/llm_test.go`: `TestPartialReadsUnfinishedJSON`, `TestACompleteAnswerIsCheckedStrictly`. Gerçek Claude ile ölçüldü (bu karar yazıldığında denenmemişti): `backend/internal/eval/results/claude` altındaki koşularda iki metin de bu yoldan geldi ve denetimden geçti; kayıtlar key'siz yeniden oynatılır (`TestTheRecordedAnswersStillGiveTheKnownOutcome`).
 
 ## 24. Mock LLM, Messages API'yi konuşan ayrı bir program
 
@@ -537,7 +537,7 @@ Tutmadıklarımız: **sağlık, hamilelik, din, siyasi görüş, etnik köken, g
 - **Bedeli:**
   - Kurallar söz listesidir; kaçırdıkları ve boşuna durdurabilecekleri README'de yazılı.
   - SMS'e 18 karakter ad ve 32 karakter ret satırı ayrıldığı için yazılan metne 110 karakter kalır.
-  - Gerçek Claude ile denenmedi: metin talimatına hitap, sınırlar ve yasaklar eklendi; "on doğru istek" testindeki metinler onun üslubunda elle yazıldı, çünkü sahibinin ölçümü planları saklamış, metinleri değil.
+  - Bu karar yazıldığında gerçek Claude ile denenmemişti; sonradan ölçüldü (`backend/internal/eval/results/claude/summary.md`: kaç metin yazıldı, kaçı geri çevrildi). Metin talimatına hitap, sınırlar ve yasaklar eklendi; "on doğru istek" testindeki metinler onun üslubunda elle yazıldı, çünkü sahibinin ölçümü planları saklamış, metinleri değil.
   - Düzenleme düz bir kutudur: `{{first_name}}` elle yazılır.
 - **Ne olursa değiştiririz:** Gerçek metinlerde boşuna durdurma sık çıkarsa o kural listeden çıkar ya da daralır; kural eklemek `check.go`'da bir satır ve `check_test.go`'da bir satırdır.
 - **Koruyan:** `campaign/check_test.go` (her kural için satır, demodaki "yarı fiyatına", sahibinin "bugüne özel"i, on doğru istek, ad kuralları), `campaign/texts_test.go` (geri gönderme, kabul, onayın durması, pazarlamacının metni), `send/send_test.go`: `TestTheWorkerChecksTheTextOnceMoreBeforeItSends`, `e2e/screen/checked.spec.ts`.
@@ -741,7 +741,7 @@ CI hatası aranırken görülen ayrı bir şey: 32 koşunun 1'inde `/write` ceva
 - **Ne olursa değiştiririz:** Gereksiz durak ölçümde ya da kullanımda sıklaşırsa liste büyür; başka bir dil gelirse liste o dil için yeniden yazılır, kural aynı kalır.
 - **Koruyan:** `campaign/leftover_test.go` (sekiz test; sahibinin dört bulgusu `TestWhatTheOwnerWroteToTheMockIsUnderstoodOrShown` ve `TestLostWordsAreFoundWithoutTurkishLettersToo` içinde), `mockllm/mockllm_test.go`: `TestATopicOfThePlanIsNamedInBothTexts`, `e2e/screen/leftover.spec.ts`, `frontend/src/campaign.test.ts`, ölçümün `needless_stop` sayacı.
 
-## 45. "Son 30 günde sepete ekleyip alışveriş yapmayan" iki ayrı koşuldur: o dönemde sepete ekledi, o dönemde hiç almadı
+## 51. "Son 30 günde sepete ekleyip alışveriş yapmayan" iki ayrı koşuldur: o dönemde sepete ekledi, o dönemde hiç almadı
 
 Bağımsız denetim (Codex, bulgu 6) Case'in örnek cümlesinin başka bir okunuşunu gösterdi: "sepete ekledi ve **o eklemeden sonra** almadı". Biz cümleyi aynı dönem üzerinde iki bağımsız koşul olarak okuyoruz: son 30 günde en az bir kez sepete ekledi, ve son 30 günde hiç sipariş vermedi. Sahibi 31 Aralık'ta bu okuyuşun kalmasına karar verdi.
 
