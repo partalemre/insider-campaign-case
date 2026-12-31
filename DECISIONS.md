@@ -19,7 +19,7 @@ Kararlar yazıldıkları sırayla durur. Bir kararı sonradan değiştiren karar
 | Teknoloji ve kurulum | 1 Go · 2 kuyruk PostgreSQL'de · 3 Vue ve TypeScript · 5 PostgreSQL 18 · 6 şifresiz database · 8 `/readyz` · 9 `net/http` · 10 sayfayı Go sunar · 11 TypeScript 6.0 · 20 dört program, tek imaj · 28 migration'lar |
 | Claude ve denetim | 21 plan tek sütun · 22 kuralı model önerir, sorguyu kod kurar · 23 JSON şeması · 24 mock LLM · 32 önerir, üç durumda sorar · 35 yanlış metin gidemez · 37 düzeltme yerinde · 38 Claude ya da mock, harcama · 44 kullanılmayan söz · 53 yön ve sayılar · 54 sözün kaynağı · 55 "Ne değişsin?" · 57 sözden fazlası yok |
 | Kitle ve veri | 27 seed · 33 seed'in ikinci sürümü · 36 bir adrese tek mesaj · 51 "alışveriş yapmayan"ın okunuşu |
-| Onay ve gönderim | 26 tek transaction · 40 "aynı mesaj" · 41 donmuş liste · 45 aynı key ile yeniden deneme · 46 hız sınırı · 47 kanal bekler · 48 ölen worker · 49 son bakış · 50 arızalar, canlı ekran, `/metrics` · 52 hazırlık kilidi |
+| Onay ve gönderim | 26 tek transaction · 40 "aynı mesaj" · 41 donmuş liste · 45 aynı key ile yeniden deneme · 46 hız sınırı · 47 kanal bekler · 48 ölen worker · 49 son bakış · 50 arızalar, canlı ekran, `/metrics` · 52 hazırlık kilidi · 58 A/B · 59 durdurma ve kanıt kartı · 60 ileri saat |
 | Ekran | 4 ad payı · 13 beş adım · 14 söz ile kural bağı · 15 renkler · 16 yazı tipleri · 17 ekran kuralları · 25 SSE · 30 noktalar ve harita · 31 metin ne zaman yazılır · 34 akış · 42 görünüm sırası · 56 SMS parçası |
 | Güvenlik | 6 · 22 · 30 · 35 · 38 · 43 yalnız `localhost`, güvenlik başlıkları · 57 |
 | Test ve CI | 7 container'da · 12 gerçek sunucu · 18 CI · 19 önce bütün yol · 29 `make race` · 39 ölçüm |
@@ -36,7 +36,7 @@ Kararlar yazıldıkları sırayla durur. Bir kararı sonradan değiştiren karar
 | 4 | **Hız sayacı** | Kanal başına tek satır; her istek onu günceller. Servisin sınırı saniyede 100 olduğu sürece yeter. Sınır binlere çıkarsa bütün worker'lar o satırda sıraya girer. | Worker'lar sırayı tek tek değil küçük demetlerle alır, ya da her gönderici hesabın kendi satırı olur. Bedeli karar 46'da yazılı: demet, saat atlarsa birlikte çıkar. |
 | 5 | **Kuyruk tablosu** | Mesajlar tek tabloda birikir, silinmez. Worker'lar `SKIP LOCKED` ile birbirini beklemeden, onay sırasıyla alır: büyük bir kampanya arkasındaki küçüğü bekletir. | Tablo kampanyaya ya da aya göre bölünür, bitenler arşivlenir; kanal kampanyalar arasında sırayla döner. Ayrı bir kuyruk programı ancak ölçüm isterse (karar 2). |
 
-**Sınırın kendisi:** kanal başına saniyede 100 mesajla 1 milyon SMS en iyi durumda 2 saat 47 dakika sürer. Worker eklemek bunu kısaltmaz; servisten daha yüksek bir sınır ya da ikinci bir hesap gerekir.
+**Sınırın kendisi:** kanal başına saniyede 100 mesajla 1 milyon SMS en iyi durumda 2 saat 47 dakika, bugünkü 70 hızıyla yaklaşık 4 saat sürer. Worker eklemek bunu kısaltmaz; servisten daha yüksek bir sınır ya da ikinci bir hesap gerekir.
 
 **Büyümeyenler:** Claude'a giden iş kampanya başınadır, kişi sayısıyla artmaz. Ekran en çok 5.000 nokta çizer (karar 30). Mock servisin defteri belleğe okunan tek dosyadır ve büyük hacim için değildir; gerçek serviste yeri yok.
 
@@ -174,7 +174,7 @@ Bu karar 30 Aralık'ta yeniden yazıldı. İlk hali başka bir çizime dayanıyo
   - Metinler kitle görülmeden yazılmaz (karar 31): Mesajlar'a ilk geçişte metnin yazılması beklenir.
   - Düzeltilen isteğin eski hali saklanmaz: kampanya yeni sözle baştan hazırlanır.
   - Düzen iki pencerede taslakla yan yana karşılaştırıldı: 1440×790 ve 390×844. Öbür genişliklere bakılmadı.
-- **Sonraya bırakılanların yeri:** zamanlanmış gönderim, Onay'da ana düğmenin yanında; ikinci dil ve A/B, Mesajlar'daki "Kime böyle görünür?" satırında.
+- **Sonradan gelenlerin yeri:** ileri saate gönderim Onay'da ("Ne zaman?", karar 60), ikinci metin Mesajlar'da "Kime böyle görünür?"ün altında (karar 58). İkinci dil henüz yok; yeri yine orası.
 - **Ne olursa değiştiririz:** Mesajlar okunmadan onaylanıyorsa Onay adımına mesajların tamamını koyarız.
 - **Koruyan:** `frontend/src/steps.test.ts` (hangi adım açılır, yenileyince hangisi görünür). `e2e/tests/campaign.spec.ts`: her adımda tek ana düğme, yenilemede aynı adım, biten adıma dönüş, boş kitlede ve açık soruda ileri gidilememesi (düğmeyle, adım sırasıyla ve adresle), 1440 ve 390 genişlikte yana taşmama, telefonda ana düğmenin ekranda olması.
 
@@ -793,7 +793,7 @@ CI hatası aranırken görülen ayrı bir şey: 32 koşunun 1'inde `/write` ceva
 ## 46. Hız sınırı database'de tek satır: saniyede 70, birikmiş hak yok
 
 - **Seçilen:**
-  - Her kanalın `channels` tablosunda bir satırı var; hız (`per_second`, 80) ve bir sonraki isteğin çıkabileceği an (`next_slot`) orada durur. Her worker, her istekten hemen önce, deneme de retry da olsa bu satıra sorar. Hız böylece kaç worker çalışırsa çalışsın tektir.
+  - Her kanalın `channels` tablosunda bir satırı var; hız (`per_second`, 70) ve bir sonraki isteğin çıkabileceği an (`next_slot`) orada durur. Her worker, her istekten hemen önce, deneme de retry da olsa bu satıra sorar. Hız böylece kaç worker çalışırsa çalışsın tektir.
   - Sıra database'in saatinden yalnız ileri yürür, her istekte bir adım. Sessiz geçen süre biriktirilmez; saat ileri atlasa da patlama olmaz. Bir istek sırasından en çok 4 adım erken çıkabilir, yoksa sormaya giden süre her iki istek arasında kaybolurdu.
   - Servisin sınırı 100; 70 ile arasındaki pay, ayrı çıkıp birlikte varan istekler içindir. Aynı anda yolda olan istekler de aynı satırda sayılır (`flying`) ve en çok 12 olabilir (`most_flying`); kapı, yer yoksa isteği bırakmaz. Hesap: 70 + 5 (erken çıkanlar) + 12 (yoldakiler) = 87, kaç worker çalışırsa çalışsın.
   - Yoldaki isteğin yeri saatle biter (ölen worker yer tutmasın diye, on saniye). Saat istekler yoldayken on saniyeden fazla ileri atlarsa liste boşalır ve bir o kadar istek daha çıkar; pay bunu da karşılar: 70 + 5 + 2 × 12 = 99. Toplamın 100'ü geçmesini database'in kendi kontrolü reddeder (`never_above_the_limit`, migration 0016).
@@ -820,7 +820,7 @@ CI hatası aranırken görülen ayrı bir şey: 32 koşunun 1'inde `/write` ceva
   - Yoklamanın hak yakması: kanalında tek kalan mesaj, 30 saniyelik bir kesintide beş hakkını bitirirdi. Mola eşiği (3) bu yüzden deneme sayısından (5) küçük.
 - **Neden:** Kalabalık ya da bozuk olan servistir, mesajın suçu yok.
 - **Bedeli:** Kapalı kanalı yoklayan mesajın hakkı onaydan sonraki ilk 15 dakikada yanmaz (`Worker.Patience`); sonra her deneme gibi sayılır. Böylece hep hata alan bir mesaj kanalında yalnız kalsa da biter ("Gönderilemedi") ve kampanyasını bir gün "gönderiliyor"da tutmaz; ilk halinde hak hiç yanmıyor, mesaj 24 saat bekliyordu. Bunun karşılığı: 15 dakikadan uzun süren bir kesintide yoklamaya giden mesajlar hak yakar. Yalnız değilse kanalı tutamaz: yoklamaya en uzun süredir denenmemiş mesaj gider, hiç denenmemiş olan hepsinden önce (ilk halinde en eski mesaj giderdi; tek bir bozuk adres, başka bir kampanyanın 100 SMS'ini beş dakika boyunca hiç denetmedi). Servis 15 dakikadan uzun bekleme isterse 30 saniyede bir tek mesajla yoklanır; isteğe harfiyen uyulmaz. Kesinti bittikten sonra kanalın açılması 30 saniyeyi bulabilir. Donup çözülen bir worker'ın eski hataları sağlıklı kanala bir kısa mola verdirebilir.
-- **Ne olursa değiştiririz:** Pazarlamacı kesintide beklemek yerine iptal etmek isterse: kampanyayı durdurma düğmesi.
+- **Ne olursa değiştiririz:** Pazarlamacı kesintide beklemek yerine iptal etmek isterse: kampanyayı durdurma düğmesi. (Sonradan geldi: karar 59.)
 - **Koruyan:** `limit_test.go`: `TestAChannelThatIsAskedToWaitWaitsThatLongAndTheOtherGoesOn`, `TestARetryAfterOnAnotherErrorIsNotFollowed`, `TestAChannelThatIsStoppedSaysWhyAndCostsNobodyATry`, `TestAnOutageLongerThanFiveTriesFailsNobody`, `TestOneMessageAtATimeTriesAClosedChannelHoweverManyWorkersThereAre`, `TestAnAnswerToARequestFromBeforeThePauseDoesNotChangeThePause`, `TestAChannelThatAnOldAnswerClosesAgainSaysWhy`, `TestAWaitThatWasAskedForIsKeptWhenAMessageIsAlreadyTryingTheChannel`. `channel_internal_test.go`: `TestWhatAResultMakesOfAChannel`, `TestHowARetryAfterIsRead`. `review_test.go`: `TestOneAddressThatAlwaysFailsDoesNotHoldTheChannelForEverybody`, `TestAMessageTheProviderNeverTakesEndsAlsoWhenItIsAloneOnItsChannel`, `TestOneAnswerThatAsksForADayDoesNotFailTheQueue`, `TestAMomentOfNotFoundGivesNobodyUp`.
 
 ## 48. Ölen worker'ın mesajı devralınır; durdurulan worker yoldakini bitirir; bir günde gidemeyen kapanır
