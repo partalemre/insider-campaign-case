@@ -1,15 +1,36 @@
 # Used only by `make test` and `make race`, on top of compose.yaml. It adds services and
 # changes none: the database and the server under test are the ones that
-# `docker compose up` starts.
+# `docker compose up` starts. (The unit tests have a database of their own,
+# db-tests, below.)
 services:
+  # The database of the unit tests only (backend-test and backend-race). Every
+  # test makes a database of its own and drops it, hundreds in a run, and
+  # each of those waits for the disk: on a slow one that is seconds in which
+  # nothing is written (on CI a campaign once stayed "writing" for ten
+  # seconds with both texts there). Nothing in this database outlives the
+  # run, so it is not kept safe from a crash. The app's own database (db),
+  # which the browser tests and `make test-load` use, is as compose.yaml
+  # starts it.
+  db-tests:
+    image: postgres:18.7-alpine
+    command: ["postgres", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"]
+    environment:
+      POSTGRES_DB: campaign
+      POSTGRES_HOST_AUTH_METHOD: trust
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "campaign"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
   backend-test:
     build:
       context: .
       target: backend-test
     environment:
-      DATABASE_URL: postgres://postgres@db:5432/campaign?sslmode=disable
+      DATABASE_URL: postgres://postgres@db-tests:5432/campaign?sslmode=disable
     depends_on:
-      db:
+      db-tests:
         condition: service_healthy
 
   # Run only by `make race`: the backend tests with the race detector on.
@@ -21,9 +42,9 @@ services:
       context: .
       target: backend-race
     environment:
-      DATABASE_URL: postgres://postgres@db:5432/campaign?sslmode=disable
+      DATABASE_URL: postgres://postgres@db-tests:5432/campaign?sslmode=disable
     depends_on:
-      db:
+      db-tests:
         condition: service_healthy
 
   frontend-test:

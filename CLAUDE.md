@@ -335,7 +335,10 @@ Frontend and tests:
   `e2e/package.json` must be the same version.
 - `compose.test.yaml`: used only by `make test`, `make race` and
   `make screen`. It adds test services on top of `compose.yaml` and changes
-  nothing in it. `backend-race` is in the profile `race` and `e2e-screen` in
+  nothing in it. The unit tests (`backend-test`, `backend-race`) have a
+  database of their own, `db-tests`, with no crash safety (`fsync` off):
+  every test makes and drops a database, and that waited for the disk. The
+  app's `db` is untouched; do not point anything else at `db-tests`. `backend-race` is in the profile `race` and `e2e-screen` in
   the profile `screen`, so only their own command builds and removes them.
 - `e2e/alone` is run by `make screen` after `e2e/screen`, with nothing
   beside it: its tests switch a fault of the provider on (the panel, through
