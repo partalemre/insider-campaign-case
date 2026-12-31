@@ -769,9 +769,7 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 		for _, r := range raw.Rules {
 			used = used || (r.Kind == KindCity && slices.Contains(r.Cities, city))
 			if !(Rule{Kind: r.Kind}).Audience() {
-				// The topic may be a city ("İstanbul mağazamız"), the people of
-				// a city may not: "İstanbul'daki kullanıcılara" needs a rule.
-				used = used || (holds(words(strings.Join(r.Phrases, " ")), name) && !peopleOf(brief, city, cities))
+				used = used || holds(words(strings.Join(r.Phrases, " ")), name)
 			}
 		}
 		for _, u := range raw.Unused {
@@ -780,7 +778,7 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 		for _, q := range raw.Questions {
 			used = used || namesCity(q.Phrase, city)
 		}
-		if (holds(mentioned, name) || (hasAudience && peopleOf(brief, city, cities))) && !used {
+		if holds(mentioned, name) && !used {
 			return Plan{}, Mismatch{
 				Why:      "İstekte " + city + " geçiyor, ama hiçbir kural onu kullanmıyor.",
 				ForModel: fmt.Sprintf("The brief names the city %q and no rule uses it. Add a city rule for it, or list its words under unused with the reason.", city),
@@ -809,7 +807,7 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 				claimed = true
 				onPurpose = onPurpose || s.question > 0 || s.unused > 0
 				for _, n := range s.rules {
-					onPurpose = onPurpose || (!plan.Rules[n-1].Audience() && !didIt(brief, at[0]))
+					onPurpose = onPurpose || !plan.Rules[n-1].Audience()
 				}
 			}
 			if said := brief[at[0]:at[1]]; claimed && !onPurpose {
@@ -840,6 +838,27 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 		return numbers, any
 	}
 	chooses := func(n int) bool { return plan.Rules[n-1].Audience() }
+	// The topic may be a city ("İstanbul mağazamız") or the cart ("sepetinde
+	// bekleyen ürünler"). But the people of a city, and what somebody did,
+	// choose people: when a phrase has those words and no rule carries them,
+	// they wait for the marketer, like the words that leftover finds.
+	var lost [][2]int
+	choosing := func(from, to int, carries func(llm.Rule) bool) {
+		if by, _ := claimed(from, to); hasAudience && len(by) > 0 && !slices.ContainsFunc(raw.Rules, carries) {
+			lost = append(lost, [2]int{from, to})
+		}
+	}
+	for city := range cities {
+		if from, to := peopleOf(brief, city, cities); to > 0 {
+			choosing(from, to, func(r llm.Rule) bool { return r.Kind == KindCity && slices.Contains(r.Cities, city) })
+		}
+	}
+	for _, what := range []string{theCart, anOrder} {
+		if from, to := didIt(brief, what); to > 0 {
+			choosing(from, to, func(r llm.Rule) bool { return subject(r.Kind, r.Event, false).what == what })
+		}
+	}
+	slices.SortFunc(lost, func(a, b [2]int) int { return a[0] - b[0] })
 	// A condition that stands beside the promise in the brief ("%40'a
 	// varan", "500 TL üzeri", "10-12 arası") is a part of the promise. A plan
 	// whose promise lost it would let "%40 indirim" pass as what was asked.
@@ -987,7 +1006,13 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 	// Words with a meaning that nothing in the plan accounts for wait for the
 	// marketer's word: they may change who gets the message, on which channel
 	// or with what promise.
-	for _, at := range leftover(plan.Parts, plan.Rules) {
+	found := leftover(plan.Parts, plan.Rules)
+	for _, at := range lost {
+		if !slices.ContainsFunc(found, func(other [2]int) bool { return other[0] <= at[0] && at[1] <= other[1] }) {
+			found = append(found, at)
+		}
+	}
+	for _, at := range found {
 		note := Unused{Phrase: brief[at[0]:at[1]], Why: noRule, Unconfirmed: true}
 		if goOnWithout(note.Phrase, answers) {
 			note.Why, note.Unconfirmed = "Bu söz için bir kural yok; cevabınla devam ediliyor.", false
@@ -1279,15 +1304,16 @@ var (
 
 // peopleOf says whether the brief speaks to the people of a city:
 // "İstanbul'daki kullanıcılara", "İstanbullulara", "İzmir ve Ankara'dakilere".
-// "İstanbul mağazamızı duyur" and "Aydınlı müşterilerimizi anlat" do not.
-func peopleOf(brief, city string, cities map[string]bool) bool {
+// "İstanbul mağazamızı duyur" and "Aydınlı müşterilerimizi anlat" do not. It
+// returns where the words stand; zeros for nowhere.
+func peopleOf(brief, city string, cities map[string]bool) (from, to int) {
 	all := tokensOf(brief)
 	// after is the city's ending in a word that begins with one of the cities.
 	after := func(t token, city string) (string, bool) {
 		rest, ok := strings.CutPrefix(t.word, plain(city))
 		return rest + t.suffix, ok
 	}
-	to := func(i int) bool {
+	spoken := func(i int) bool {
 		return toThem.MatchString(all[i].word+all[i].suffix) || (i+1 < len(all) && all[i+1].word == "icin")
 	}
 	for i, t := range all {
@@ -1295,8 +1321,8 @@ func peopleOf(brief, city string, cities map[string]bool) bool {
 		if !ok {
 			continue
 		}
-		if dwellers.MatchString(rest) && to(i) {
-			return true
+		if dwellers.MatchString(rest) && spoken(i) {
+			return t.from, t.to
 		}
 		if !placed.MatchString(rest) {
 			continue
@@ -1305,15 +1331,15 @@ func peopleOf(brief, city string, cities map[string]bool) bool {
 		for j := i + 1; j < len(all) && j <= i+6 && !strings.ContainsAny(brief[all[j-1].to:all[j].from], ".!?;:\n"); j++ {
 			word := all[j].word
 			switch {
-			case (person.MatchString(word) || whoever.MatchString(word)) && to(j):
-				return true
+			case (person.MatchString(word) || whoever.MatchString(word)) && spoken(j):
+				return t.from, all[j].to
 			case aboutThem.MatchString(word), which.MatchString(word):
 				continue
 			}
 			for other := range cities {
 				if rest, ok := after(all[j], other); ok {
-					if dwellers.MatchString(rest) && to(j) {
-						return true
+					if dwellers.MatchString(rest) && spoken(j) {
+						return t.from, all[j].to
 					}
 					if placed.MatchString(rest) {
 						continue next
@@ -1323,30 +1349,26 @@ func peopleOf(brief, city string, cities map[string]bool) bool {
 			break
 		}
 	}
-	return false
+	return 0, 0
 }
 
-// didIt says whether the words at from say what somebody did ("sepetine ürün
-// ekleyip"), and not what a thing did ("sepetinde bekleyen ürünler"): the
-// first is no topic. The words that leftover finds by itself wait there.
-func didIt(brief string, from int) bool {
+// didIt finds the words that say what somebody did ("sepetine ürün ekleyip"),
+// and not what a thing does ("sepetinde bekleyen ürünler"): the first is no
+// topic. It returns where they stand, from the cart or the order they name;
+// zeros for nowhere.
+func didIt(brief, what string) (from, to int) {
 	all := tokensOf(brief)
 	for i, t := range all {
-		if t.from < from {
+		if deedOf(all, i).what != what || !doing.MatchString(t.word) || (i+1 < len(all) && strings.HasPrefix(all[i+1].word, "urun")) {
 			continue
 		}
-		for j := i; j < len(all) && j < i+4; j++ {
-			next := ""
-			if j+1 < len(all) {
-				next = all[j+1].word
-			}
-			if deedOf(all, j).what != "" {
-				return doing.MatchString(all[j].word) && !strings.HasPrefix(next, "urun") && !whom(all[j].word, next)
+		for j := i; j >= max(0, i-3); j-- {
+			if carted.MatchString(all[j].word) || buying.MatchString(all[j].word) {
+				return all[j].from, t.to
 			}
 		}
-		break
 	}
-	return false
+	return 0, 0
 }
 
 var doing = folded(`^(?:ekle|at|koy|bırak|yap|al|ver)(?:y?(?:an|en|ıp|up)|m[ıu]ş|m[ae]y[ae]n|m[ae]yıp)$`)

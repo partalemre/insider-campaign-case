@@ -445,19 +445,37 @@ func TestARuleSaysNoMoreThanItsWords(t *testing.T) {
 		return llm.Rule{Kind: "offer", Percent: 20, Text: "%20 indirim", Phrases: []string{phrase}}
 	}
 	everyone := llm.Rule{Kind: "everyone", Phrases: []string{"Herkese"}}
-	judged(t, []ruling{
-		{"alışveriş yapan İstanbul'daki müşterilere yaz.", []llm.Rule{buyers, topic("İstanbul'daki müşterilere")}, false},
-		{"alışveriş yapan İstanbul'daki müşterilere yaz.", []llm.Rule{buyers, city("İstanbul'daki", "İstanbul")}, true},
-		{"alışveriş yapan İstanbul'daki müşterilere %20 indirim.", []llm.Rule{buyers, offer("İstanbul'daki müşterilere %20 indirim")}, false},
-		{"alışveriş yapan istanbullulara yaz.", []llm.Rule{buyers, topic("istanbullulara")}, false},
-		{"alışveriş yapan İstanbul ve Ankara'dakilere yaz.", []llm.Rule{buyers, topic("İstanbul ve"), city("Ankara'dakilere", "Ankara")}, false},
-		{"alışveriş yapan, İstanbul'da yaşayan aktif kadın müşteriler için yaz.", []llm.Rule{buyers, topic("İstanbul'da yaşayan aktif kadın müşteriler")}, false},
-		{"Herkese İstanbul mağazamızın açılışını duyur.", []llm.Rule{everyone, topic("İstanbul mağazamızın açılışını")}, true},
-		{"Herkese İstanbul'daki yeni mağazamızı duyur.", []llm.Rule{everyone, topic("İstanbul'daki yeni mağazamızı")}, true},
-		{"İstanbul'daki yeni mağazamızı müşterilerimize duyur, Herkese.", []llm.Rule{everyone, topic("İstanbul'daki yeni mağazamızı")}, true},
-		{"sepetine ürün ekleyip alışveriş yapan üyelere yaz.", []llm.Rule{buyers, topic("sepetine ürün ekleyip")}, false},
-		{"alışveriş yapan üyelere sepetinde bekleyen ürünleri hatırlat.", []llm.Rule{buyers, topic("sepetinde bekleyen ürünleri hatırlat")}, true},
-	})
+	// The words wait for the marketer: the plan is not refused.
+	for _, test := range []struct {
+		brief string
+		rules []llm.Rule
+		waits bool
+	}{
+		{"alışveriş yapan İstanbul'daki müşterilere yaz.", []llm.Rule{buyers, topic("İstanbul'daki müşterilere")}, true},
+		{"alışveriş yapan İstanbul'daki müşterilere yaz.", []llm.Rule{buyers, city("İstanbul'daki", "İstanbul")}, false},
+		{"alışveriş yapan İstanbul'daki müşterilere %20 indirim.", []llm.Rule{buyers, offer("İstanbul'daki müşterilere %20 indirim")}, true},
+		{"alışveriş yapan istanbullulara yaz.", []llm.Rule{buyers, topic("istanbullulara")}, true},
+		{"alışveriş yapan İstanbul ve Ankara'dakilere yaz.", []llm.Rule{buyers, topic("İstanbul ve"), city("Ankara'dakilere", "Ankara")}, true},
+		{"alışveriş yapan, İstanbul'da yaşayan aktif kadın müşteriler için yaz.", []llm.Rule{buyers, topic("İstanbul'da yaşayan aktif kadın müşteriler")}, true},
+		{"Herkese İstanbul mağazamızın açılışını duyur.", []llm.Rule{everyone, topic("İstanbul mağazamızın açılışını")}, false},
+		{"Herkese İstanbul'daki yeni mağazamızı duyur.", []llm.Rule{everyone, topic("İstanbul'daki yeni mağazamızı")}, false},
+		{"İstanbul'daki yeni mağazamızı müşterilerimize duyur, Herkese.", []llm.Rule{everyone, topic("İstanbul'daki yeni mağazamızı")}, false},
+		{"sepetine ürün ekleyip alışveriş yapan üyelere yaz.", []llm.Rule{buyers, topic("sepetine ürün ekleyip")}, true},
+		{"alışveriş yapan üyelere sepetinde bekleyen ürünleri hatırlat.", []llm.Rule{buyers, topic("sepetinde bekleyen ürünleri hatırlat")}, false},
+	} {
+		plan, err := campaign.Build(test.brief, llm.Plan{Rules: test.rules}, nil, cities)
+		if err != nil || (len(waiting(plan.Unused)) > 0) != test.waits {
+			t.Errorf("%q: %v, waits for %q, want it to wait: %v", test.brief, err, waiting(plan.Unused), test.waits)
+			continue
+		}
+		var goOn []campaign.Answer
+		for _, words := range waiting(plan.Unused) {
+			goOn = append(goOn, campaign.Answer{Kind: "accept", About: campaign.AboutUnused, Question: words, Answer: campaign.WithoutThem})
+		}
+		if plan, err = campaign.Build(test.brief, llm.Plan{Rules: test.rules}, goOn, cities); err != nil || len(waiting(plan.Unused)) != 0 {
+			t.Errorf("%q, accepted: %v, waits for %q", test.brief, err, waiting(plan.Unused))
+		}
+	}
 
 	// The provinces of a region are the model's word, and are shown as that.
 	ege := map[string]bool{"İzmir": true, "Muğla": true}
