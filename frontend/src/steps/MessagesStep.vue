@@ -5,7 +5,7 @@ import ClaimText from '../ClaimText.vue'
 import { draftOf, dropDraft, dropWish, follow, openDraft, openWish, overtaken, rebase, typeDraft, typeWish, unsaved, unsent, wishOf } from '../drafts'
 import SaidText from '../SaidText.vue'
 import { partsLine } from '../sms'
-import { noteOf, restsOn } from '../sources'
+import { noteOf, restsOn, sameClaim } from '../sources'
 import { rateOf, sharedStart, shownAfter, swappedOf, typedOf, typedOn } from '../arrive'
 import { blockedLine, correctedLine, stopsIn, stopsNote } from '../campaign'
 import { still } from '../motion'
@@ -269,6 +269,8 @@ async function change(channel: Channel, ask: () => Promise<Campaign | null>) {
   // The field or the button that had the keyboard was closed meanwhile: it
   // goes on in the same place.
   await nextTick()
+  // The answer stands under the box: on a phone the foot of the step would hide it.
+  document.querySelector(`[data-test="answered-${channel}"]`)?.scrollIntoView({ block: 'nearest', behavior: still.value ? 'auto' : 'smooth' })
   if (document.activeElement === document.body)
     document.querySelector<HTMLElement>(`[data-test="checked-${channel}"] :is(.rewrite input, .hands button)`)?.focus({ preventScroll: true })
 }
@@ -298,7 +300,11 @@ const focused = ref<Claim | null>(null)
 // not about one that is closed to the person it is shown for.
 const claims = (channel: Channel) => (typed.value === null && !blocked(channel) ? (noteOf(props.campaign, channel)?.claims ?? []) : [])
 const all = computed(() => props.campaign.texts.flatMap((one) => claims(one.channel)))
-const lit = computed(() => [over.value, focused.value].find((claim) => claim && all.value.includes(claim)) ?? null)
+// Every view brings the claims anew: the lit one is the one at the same place.
+const lit = computed(() => {
+  const at = over.value ?? focused.value
+  return (at && all.value.find((claim) => sameClaim(claim, at))) ?? null
+})
 const earlier = (channel: Channel) => noteOf(props.campaign, channel)?.earlier ?? 0
 // The SMS as it goes out, name and way out in it, counted as an operator may.
 const parts = computed(() => (typed.value === null && sms.value?.status === 'ready' && !blocked('sms') && body('sms') ? partsLine(body('sms') + sms.value.footer) : ''))
@@ -467,7 +473,7 @@ const footer = (channel: Channel) =>
           <button type="button" class="pen" :disabled="saving" @click="edit(one.channel)">Metni düzenle</button>
           <button v-if="earlier(one.channel) > 0" type="button" class="hand" :disabled="saving" @click="takeBack(one.channel)">Eskiye dön</button>
         </div>
-        <p v-if="answered[one.channel] && !draft(one.channel)" class="problem" role="alert" :data-test="`answered-${one.channel}`">{{ answered[one.channel] }}</p>
+        <p v-if="answered[one.channel] && !draft(one.channel)" class="problem answered" role="alert" :data-test="`answered-${one.channel}`">{{ answered[one.channel] }}</p>
         <p v-if="refusal && !draft(one.channel)" class="problem" role="alert">{{ refusal }}</p>
       </div>
     </div>
@@ -514,5 +520,7 @@ const footer = (channel: Channel) =>
 .hands button:hover:enabled{border-color:var(--pine);background:var(--read)}
 .hands button:disabled{opacity:.55}
 .rewrite label{font-weight:600}
+.answered{scroll-margin-bottom:16px}
+@media (max-width:860px){.answered{scroll-margin-bottom:170px}}
 .rewrite .quiet-note{margin:0;font-size:14px}
 </style>

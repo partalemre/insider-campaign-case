@@ -63,6 +63,10 @@ export function saidWith(campaign: Pick<Campaign, 'brief' | 'answers'>, claim: C
   })
 }
 
+// Whether two claims are the same words at the same place. Two texts may say
+// the same at the same place; both then rest on the same words.
+export const sameClaim = (a: Claim, b: Claim): boolean => a.in === b.in && a.after === b.after && a.words === b.words
+
 // The same said in words, for whoever does not see what is lit.
 export const restsOn = (claim: Claim): string =>
   claim.from.map((ground) => `${ground.answer === 0 ? 'İsteğinde' : 'Cevabında'}: “${ground.words}”`).join('; ')

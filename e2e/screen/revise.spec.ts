@@ -43,6 +43,16 @@ test('a promise lights the words it rests on, for the pointer and for the keyboa
   await expect(said.locator('mark')).toBeInViewport({ ratio: 1 })
   await expect(page.locator('[data-test="email"] .claim')).toBeInViewport({ ratio: 1 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
+
+  // What the box is answered is read above the foot of the step, not behind it.
+  await under(page).getByRole('button', { name: 'Ne değişsin?' }).click()
+  await page.getByLabel('Ne değişsin?').fill('%90 indirim yaz')
+  await page.getByLabel('Ne değişsin?').press('Enter')
+  const answer = page.locator('[data-test="answered-sms"]')
+  await expect(answer).toBeVisible()
+  await expect
+    .poll(async () => (await answer.boundingBox())!.y + (await answer.boundingBox())!.height - (await page.locator('.actions').boundingBox())!.y)
+    .toBeLessThanOrEqual(0)
 })
 
 test('a wish changes one text, the old one comes back, and a wish about the plan touches nothing', async ({ page }) => {

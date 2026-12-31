@@ -39,11 +39,13 @@ watch(
 
 <style scoped>
 .said-text{margin-top:20px;background:var(--ground);border-radius:12px}
-.said-text.on{position:sticky;top:0;z-index:2;pointer-events:none;box-shadow:0 0 0 2px var(--pine)}
+/* The pane of the step has 44px of room above; what passes there is covered. */
+.said-text.on{position:sticky;top:-36px;z-index:2;pointer-events:none;box-shadow:0 0 0 2px var(--pine)}
 .box{position:relative;max-height:144px;overflow:auto;padding:12px 16px;font:16px/1.5 "Source Serif 4",serif}
 .box p + p{margin-top:4px}
 .box p{white-space:pre-wrap}
 small{font:600 13px/1.5 "Public Sans",sans-serif;color:var(--soft);margin-right:8px}
 mark{background:var(--pine);color:#fff;border-radius:3px}
+@media (max-width:860px){.said-text.on{top:8px}}
 .unmarked{margin-top:8px;font-size:14px;line-height:1.45;color:var(--soft)}
 </style>

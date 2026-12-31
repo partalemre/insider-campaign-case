@@ -24,6 +24,10 @@ const EXTENSION = new Set('^{}\\[~]|€')
 // say in a header which table it uses (23.038, 6.2.1.2.2).
 const TURKISH = new Set('ŞçşĞğİı')
 
+// There is a second Turkish table, the locking one (A.3.1), in which these
+// letters take one septet. It is not counted here: this is the way that
+// never says fewer parts than the other, and the sentence names it.
+
 // How much fits into a message sent alone and into each part of a longer one.
 //
 // A message is 140 octets: 160 septets (23.038, 6.1.2.1.1) or 70 UTF-16
@@ -91,5 +95,5 @@ export function partsLine(message: string): string {
     return `${start} ${unicode} parça sayabilir. Metin yalnız Unicode ile gidebilir, çünkü bir karakteri (${stranger}) Türkçe karakter tablosunda yok.`
   }
   if (turkish === unicode) return `${start} ${unicode} parça sayabilir.`
-  return `${start} Türkçe karakter tablosuyla ${turkish}, Unicode ile ${unicode} parça sayabilir.`
+  return `${start} Türkçe karakter tablosuyla (ç, ğ, ı, ş iki sayılır) ${turkish}, Unicode ile ${unicode} parça sayabilir.`
 }

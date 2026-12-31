@@ -90,7 +90,7 @@ test('the sample message is one part with the Turkish table and two in Unicode',
 
 test('the sentence says both numbers, or one when they are the same, or why only Unicode', () => {
   expect(partsLine(SAMPLE)).toBe(
-    "Buradaki ad ve ret satırı dahil, operatör bu SMS'i Türkçe karakter tablosuyla 1, Unicode ile 2 parça sayabilir.",
+    "Buradaki ad ve ret satırı dahil, operatör bu SMS'i Türkçe karakter tablosuyla (ç, ğ, ı, ş iki sayılır) 1, Unicode ile 2 parça sayabilir.",
   )
   expect(partsLine('Merhaba Ece')).toBe("Buradaki ad ve ret satırı dahil, operatör bu SMS'i 1 parça sayabilir.")
   expect(partsLine(SAMPLE.replace("'", '’'))).toBe(
