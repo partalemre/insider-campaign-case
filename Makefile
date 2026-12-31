@@ -212,3 +212,26 @@ test-load:
 	$(COMPOSE_LOAD) down --volumes --remove-orphans --rmi local; \
 	if [ -n "$$failed" ]; then echo "FAILED:$$failed"; exit 1; fi; \
 	echo "PASSED: test-load, with $(LOAD_PEOPLE) and $(LOAD_CHAOS_PEOPLE) people"
+
+# One campaign whose only worker is killed in the middle and started again,
+# with the provider's own faults on, in the Compose project of the load test.
+# It ends with the numbers of the proof card, counted from the provider's own
+# ledger: how many people got no message, one, and two or more.
+.PHONY: demo-ariza
+demo-ariza:
+	@failed=""; \
+	{ $(COMPOSE_LOAD) pull --quiet --ignore-buildable && $(COMPOSE_LOAD) build $(SERVICES) load; } || failed=" build"; \
+	if [ -z "$$failed" ]; then \
+		$(COMPOSE_LOAD) up --detach --wait db $(SERVICES) || failed=" start"; \
+	fi; \
+	if [ -z "$$failed" ]; then \
+		$(MOCK) APP_PORT=0 sh backend/cmd/load/demo-ariza.sh $(LOAD_CHAOS_PEOPLE) $(LOAD_PROJECT) || failed=" demo-ariza"; \
+	fi; \
+	if [ -n "$$failed" ]; then \
+		echo "== failed:$$failed. State and last log lines of each service, before they are removed =="; \
+		$(COMPOSE_LOAD) ps --all; \
+		$(COMPOSE_LOAD) logs --tail 20; \
+	fi; \
+	$(COMPOSE_LOAD) down --volumes --remove-orphans --rmi local; \
+	if [ -n "$$failed" ]; then echo "FAILED:$$failed"; exit 1; fi; \
+	echo "PASSED: demo-ariza, with $(LOAD_CHAOS_PEOPLE) people"
