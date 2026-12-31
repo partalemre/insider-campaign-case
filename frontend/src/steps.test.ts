@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import contract from '../../contract/api.json'
 import type { Audience, Campaign, CampaignStatus } from './api'
-import { furthest, hashOf, placeInHash, STEPS, stepsOf, stepToShow, titleOf } from './steps'
+import { furthest, hashOf, isLocked, placeInHash, STEPS, stepsOf, stepToShow, titleOf } from './steps'
 
 const audience = contract.campaign.audience as Audience
 const nobody: Audience = { ...audience, matching: 0, sms: 0, email: 0 }
@@ -38,7 +38,7 @@ test('with nobody in the audience the messages cannot be opened', () => {
 })
 
 test('a text that is still being typed is not there to be read yet', () => {
-  const written = { status: 'ready' as const, audience: null, texts: [{ status: 'ready' }, { status: 'ready' }] as Campaign['texts'] }
+  const written = { status: 'ready' as const, send_at: null, audience: null, texts: [{ status: 'ready' }, { status: 'ready' }] as Campaign['texts'] }
   expect(titleOf('mesajlar', written, false)).toBe('Mesajları oku')
   expect(titleOf('mesajlar', written, true)).toBe('Mesajlar yazılıyor')
 })
@@ -79,6 +79,34 @@ test('the row of steps says what is done, where the marketer is and what can be 
   expect(stepsOf(at('done'), 'istek')[4]).toMatchObject({ state: 'done', note: 'bitti', open: true })
 })
 
+test('a campaign that waits for its hour stays on the approval, and nothing of it can be changed', () => {
+  expect(furthest(at('scheduled'))).toBe('onay')
+  // Also when nobody fits any more: the approval can still be taken back.
+  expect(furthest(at('scheduled', nobody))).toBe('onay')
+  expect(stepToShow(at('scheduled'), null)).toBe('onay')
+  expect(stepToShow(at('scheduled'), 'gonderim')).toBe('onay')
+  expect(stepsOf(at('scheduled'), 'onay').map((step) => [step.state, step.note, step.open])).toEqual([
+    ['done', 'yazıldı', true],
+    ['done', '371 kişi', true],
+    ['done', 'SMS ve e-posta', true],
+    ['now', 'şimdi', true],
+    ['ahead', '', false],
+  ])
+  expect(stepsOf(at('scheduled'), 'kitle')[3]).toMatchObject({ state: 'ahead', note: 'saatini bekliyor', open: true })
+
+  const sending = contract.campaign.sending as Campaign['sending']
+  expect(isLocked({ status: 'ready', sending: null })).toBe(false)
+  expect(isLocked({ status: 'scheduled', sending: null })).toBe(true)
+  expect(isLocked({ status: 'sending', sending })).toBe(true)
+
+  const waiting = { ...at('scheduled'), send_at: '2027-01-01T06:00:00Z', texts: contract.campaign.texts as Campaign['texts'] }
+  const now = new Date('2026-12-31T05:00:00Z')
+  expect(titleOf('onay', waiting, false, now)).toBe("Gönderim 1 Ocak 09:00'da başlayacak")
+  expect(titleOf('istek', waiting, false, now)).toBe('İsteğin')
+  expect(titleOf('kitle', waiting, false, now)).toBe('Bu kişilere gönderilecek')
+  expect(titleOf('mesajlar', waiting, false, now)).toBe('Gidecek mesajlar')
+})
+
 test('before there is a campaign only the first step exists', () => {
   expect(stepsOf(null, 'istek').map((step) => [step.state, step.open])).toEqual([
     ['now', true],
@@ -92,7 +120,7 @@ test('before there is a campaign only the first step exists', () => {
 test('the heading of a step says what the campaign is doing there, in every state', () => {
   const texts = contract.campaign.texts as Campaign['texts']
   const writing = [texts[0]!, { ...texts[1]!, status: 'writing' as const }]
-  const of = (status: CampaignStatus, known: Audience | null = audience, own = texts) => ({ ...at(status, known), texts: own })
+  const of = (status: CampaignStatus, known: Audience | null = audience, own = texts) => ({ ...at(status, known), send_at: null, texts: own })
 
   expect(titleOf('istek', of('ready'), false)).toBe('Kime, ne göndermek istiyorsun?')
   expect(titleOf('istek', of('done'), false)).toBe('İsteğin')
