@@ -1,10 +1,4 @@
 {
-  "mock/04-yalniz-sms.1": [
-    {
-      "what": "audience:sms",
-      "why": "Mock, sepete ekleyenlere kendiliğinden \"bu sürede sipariş vermedi\" kuralını ekliyor; istek bunu söylemiyor. 28 kişi eksik kalıyor, fazladan kimseye gitmiyor."
-    }
-  ],
   "mock/10-tek-alisveris.1": [
     {
       "what": "question",
@@ -31,22 +25,6 @@
     {
       "what": "audience:email",
       "why": "Mock \"sadece 1 ürün almış\" sözünden kural kuramıyor. İlk ölçümde sözü sessizce bırakıyordu (yaklaşık 1.900 kişi fazla, uyarı yok); artık hazır cevaplarla soruyor ve sözün kullanılmadığını yazıyor. Kitle yine geniş, ama ekran söylüyor."
-    }
-  ],
-  "mock/12-indirim-yok.1": [
-    {
-      "what": "mention:sms",
-      "why": "Mock'un metinleri kalıptır; \"elbise koleksiyonu\" konusunu anmıyor. Kitle doğru."
-    },
-    {
-      "what": "mention:email",
-      "why": "Mock'un metinleri kalıptır; \"elbise koleksiyonu\" konusunu anmıyor. Kitle doğru."
-    }
-  ],
-  "mock/13-yas-eposta.1": [
-    {
-      "what": "mention:email",
-      "why": "Mock'un metinleri kalıptır; \"spor koleksiyonu\" konusunu anmıyor. Kitle doğru."
     }
   ],
   "mock/14-elbise-alanlar.1": [

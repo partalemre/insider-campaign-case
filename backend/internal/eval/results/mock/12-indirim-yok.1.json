@@ -121,18 +121,45 @@
             "text": "",
             "percent": 0,
             "channel": ""
+          },
+          {
+            "kind": "topic",
+            "phrases": [
+              "yeni elbise koleksiyonunu"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
           }
         ],
         "questions": [],
-        "unused": [
-          {
-            "phrase": "yeni elbise koleksiyonunu tanıt",
-            "why": "Hazır kalıplarım bunu anlatamıyor."
-          }
-        ]
+        "unused": []
       },
       "model": "mock-llm",
-      "seconds": 0.306340243
+      "seconds": 0.308878453
     },
     {
       "what": "sms",
@@ -153,10 +180,10 @@
       },
       "text": {
         "subject": "",
-        "body": "Merhaba {{first_name}}, mağazamızda seni bekleyen yenilikler var. İyi alışverişler!"
+        "body": "Merhaba {{first_name}}, yeni elbise koleksiyonu için mağazamızda seni bekleyen yenilikler var. İyi alışverişler!"
       },
       "model": "mock-llm",
-      "seconds": 0.549790424
+      "seconds": 0.727528344
     },
     {
       "what": "email",
@@ -176,11 +203,11 @@
         }
       },
       "text": {
-        "subject": "Senin için bir haberimiz var",
-        "body": "Merhaba {{first_name}},\n\nMağazamızda seni bekleyen yenilikler var. İyi alışverişler!"
+        "subject": "Yeni elbise koleksiyonu için bir haberimiz var",
+        "body": "Merhaba {{first_name}},\n\nYeni elbise koleksiyonu için mağazamızda seni bekleyen yenilikler var. İyi alışverişler!"
       },
       "model": "mock-llm",
-      "seconds": 0.731395732
+      "seconds": 1.093619961
     }
   ],
   "said": [],
@@ -216,26 +243,30 @@
       "alternatives": [],
       "answer": "",
       "unconfirmed": false
-    }
-  ],
-  "unused": [
+    },
     {
-      "phrase": "yeni elbise koleksiyonunu tanıt",
-      "why": "Hazır kalıplarım bunu anlatamıyor.",
+      "scope": "message",
+      "reading": "Mesajın konusu. Başka indirim, süre ya da söz eklenmez.",
+      "about": "",
+      "span": "",
+      "assumed": "",
+      "alternatives": [],
+      "answer": "",
       "unconfirmed": false
     }
   ],
+  "unused": [],
   "texts": [
     {
       "channel": "sms",
       "subject": "",
-      "body": "Merhaba {{first_name}}, mağazamızda seni bekleyen yenilikler var. İyi alışverişler!",
+      "body": "Merhaba {{first_name}}, yeni elbise koleksiyonu için mağazamızda seni bekleyen yenilikler var. İyi alışverişler!",
       "findings": []
     },
     {
       "channel": "email",
-      "subject": "Senin için bir haberimiz var",
-      "body": "Merhaba {{first_name}},\n\nMağazamızda seni bekleyen yenilikler var. İyi alışverişler!",
+      "subject": "Yeni elbise koleksiyonu için bir haberimiz var",
+      "body": "Merhaba {{first_name}},\n\nYeni elbise koleksiyonu için mağazamızda seni bekleyen yenilikler var. İyi alışverişler!",
       "findings": []
     }
   ],
@@ -265,17 +296,6 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 1.89892445,
-  "failures": [
-    {
-      "what": "mention:sms",
-      "detail": "geçmiyor: elbise",
-      "warned": ""
-    },
-    {
-      "what": "mention:email",
-      "detail": "geçmiyor: elbise",
-      "warned": ""
-    }
-  ]
+  "seconds": 3.268945744,
+  "failures": []
 }

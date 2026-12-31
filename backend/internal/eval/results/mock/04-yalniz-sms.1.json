@@ -58,39 +58,6 @@
             "channel": ""
           },
           {
-            "kind": "event",
-            "phrases": [
-              "Son 7 günde",
-              "sepete ürün ekleyenlere"
-            ],
-            "assumed": "",
-            "alternatives": [],
-            "event": "purchase",
-            "negated": true,
-            "period": {
-              "all_time": false,
-              "from_days_ago": 7,
-              "to_days_ago": 0
-            },
-            "min_count": 0,
-            "max_count": 0,
-            "categories": null,
-            "price": "",
-            "min_total": 0,
-            "max_total": 0,
-            "by": "",
-            "people": 0,
-            "cities": null,
-            "excluded": false,
-            "gender": "",
-            "min": 0,
-            "max": 0,
-            "when": "",
-            "text": "",
-            "percent": 0,
-            "channel": ""
-          },
-          {
             "kind": "channel",
             "phrases": [
               "yalnız SMS gönder"
@@ -127,7 +94,7 @@
         "unused": []
       },
       "model": "mock-llm",
-      "seconds": 0.30807972
+      "seconds": 0.355013233
     },
     {
       "what": "sms",
@@ -151,7 +118,7 @@
         "body": "Merhaba {{first_name}}, sepetindeki ürünler seni bekliyor. Alışverişini tamamlamak için sepetine göz at."
       },
       "model": "mock-llm",
-      "seconds": 0.733758239
+      "seconds": 0.738723759
     }
   ],
   "said": [],
@@ -162,16 +129,6 @@
       "scope": "audience",
       "reading": "Son 7 günde sepetine en az bir ürün ekledi",
       "about": "cart",
-      "span": "Son 7 günde",
-      "assumed": "",
-      "alternatives": [],
-      "answer": "",
-      "unconfirmed": false
-    },
-    {
-      "scope": "audience",
-      "reading": "Son 7 günde hiç sipariş vermedi",
-      "about": "order",
       "span": "Son 7 günde",
       "assumed": "",
       "alternatives": [],
@@ -201,20 +158,9 @@
   "people": {
     "sms": {
       "expected": 338,
-      "got": 308,
-      "missing": 28,
-      "missing_ids": [
-        9,
-        250,
-        286,
-        406,
-        471,
-        629,
-        831,
-        842,
-        892,
-        909
-      ],
+      "got": 336,
+      "missing": 0,
+      "missing_ids": [],
       "extra": 0,
       "extra_ids": [],
       "no_consent": 0,
@@ -225,12 +171,6 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 1.5713285460000002,
-  "failures": [
-    {
-      "what": "audience:sms",
-      "detail": "eksik 28 [9 250 286 406 471 629 831 842 892 909], fazla 0 []",
-      "warned": ""
-    }
-  ]
+  "seconds": 1.883738928,
+  "failures": []
 }

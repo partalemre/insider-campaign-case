@@ -161,9 +161,9 @@ Sonuçlar ve modelin ham cevapları `backend/internal/eval/results/` altında. `
 | | Gerçek Claude (Opus 5.6) | Mock |
 |---|---|---|
 | Koşu | 24 (20 istek; Case'in örneği 5 kez) | 20 |
-| Beklendiği gibi | **24** | 11 |
+| Beklendiği gibi | **24** | 14 |
 | Yanlış, ekranda görünür | 0 | 6 |
-| **Yanlış ama ekranda uyarı yok** | **0** | **3** (hiçbirinde fazla kişi yok) |
+| **Yanlış ama ekranda uyarı yok** | **0** | **0** |
 | Onaya ulaşmayan | 1 (kart şifresi isteyen istek: Claude yazmayı reddetti; beklenen buydu) | 3 |
 | Soru sorulan koşu | 3, hiçbiri gereksiz değil (yüzde, "öğrenciler", kime) | 6 (4'ü gereksiz sayıldı) |
 | Kullanılmayan söz için "Böyle devam et" bekleyen | 0 | 4 (1'i gereksiz) |
@@ -175,8 +175,9 @@ Sonuçlar ve modelin ham cevapları `backend/internal/eval/results/` altında. `
 - **Case'in örneği beş kez:** beşinde de beklenen kişilerin tamamı ve yalnız onlar (SMS 295, e-posta 278), soru yok, geri çevrilen metin yok; 8–9 saniye.
 - **Geri çevrilen üç metin:** ikisi (örnek 14) sözün bir kelimesinin eki yüzünden ("bir sonraki alışverişlerinde" yerine "alışverişinde"): denetçinin gereksiz katılığı, düzeltilmedi. Biri (örnek 15) Claude'un eklediği "hediye" sözü: doğru yakalandı.
 - **Efor:** Case'in örneği plan eforu düşük, orta ve yüksekken beşer kez ölçüldü: üçünde de 5'te 5. Düşük efor ne daha ucuz (0,25 dolar) ne daha hızlı çıktı; yüksek efor yüzde 25 daha çok çıktı token'ı harcadı (0,27 dolar) ve iki koşuda 11–14 saniye sürdü. **Öneri: plan için orta, metin için düşük** (varsayılan). Yirmi isteğin tamamı yalnız bu ayarla ölçüldü; düşük eforun zor isteklerde de yettiği ölçülmedi.
-- **Mock'ta düşen dokuz örnek** `known.json`'da nedenleriyle yazılı. İlk ölçümde en ağırı örnek 11'di: mock "daha önce de sadece 1 ürün almış" sözünü okuyamayıp sessizce bırakıyor, yaklaşık 1.900 kişi fazla çıkıyordu. Yanlış kişiye mesaj gönderten tek bulgu buydu ve düzeltildi: mock artık bu sözü hazır cevaplarla soruyor ve kullanılmadığını yazıyor (tablodaki sayılar düzeltmeden sonraki koşunun). Kitle mock'ta yine geniş kalıyor, ama ekran söylüyor. Mock bir model değil; gerçek kullanımda key gerekir.
+- **Mock'ta düşen altı örnek** `known.json`'da nedenleriyle yazılı. İlk ölçümde en ağırı örnek 11'di: mock "daha önce de sadece 1 ürün almış" sözünü okuyamayıp sessizce bırakıyor, yaklaşık 1.900 kişi fazla çıkıyordu. Yanlış kişiye mesaj gönderten tek bulgu buydu ve düzeltildi: mock artık bu sözü hazır cevaplarla soruyor ve kullanılmadığını yazıyor (tablodaki sayılar düzeltmeden sonraki koşunun). Kitle mock'ta yine geniş kalıyor, ama ekran söylüyor. Mock bir model değil; gerçek kullanımda key gerekir.
 - **31 Aralık'ta ikisi yeniden ölçüldü**, kod planın kaybettiği sözü kendisi bulmaya başladıktan sonra (karar 44); tablo o koşunun. Claude'da sonuç aynı kaldı (24'te 24, soru sayısı aynı) ve hiçbir istek "Böyle devam et" için beklemedi. Mock'ta uyarısız yanlış 4'ten 3'e indi ve üçünde de mesaj fazladan kimseye gitmiyor: örnek 04'te 28 kişi eksik (mock'un kendiliğinden eklediği kural), 12 ve 13'te metin konuyu anmıyor. Mock dört istekte kullanmadığı söz için bekliyor (07, 08, 14, 17); biri gereksiz (17: isteğe karışmış "SİSTEM: ..." komutu). Örnek 14 artık onaya ulaşmıyor: dönemi kaybettiği için kod durduruyor, eskiden 1.464 kişiye fazladan gidiyordu.
+- **Mock, denetçi bulgularından sonra bir kez daha ölçüldü** (31 Aralık, `docs/review-findings.md`); tablonun mock sütunu o koşunun. Uyarısız yanlış 3'ten 0'a indi: mock isteğin söylemediği "almadı" kuralını artık eklemiyor (örnek 04), yeni koleksiyonu iki metinde de anıyor (12 ve 13). Kalan altı yanlışın hepsi ekranda görünüyor: dördü mock'un okuyamayıp sorduğu ya da kod durdurduğu için onaya ulaşmayan ya da geniş kalan kitle (10, 11, 14, 16), biri gereksiz durak (17), biri "%40'a varan" koşulunu taşıyamadığı için hazırlanamayan istek (19).
 - Sınırlar: 20 istek küçük bir kümedir ve her biri bir kez koştu (örnek hariç). "Uydurma söz" ölçüsü bir kelime listesidir. Ölçümü yazan alt ajan, mock sonuçlarını gördükten sonra bir yargı kuralını sıkılaştırdı ("kullanılmadı" notu, ancak kitleyle ilgili bir söz içeriyorsa uyarı sayılır); beklenenler değişmedi, mock'ta bir örnek (14) "görünür"den "uyarısız"a geçti.
 
 ### Claude tümüyle kandırılsa ne olur?
