@@ -433,9 +433,9 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 
 	var top *Rule
 	var topSpans []*span
-	// The quantities in the answers that each rule of the plan cites.
-	var topChosen []quantity
-	var inAnswers [][]quantity
+	// What each rule of the plan rests on.
+	var topBasis basis
+	var bases []basis
 	oneChannel := ""
 	for _, r := range raw.Rules {
 		rule := Rule{Kind: r.Kind}
@@ -586,6 +586,10 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 		if err := saysTheOpposite(rule, cites, raw.Rules, brief+"\n"+answered); err != nil {
 			return Plan{}, err
 		}
+		if err := saysMore(rule, said, answered, strings.TrimSpace(r.Assumed) != ""); err != nil {
+			return Plan{}, err
+		}
+		rests := basis{said, chosen, strings.TrimSpace(r.Assumed) != ""}
 		// "Ankara dışındaki herkese": a city rule whose words, or the word
 		// after them in the brief, say "except" leaves those cities out.
 		if rule.Kind == KindCity && !rule.Excluded {
@@ -612,6 +616,10 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 			if rule.Assumed == "" && len(r.Phrases) == 0 {
 				rule.Assumed = "İstekte yazmıyordu, bunu ben ekledim."
 			}
+			// "Ege'dekilere": which provinces those are is the model's word.
+			if rule.Assumed == "" && slices.ContainsFunc(rule.Cities, func(city string) bool { return !namesCity(said+answered, city) }) {
+				rule.Assumed = "“" + strings.Join(r.Phrases, " … ") + "” için bu şehirleri ben seçtim."
+			}
 			// "Whose cart waits" is read as "did not buy" by the model, not
 			// by the marketer.
 			if rule.Assumed == "" && !speaksOf(rule, cites) {
@@ -627,6 +635,12 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 		// marketer's own word, in the rule's phrases or in an answer.
 		switch rule.Kind {
 		case KindEveryone:
+			if kind := groupIn(said, raw.Rules, cities); kind != "" {
+				return Plan{}, Mismatch{
+					Why:      "İstek “" + strings.TrimSpace(strings.ReplaceAll(said, "\n", " ")) + "” diyor, ama kural bütün müşterileri seçiyordu.",
+					ForModel: fmt.Sprintf("The words %q name a group and not every customer. Use a rule of the kind %q for them instead of everyone.", strings.TrimSpace(said), kind),
+				}
+			}
 			rule.Unconfirmed = !saysEveryone(said) && !saysEveryone(answered)
 		case KindOffer:
 			if rule.Percent > 0 {
@@ -668,16 +682,16 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 				plan.Unused = append(plan.Unused, Unused{Phrase: strings.Join(r.Phrases[:min(1, len(r.Phrases))], ""), Why: "Yalnız bir “en çok” sıralaması kullanılabilir; ilki alındı."})
 				continue
 			}
-			top, topSpans, topChosen = &rule, placed, chosen
+			top, topSpans, topBasis = &rule, placed, rests
 			continue
 		}
-		plan.Rules, inAnswers = append(plan.Rules, rule), append(inAnswers, chosen)
+		plan.Rules, bases = append(plan.Rules, rule), append(bases, rests)
 		for _, s := range placed {
 			s.rules = append(s.rules, len(plan.Rules))
 		}
 	}
 	if top != nil {
-		plan.Rules, inAnswers = append(plan.Rules, *top), append(inAnswers, topChosen)
+		plan.Rules, bases = append(plan.Rules, *top), append(bases, topBasis)
 		for _, s := range topSpans {
 			s.rules = append(s.rules, len(plan.Rules))
 		}
@@ -765,10 +779,10 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 			}
 		}
 		for _, u := range raw.Unused {
-			used = used || holds(words(u.Phrase), name)
+			used = used || namesCity(u.Phrase, city)
 		}
 		for _, q := range raw.Questions {
-			used = used || holds(words(q.Phrase), name)
+			used = used || namesCity(q.Phrase, city)
 		}
 		if holds(mentioned, name) && !used {
 			return Plan{}, Mismatch{
@@ -830,6 +844,27 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 		return numbers, any
 	}
 	chooses := func(n int) bool { return plan.Rules[n-1].Audience() }
+	// The topic may be a city ("İstanbul mağazamız") or the cart ("sepetinde
+	// bekleyen ürünler"). But the people of a city, and what somebody did,
+	// choose people: when a phrase has those words and no rule carries them,
+	// they wait for the marketer, like the words that leftover finds.
+	var lost [][2]int
+	choosing := func(from, to int, carries func(llm.Rule) bool) {
+		if by, _ := claimed(from, to); hasAudience && len(by) > 0 && !slices.ContainsFunc(raw.Rules, carries) {
+			lost = append(lost, [2]int{from, to})
+		}
+	}
+	for city := range cities {
+		if from, to := peopleOf(brief, city, cities); to > 0 {
+			choosing(from, to, func(r llm.Rule) bool { return r.Kind == KindCity && slices.Contains(r.Cities, city) })
+		}
+	}
+	for _, what := range []string{theCart, anOrder} {
+		if from, to := didIt(brief, what); to > 0 {
+			choosing(from, to, func(r llm.Rule) bool { return subject(r.Kind, r.Event, false).what == what })
+		}
+	}
+	slices.SortFunc(lost, func(a, b [2]int) int { return a[0] - b[0] })
 	// A condition that stands beside the promise in the brief ("%40'a
 	// varan", "500 TL üzeri", "10-12 arası") is a part of the promise. A plan
 	// whose promise lost it would let "%40 indirim" pass as what was asked.
@@ -900,9 +935,42 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 			continue
 		}
 		for _, sort := range []sortOf{bareNumber, years, days, often, money, headcount, percents} {
-			if cited := r.about(append(inBrief[i], inAnswers[i]...), sort); len(cited) > 0 && !r.saysOne(cited, sort) && !r.saysOne(chosen, sort) {
+			if cited := r.about(append(inBrief[i], bases[i].chosen...), sort); len(cited) > 0 && !r.saysOne(cited, sort) && !r.saysOne(chosen, sort) {
 				return Plan{}, disagree(cited[0], r)
 			}
+		}
+	}
+
+	// "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan" names one period
+	// for both conditions (decision 51). A rule whose own words name none is
+	// held to the periods that the words of the others name, first to those of
+	// its own verb. Another period is the model's idea and must be said as an
+	// assumption, and not even that where the verb has its period beside it.
+	var periods []quantity
+	for _, q := range quantitiesOf(brief) {
+		by, _ := claimed(q.from, q.to)
+		if q.sort == days && slices.ContainsFunc(by, func(n int) bool {
+			// The promise has words of its own only when it is written with them.
+			r := plan.Rules[n-1]
+			return r.Audience() || (r.Kind == KindOffer && !strings.Contains(plain(r.Text), plain(q.said)))
+		}) {
+			periods = append(periods, q)
+		}
+	}
+	for i, r := range plan.Rules {
+		own := plain(bases[i].said)
+		if !r.carries(days) || len(r.about(append(inBrief[i], bases[i].chosen...), days)) > 0 || r.saysOne(chosen, days) ||
+			someTime.MatchString(own) || (r.Period.AllTime && allTime.MatchString(own)) {
+			continue
+		}
+		named := r.about(periods, days)
+		if len(named) == 0 || r.saysOne(named, days) || (bases[i].assumed && named[0].deed != subject(r.Kind, r.Event, r.Negated)) {
+			continue
+		}
+		return Plan{}, Mismatch{
+			Why: "İstekte “" + named[0].said + "” yazıyor, ama bir kural başka bir dönemi sayıyordu: “" + r.Reading() + "”.",
+			ForModel: fmt.Sprintf("The brief names the period %q, and a rule of the kind %q has another one that its own words do not name. Conditions that share a sentence share its period: "+
+				"use it and cite its words, or, if the brief leaves this rule's period open, say your choice in assumed.", named[0].said, r.Kind),
 		}
 	}
 
@@ -944,7 +1012,13 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 	// Words with a meaning that nothing in the plan accounts for wait for the
 	// marketer's word: they may change who gets the message, on which channel
 	// or with what promise.
-	for _, at := range leftover(plan.Parts, plan.Rules) {
+	found := leftover(plan.Parts, plan.Rules)
+	for _, at := range lost {
+		if !slices.ContainsFunc(found, func(other [2]int) bool { return other[0] <= at[0] && at[1] <= other[1] }) {
+			found = append(found, at)
+		}
+	}
+	for _, at := range found {
 		note := Unused{Phrase: brief[at[0]:at[1]], Why: noRule, Unconfirmed: true}
 		if goOnWithout(note.Phrase, answers) {
 			note.Why, note.Unconfirmed = "Bu söz için bir kural yok; cevabınla devam ediliyor.", false
@@ -1042,6 +1116,40 @@ func words(text string) []string {
 	return strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 }
 
+// groupIn is the kind of rule that words cited for "everyone" ask for instead,
+// because they name a gender, a city or an age and no rule of the plan carries
+// it: "Kadın müşterilerin hepsine" is every woman. "" when they name none.
+// "Kadınlar günü" and "kadın koleksiyonu" name nobody.
+func groupIn(said string, rules []llm.Rule, cities map[string]bool) string {
+	missing := func(kind string) bool {
+		return !slices.ContainsFunc(rules, func(r llm.Rule) bool { return r.Kind == kind })
+	}
+	women, men, city := false, false, false
+	all := tokensOf(said)
+	for i, t := range all {
+		thing := i+1 < len(all) && (strings.HasPrefix(all[i+1].word, "gun") || goods.MatchString(all[i+1].word))
+		women = women || (strings.HasPrefix(t.word, "kadin") && !thing)
+		men = men || (strings.HasPrefix(t.word, "erkek") && !thing)
+		for name := range cities {
+			rest, ok := strings.CutPrefix(t.word, plain(name))
+			city = city || (ok && ofCity.MatchString(rest+t.suffix))
+		}
+	}
+	switch {
+	case women != men && missing(KindGender):
+		return KindGender
+	case city && missing(KindCity):
+		return KindCity
+	case missing(KindAge) && slices.ContainsFunc(quantitiesOf(said), func(q quantity) bool { return q.sort == years }):
+		return KindAge
+	}
+	return ""
+}
+
+// ofCity is what a city carries when it names its people: "İstanbul'daki",
+// "İstanbulluların".
+var ofCity = folded(`^(?:[dt][ae]ki|l[ıu])(?:l[ae]r\p{L}*)?$`)
+
 // saysEveryone says whether the words name all customers: "herkese", "tüm
 // müşterilere", "bütün üyeler", "hepsine". "Tüm ürünlerde" does not.
 func saysEveryone(text string) bool {
@@ -1097,6 +1205,213 @@ var (
 	leftOut     = folded(`hariç|dışında|haricinde`)
 	leftOutNext = folded(`^[^\p{L}]*(hariç|dışında|haricinde)`)
 )
+
+// basis is what a rule rests on: the words it cites, the quantities in those
+// of them that are an answer, and whether the model called it an assumption.
+type basis struct {
+	said    string
+	chosen  []quantity
+	assumed bool
+}
+
+var (
+	// Words that name a period without a number, and "ever".
+	someTime = folded(`(?:^|\P{L})(?:geçen|geçtiğimiz|bugün(?:$|\P{L}|kü)|dün(?:$|\P{L}|kü)|bu (?:hafta|ay|yıl|sene)|(?:uzun|bir) (?:zaman|süre))`)
+	allTime  = folded(`(?:^|\P{L})(?:hiç|toplam|bugüne|şimdiye|daha önce|önceden|eskiden)`)
+	// Parts of the country, for which the model knows the provinces.
+	region  = folded(`(?:^|\P{L})(?:ege|marmara|akdeniz|karadeniz|(?:iç|doğu|güneydoğu) anadolu|anadolu|trakya)|bölge`)
+	priced  = folded(`indirim|fiyat|kampanya|outlet`)
+	clothes = folded(`^giyim` + ending + `$`)
+)
+
+// saysMore refuses a rule that says more than its words: a city, a category,
+// a price or a number of times that neither they nor an answer name. Each may
+// be a wrong person: "alışveriş yapmayan" read as "fewer than two orders", or
+// as "no dress", writes to somebody who bought. A category that the words
+// name and the rule lost is the same mistake. What the model says it assumed
+// is on the screen and passes.
+func saysMore(rule Rule, said, answered string, assumed bool) error {
+	if assumed {
+		return nil
+	}
+	theirs, short := said+"\n"+answered, strings.TrimSpace(strings.ReplaceAll(said, "\n", " "))
+	more := func(what, forModel string) error {
+		return Mismatch{
+			Why:      "İstek “" + short + "” diyor, ama kural " + what + ": “" + rule.Reading() + "”.",
+			ForModel: fmt.Sprintf("The words %q do not say what the rule says. %s If the brief leaves it open and you chose it, say so in assumed.", short, forModel),
+		}
+	}
+	for _, city := range rule.Cities {
+		if !namesCity(theirs, city) && !region.MatchString(plain(said)) {
+			return more("orada yazmayan bir şehri sayıyordu", fmt.Sprintf("They do not name the city %q: remove it, or copy the words that name it into phrases.", city))
+		}
+	}
+	if rule.Kind != KindEvent {
+		return nil
+	}
+	for _, category := range rule.Categories {
+		if !namesCategory(theirs, category, true) {
+			return more("orada yazmayan bir kategoriyi sayıyordu", fmt.Sprintf("They do not name the category %q: leave categories empty unless the words name one.", category))
+		}
+	}
+	if len(rule.Categories) == 0 {
+		for _, category := range llm.Categories {
+			if namesCategory(said, category, false) {
+				return more("“"+category+"” sözünü saymıyordu", fmt.Sprintf("They name the category %q and the rule counts every product: put it into categories.", category))
+			}
+		}
+	}
+	if rule.Price != "" && !priced.MatchString(plain(theirs)) {
+		return more("orada yazmayan bir fiyat türünü sayıyordu", `They say nothing about the price: set price to "any".`)
+	}
+	if (rule.least() > 1 || rule.MaxCount > 0) && !fewOnly.MatchString(plain(strings.ReplaceAll(said, "\n", " "))) &&
+		!rule.namesTimes(said) && !rule.saysOne(quantitiesOf(answered), often) {
+		return more("orada yazmayan bir sayı kullanıyordu", "They name no number of times: set min_count and max_count to 0. \"Did not\" without a number means not once.")
+	}
+	return nil
+}
+
+// namesTimes says whether the words have a number that can be the rule's
+// number of times: one with a unit, or one that is of nothing else ("2'den
+// fazla alanlara"). "Bir" alone is no number.
+func (r Rule) namesTimes(said string) bool {
+	quantities := quantitiesOf(said)
+	if len(r.about(quantities, often)) > 0 {
+		return true
+	}
+	all := tokensOf(said)
+	for i, t := range all {
+		taken := slices.ContainsFunc(quantities, func(q quantity) bool { return q.from <= t.from && t.from < q.to })
+		if _, _, _, ok := numberAt(all, i); ok && !taken && t.word != "bir" {
+			return true
+		}
+	}
+	return false
+}
+
+// shortNames are what people call a city beside its name.
+var shortNames = map[string]string{"antep": "gaziantep", "urfa": "sanliurfa", "maras": "kahramanmaras", "afyon": "afyonkarahisar", "izmit": "kocaeli"}
+
+// namesCity says whether the words name the city, with whatever ending:
+// "İstanbullulara", "antepliler".
+func namesCity(text, city string) bool {
+	for _, word := range words(plain(text)) {
+		if strings.HasPrefix(word, plain(city)) {
+			return true
+		}
+		for short, long := range shortNames {
+			if long == plain(city) && strings.HasPrefix(word, short) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// namesCategory says whether the words name the category of the store. "Üst ve
+// alt giyim" names two; with any, "giyim" alone names all three.
+func namesCategory(text, category string, any bool) bool {
+	kind, noun, two := strings.Cut(plain(category), " ")
+	if !two {
+		noun = kind
+	}
+	is := regexp.MustCompile(`^` + noun + folded(ending).String() + `$`)
+	all := words(plain(text))
+	for i, word := range all {
+		if !is.MatchString(word) {
+			continue
+		}
+		if !two {
+			return true
+		}
+		before := all[max(0, i-4):i]
+		if slices.Contains(before, kind) || (any && clothes.MatchString(word) && !slices.ContainsFunc(before, func(w string) bool { return w == "ust" || w == "alt" || w == "dis" })) {
+			return true
+		}
+	}
+	return false
+}
+
+var (
+	dwellers = folded(`^(?:[dt][ae]ki|l[ıu])l[ae]r[ae]?$`)
+	placed   = folded(`^(?:[dt][ae]ki|l[ıu]|[dt][ae])?$`)
+	whoever  = folded(`^(?:herkes|kadın|erkek)\p{L}*$|^\p{L}+(?:[ae]n|m[ıu]ş)l[ae]r[ae]$`)
+	toThem   = folded(`[ae]$`)
+	// What may stand between a city and its people: "İstanbul'da yaşayan aktif
+	// kadın müşterilere". Anything else ("mağazamızı") is what stands there.
+	aboutThem = folded(`^(?:ve|veya|ile|ya|da|tüm|bütün|yaşayan|oturan|bulunan|olan|alışveriş|sipariş|sepet\p{L}*|ürün|yapan|veren|alan)$`)
+)
+
+// peopleOf says whether the brief speaks to the people of a city:
+// "İstanbul'daki kullanıcılara", "İstanbullulara", "İzmir ve Ankara'dakilere".
+// "İstanbul mağazamızı duyur" and "Aydınlı müşterilerimizi anlat" do not. It
+// returns where the words stand; zeros for nowhere.
+func peopleOf(brief, city string, cities map[string]bool) (from, to int) {
+	all := tokensOf(brief)
+	// after is the city's ending in a word that begins with one of the cities.
+	after := func(t token, city string) (string, bool) {
+		rest, ok := strings.CutPrefix(t.word, plain(city))
+		return rest + t.suffix, ok
+	}
+	spoken := func(i int) bool {
+		return toThem.MatchString(all[i].word+all[i].suffix) || (i+1 < len(all) && all[i+1].word == "icin")
+	}
+	for i, t := range all {
+		rest, ok := after(t, city)
+		if !ok {
+			continue
+		}
+		if dwellers.MatchString(rest) && spoken(i) {
+			return t.from, t.to
+		}
+		if !placed.MatchString(rest) {
+			continue
+		}
+	next:
+		for j := i + 1; j < len(all) && j <= i+6 && !strings.ContainsAny(brief[all[j-1].to:all[j].from], ".!?;:\n"); j++ {
+			word := all[j].word
+			switch {
+			case (person.MatchString(word) || whoever.MatchString(word)) && spoken(j):
+				return t.from, all[j].to
+			case aboutThem.MatchString(word), which.MatchString(word):
+				continue
+			}
+			for other := range cities {
+				if rest, ok := after(all[j], other); ok {
+					if dwellers.MatchString(rest) && spoken(j) {
+						return t.from, all[j].to
+					}
+					if placed.MatchString(rest) {
+						continue next
+					}
+				}
+			}
+			break
+		}
+	}
+	return 0, 0
+}
+
+// didIt finds the words that say what somebody did ("sepetine ürün ekleyip"),
+// and not what a thing does ("sepetinde bekleyen ürünler"): the first is no
+// topic. It returns where they stand, from the cart or the order they name;
+// zeros for nowhere.
+func didIt(brief, what string) (from, to int) {
+	all := tokensOf(brief)
+	for i, t := range all {
+		if deedOf(all, i).what != what || !doing.MatchString(t.word) || (i+1 < len(all) && strings.HasPrefix(all[i+1].word, "urun")) {
+			continue
+		}
+		for j := i; j >= max(0, i-3); j-- {
+			if carted.MatchString(all[j].word) || buying.MatchString(all[j].word) {
+				return all[j].from, t.to
+			}
+		}
+	}
+	return 0, 0
+}
+
+var doing = folded(`^(?:ekle|at|koy|bırak|yap|al|ver)(?:y?(?:an|en|ıp|up)|m[ıu]ş|m[ae]y[ae]n|m[ae]yıp)$`)
 
 // cite is a stretch of the brief, or of an answer, that a rule cites.
 type cite struct {

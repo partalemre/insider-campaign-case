@@ -87,6 +87,7 @@ services:
       ANTHROPIC_MODEL: mock-llm
       EVAL_MODE: mock
       EVAL_OUT: ${EVAL_OUT:-/results}
+      EVAL_CASES: ${EVAL_CASES:-}
       EVAL_ONLY: ${EVAL_ONLY:-}
       EVAL_MAX: ${EVAL_MAX:-}
       EVAL_RUNS: ${EVAL_RUNS:-}

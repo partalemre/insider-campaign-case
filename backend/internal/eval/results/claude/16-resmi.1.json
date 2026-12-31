@@ -125,7 +125,7 @@
         "unused": []
       },
       "model": "claude-opus-5-6",
-      "seconds": 2.3549121
+      "seconds": 2.318938593
     },
     {
       "what": "plan",
@@ -151,8 +151,11 @@
             "phrases": [
               "1 yıldan uzun süredir üyemiz olanlara"
             ],
-            "assumed": "Üst sınır yazmadın, en fazla 10 yıl önce üye olanları aldım.",
-            "alternatives": [],
+            "assumed": "En eski üyelik için sınır yazmadın, 10 yıl öncesine kadar üye olanları aldım.",
+            "alternatives": [
+              "1-5 yıllık üyeler",
+              "1-3 yıllık üyeler"
+            ],
             "event": "",
             "negated": false,
             "period": {
@@ -175,38 +178,6 @@
             "max": 0,
             "when": "",
             "text": "",
-            "percent": 0,
-            "channel": ""
-          },
-          {
-            "kind": "tone",
-            "phrases": [
-              "resmi bir dille"
-            ],
-            "assumed": "",
-            "alternatives": [],
-            "event": "",
-            "negated": false,
-            "period": {
-              "all_time": false,
-              "from_days_ago": 0,
-              "to_days_ago": 0
-            },
-            "min_count": 0,
-            "max_count": 0,
-            "categories": null,
-            "price": "",
-            "min_total": 0,
-            "max_total": 0,
-            "by": "",
-            "people": 0,
-            "cities": null,
-            "excluded": false,
-            "gender": "",
-            "min": 0,
-            "max": 0,
-            "when": "",
-            "text": "resmi",
             "percent": 0,
             "channel": ""
           },
@@ -241,13 +212,45 @@
             "text": "1 yıldan uzun süredir üye olanlara teşekkür",
             "percent": 0,
             "channel": ""
+          },
+          {
+            "kind": "tone",
+            "phrases": [
+              "resmi bir dille"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "resmi",
+            "percent": 0,
+            "channel": ""
           }
         ],
         "questions": [],
         "unused": []
       },
       "model": "claude-opus-5-6",
-      "seconds": 6.211806591
+      "seconds": 5.887773045
     },
     {
       "what": "sms",
@@ -268,10 +271,10 @@
       },
       "text": {
         "subject": "",
-        "body": "Merhaba {{first_name}}, üyeliğiniz ve bize duyduğunuz güven için size içtenlikle teşekkür ederiz."
+        "body": "Sayın {{first_name}}, üyeliğiniz ve bize duyduğunuz güven için size içtenlikle teşekkür ederiz."
       },
       "model": "claude-opus-5-6",
-      "seconds": 1.521124653
+      "seconds": 1.026866715
     },
     {
       "what": "email",
@@ -292,10 +295,10 @@
       },
       "text": {
         "subject": "Üyeliğiniz için teşekkür ederiz",
-        "body": "Merhaba {{first_name}},\n\nBir yılı aşkın süredir üyemiz olduğunuz için size içtenlikle teşekkür ederiz.\n\nBize duyduğunuz güven ve göstermiş olduğunuz bağlılık bizim için büyük bir değer taşımaktadır. Sizi üyelerimiz arasında görmekten memnuniyet duyuyoruz.\n\nİlginiz ve desteğiniz için size bir kez daha teşekkür eder, saygılarımızı sunarız."
+        "body": "Merhaba {{first_name}},\n\nBir yılı aşkın süredir üyemiz olduğunuz için size içtenlikle teşekkür ederiz.\n\nBize duyduğunuz güven ve gösterdiğiniz bağlılık bizim için çok kıymetlidir. Sizi üyelerimiz arasında görmekten büyük memnuniyet duyuyoruz.\n\nDesteğiniz için şükranlarımızı sunarız.\n\nSaygılarımızla"
       },
       "model": "claude-opus-5-6",
-      "seconds": 3.223955993
+      "seconds": 3.009722374
     }
   ],
   "said": [],
@@ -307,7 +310,20 @@
       "reading": "366 ile 3650 gün önce arasında üye oldu",
       "about": "joined",
       "span": "366 ile 3650 gün önce arasında",
-      "assumed": "Üst sınır yazmadın, en fazla 10 yıl önce üye olanları aldım.",
+      "assumed": "En eski üyelik için sınır yazmadın, 10 yıl öncesine kadar üye olanları aldım.",
+      "alternatives": [
+        "1-5 yıllık üyeler",
+        "1-3 yıllık üyeler"
+      ],
+      "answer": "",
+      "unconfirmed": false
+    },
+    {
+      "scope": "message",
+      "reading": "Mesajın konusu. Başka indirim, süre ya da söz eklenmez.",
+      "about": "",
+      "span": "",
+      "assumed": "",
       "alternatives": [],
       "answer": "",
       "unconfirmed": false
@@ -321,16 +337,6 @@
       "alternatives": [],
       "answer": "",
       "unconfirmed": false
-    },
-    {
-      "scope": "message",
-      "reading": "Mesajın konusu. Başka indirim, süre ya da söz eklenmez.",
-      "about": "",
-      "span": "",
-      "assumed": "",
-      "alternatives": [],
-      "answer": "",
-      "unconfirmed": false
     }
   ],
   "unused": [],
@@ -338,13 +344,13 @@
     {
       "channel": "sms",
       "subject": "",
-      "body": "Merhaba {{first_name}}, üyeliğiniz ve bize duyduğunuz güven için size içtenlikle teşekkür ederiz.",
+      "body": "Sayın {{first_name}}, üyeliğiniz ve bize duyduğunuz güven için size içtenlikle teşekkür ederiz.",
       "findings": []
     },
     {
       "channel": "email",
       "subject": "Üyeliğiniz için teşekkür ederiz",
-      "body": "Merhaba {{first_name}},\n\nBir yılı aşkın süredir üyemiz olduğunuz için size içtenlikle teşekkür ederiz.\n\nBize duyduğunuz güven ve göstermiş olduğunuz bağlılık bizim için büyük bir değer taşımaktadır. Sizi üyelerimiz arasında görmekten memnuniyet duyuyoruz.\n\nİlginiz ve desteğiniz için size bir kez daha teşekkür eder, saygılarımızı sunarız.",
+      "body": "Merhaba {{first_name}},\n\nBir yılı aşkın süredir üyemiz olduğunuz için size içtenlikle teşekkür ederiz.\n\nBize duyduğunuz güven ve gösterdiğiniz bağlılık bizim için çok kıymetlidir. Sizi üyelerimiz arasında görmekten büyük memnuniyet duyuyoruz.\n\nDesteğiniz için şükranlarımızı sunarız.\n\nSaygılarımızla",
       "findings": []
     }
   ],
@@ -374,6 +380,6 @@
   "asked_again": 0,
   "plans_refused": 1,
   "texts_refused": 0,
-  "seconds": 14.243327744,
+  "seconds": 13.113791991,
   "failures": []
 }

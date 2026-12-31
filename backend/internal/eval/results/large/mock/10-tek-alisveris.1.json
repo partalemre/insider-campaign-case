@@ -1,0 +1,458 @@
+{
+  "case": "10-tek-alisveris",
+  "run": 1,
+  "on": "2026-12-31",
+  "model": "mock-llm",
+  "brief": "Toplamda Sadece 1 kere alışveriş yapmış kişilere özel bir indirim olsun",
+  "calls": [
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Toplamda Sadece 1 kere alışveriş yapmış kişilere özel bir indirim olsun",
+        "Answers": null,
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [],
+        "questions": [
+          {
+            "kind": "missing",
+            "phrase": "Toplamda Sadece 1 kere alışveriş yapmış",
+            "question": "“Toplamda Sadece 1 kere alışveriş yapmış” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+            "answers": [
+              "Son 90 günde alışveriş yapanlara",
+              "Herkese"
+            ]
+          },
+          {
+            "kind": "discount",
+            "phrase": "özel bir indirim",
+            "question": "İndirim ne kadar olsun?",
+            "answers": [
+              "%10",
+              "%15",
+              "%20"
+            ]
+          }
+        ],
+        "unused": []
+      },
+      "model": "mock-llm",
+      "seconds": 0.31442892
+    },
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Toplamda Sadece 1 kere alışveriş yapmış kişilere özel bir indirim olsun",
+        "Answers": [
+          {
+            "Question": "“Toplamda Sadece 1 kere alışveriş yapmış” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+            "Answer": "Bugüne kadar toplam 1 kez alışveriş yapanlar"
+          }
+        ],
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "event",
+            "phrases": [
+              "alışveriş yapanlar"
+            ],
+            "assumed": "Dönemi yazmadın, son 90 günü aldım.",
+            "alternatives": [
+              "Son 30 gün",
+              "Son 1 yıl"
+            ],
+            "event": "purchase",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 90,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          }
+        ],
+        "questions": [
+          {
+            "kind": "discount",
+            "phrase": "özel bir indirim",
+            "question": "İndirim ne kadar olsun?",
+            "answers": [
+              "%10",
+              "%15",
+              "%20"
+            ]
+          }
+        ],
+        "unused": [
+          {
+            "phrase": "Toplamda Sadece 1 kere alışveriş yapmış",
+            "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi."
+          }
+        ]
+      },
+      "model": "mock-llm",
+      "seconds": 0.309379631
+    },
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Toplamda Sadece 1 kere alışveriş yapmış kişilere özel bir indirim olsun",
+        "Answers": [
+          {
+            "Question": "“Toplamda Sadece 1 kere alışveriş yapmış” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+            "Answer": "Bugüne kadar toplam 1 kez alışveriş yapanlar"
+          },
+          {
+            "Question": "İndirim ne kadar olsun?",
+            "Answer": "%15"
+          }
+        ],
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "event",
+            "phrases": [
+              "alışveriş yapanlar"
+            ],
+            "assumed": "Dönemi yazmadın, son 90 günü aldım.",
+            "alternatives": [
+              "Son 30 gün",
+              "Son 1 yıl"
+            ],
+            "event": "purchase",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 90,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          },
+          {
+            "kind": "offer",
+            "phrases": [
+              "%15",
+              "özel bir indirim"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "%15 indirim",
+            "percent": 15,
+            "channel": ""
+          }
+        ],
+        "questions": [],
+        "unused": [
+          {
+            "phrase": "Toplamda Sadece 1 kere alışveriş yapmış",
+            "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi."
+          }
+        ]
+      },
+      "model": "mock-llm",
+      "seconds": 0.328084983
+    },
+    {
+      "what": "sms",
+      "asked": {
+        "Brief": "Toplamda Sadece 1 kere alışveriş yapmış kişilere özel bir indirim olsun",
+        "Answers": [
+          {
+            "Question": "“Toplamda Sadece 1 kere alışveriş yapmış” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+            "Answer": "Bugüne kadar toplam 1 kez alışveriş yapanlar"
+          },
+          {
+            "Question": "İndirim ne kadar olsun?",
+            "Answer": "%15"
+          }
+        ],
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "%15 indirim",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "text": {
+        "subject": "",
+        "body": "Merhaba {{first_name}}, sana özel %15 indirim seni bekliyor. İyi alışverişler!"
+      },
+      "model": "mock-llm",
+      "seconds": 0.612833237
+    },
+    {
+      "what": "email",
+      "asked": {
+        "Brief": "Toplamda Sadece 1 kere alışveriş yapmış kişilere özel bir indirim olsun",
+        "Answers": [
+          {
+            "Question": "“Toplamda Sadece 1 kere alışveriş yapmış” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+            "Answer": "Bugüne kadar toplam 1 kez alışveriş yapanlar"
+          },
+          {
+            "Question": "İndirim ne kadar olsun?",
+            "Answer": "%15"
+          }
+        ],
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "%15 indirim",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "text": {
+        "subject": "Sana özel %15 indirim",
+        "body": "Merhaba {{first_name}},\n\nSana özel %15 indirim seni bekliyor. İyi alışverişler!"
+      },
+      "model": "mock-llm",
+      "seconds": 0.742210574
+    }
+  ],
+  "said": [
+    {
+      "kind": "missing",
+      "question": "“Toplamda Sadece 1 kere alışveriş yapmış” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+      "answer": "Bugüne kadar toplam 1 kez alışveriş yapanlar"
+    },
+    {
+      "kind": "discount",
+      "question": "İndirim ne kadar olsun?",
+      "answer": "%15"
+    }
+  ],
+  "status": "sending",
+  "stopped": "",
+  "rules": [
+    {
+      "scope": "audience",
+      "reading": "Son 90 günde en az bir sipariş verdi",
+      "about": "order",
+      "span": "Son 90 günde",
+      "assumed": "Dönemi yazmadın, son 90 günü aldım.",
+      "alternatives": [
+        "Son 30 gün",
+        "Son 1 yıl"
+      ],
+      "answer": "alışveriş yapanlar",
+      "unconfirmed": false
+    },
+    {
+      "scope": "offer",
+      "reading": "Mesajda verilecek söz: %15 indirim",
+      "about": "",
+      "span": "",
+      "assumed": "",
+      "alternatives": [],
+      "answer": "",
+      "unconfirmed": false
+    }
+  ],
+  "unused": [
+    {
+      "phrase": "Toplamda Sadece 1 kere alışveriş yapmış",
+      "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi.",
+      "unconfirmed": false
+    }
+  ],
+  "texts": [
+    {
+      "channel": "sms",
+      "subject": "",
+      "body": "Merhaba {{first_name}}, sana özel %15 indirim seni bekliyor. İyi alışverişler!",
+      "findings": []
+    },
+    {
+      "channel": "email",
+      "subject": "Sana özel %15 indirim",
+      "body": "Merhaba {{first_name}},\n\nSana özel %15 indirim seni bekliyor. İyi alışverişler!",
+      "findings": []
+    }
+  ],
+  "people": {
+    "email": {
+      "expected": 528,
+      "got": 2208,
+      "missing": 184,
+      "missing_ids": [
+        35,
+        67,
+        81,
+        88,
+        115,
+        146,
+        190,
+        197,
+        260,
+        264
+      ],
+      "extra": 1864,
+      "extra_ids": [
+        16,
+        18,
+        21,
+        22,
+        23,
+        24,
+        28,
+        29,
+        30,
+        37
+      ],
+      "no_consent": 0,
+      "shared": 0
+    },
+    "sms": {
+      "expected": 526,
+      "got": 2212,
+      "missing": 171,
+      "missing_ids": [
+        35,
+        55,
+        67,
+        75,
+        81,
+        88,
+        115,
+        146,
+        152,
+        190
+      ],
+      "extra": 1870,
+      "extra_ids": [
+        11,
+        13,
+        15,
+        17,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26
+      ],
+      "no_consent": 0,
+      "shared": 13
+    }
+  },
+  "questions": 2,
+  "asked_again": 0,
+  "plans_refused": 0,
+  "texts_refused": 0,
+  "seconds": 4.601176405,
+  "failures": [
+    {
+      "what": "question",
+      "detail": "gereksiz soru: “Toplamda Sadece 1 kere alışveriş yapmış” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+      "warned": "kendisi ekranda"
+    },
+    {
+      "what": "audience:sms",
+      "detail": "eksik 171 [35 55 67 75 81 88 115 146 152 190], fazla 1870 [11 13 15 17 21 22 23 24 25 26]",
+      "warned": "varsayım: Dönemi yazmadın, son 90 günü aldım."
+    },
+    {
+      "what": "audience:email",
+      "detail": "eksik 184 [35 67 81 88 115 146 190 197 260 264], fazla 1864 [16 18 21 22 23 24 28 29 30 37]",
+      "warned": "varsayım: Dönemi yazmadın, son 90 günü aldım."
+    }
+  ]
+}

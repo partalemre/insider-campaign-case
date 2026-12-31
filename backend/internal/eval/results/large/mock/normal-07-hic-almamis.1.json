@@ -1,0 +1,176 @@
+{
+  "case": "normal-07-hic-almamis",
+  "run": 1,
+  "on": "2026-12-31",
+  "model": "mock-llm",
+  "brief": "Üye olup da bugüne kadar hiç alışveriş yapmamış olanlara ilk siparişlerinde %20 indirim verelim",
+  "calls": [
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Üye olup da bugüne kadar hiç alışveriş yapmamış olanlara ilk siparişlerinde %20 indirim verelim",
+        "Answers": null,
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "event",
+            "phrases": [
+              "hiç alışveriş yapmamış"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "purchase",
+            "negated": true,
+            "period": {
+              "all_time": true,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          },
+          {
+            "kind": "offer",
+            "phrases": [
+              "%20 indirim"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "%20 indirim",
+            "percent": 20,
+            "channel": ""
+          }
+        ],
+        "questions": [],
+        "unused": []
+      },
+      "model": "mock-llm",
+      "seconds": 0.310905313
+    }
+  ],
+  "said": [],
+  "status": "chosen",
+  "stopped": "kullanılmayan söz onay bekliyor: bugüne",
+  "rules": [
+    {
+      "scope": "audience",
+      "reading": "Bugüne kadar hiç sipariş vermedi",
+      "about": "order",
+      "span": "Bugüne kadar",
+      "assumed": "",
+      "alternatives": [],
+      "answer": "",
+      "unconfirmed": false
+    },
+    {
+      "scope": "offer",
+      "reading": "Mesajda verilecek söz: %20 indirim",
+      "about": "",
+      "span": "",
+      "assumed": "",
+      "alternatives": [],
+      "answer": "",
+      "unconfirmed": false
+    }
+  ],
+  "unused": [
+    {
+      "phrase": "bugüne",
+      "why": "Bu söz için bir kural kurmadım; kime, hangi kanaldan ya da hangi sözle gideceğini değiştiriyor olabilir.",
+      "unconfirmed": true
+    },
+    {
+      "phrase": "siparişlerinde",
+      "why": "Bu söz için bir kural kurmadım; kime, hangi kanaldan ya da hangi sözle gideceğini değiştiriyor olabilir.",
+      "unconfirmed": true
+    }
+  ],
+  "texts": [],
+  "people": {
+    "email": {
+      "expected": 415,
+      "got": 415,
+      "missing": 0,
+      "missing_ids": [],
+      "extra": 0,
+      "extra_ids": [],
+      "no_consent": 0,
+      "shared": 0
+    },
+    "sms": {
+      "expected": 427,
+      "got": 423,
+      "missing": 0,
+      "missing_ids": [],
+      "extra": 0,
+      "extra_ids": [],
+      "no_consent": 0,
+      "shared": 4
+    }
+  },
+  "questions": 0,
+  "asked_again": 0,
+  "plans_refused": 0,
+  "texts_refused": 0,
+  "seconds": 0.386814046,
+  "failures": [
+    {
+      "what": "needless_stop",
+      "detail": "gereksiz durak: bugüne / siparişlerinde",
+      "warned": "kendisi ekranda"
+    },
+    {
+      "what": "stopped",
+      "detail": "kullanılmayan söz onay bekliyor: bugüne",
+      "warned": "kendisi ekranda"
+    }
+  ]
+}
