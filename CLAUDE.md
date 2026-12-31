@@ -212,7 +212,7 @@ Rules of this code:
   else, and do not count or limit anything in a worker's memory: the rate,
   the pauses and the requests on their way (`flying`, at most
   `most_flying`) of a channel are its row in `channels`, shared by every
-  worker. The row's own check keeps pace + 5 + `most_flying` at 100 or
+  worker. The row's own check keeps pace + 5 + 2 × `most_flying` at 100 or
   less, so the limit holds with any number of workers.
 - A retry carries the same idempotency key, and Go's client must not repeat
   a request by itself (`GetBody = nil` in `send/request.go`). A message that

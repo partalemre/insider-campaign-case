@@ -39,7 +39,7 @@ test('the policy blocks nothing of the app on any step and nothing of the ledger
   await expect(stage).toHaveAttribute('data-step', 'onay')
   await page.getByRole('button', { name: /mesajı gönder$/ }).click()
   await expect(stage).toHaveAttribute('data-step', 'gonderim')
-  // Every woman of the store gets a message, and a channel sends 80 a second.
+  // Every woman of the store gets a message, and a channel sends 75 a second.
   await expect(stage).toHaveAttribute('data-status', 'done', { timeout: 75_000 })
 
   await page.goto('/ledger')

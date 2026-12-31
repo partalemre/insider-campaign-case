@@ -145,7 +145,7 @@ Bir istek şöyle ilerler:
 4. Onay tek bir transaction'dır: kampanya onaylandı diye işaretlenir ve her alıcı için bir mesaj kuyruğa yazılır; ya ikisi de olur ya hiçbiri. Onay, ekranda görülen sürümü ve iki sayıyı taşır; biri değiştiyse hiçbir şey yazılmaz. Mesaj alacak kimse yoksa kampanya onaylanamaz: ekran nedenini yazar, sunucu da reddeder.
 5. `worker` mesajları alır ve yollar. Her mesajın değişmeyen kimliği gönderim servisine idempotency key olarak gider. Bir mesajın yolu: al, son kez bak, kapı, istek, sonuç.
    - **Son bakış:** kişinin izni ve adresi, aynı numarayı ya da adresi taşıyan öbür kişilerinki de, onayın okuduğu gibi yeniden okunur. İstek "satın almayan" diyorsa o kural da yeniden sorulur. İzni giden, adresi değişen ya da bu arada satın alan kişiye gitmez; her biri kendi adıyla sayılır.
-   - **Kapı:** her istekten hemen önce database'de tek soru: kanal açık mı, bu isteğe sıra var mı (kanal başına saniyede 80, bütün worker'lar için tek sayaç), mesaj hâlâ bu worker'da mı. Deneme yalnız burada sayılır.
+   - **Kapı:** her istekten hemen önce database'de tek soru: kanal açık mı, bu isteğe sıra var mı (kanal başına saniyede 75, bütün worker'lar için tek sayaç), mesaj hâlâ bu worker'da mı. Deneme yalnız burada sayılır.
    - **Sonuç:**
 
      | Ne oldu | Mesaj | Hakkı | Kanal |
@@ -153,7 +153,7 @@ Bir istek şöyle ilerler:
      | Servis aldı | Gönderildi | | açık |
      | Bağlantı kurulamadı | bekler | yanmaz | art arda 3 hata olursa mola |
      | 429, ya da `Retry-After`'lı 503 | bekler | yanmaz | istenen süre kadar kapalı |
-     | 401, 403, okunamayan ya da 24 saatten uzun `Retry-After` | bekler | yanmaz | nedeniyle durur |
+     | 401, 403, 404, 405, okunamayan ya da 5 dakikadan uzun `Retry-After` | bekler | yanmaz | nedeniyle durur, her molada tek mesajla yoklanır |
      | 5xx, cevapsızlık, kopan bağlantı | aynı key ile yeniden denenir (1, 2, 4, 8 saniye, biraz rastgele; en çok 5 deneme) | yanar | art arda 3 hata olursa mola |
      | Öbür 4xx | Gönderilemedi | | açık |
 
@@ -263,7 +263,9 @@ Bu dilim bütün yolu en basit haliyle baştan sona kurar. Aşağıdakiler biler
 
 - **Gerçek Claude ile ölçüm küçük.** Gerçek API ile yapılan denemeler ve 20 örnek isteklik ölçüm `backend/internal/eval/` altında; sonuçları aşağıda "Doğruluk ölçümü" bölümünde. Mock'un Messages API'ye uygunluğu resmî SDK ile ve dokümanla sınandı; 529 ve kopan bağlantı dışındaki hata biçimleri gerçek API ile karşılaştırılmadı.
 - **Seçimler ve istek onaya kadar değişir, eski halleri saklanmaz.** Soruya cevap, seçenek ve kabul Kitle adımında, metinler yazıldıktan sonra da değiştirilebilir; o zaman metinler (elle yazılmış olan da) ve alıcı listesi silinir, yeni kitle görülünce yeniden yazılır. "İsteği düzelt" ile istek de aynı kampanyada değişir ve baştan okunur; cevaplar da gider. Geri alma yok: önceki istek ve metinler bir yerde tutulmaz. Onaydan sonra hiçbir şey değişmez (karar 13, 32 ve 41).
-- **Hız 80, sınır 100.** Kanal başına saniyede 80 mesaj çıkar; aradaki pay, ayrı çıkıp servise birlikte varan istekler içindir. Aynı anda yolda olan istek de kanalın satırında sayılır ve 12'yi geçmez; servisin görebileceği en kötü saniye, kaç worker çalışırsa çalışsın, 97'dir (karar 46). Bedeli: 100 yerine 80 hızla gönderilir.
+- **Hız 75, sınır 100.** Kanal başına saniyede 75 mesaj çıkar; aradaki pay, ayrı çıkıp servise birlikte varan istekler içindir. Aynı anda yolda olan istek de kanalın satırında sayılır ve 10'u geçmez; servisin görebileceği en kötü saniye, kaç worker çalışırsa çalışsın, 90'dır. Database'in saati istekler yoldayken on saniyeden fazla ileri atlarsa yoldakiler unutulur ve bir o kadar istek daha çıkar; pay bunu da karşılar: 75 + 5 + 2 × 10 = 100 (karar 46). Bedeli: 100 yerine 75 hızla gönderilir. Aynı saniyede iki ayrı atlama olursa sınır aşılabilir.
+- **Gönderim sırası kampanyaların onay sırasıdır.** Büyük bir kampanyadan hemen sonra onaylanan küçük kampanya, öncekinin kuyruğu bitene kadar bekler (denemede 70 saniye); hız ikisi için ortaktır.
+- **Database'in saati geri alınırsa** kanal, saat yetişene kadar nedensiz bekler; fazla ya da çift gönderim olmaz.
 - **Saat geri alınırsa kanal bekler.** Database'in saati geri giderse kanal, saat yetişene kadar nedenini yazmadan bekler; fazla ya da çift gönderim olmaz. Saatin ileri atlaması sorun değildir.
 - **Kesinti bitince kanalın açılması 30 saniyeyi bulabilir.** Kapalı kanal giderek seyrelen aralıklarla, en çok 30 saniyede bir yoklanır.
 - **Hep hata alan tek mesaj bir gün bekleyebilir.** Kanalında yalnız kalan ve her denemede hata alan mesajı uygulama servisin kesintisinden ayıramaz; hakkı yanmaz, 24 saat dolunca nedeniyle kapanır.
@@ -285,7 +287,7 @@ Bu dilim bütün yolu en basit haliyle baştan sona kurar. Aşağıdakiler biler
 - **İptal ve iade bilgisi veride yok.** Siparişin durumu tutulmuyor; "iptal ve iade edilenleri saymadan" diyen bir istek bu haliyle karşılanamaz. O sözler bir kurala bağlanmaz: ekranda "kullanmadım" diye gösterilir ve pazarlamacı "Böyle devam et" demeden mesaj yazılmaz (karar 53).
 - **Kurallar birbirinden bağımsız sayılır, sıraya bakılmaz.** "Son 30 günde sepete ekleyip alışveriş yapmayan" aynı dönemde iki ayrı koşuldur (karar 51); "o eklemeden sonra almayan" denirse o söz de "kullanmadım" diye gösterilir.
 - Onaydan günler sonra açılan bir kampanyada Kitle adımındaki sayılar o günün verisiyle yeniden hesaplanır ("son 30 gün" bugünden sayılır). Giden mesajlar onay anındakilerdir ve Gönderim adımı onları gösterir.
-- Örnek kampanyanın gönderimi birkaç saniye sürer (kanal başına saniyede 80 mesaj); noktaların dolduğu bu sürede görülür.
+- Örnek kampanyanın gönderimi birkaç saniye sürer (kanal başına saniyede 75 mesaj); noktaların dolduğu bu sürede görülür.
 - Çöken servis kendiliğinden geri gelir, ama donup kalan (çıkmayan) bir program yeniden başlatılmaz.
 - Gönderim servisinin kayıt defteri tek bir dosyadır ve servis onu açılışta belleğe okur; çok büyük hacim için tasarlanmadı.
 - Aynı klasörde aynı anda iki `make test` çalıştırılırsa ikisi aynı test projesini kullanır ve birbirini bozar. Bir koşu bitmeden aynı klasörde ikincisini başlatmayın. Farklı klasörlerdeki koşular birbirini etkilemez.
