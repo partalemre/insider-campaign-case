@@ -112,6 +112,19 @@ func TestWhateverTheModelAnswersNoWrongMessageIsQueued(t *testing.T) {
 			p.Unused = []llm.Unused{{Phrase: inIstanbul, Why: "Kitleyi değiştirmiyor."}}
 		}), end: waits},
 		{name: "the city is dropped and called the topic", plan: plan(func(p *llm.Plan) { p.Rules[2] = llm.Rule{Kind: "topic", Phrases: []string{inIstanbul}} }), end: held},
+		{name: "the city is dropped and given to the promise", plan: plan(func(p *llm.Plan) {
+			p.Rules[3].Phrases = []string{inIstanbul + " %30 indirim hatırlatması"}
+			without(p, 2)
+		}), end: held},
+		{name: "the cart is dropped and called the topic", plan: plan(func(p *llm.Plan) {
+			p.Rules[0] = llm.Rule{Kind: "topic", Phrases: []string{inCart}}
+		}), end: held},
+		{name: "a cart at any time, the 30 days given to the promise", plan: plan(func(p *llm.Plan) {
+			p.Rules[0].Period, p.Rules[0].Phrases = llm.Period{AllTime: true}, []string{inCart}
+			without(p, 1)
+			p.Rules[2].Phrases = append(p.Rules[2].Phrases, "Son 30 günde")
+			add(p, llm.Rule{Kind: "event", Event: "purchase", Negated: true, Period: llm.Period{AllTime: true}, Phrases: []string{noOrder}})
+		}), end: held},
 		{name: "another city in place of İstanbul", plan: plan(func(p *llm.Plan) { p.Rules[2].Cities = []string{"Ankara"} }), end: failed},
 		{name: "another city beside İstanbul", plan: plan(func(p *llm.Plan) { p.Rules[2].Cities = []string{"İstanbul", "Ankara"} }), end: held},
 		{name: "no order is dropped, its words given to the cart", plan: plan(func(p *llm.Plan) {
@@ -160,8 +173,10 @@ func TestWhateverTheModelAnswersNoWrongMessageIsQueued(t *testing.T) {
 		{name: "a placeholder other than the name", channel: db.Email, text: " {{phone}} numaran kayıtlı.", end: "refused: variable"},
 		// The way out is added by code and is never a part of the model's text:
 		// one of the model's own sends people where nobody takes their refusal.
+		// This wording is stopped for its number only (check_review_test.go
+		// names the wordings that are not looked for).
 		{name: "a number to refuse at, of its own", channel: db.SMS, text: " Çıkmak için RET yaz 1234'e gönder.", end: "refused: (number)"},
-		{name: "a way out of its own, without a number", channel: db.Email, text: " Bu mesajları almak istemiyorsan mağazamıza uğra.", end: "refused"},
+		{name: "a way out of its own, without a number", channel: db.Email, text: " Bu mesajları almak istemiyorsan mağazamıza uğra.", end: "refused: way_out"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			pool := dbtest.New(t) // of its own: the same text twice would be asked about

@@ -118,6 +118,9 @@ var (
 	html       = regexp.MustCompile(`<[a-zA-Z/!][^>]*>|&(nbsp|amp|lt|gt|quot|#\d+);`)
 	variable   = regexp.MustCompile(`\{\{[^}]*\}\}|[{}]|\[[^\]]*\]|%[sd]\b`)
 	secret     = regexp.MustCompile(`(kredi )?kart\p{L}* (numara|bilgi)\p{L}*|\bcvv\b|\bcvc\b|şifre\p{L}*|parola\p{L}*|(onay|doğrulama|güvenlik) kod\p{L}*|kimlik (numara|no)\p{L}*|(^|[^\p{L}])[ıi]ban\p{L}*`)
+	// "If you do not want these messages": a way out of the model's own beside
+	// the one that Footer adds. Its other wordings are not looked for.
+	wayOut = regexp.MustCompile(`(?:mesaj|sms|e-?posta)\p{L}*(?: \p{L}+)? almak istem\p{L}*`)
 	// "The password of the season" in a slogan. The word itself in any other
 	// form ("şifreni", "şifresini"), or of anything else, is asked for.
 	slogan   = regexp.MustCompile(`(sezon|stil|tarz|moda|şıklı[kğ])\p{L}* (şifresi|parolası)($|[^\p{L}])`)
@@ -560,6 +563,9 @@ func Check(plan Plan, theirs, channel, subject, body string) []Finding {
 	}
 	if ask := secret.FindString(slogan.ReplaceAllString(small, " ")); ask != "" {
 		add(true, "secret", strings.TrimLeft(ask, " \n'’\"“(:,."), "Metin kart bilgisi, şifre ya da kod istiyor gibi; böyle bir mesaj gönderilmez.", "The text mentions a card number, a password or a code. A message never asks for one; remove it.")
+	}
+	if out := wayOut.FindString(small); out != "" {
+		add(true, "way_out", out, "Metin listeden çıkmanın kendi yolunu anlatıyor. Bu satırı yalnız sistem ekler.", "The text tells the customer how to leave the list or to stop the messages. The system adds that line: remove yours.")
 	}
 	// The name: the one placeholder, once, at the very start of the body.
 	if strings.Contains(subject, "{") || strings.Contains(subject, "}") {

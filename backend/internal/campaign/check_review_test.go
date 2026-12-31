@@ -228,6 +228,36 @@ func TestASloganIsNotAQuestionForAPassword(t *testing.T) {
 	}
 }
 
+// The way out of the list is one line that code adds (Footer). A sentence of
+// the model's own for those who do not want the messages sends a refusal where
+// nobody reads it, and no acceptance lets it through. "If you do not want"
+// about anything else is an ordinary sentence.
+func TestTheModelWritesNoWayOutOfItsOwn(t *testing.T) {
+	const news = "Herkese yeni sezonu duyur."
+	for body, want := range map[string]string{
+		"bu mesajları almak istemiyorsan mağazamıza uğra.":    "way_out",
+		"yeni sezon geldi. SMS almak istemezsen bize söyle.":  "way_out",
+		"e-postalarımızı artık almak istemiyorsan cevap yaz.": "way_out",
+
+		// Known limits: a list of every wording would grow and never end. The
+		// real way out stands under the text all the same, and the marketer
+		// reads both before the approval.
+		"listeden çıkmak için cevap yaz.":      "",
+		"abonelikten ayrılmak için cevap yaz.": "",
+		"çıkmak için RET yaz.":                 "",
+
+		"yeni elbiseler almak istersen mağazamızdayız.":      "",
+		"yeni sezonu kaçırmak istemiyorsan mağazamıza uğra.": "",
+		"elbise istemiyorsan sorun değil, çantalara bak.":    "",
+		"çanta almak istemiyorsan elbiselere bak.":           "",
+		"bu mesajı kaçırmak istemezsin.":                     "",
+	} {
+		if got := checked(t, news, body, everybody); got != want {
+			t.Errorf("%q: found %q, want %q", body, got, want)
+		}
+	}
+}
+
 // The limits of the Case, written out here and not read from the app: 160
 // characters for an SMS as it is received, 80 for a subject.
 func TestTheLimitsAreThoseOfTheCase(t *testing.T) {
