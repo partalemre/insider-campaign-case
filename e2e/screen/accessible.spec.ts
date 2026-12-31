@@ -48,10 +48,10 @@ for (const [name, step] of Object.entries(steps)) {
   })
 }
 
-// Breaks the rule label-content-name-mismatch: a button shows "2 Kitle" and
-// its aria-label (Composer.vue) says "Kitle, 426 kişi", without the number.
-// Somebody who speaks to the screen says what they see, and it is not found.
-test.fixme('the row of steps: axe finds nothing', async ({ page }) => {
+// A button of the row shows "2 Kitle 426 kişi" and is called exactly that
+// (the rule label-content-name-mismatch): somebody who speaks to the screen
+// says what they see.
+test('the row of steps: axe finds nothing', async ({ page }) => {
   await open(page, id, 'kitle')
   expect(await violations(page, ROW_OF_STEPS)).toEqual([])
 })

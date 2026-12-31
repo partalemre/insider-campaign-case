@@ -116,6 +116,10 @@ race:
 # and `make test` must stay short, so they are a command of
 # their own, as the race detector is. CI runs it too. It has a Compose
 # project of its own.
+#
+# The tests of e2e/alone run after them, on the same stack and with nothing
+# beside them: they switch a fault of the provider on, and a fault closes a
+# channel for every campaign, so a test running beside them would wait.
 COMPOSE_SCREEN := $(MOCK) $(CALM) $(BROWSER) APP_PORT=0 COMPOSE_PROFILES=screen docker compose -p cc-screen-$(TEST_ID) -f compose.yaml -f compose.test.yaml
 
 .PHONY: screen
@@ -127,6 +131,9 @@ screen:
 		began=$$(date +%s); \
 		$(COMPOSE_SCREEN) run --rm e2e-screen || failed=" e2e-screen"; \
 		echo "== e2e-screen took $$(( $$(date +%s) - began )) seconds =="; \
+		began=$$(date +%s); \
+		$(COMPOSE_SCREEN) run --rm -e E2E_DIR=./alone e2e-screen || failed="$$failed e2e-alone"; \
+		echo "== e2e-alone took $$(( $$(date +%s) - began )) seconds =="; \
 	fi; \
 	if [ -n "$$failed" ]; then \
 		echo "== failed:$$failed. State and last log lines of each service, before they are removed =="; \
@@ -135,7 +142,7 @@ screen:
 	fi; \
 	$(COMPOSE_SCREEN) down --volumes --remove-orphans --rmi local; \
 	if [ -n "$$failed" ]; then echo "FAILED:$$failed"; exit 1; fi; \
-	echo "PASSED: e2e-screen"
+	echo "PASSED: e2e-screen, e2e-alone"
 
 # The measurement of backend/internal/eval: 20 example briefs through the
 # real flow, each with what is expected of it. Every run is written to

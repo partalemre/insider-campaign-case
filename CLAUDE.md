@@ -111,6 +111,9 @@ Packages under `backend/internal/`:
   app answers to, the origin of a changing request, the security headers and
   the build of the page. A new name goes into `ALLOWED_HOSTS`, which only
   the test setup sets. Something new the page loads needs the policy there.
+  `/metrics` (`metrics.go`) is the sending in numbers, counted in the
+  database when asked, with labels from closed lists only, so nothing of a
+  person can get into it.
   `send`: the worker. `provider`, `mockllm`: the two mocks.
 
 Rules of this code:
@@ -228,9 +231,6 @@ Rules of this code:
   added. A list older than `ListAge`, or of another version, is not
   approved and is made anew (`Refresh`). Do not count recipients for an
   approval any other way.
-- After the approval the database refuses a change to the texts, the list
-  and the campaign (triggers of migration 0010). A test that needs a text
-  changed behind an approval has to switch the trigger off, and say so.
 - "The same message" across campaigns is said in one place, `earlier` in
   `approve.go` (decision 40). The marketer chooses what happens to people
   who had it (`Approval.Repeat`); the server refuses an approval that does
@@ -271,7 +271,8 @@ Frontend and tests:
   same paint, the same chosen person. It follows decisions 13 to 17, 30 and 32 in
   `DECISIONS.md`. Which step opens, its heading, which dots are drawn and
   the sentences that depend on the campaign are plain functions (`steps.ts`,
-  `crowd.ts`, `campaign.ts`) with their tests beside them. Put new logic
+  `crowd.ts`, `campaign.ts`, and `live.ts` for the sending step) with their
+  tests beside them. Put new logic
   there, not in a component.
 - Whether a person fits a rule, and why a channel is closed to them, is
   said by the server. The screen only puts their record into a sentence.
@@ -306,6 +307,9 @@ Frontend and tests:
   `make screen`. It adds test services on top of `compose.yaml` and changes
   nothing in it. `backend-race` is in the profile `race` and `e2e-screen` in
   the profile `screen`, so only their own command builds and removes them.
+- `e2e/alone` is run by `make screen` after `e2e/screen`, with nothing
+  beside it: its tests switch a fault of the provider on (the panel, through
+  `POST /ledger/faults`), and a fault closes a channel for every campaign.
 - `e2e/tests` is what `make test` runs; `e2e/screen` is what `make screen`
   runs (`E2E_DIR`). A browser test that measures how something arrives, or
   that needs many seconds, goes to `e2e/screen`. Do not assert how many

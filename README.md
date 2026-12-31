@@ -267,15 +267,14 @@ Bu dilim bütün yolu en basit haliyle baştan sona kurar. Aşağıdakiler biler
 - **Alıcı listesi en çok bir gün eskidir.** Liste metinler hazır olunca dondurulur; o günden onaya kadar kitleye yeni giren kişi mesaj almaz, bir günden eski liste onaylanmaz ve yenilenir.
 - **Adsız kişide tek kural var:** "Merhaba {{first_name}}," yerine "Merhaba," yazılır.
 - **Ekran iki genişlikte taslakla karşılaştırıldı:** 1440×790 ve 390×844. Browser testleri bu iki genişlikte yana taşma olmadığını ölçer. Öbür genişliklerde yalnız kişi şeridinin metni ölçüldü (900 ile 1920 arasında altı genişlik); düzenin geri kalanına bakılmadı.
-- **Gönderim adımında yalnız boş olmayan durumlar yazar,** saniyelik hız çizimi yok. Noktalar üç şeyi ayırır: gönderildi, sırada, gönderilmedi ya da sonucu bilinmiyor.
+- **Canlı ekranın bazı halleri yalnız birim testinde görüldü.** "Kimse göndermiyor" hali ile gönderim servisinin ulaşılamadığı, uygulamayı reddettiği ve izlenemeyecek bir bekleme istediği cümleler browser'da denenmedi. Sunucu yeniden başlarken kopan canlı bağlantı kendiliğinden yeniden kurulmaz; ekran sayıların eski olabileceğini yazar ve sayfanın yenilenmesini ister.
 - **Bir noktanın birden çok kişi olduğu durum ekranda görülemez.** 5.000'den çok müşteride sunucu bunu yapar ve ekran yazar, ama seed tam 5.000 kişidir; yalnız testte görülür.
 - **Zamanlanmış gönderim, alıcının diline göre içerik ve A/B henüz yok.** Tablolarda yerleri hazır.
-- **Metrics adresi yok.**
 
 ## Sınırlamalar
 
 - Onaydan günler sonra açılan bir kampanyada Kitle adımındaki sayılar o günün verisiyle yeniden hesaplanır ("son 30 gün" bugünden sayılır). Giden mesajlar onay anındakilerdir ve Gönderim adımı onları gösterir.
-- Gönderim şu an hız sınırı olmadığı için bir saniyeden kısa sürer; noktaların tek tek dolduğu neredeyse görülmez.
+- Örnek kampanyanın gönderimi birkaç saniye sürer (kanal başına saniyede 80 mesaj); noktaların dolduğu bu sürede görülür.
 - Çöken servis kendiliğinden geri gelir, ama donup kalan (çıkmayan) bir program yeniden başlatılmaz.
 - Gönderim servisinin kayıt defteri tek bir dosyadır ve servis onu açılışta belleğe okur; çok büyük hacim için tasarlanmadı.
 - Aynı klasörde aynı anda iki `make test` çalıştırılırsa ikisi aynı test projesini kullanır ve birbirini bozar. Bir koşu bitmeden aynı klasörde ikincisini başlatmayın. Farklı klasörlerdeki koşular birbirini etkilemez.

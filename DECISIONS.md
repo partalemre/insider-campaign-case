@@ -137,7 +137,7 @@ Bu karar 30 Aralık'ta yeniden yazıldı. İlk hali başka bir çizime dayanıyo
   - Adımı kampanyanın durumundan çıkarmak. Mesajlar ve Onay sunucuda tek durumdur ("onayını bekliyor"); Mesajlar'a bakarken sayfayı yenileyen Onay'a düşerdi. (Bu karar yazıldığında Kitle de aynı durumdaydı; karar 31 onu ayırdı.)
   - Adımı database'e yazmak. Hangi adıma bakıldığı kampanyanın değil, bakanın bilgisidir; iki sekme birbirini sürüklerdi.
   - Değişen isteği yeni bir kampanya yapmak. İlk hali buydu, çünkü yerinde düzenleme planın ve iki metnin yeniden yazılmasını ve sürüm artışını istiyordu; bunlar artık var (`campaign.ChangeBrief`). Her düzeltme listede yarım bir kampanya bırakıyordu.
-  - Onaylanan taslaktaki, arkası henüz olmayan parçalar: sorunun cevap düğmeleri, "SMS'i düzenle", saniyelik hız çizimi, "yaklaşık N sn kaldı", "/160" sayacı. Arkası olmayan düğme konmadı.
+  - Onaylanan taslaktaki, arkası henüz olmayan parçalar: sorunun cevap düğmeleri, "SMS'i düzenle", "/160" sayacı. (Saniyelik hız çizimi ve "yaklaşık N saniye kaldı" canlı ekranla geldi: `steps/PaceChart.vue`, `live.ts`.) Arkası olmayan düğme konmadı.
 - **Neden:** Pazarlamacı nerede olduğunu ve sırada ne olduğunu bilsin; her ekranda tek bir karar versin.
 - **Bedeli:**
   - Kural ile mesaj aynı anda görünmez; ilk çizimin tek üstünlüğü buydu. Onay adımı ikisini tek ekranda özetler.
@@ -824,7 +824,9 @@ CI hatası aranırken görülen ayrı bir şey: 32 koşunun 1'inde `/write` ceva
 - **Ne olursa değiştiririz:** Hız 80'in çok üstüne çıkarsa ve sorgu darboğaz olursa: bakış kişi başına tek satırlık bir sorguya iner.
 - **Koruyan:** `send_test.go`: `TestAConsentWithdrawnAfterTheApprovalHoldsTheMessageBack`, `TestSomebodyWhoBoughtAfterTheApprovalIsNotRemindedOfIt`, `TestAPurchaseHoldsNothingBackWhenTheBriefDidNotAskForPeopleWhoDidNotBuy`, `TestAnAddressThatIsNoLongerTheApprovedOneGetsNoMessage`, `TestAMessageInDoubtWhoseConsentIsThenWithdrawnIsNotCalledUnsent`. `web/withdraw_test.go`: `TestAConsentIsWithdrawnThroughTheAPI`.
 
-## 50. Gönderim servisinin kendi arızaları açık; defter sayfasında elle arıza paneli
+## 50. Gönderim görülür ve bilerek bozulabilir: arızalar açık, defterde arıza paneli, canlı ekran ve `/metrics`
+
+### Gönderim servisinin kendi arızaları ve arıza paneli
 
 - **Seçilen:**
   - `docker compose up` ile açılan mock servis, gerçek bir servis gibi ara sıra hata, 429, geç cevap ve cevapsızlık üretir (yaklaşık iki yüz mesajda bir, kısa bir dizi). Worker bunlarla baş eder; gönderim adımı o sırada ne yaptığını gösterir. `PROVIDER_FAULTS=off` arızasız servis verir.
@@ -835,3 +837,20 @@ CI hatası aranırken görülen ayrı bir şey: 32 koşunun 1'inde `/write` ceva
 - **Bedeli:** Elle denemede kayıt defterinde "aynı key yeniden geldi" sayısı sıfır olmayabilir; bu ikinci mesaj değildir. Sayıların tam tutması gereken denemede `PROVIDER_FAULTS=off` kullanılır.
 - **Ne olursa değiştiririz:** Arızalar tanıtımı bozacak kadar sık gelirse sıklık düşürülür.
 - **Koruyan:** `provider/faults_test.go`, `provider/panel_test.go`; `web/ledger_test.go`: `TestAButtonOfTheFaultPanelIsPressedThroughTheServerAndOnlyFromItsOwnPage`; `web/guard_test.go`: `TestEveryAnswerCarriesTheSecurityHeaders`, `TestAChangingRequestComesFromTheAppsOwnPage`. Elle, 31 Aralık: panelde "429 ver" ve "Mesajı al ama cevap verme" açıkken birer kampanya (573 mesaj) onaylandı; ikisinde de 573 kabul, 573 key, aynı adrese ikinci mesaj 0.
+
+### Canlı gönderim ekranı üç soruya cevap verir: ne gitti, ne bekliyor, neden bekliyor
+
+- **Seçilen:**
+  - Kanal başına: boş olmayan her durum sabit adıyla (karar 17), son 30 saniyenin her saniyesinde giden mesaj 100 sınırının altında çizili, son saniyenin hızı ve "Yaklaşık N saniye kaldı". Kalan süre gerçekten tutulan hızdan hesaplanır, molalar dahil; bilinemiyorsa bunu söyleyen bir cümle yazar.
+  - Bekleyen kanal nedenini ve biliniyorsa ne zamana kadar beklediğini söyler. Öbür kanal sürer.
+  - Worker 10 saniyedir iz vermediyse başlık "Gönderim durdu" olur ve bekleyen mesajların saklandığı yazar. Başlık, hiçbir şey gitmezken "Mesajlar gidiyor" demez.
+  - Gönderilmeyen mesajlar nedeniyle yazılır: her kanal, durum ve neden için bir satır; kampanya bittikten sonra da. Nedenler kapalı bir kelime listesidir (`campaign/api.go`, `Reason`); cümlesi olmayan kelime derlenmez.
+  - 5 saniyedir yeni görünüm gelmediyse sayılar soluk kalır, "eski olabilir" yazar ve kalan süre kalkar.
+  - Görünümdeki her an database'in saatidir; ekran onları kendi saatiyle değil görünümün anıyla (`flow.at`) karşılaştırır.
+  - Sesli okuyucuya yalnız durum değişince söylenir, her saniye değil. Çubuklar koyu zeminde durur: sarı ve mavi beyazda fazla soluk.
+  - `/metrics` aynı sayıları Prometheus biçiminde verir ve içinde kişi bilgisi yoktur.
+- **Elenen:** Kalan süreyi sunucunun hesaplayıp göndermesi (her saniye değişen bir alan her sekmeye her çeyrek saniyede olay olurdu; ekran anlardan hesaplar). Ekranın kendi saatine güvenmek (Docker'ın saati ile bilgisayarınki ayrışabiliyor).
+- **Neden:** Pazarlamacı beklerken tek sorusu "bir şey mi bozuldu" olur; ekran onu sormadan cevaplamalı.
+- **Bedeli:** "Kimse göndermiyor" hali ile `down`, `refused` ve `retry_after` cümleleri yalnız birim testlerinde görüldü, browser'da görülmedi. Çizimin yerleşimine gözle bakılmadı. Sunucu yeniden başlarken 503 alan canlı bağlantı kendiliğinden yeniden kurulmaz; "eski olabilir" notu sayfayı yenilemeyi söyler. "Hazırla"dan sonra odak başlığa geçmiyor (testte bilinen eksik olarak işaretli).
+- **Ne olursa değiştiririz:** Kampanyalar saatler sürerse çizim son 30 saniye yerine daha uzun bir aralık gösterir.
+- **Koruyan:** `frontend/src/live.test.ts`; `backend/internal/web/metrics_test.go`; `e2e/alone/fault.spec.ts` (gerçek bir 429 ile bekleme cümlesi, hız hiçbir an 100'ü geçmiyor, şeridin sayıları her görünümde toplamı tutuyor); `e2e/screen/live.spec.ts` (akış kesilince eski sayılar, geri gelince olağan hal; bütün akış klavyeyle); `e2e/screen/accessible.spec.ts` (her adımda axe, 375 pikselde yana kayma yok, adım başına tek ana düğme, yasak sözler).

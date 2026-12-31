@@ -283,10 +283,11 @@ const steps = computed(() => stepsOf(campaign.value, step.value))
           type="button"
           :disabled="!one.open || id === null"
           :aria-current="one.state === 'now' ? 'step' : undefined"
-          :aria-label="one.note ? `${one.label}, ${one.note}` : one.label"
           @click="go(one.name)"
         >
-          <i>{{ i + 1 }}</i><b>{{ one.label }}</b><small>{{ one.note }}</small>
+          <!-- The button is called what it shows, number and all: somebody who
+               speaks to the screen says what they see. The spaces are for that name. -->
+          <i>{{ i + 1 }}</i> <b>{{ one.label }}</b> <small>{{ one.note }}</small>
         </button>
       </li>
     </ol>
