@@ -98,7 +98,7 @@ CI her push'ta ilk dördünü, bir de `.env` olmadan `docker compose up`'ı temi
 | **Yanlış ama ekranda uyarı yok** | **0** | **0** |
 | Ücret | 1,33 dolar | 0 |
 
-Gerçek API ile denendi; modelin ham cevapları `backend/internal/eval/results/claude` altında. Küçük bir kümedir: örnek dışındaki istekler birer kez koştu. 80 isteklik ikinci küme yalnız mock'tan geçti (25'i beklendiği gibi, uyarısız fazla kişi 0). `make eval-mock` ücretsizdir; `make eval` para harcar. Efor denemeleri ve düşen her örneğin nedeni: [docs/measurement.md](docs/measurement.md).
+Gerçek API ile denendi; modelin ham cevapları `backend/internal/eval/results/claude` altında. Küçük bir kümedir: örnek dışındaki istekler birer kez koştu. 80 isteklik ikinci küme yalnız mock'tan geçti (25'i beklendiği gibi, 50'sinin yanlışı ekranda görünür, 5'inde uyarı yok: metin konuyu anmıyor; uyarısız fazla kişi 0). `make eval-mock` ücretsizdir; `make eval` para harcar. Efor denemeleri ve düşen her örneğin nedeni: [docs/measurement.md](docs/measurement.md).
 
 ## Sınırlar
 
