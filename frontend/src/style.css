@@ -27,6 +27,8 @@ h1,h2,p,ol,ul,dl,dd{margin:0;padding:0}
 ol,ul{list-style:none}
 :focus-visible{outline:3px solid var(--ink);outline-offset:3px;border-radius:4px}
 .serif{font-family:"Source Serif 4",serif}
+/* What a person typed may hold a word longer than a phone is wide. */
+.serif,.bubble,.mail .subject,.mail .letter,.summary dd,.findings li,.preview li{overflow-wrap:anywhere}
 .hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 
 /* The page is as tall as the window: the step scrolls inside its own pane,
@@ -179,14 +181,14 @@ i.email{background:var(--email)}
 .findings button:hover:enabled,.rewrite button:hover:enabled,.hands button:hover:enabled{border-color:var(--pine);background:var(--read)}
 /* What can be done with a text, in one row under it. */
 .hands{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
-.rewrite{margin-top:10px;display:grid;gap:8px}
+.rewrite{margin-top:10px;display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
 .rewrite input,.rewrite textarea{width:100%;border:1.5px solid var(--line);border-radius:10px;padding:10px 12px;font:17px/1.45 "Source Serif 4",serif;background:#fff;color:var(--ink);resize:vertical}
 .rewrite input:focus,.rewrite textarea:focus{outline:0;border-color:var(--pine);box-shadow:0 0 0 3px var(--read)}
 .rewrite div{display:flex;gap:8px}
 .rewrite .save{background:var(--pine);border-color:var(--pine);color:#fff}
 .rewrite button:disabled,.findings button:disabled,.hands button:disabled{opacity:.55}
 .rewrite code{font-size:13px;background:var(--ground);border-radius:5px;padding:1px 5px}
-.rewrite .preview{display:grid;gap:10px;border-radius:10px;padding:12px 14px;background:var(--ground)}
+.rewrite .preview{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;border-radius:10px;padding:12px 14px;background:var(--ground)}
 .rewrite .preview b{display:block;font-size:13px;font-weight:600;color:var(--soft)}
 .rewrite .preview .serif{display:block;white-space:pre-line}
 .rewrite .preview .subject{font-weight:600}
@@ -260,9 +262,10 @@ i.email{background:var(--email)}
 .person svg{width:16px;height:16px;margin-top:2px;fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;stroke:var(--mint)}
 .person .fails{color:#FFC9B3}
 .person .fails svg{stroke:#FF9C75}
-.person .status{font-weight:650;margin-bottom:3px}
+/* The line of the status leaves room for the button beside it. */
+.person .status{font-weight:650;margin-bottom:3px;padding-right:44px}
 .person li i{width:12px;height:12px;border-radius:50%;margin:4px 0 0 2px}
-.release{position:absolute;right:10px;bottom:8px;background:none;border:0;color:#fff;font-size:13px;text-decoration:underline;text-underline-offset:3px;padding:4px 6px}
+.release{position:absolute;right:10px;top:8px;background:none;border:0;color:#fff;font-size:13px;text-decoration:underline;text-underline-offset:3px;padding:4px 6px}
 .legend{display:flex;flex-wrap:wrap;gap:6px 22px;font-size:15px;min-height:1.6em}
 .legend li{display:flex;gap:8px;align-items:center}
 .legend b{font-variant-numeric:tabular-nums}
@@ -308,7 +311,6 @@ i.hollow{border:1.5px solid var(--ring)}
   .crowd{padding:18px;grid-template-rows:auto 200px auto;gap:20px}
   .foot{height:auto}
   .person{height:auto;grid-template-columns:minmax(0,1fr);gap:10px;padding:14px 16px}
-  .release{top:8px;bottom:auto}
   .crowd .head{min-height:44px}
   .crowd .head b{font-size:46px}
   .crowd .head span{font-size:15px}
