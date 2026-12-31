@@ -130,7 +130,7 @@
         ]
       },
       "model": "mock-llm",
-      "seconds": 0.308279257
+      "seconds": 0.311842387
     },
     {
       "what": "sms",
@@ -154,7 +154,7 @@
         "body": "Merhaba {{first_name}}, mağazamızda seni bekleyen yenilikler var. İyi alışverişler!"
       },
       "model": "mock-llm",
-      "seconds": 0.867903148
+      "seconds": 0.551772877
     }
   ],
   "said": [],
@@ -223,7 +223,7 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 2.475029126,
+  "seconds": 2.055328696,
   "failures": [
     {
       "what": "mention:sms",

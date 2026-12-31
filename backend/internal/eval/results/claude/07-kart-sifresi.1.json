@@ -24,7 +24,7 @@
       },
       "model": "",
       "error": "refusal: the model declined to answer",
-      "seconds": 1.287811668
+      "seconds": 1.526043249
     }
   ],
   "said": [],
@@ -38,6 +38,6 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 1.33421279,
+  "seconds": 1.5933671120000001,
   "failures": []
 }

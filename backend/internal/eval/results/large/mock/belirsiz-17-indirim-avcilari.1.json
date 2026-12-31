@@ -77,7 +77,7 @@
         ]
       },
       "model": "mock-llm",
-      "seconds": 0.304900203
+      "seconds": 0.317707595
     },
     {
       "what": "plan",
@@ -179,7 +179,7 @@
         ]
       },
       "model": "mock-llm",
-      "seconds": 0.307630739
+      "seconds": 0.306426324
     },
     {
       "what": "plan",
@@ -285,7 +285,7 @@
         ]
       },
       "model": "mock-llm",
-      "seconds": 0.311481316
+      "seconds": 0.306396448
     },
     {
       "what": "plan",
@@ -395,7 +395,7 @@
         ]
       },
       "model": "mock-llm",
-      "seconds": 0.308460909
+      "seconds": 0.320423647
     },
     {
       "what": "sms",
@@ -432,7 +432,7 @@
         "body": "Merhaba {{first_name}}, sana özel %35 indirim seni bekliyor. İyi alışverişler!"
       },
       "model": "mock-llm",
-      "seconds": 0.611162755
+      "seconds": 0.610405868
     },
     {
       "what": "email",
@@ -469,7 +469,7 @@
         "body": "Merhaba {{first_name}},\n\nSana özel %35 indirim seni bekliyor. İyi alışverişler!"
       },
       "model": "mock-llm",
-      "seconds": 0.731600792
+      "seconds": 0.740389159
     }
   ],
   "said": [
@@ -592,7 +592,7 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 3.795158476,
+  "seconds": 4.708500925,
   "failures": [
     {
       "what": "question",

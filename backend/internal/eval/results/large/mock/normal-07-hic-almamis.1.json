@@ -93,7 +93,7 @@
         "unused": []
       },
       "model": "mock-llm",
-      "seconds": 0.314877714
+      "seconds": 0.310905313
     }
   ],
   "said": [],
@@ -160,7 +160,7 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 0.529850233,
+  "seconds": 0.386814046,
   "failures": [
     {
       "what": "needless_stop",

@@ -43,7 +43,7 @@
         ]
       },
       "model": "mock-llm",
-      "seconds": 0.306684805
+      "seconds": 0.307319575
     },
     {
       "what": "plan",
@@ -93,7 +93,7 @@
         ]
       },
       "model": "mock-llm",
-      "seconds": 0.307511805
+      "seconds": 0.307169483
     },
     {
       "what": "plan",
@@ -147,7 +147,7 @@
         ]
       },
       "model": "mock-llm",
-      "seconds": 0.312091631
+      "seconds": 0.308908274
     },
     {
       "what": "plan",
@@ -205,7 +205,7 @@
         ]
       },
       "model": "mock-llm",
-      "seconds": 0.310485679
+      "seconds": 0.311557747
     },
     {
       "what": "plan",
@@ -267,7 +267,7 @@
         ]
       },
       "model": "mock-llm",
-      "seconds": 0.305907193
+      "seconds": 0.305684025
     }
   ],
   "said": [
@@ -313,7 +313,7 @@
   "asked_again": 4,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 2.358608684,
+  "seconds": 2.475333481,
   "failures": [
     {
       "what": "question",

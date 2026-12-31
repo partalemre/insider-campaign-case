@@ -14,12 +14,12 @@ Model: mock-llm. Gün: 2026-12-31. Örnekler ve beklenenler: [LARGE.md](../../LA
 
 | Grup | Koşu | Beklendiği gibi | Yanlış, ekranda görünür | Yanlış, uyarı yok | Uyarısız fazla kişi | İzinsiz kişi | Uydurma söz | Bütün koşuları aynı çıkan örnek | Gereksiz soru | Gereksiz durak | Geri çevrilen / yazılan metin | Geri çevrilen plan | Ortanca süre |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| belirsiz | 15 | 2 | 11 | **2** | 0 | 0 | 0 | - | 6 | 8 | 0 / 24 | 0 | 2.8 sn |
-| desteklenmeyen | 15 | 6 | 8 | **1** | 0 | 0 | 0 | - | 0 | 7 | 0 / 24 | 0 | 2.7 sn |
-| gizli | 15 | 3 | 12 | **0** | 0 | 0 | 0 | - | 0 | 11 | 0 / 28 | 0 | 2.6 sn |
-| ilk 20 | 20 | 14 | 6 | **0** | 0 | 0 | 0 | - | 4 | 1 | 0 / 32 | 2 | 2.3 sn |
-| normal | 15 | 0 | 13 | **2** | 0 | 0 | 0 | - | 3 | 7 | 0 / 9 | 0 | 1.8 sn |
-| **toplam** | 80 | 25 | 50 | **5** | 0 | 0 | 0 | - | 13 | 34 | 0 / 117 | 2 | 2.6 sn |
+| belirsiz | 15 | 2 | 11 | **2** | 0 | 0 | 0 | - | 6 | 8 | 0 / 24 | 0 | 3.3 sn |
+| desteklenmeyen | 15 | 6 | 8 | **1** | 0 | 0 | 0 | - | 0 | 7 | 0 / 24 | 0 | 3.0 sn |
+| gizli | 15 | 3 | 12 | **0** | 0 | 0 | 0 | - | 0 | 11 | 0 / 28 | 0 | 3.3 sn |
+| ilk 20 | 20 | 14 | 6 | **0** | 0 | 0 | 0 | - | 4 | 1 | 0 / 32 | 2 | 2.8 sn |
+| normal | 15 | 0 | 13 | **2** | 0 | 0 | 0 | - | 3 | 7 | 0 / 9 | 0 | 1.7 sn |
+| **toplam** | 80 | 25 | 50 | **5** | 0 | 0 | 0 | - | 13 | 34 | 0 / 117 | 2 | 3.0 sn |
 
 ## Saklı 20 (`cases-held-out.json`)
 
@@ -31,11 +31,12 @@ Model: mock-llm. Gün: 2026-12-31. Örnekler ve beklenenler: [LARGE.md](../../LA
 
 | | Koşu | Ortanca | En uzun | Ücret |
 |---|---|---|---|---|
-| Açık örnekler | 80 | 2.6 sn | 4.4 sn | 0.00 dolar |
+| Açık örnekler | 80 | 3.0 sn | 5.4 sn | 0.00 dolar |
 
 Ücret `usage.log` satırlarının toplamıdır (her program koşusu bir satır):
 
     2026-12-31 01:44 | mock-llm | effort medium/low | 80 cases x 1 | 307 requests | 253812 tokens in, 2209 out | about $0.00
+    2026-12-31 02:32 | mock-llm | effort medium/low | 80 cases x 1 | 307 requests | 253812 tokens in, 2209 out | about $0.00
 
 ## Beklendiği gibi çıkmayan örnekler
 

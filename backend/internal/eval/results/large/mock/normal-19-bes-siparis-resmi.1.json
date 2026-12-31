@@ -126,7 +126,7 @@
         "unused": []
       },
       "model": "mock-llm",
-      "seconds": 0.305168099
+      "seconds": 0.306981109
     }
   ],
   "said": [],
@@ -220,7 +220,7 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 0.492871287,
+  "seconds": 0.540488698,
   "failures": [
     {
       "what": "audience:sms",

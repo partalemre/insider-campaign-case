@@ -29,11 +29,11 @@
             "phrases": [
               "Sadık müşterilerimize"
             ],
-            "assumed": "Sadık müşteriyi tarif etmedin, son 1 yılda en az 3 sipariş verenleri aldım.",
+            "assumed": "Sadık müşteriyi tanımlamadın, son 1 yılda en az 3 sipariş verenleri aldım.",
             "alternatives": [
-              "Son 1 yılda en az 5 sipariş",
-              "Son 6 ayda en az 2 sipariş",
-              "En çok sipariş veren 100 kişi"
+              "Son 1 yılda en az 5 sipariş verenler",
+              "Son 6 ayda en az 2 sipariş verenler",
+              "En çok sipariş veren ilk %10"
             ],
             "event": "purchase",
             "negated": false,
@@ -97,7 +97,7 @@
         "unused": []
       },
       "model": "claude-opus-5-6",
-      "seconds": 2.9100304980000002
+      "seconds": 2.977013843
     },
     {
       "what": "sms",
@@ -118,10 +118,10 @@
       },
       "text": {
         "subject": "",
-        "body": "Merhaba {{first_name}}, bizimle olduğun için çok teşekkür ederiz. Seni aramızda görmek bizi her zaman mutlu ediyor!"
+        "body": "Merhaba {{first_name}}, bizi tercih ettiğin için teşekkür ederiz. Seninle birlikte olmak bizi çok mutlu ediyor!"
       },
       "model": "claude-opus-5-6",
-      "seconds": 1.334708155
+      "seconds": 1.249202579
     },
     {
       "what": "email",
@@ -142,10 +142,10 @@
       },
       "text": {
         "subject": "İyi ki bizimlesin",
-        "body": "Merhaba {{first_name}},\n\nBu mesajı sana içten bir teşekkür etmek için yazıyoruz.\n\nBizi tercih ettiğin ve yanımızda olduğun için çok mutluyuz. Senin güvenin, işimizi her gün daha büyük bir özenle yapmamız için bize ilham veriyor.\n\nBizim için değerin çok büyük. İyi ki varsın, iyi ki bizimlesin.\n\nSana sevgilerimizi gönderiyoruz."
+        "body": "Merhaba {{first_name}},\n\nBu e-postayı sana sadece teşekkür etmek için yazıyoruz.\n\nBizi tercih ettiğin ve yanımızda olduğun için çok mutluyuz. Güvenin bizim için gerçekten değerli; senin gibi müşterilerimiz sayesinde işimizi her gün daha büyük bir keyifle yapıyoruz.\n\nBize söylemek istediğin bir şey olursa seni dinlemekten memnuniyet duyarız. Düşüncelerin bizim için çok kıymetli.\n\nİyi ki varsın, iyi ki bizimlesin.\n\nSevgilerimizle"
       },
       "model": "claude-opus-5-6",
-      "seconds": 3.246533371
+      "seconds": 3.5426753680000003
     }
   ],
   "said": [],
@@ -157,11 +157,11 @@
       "reading": "Son 1 yılda en az 3 sipariş verdi",
       "about": "order",
       "span": "Son 1 yılda",
-      "assumed": "Sadık müşteriyi tarif etmedin, son 1 yılda en az 3 sipariş verenleri aldım.",
+      "assumed": "Sadık müşteriyi tanımlamadın, son 1 yılda en az 3 sipariş verenleri aldım.",
       "alternatives": [
-        "Son 1 yılda en az 5 sipariş",
-        "Son 6 ayda en az 2 sipariş",
-        "En çok sipariş veren 100 kişi"
+        "Son 1 yılda en az 5 sipariş verenler",
+        "Son 6 ayda en az 2 sipariş verenler",
+        "En çok sipariş veren ilk %10"
       ],
       "answer": "",
       "unconfirmed": false
@@ -182,13 +182,13 @@
     {
       "channel": "sms",
       "subject": "",
-      "body": "Merhaba {{first_name}}, bizimle olduğun için çok teşekkür ederiz. Seni aramızda görmek bizi her zaman mutlu ediyor!",
+      "body": "Merhaba {{first_name}}, bizi tercih ettiğin için teşekkür ederiz. Seninle birlikte olmak bizi çok mutlu ediyor!",
       "findings": []
     },
     {
       "channel": "email",
       "subject": "İyi ki bizimlesin",
-      "body": "Merhaba {{first_name}},\n\nBu mesajı sana içten bir teşekkür etmek için yazıyoruz.\n\nBizi tercih ettiğin ve yanımızda olduğun için çok mutluyuz. Senin güvenin, işimizi her gün daha büyük bir özenle yapmamız için bize ilham veriyor.\n\nBizim için değerin çok büyük. İyi ki varsın, iyi ki bizimlesin.\n\nSana sevgilerimizi gönderiyoruz.",
+      "body": "Merhaba {{first_name}},\n\nBu e-postayı sana sadece teşekkür etmek için yazıyoruz.\n\nBizi tercih ettiğin ve yanımızda olduğun için çok mutluyuz. Güvenin bizim için gerçekten değerli; senin gibi müşterilerimiz sayesinde işimizi her gün daha büyük bir keyifle yapıyoruz.\n\nBize söylemek istediğin bir şey olursa seni dinlemekten memnuniyet duyarız. Düşüncelerin bizim için çok kıymetli.\n\nİyi ki varsın, iyi ki bizimlesin.\n\nSevgilerimizle",
       "findings": []
     }
   ],
@@ -218,6 +218,6 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 8.812968247,
+  "seconds": 8.276495465,
   "failures": []
 }

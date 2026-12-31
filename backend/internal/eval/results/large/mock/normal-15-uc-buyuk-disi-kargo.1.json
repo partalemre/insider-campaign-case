@@ -102,7 +102,7 @@
         "unused": []
       },
       "model": "mock-llm",
-      "seconds": 0.307073455
+      "seconds": 0.305267001
     },
     {
       "what": "plan",
@@ -206,7 +206,7 @@
         "unused": []
       },
       "model": "mock-llm",
-      "seconds": 0.308129663
+      "seconds": 0.314780684
     },
     {
       "what": "plan",
@@ -314,7 +314,7 @@
         "unused": []
       },
       "model": "mock-llm",
-      "seconds": 0.307320042
+      "seconds": 0.307144708
     },
     {
       "what": "sms",
@@ -347,7 +347,7 @@
         "body": "Merhaba {{first_name}}, size özel 750 TL üzeri ücretsiz kargo sizi bekliyor. İyi alışverişler!"
       },
       "model": "mock-llm",
-      "seconds": 0.73735311
+      "seconds": 0.735363062
     },
     {
       "what": "email",
@@ -380,7 +380,7 @@
         "body": "Merhaba {{first_name}},\n\nSize özel 750 TL üzeri ücretsiz kargo sizi bekliyor. İyi alışverişler!"
       },
       "model": "mock-llm",
-      "seconds": 1.100944988
+      "seconds": 1.1047983
     }
   ],
   "said": [
@@ -471,7 +471,7 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 3.462327172,
+  "seconds": 3.634846433,
   "failures": [
     {
       "what": "needless_stop",
