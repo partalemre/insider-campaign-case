@@ -36,7 +36,10 @@ export function placeInHash(hash: string): Address | null {
   return { campaign: Number(found[1]), step }
 }
 
-type Where = Pick<Campaign, 'status' | 'audience'> & { texts?: Pick<Campaign['texts'][number], 'channel'>[] }
+type Where = Pick<Campaign, 'status' | 'audience'> & {
+  texts?: Pick<Campaign['texts'][number], 'channel'>[]
+  sending?: Pick<NonNullable<Campaign['sending']>, 'stopped_at'> | null
+}
 
 // The last step a campaign can be opened on. Nobody goes past "Kitle" while
 // the audience is unknown or empty: there is nobody to write to.
@@ -74,7 +77,8 @@ export function stepsOf(campaign: Where | null, current: StepName): StepView[] {
     // A campaign on one channel has one text.
     mesajlar: campaign?.texts?.length === 1 ? (campaign.texts[0]!.channel === 'sms' ? 'yalnız SMS' : 'yalnız e-posta') : 'SMS ve e-posta',
     onay: sent ? 'verildi' : '',
-    gonderim: campaign?.status === 'done' ? 'bitti' : 'sürüyor',
+    // A sending the marketer stopped did not finish: it says so.
+    gonderim: campaign?.sending?.stopped_at ? (campaign.status === 'done' ? 'durduruldu' : 'durduruluyor') : campaign?.status === 'done' ? 'bitti' : 'sürüyor',
   }
   return STEPS.map((name, i) => {
     const now = name === current

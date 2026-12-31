@@ -20,9 +20,10 @@ Denemek için:
 2. **Kitle:** sistem isteği okur. Kitleyi belirleyen her sözün altında, o sözden çıkan kural ve ondan sonra kaç kişi kaldığı yazar; noktalar da kural kural azalır. Bir noktanın üzerine gelin, tıklayın ya da ok tuşlarıyla gezin: çevresi büyüteç gibi büyür, altta o kişinin kim olduğu ve her kural için kendi kaydı ile kurala uyup uymadığı yazar. "Elenenleri göster" deyince elenen birinin hangi kurallara uymadığı da görünür. Kampanya burada sizi bekler. Bir sözün ya da satırının üzerine gelince o söz koyulaşır, sağda kaç kişiyi elediği yazar. İsteğin açık bıraktığı bir şey varsa satırda "Dönemi yazmadın, son 7 günü aldım" gibi yazar; yanındaki seçeneklere dokununca kitle yeniden hesaplanır. Bir soru varsa hazır cevaplardan birine dokunun ya da kendi cevabınızı yazın; isteğiniz olduğu gibi kalır, cevabı sonradan değiştirebilirsiniz. İstekte yazmayan bir "herkese gönder" ya da indirim, siz kabul etmeden Mesajlar'a geçirmez.
 3. **Mesajlar:** metinler siz "Mesajlara geç" deyince yazılmaya başlar ve ekrana akarak gelir; SMS telefonda, e-posta gelen kutusunda göründüğü gibi durur. Noktalar kime ne gideceğine göre renklenir: sarı SMS, mavi e-posta, içi boş halka mesaj almayacak kişi. Bir noktayı seçince iki metin o kişinin adıyla görünür; o kanaldan mesaj alamayacaksa metin soluk durur ve nedeni yazar.
 4. **Onay:** kime, ne, kaç mesaj ve kaç kişinin neden almayacağı tek ekranda. Düğmeye basınca gönderim başlar.
-5. **Gönderim:** sunucuda sürer; sayfayı yenileseniz de kapatıp açsanız da kampanya kaldığı adımda görünür. Kanal başına ne gittiği, ne beklediği, son 30 saniyenin hızı (sınır çizgisinin altında) ve yaklaşık kalan süre yazar; bir kanal bekliyorsa nedeni, gönderilmeyen mesaj varsa nedeni de. Üstteki adımlardan biten adıma dönebilirsiniz.
+5. **Gönderim:** sunucuda sürer; sayfayı yenileseniz de kapatıp açsanız da kampanya kaldığı adımda görünür. Kanal başına ne gittiği, ne beklediği, son 30 saniyenin hızı (sınır çizgisinin altında) ve yaklaşık kalan süre yazar; bir kanal bekliyorsa nedeni, gönderilmeyen mesaj varsa nedeni de. Üstteki adımlardan biten adıma dönebilirsiniz. Gönderim sürerken "Gönderimi durdur" düğmesi önce ne olacağını söyler ve onay ister: henüz çıkmamış mesajlar hemen durur, yolda olanlar gönderim servisine sorulur (aldıysa "Gönderildi", almadıysa "Durduruldu"); durdurulan gönderim yeniden başlamaz. Gönderim bitince altta bir kanıt kartı çıkar: kaç kişi hiç mesaj almadı, kaç kişi bir, kaç kişi iki ya da daha çok aldı ve en yoğun saniye; sayılar uygulamanın değil gönderim servisinin kendi kayıt defterinden sayılır, ikisi tutmuyorsa kart bunu söyler.
 6. Bitince http://localhost:8080/ledger sayfasına bakın: gönderim servisinin kendi kayıt defteri. Kaç mesajı kabul ettiğini ve aynı mesajın iki kez gelip gelmediğini orada görürsünüz. Sayı ekrandakiyle aynı olmalı.
 7. Gönderim servisini bilerek bozmak için aynı sayfadaki "Arıza denemesi" düğmelerine basın (her arıza 30 saniye sürer): "429 ver" ya da "Mesajı al ama cevap verme" açıkken bir kampanya gönderin. Gönderim adımı kanalın neden beklediğini yazar; arıza bitince kampanya tamamlanır ve defterde aynı kişiye ikinci mesaj çıkmaz. Kaydın yukarısında, noktaların üstündeki iki düğme aynı kişileri haritada gösterir.
+8. Onay adımından başlayarak, bir noktayı seçince altında iki deneme düğmesi çıkar: "İznini geri çek" ve "Satın almış say". Örnek müşterinin kaydını değiştirirler (ekran da böyle yazar). Mesajı henüz çıkmadıysa gitmez, nokta ve sayılar nedenini gösterir; çıktıysa ekran "bu mesaj gitmişti" der. Örnek kampanya birkaç saniyede bittiği için yetişmenin kolay yolu: önce 7. adımdaki "429 ver" ile servisi bekletmek ya da düğmelere Onay adımında basmak.
 
 Mock gönderim servisi, gerçek bir servis gibi ara sıra kendiliğinden de hata, 429 ve geç cevap verir (yaklaşık iki yüz mesajda bir); uygulama yeniden dener ve kimseye iki kez göndermez. Arızasız bir servis için: `PROVIDER_FAULTS=off docker compose up`.
 
@@ -112,6 +113,32 @@ make test-load
 ```
 
 Gerçek worker'larla, gönderim servisinin kendi arızaları açıkken sekiz senaryo koşar: bir worker ile ve üç worker ile binlerce mesaj; gönderim ortasında bir worker'ın öldürülmesi, bir worker'ın dondurulması, database'in, gönderim servisinin ve `server`'ın yeniden başlatılması; üç kişilik bir kampanyada 30 saniyelik servis kesintisi. Her birinin sonunda aynı şeylere bakar: kampanya bitti; yedi durumun toplamı mesaj sayısına eşit; database'in "gönderildi" dediği sayı servisin defterindekiyle aynı; hiçbir key iki kez kabul edilmedi; hiçbir adrese ikinci mesaj gitmedi; hiçbir kanal hiçbir saniyede 100'ü aşmadı. Hiçbir şeye dokunmayan bir bozma da senaryoyu düşürür. Birkaç dakika sürer; koşarken bilgisayarda başka Docker işi çalışmasın.
+
+Tek bir arızayı izlemek için:
+
+```bash
+make demo-ariza
+```
+
+1.500 kişilik bir kampanya başlatır, gönderim yarıdayken tek worker'ı öldürür (SIGKILL) ve yeniden başlatır; sonunda kanıt kartının sayılarını gönderim servisinin defterinden yazar. Defter ile uygulamanın kaydı tutmuyorsa ya da biri ikinci mesajı aldıysa kırmızı biter.
+
+### Denenen arızalar
+
+Aşağıdaki koşuların hepsi gönderim servisinin kendi arızaları açıkken yapıldı; "iki kez giden", servisin defterinde aynı kampanyadan aynı adrese giden ikinci mesajdır; "kaybolan", uygulamanın "Gönderildi" deyip defterde olmayan ya da hiçbir sonuca varmayan mesajdır. En yoğun saniye SMS / e-posta olarak, servisin defterinden. İlk sekiz satır bozma denemesini yapan ajanın (D) kendi kopyasındaki koşularıdır, sonraki dokuzu bu repo'nun `make test-load` ve `make demo-ariza` komutlarınınkidir. Bozma denemesi hız saniyede 80 iken yapıldı; bulgularından sonra hız 70'e indi (karar 46).
+
+| Denenen arıza | Mesaj | İki kez giden | Kaybolan | En yoğun saniye | Süre |
+|---|---|---|---|---|---|
+| `server`, onay isteğinden 0–0,25 saniye sonra öldürüldü (8 kez) | 8 × 3.215 | 0 | 0 (yedisinde kuyruk hiç yazılmadı, birinde tamamı; yarım kuyruk olmadı) | 85 / 85 | ölçülmedi |
+| İki kampanya birlikte; worker sayısı 1→4→1→6→2→0→3→1 | 6.000 ve 3.000 | 0 | 0 | 85 / 85 | 82 s ve 106 s |
+| Gönderim servisi 4 saniye durduruldu | 3.000 | 0 | 0 | 88 / 85 | 42 s |
+| Gönderim servisi 25 saniye durduruldu | 3.000 | 0 | 0 | 85 / 84 | 68 s |
+| Gönderim servisi 90 saniye durduruldu | 3.000 | 0 | 0 | 84 / 84 | 126 s |
+| Üç worker 25 saniye donduruldu (iki kez) | 2 × 3.000 | 0 | 0 | 85 / 85 | 67 s ve 59 s |
+| Database 2,5 dakika kapalı; "mesajı al ama cevap verme" az önce basılmış | 3.000 ve 2.000 | 0 | 0 | 85 / 85 | 185 s ve 203 s |
+| Database 45 saniye öldürüldü; aynı düğme | 2.000 | 0 | 0 | 85 / 85 | 64 s |
+DEMO_ROWS
+
+Ajanın bütün koşularında servis 57.818 mesajı 57.818 ayrı key ile aldı.
 
 ## CI
 
@@ -297,6 +324,8 @@ Bu dilim bütün yolu en basit haliyle baştan sona kurar. Aşağıdakiler biler
 - **Kurallar birbirinden bağımsız sayılır, sıraya bakılmaz.** "Son 30 günde sepete ekleyip alışveriş yapmayan" aynı dönemde iki ayrı koşuldur (karar 51); "o eklemeden sonra almayan" denirse o söz de "kullanmadım" diye gösterilir.
 - Onaydan günler sonra açılan bir kampanyada Kitle adımındaki sayılar o günün verisiyle yeniden hesaplanır ("son 30 gün" bugünden sayılır). Giden mesajlar onay anındakilerdir ve Gönderim adımı onları gösterir.
 - Örnek kampanyanın gönderimi birkaç saniye sürer (kanal başına saniyede 70 mesaj); noktaların dolduğu bu sürede görülür.
+- **Gerçek gönderim için eksik iki şey.** SMS'te gönderenin MERSİS numarası yok ve uygulama İleti Yönetim Sistemi'ne (İYS) bağlı değil; izinler yalnız kendi tablosunda. Türkiye'de ticari ileti göndermek için ikisi de gerekir.
+- **Durdurulan gönderimde yoldaki mesaj geri çağrılamaz.** Servis onu aldıysa "Gönderildi" olur. Servis soruya cevap vermezse mesaj "kontrol ediliyor"da kalır ve günü dolunca "Sonucu bilinmiyor" olur; kampanya o zamana kadar "durduruluyor" görünür.
 - Çöken servis kendiliğinden geri gelir, ama donup kalan (çıkmayan) bir program yeniden başlatılmaz.
 - Gönderim servisinin kayıt defteri tek bir dosyadır ve servis onu açılışta belleğe okur; çok büyük hacim için tasarlanmadı.
 - Aynı klasörde aynı anda iki `make test` çalıştırılırsa ikisi aynı test projesini kullanır ve birbirini bozar. Bir koşu bitmeden aynı klasörde ikincisini başlatmayın. Farklı klasörlerdeki koşular birbirini etkilemez.

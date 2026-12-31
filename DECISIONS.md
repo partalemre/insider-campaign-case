@@ -198,7 +198,7 @@ Bu karar 30 Aralık'ta yeniden yazıldı: ilk halindeki "yeşil yalnız söz ile
 ## 17. Ekranın uyduğu kurallar
 
 - **Seçilen, ölçülebilenler:**
-  - Durum adları sabit bir listedir: "Gönderildi", "Sırada", "Yeniden denenecek", "Sonucu bilinmiyor", "Gönderilemedi", "İzni geri çekildi, gönderilmedi", "Bu arada satın aldı, gönderilmedi" (yedincisi son andaki kontrolle geldi, karar 49). "Ulaştı" diye bir durum yoktur; ekran "Gönderildi"nin ne demek olduğunu yazar: gönderim servisi mesajı kabul etti (ilke 2).
+  - Durum adları sabit bir listedir: "Gönderildi", "Sırada", "Yeniden denenecek", "Sonucu bilinmiyor", "Gönderilemedi", "İzni geri çekildi, gönderilmedi", "Bu arada satın aldı, gönderilmedi", "Durduruldu, gönderilmedi" (yedincisi son andaki kontrolle geldi, karar 49; sekizincisi durdurmayla, karar 58). Durdurulan bir gönderimde servise sorulan mesajlar sonuçlanana kadar "Kontrol ediliyor" diye görünür; bu bir durum değil, "Sırada" ile "Yeniden denenecek"in o andaki adıdır. "Ulaştı" diye bir durum yoktur; ekran "Gönderildi"nin ne demek olduğunu yazar: gönderim servisi mesajı kabul etti (ilke 2).
   - Gönderim adımında her kanalın bir şeridi var: kaçının gönderildiği ve toplamı, altında boş olmayan öbür durumların her biri adıyla ve sayısıyla. Bir şeridin sayıları toplamına eşittir. Seçilen kişinin şeridi de kendi mesajının durumunu aynı adlarla yazar.
   - Metinleri kimin yazdığı her ekranda, üstte görünür. API key yokken "Claude bağlı değil" yazar (ilke 2).
   - Kurala uyan kişi sayısı ile mesaj alacak kişi sayısı ayrı yazılır; mesaj almayacak kişi sayısı da nedeniyle yazılır.
@@ -966,3 +966,24 @@ Karar 53 bir kuralın yönünü ve sayılarını *alıntıladığı* sözle kar�
 - **Ne olursa değiştiririz:** Büyük ölçümde geri çevrilen plan belirgin artarsa kategori ve sayı kuralları "varsayım olarak göster"e çevrilir. Varsayımın da beklemesi (kabul edilmeden mesaj yazılmaması) bir sonraki adımdır.
 - **Koruyan:** `campaign/hostile_test.go`: `TestWhateverTheModelAnswersNoWrongMessageIsQueued` (48 satır); `campaign/plan_review_test.go`: `TestARuleSaysNoMoreThanItsWords`, `TestEveryoneOfAGroupIsNotEveryone`; `campaign/check_review_test.go`: `TestTheModelWritesNoWayOutOfItsOwn`, `TestALookAlikeIsReadAsWhatItLooksLike`; `campaign/name_test.go`: `TestANameThatIsNotANameGetsTheTextWithoutOne`. Her biri düzeltmeden önce düştü.
 
+## 58. Gönderim durdurulabilir; bitince kanıtı gönderim servisinin kendi defteri verir
+
+- **Seçilen:**
+  - **Durdurma tek cümledir** (`campaign.Stop`): kampanya işaretlenir (`stopped_at`), hiç istek yapılmamış her mesaj o anda "Durduruldu, gönderilmedi" olur (sekizinci durum), gerisine dokunulmaz. Worker'ın kapısı işareti, isteği bırakan cümlenin içinde okur; işaretten sonra hiçbir istek çıkmaz.
+  - **Yolda olan mesaja kendi sözümüzle bir şey denmez.** Servise "bu key'i artık kabul etme" denir (`POST /messages/{key}/cancel`, karar 45'teki kapatma sorusu): aldıysa "Gönderildi", almadıysa "Durduruldu". Cevap gelene kadar ekran "Kontrol ediliyor" yazar; cevap gelmezse soru yinelenir, günü dolunca "Sonucu bilinmiyor" olur.
+  - **Durdurulan kampanya yeniden başlamaz.** Uygulamada bunu yapan bir yol yok; `stopped_at` bir kez ve yalnız gönderilirken yazılabilir, database gerisini reddeder (migration 0016). Kampanya son mesajı sonuçlanana kadar "gönderiliyor", sonra "bitti" durumundadır; yeni bir kampanya durumu eklenmedi, böylece onaylanmış kampanyayı koruyan her kural durdurulanı da korur.
+  - **Düğme önce ne olacağını söyler ve onay ister**; adımın ana düğmesi değildir.
+  - **Kanıt kartı** gönderim bitince çıkar: kanal kanal, kaç kişi hiç mesaj almadı, kaç kişi bir, kaç kişi iki ya da daha çok aldı; yanında en yoğun saniye. Sayılar sorulduğu anda gönderim servisinin defterinden sayılır (`campaign.ProofOf`), kişiler onayın yazdığı numara ya da adresle eşlenir; böylece aynı adrese başka bir key ile giden ikinci mesaj "iki ya da daha çok" görünür. Uygulamanın "Gönderildi" dedikleri ile defterdekiler aynı değilse kart iki sayıyı da yazar. Defter okunamazsa kart sayı göstermez, bunu söyler.
+  - **İki deneme düğmesi** ("İznini geri çek", "Satın almış say") seçili kişinin şeridinde, Onay adımından başlayarak durur ve bunların örnek müşterinin kaydını değiştiren denemeler olduğunu yazar. Kimin mesaj alacağına yine tek yer karar verir: onayda `from`, gönderimde son bakış.
+  - **`make demo-ariza`** tek worker'ı gönderim ortasında öldürüp açar ve kanıt kartının sayılarını yazar.
+- **Elenen:**
+  - Durdurulan kampanya için yeni bir durum ("stopped"). 0010'daki korumalar `sending` ve `done` durumlarına bağlı; yeni durum hepsini yeniden yazdırırdı.
+  - Yoldaki mesajı hemen "Durduruldu" saymak. Servis onu almış olabilir; müşteri mesajı alır, ekran "gitmedi" derdi (ilke 2).
+  - Durdurmayı worker'a bırakmak (mesajları sırası geldikçe kapatmak). Worker yokken durdurma hiçbir şey yapmazdı; "hemen" olmazdı.
+  - Kanıtı uygulamanın kendi tablosundan saymak. Tablo, uygulamanın ne sandığını söyler; iki kez giden mesajı ancak karşı taraf gösterir.
+  - Yeniden başlatma düğmesi. Durdurmanın ne zaman geri alınabildiği belirsiz kalırdı; yeniden göndermek isteyen yeni bir kampanya açar, daha önce alanlar orada sayılır (karar 40).
+- **Neden:** Pazarlamacı yanlış bir kampanyayı görür görmez durdurabilmeli ve durdurduğunda neyin gittiğini kesin bilmeli. "Kimse iki kez almadı" sözü de uygulamanın kendi sözüyle değil, karşı tarafın kaydıyla gösterilmeli.
+- **Bedeli:** Mesajın durumunu worker dışında yazan ikinci bir yer oldu (yalnız hiç istek yapılmamış mesajlar için). Kanıt kartı her açılışta defterin o kampanyaya ait bütün satırlarını okur; büyük kampanyada megabaytlar. "Satın almış say" yalnız isteği "almayanlar" diyen kampanyada mesajı durdurur; ekran bunu görünümden kesin okuyamadığı için genel bir cümleyle söyler. Durdurulan kampanyada Kitle adımının başlığı hâlâ "Bu kişilere gönderildi" der.
+- **Ne olursa değiştiririz:** Gerçek bir gönderim servisinde iptal isteği yoksa: yoldaki mesaj sorgulanır (`GET /messages/{key}`), sorgu da yoksa "Sonucu bilinmiyor" kalır.
+- **Nereden çıktı:** Kanıt kartı, durdurma ve deneme düğmeleri fikri, herkese açık benzer çözümlere ve gönderim ürünlerinin belgelerine bakınca çıktı. Oralardan kod alınmadı; buradaki her satır bu repo için yazıldı.
+- **Koruyan:** `send/stop_test.go` (dört test), `campaign/stop_test.go`, `web/stop_test.go`; `frontend/src/live.test.ts`, `proof.test.ts`, `trial.test.ts`, `steps.test.ts`; `e2e/alone/stop.spec.ts`, `e2e/alone/trial.spec.ts`.
