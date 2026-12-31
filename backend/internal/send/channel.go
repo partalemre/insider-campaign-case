@@ -68,6 +68,7 @@ type leave struct {
 // hold the try is counted, the message is marked as in doubt and written
 // down as on its way, and it stays this worker's for another hold.
 func (w *Worker) gate(ctx context.Context, m message) (l leave, err error) {
+	var took bool
 	err = w.DB.QueryRow(ctx, `WITH slot AS (
 			UPDATE channels SET
 				next_slot = greatest(next_slot, clock_timestamp()) + interval '1 second' / per_second,
@@ -92,13 +93,16 @@ func (w *Worker) gate(ctx context.Context, m message) (l leave, err error) {
 			coalesce(c.paused_until > clock_timestamp(), false) OR (c.reason <> '' AND coalesce(c.probe_until > clock_timestamp(), false)),
 			greatest(c.next_slot - $6::int * interval '1 second' / c.per_second - clock_timestamp(), interval '0'),
 			(SELECT count(*) FROM jsonb_each_text(c.flying) f WHERE f.value::timestamptz > clock_timestamp()) >= c.most_flying,
-			EXISTS (SELECT 1 FROM messages m JOIN campaigns k ON k.id = m.campaign_id WHERE m.id = $2::uuid AND k.stopped_at IS NOT NULL)
+			EXISTS (SELECT 1 FROM messages m JOIN campaigns k ON k.id = m.campaign_id WHERE m.id = $2::uuid AND k.stopped_at IS NOT NULL),
+			EXISTS (SELECT 1 FROM slot)
 		FROM channels c WHERE c.channel = $1`,
-		m.channel, m.id, w.name, w.Hold, 2*w.Timeout, burst).Scan(&l.granted, &l.epoch, &l.probe, &l.held, &l.closed, &l.wait, &l.full, &l.stopped)
-	if err == nil && !l.granted && l.stopped {
-		// A stop that came while this statement waited for the message's row
-		// may have left the place it took in the channel: it is given back.
-		_, err = w.DB.Exec(ctx, "UPDATE channels SET flying = flying - $2::text WHERE channel = $1 AND flying ? $2::text", m.channel, m.id)
+		m.channel, m.id, w.name, w.Hold, 2*w.Timeout, burst).Scan(&l.granted, &l.epoch, &l.probe, &l.held, &l.closed, &l.wait, &l.full, &l.stopped, &took)
+	if err == nil && took && !l.granted {
+		// The channel gave a place and the message could not take it: it
+		// ended, or went to somebody else, while this statement waited for
+		// its row (a stop does that to many at once). The place is given
+		// back, or it would count as a request on its way until it runs out.
+		_, err = w.DB.Exec(ctx, "UPDATE channels SET flying = flying - $2::text WHERE channel = $1", m.channel, m.id)
 	}
 	return l, err
 }
