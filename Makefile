@@ -15,12 +15,18 @@ endif
 # by name in every command below. `make test` then asks the server who writes.
 MOCK := ANTHROPIC_API_KEY= LLM_MOCK=1
 
+# The provider of compose.yaml fails now and then by itself, as a real one
+# does. The tests that walk through the screen count requests and compare
+# them with the ledger, so they ask for a provider that fails only when a
+# test tells it to. `make test-load` is the one that runs with the faults on.
+CALM := PROVIDER_FAULTS=off
+
 # The browser tests ask for http://server:8080. The app answers to that name
 # only because these commands allow it.
 BROWSER := ALLOWED_HOSTS=server
 
 # APP_PORT=0: Docker picks a free port, so the tests run next to a running app.
-COMPOSE_TEST := $(MOCK) $(BROWSER) APP_PORT=0 docker compose -p cc-test-$(TEST_ID) -f compose.yaml -f compose.test.yaml
+COMPOSE_TEST := $(MOCK) $(CALM) $(BROWSER) APP_PORT=0 docker compose -p cc-test-$(TEST_ID) -f compose.yaml -f compose.test.yaml
 
 # The services of compose.yaml besides the database. All follow the same
 # rules, and `make test` checks them on each one: the user is not root, and no
@@ -84,7 +90,7 @@ test:
 # project of its own, so it can run next to `make test` and the running app.
 # Its service is in the profile `race` of compose.test.yaml, so only this
 # command builds its image, and removes it afterwards.
-COMPOSE_RACE := $(MOCK) APP_PORT=0 COMPOSE_PROFILES=race docker compose -p cc-race-$(TEST_ID) -f compose.yaml -f compose.test.yaml
+COMPOSE_RACE := $(MOCK) $(CALM) APP_PORT=0 COMPOSE_PROFILES=race docker compose -p cc-race-$(TEST_ID) -f compose.yaml -f compose.test.yaml
 
 .PHONY: race
 race:
@@ -110,7 +116,7 @@ race:
 # and `make test` must stay short, so they are a command of
 # their own, as the race detector is. CI runs it too. It has a Compose
 # project of its own.
-COMPOSE_SCREEN := $(MOCK) $(BROWSER) APP_PORT=0 COMPOSE_PROFILES=screen docker compose -p cc-screen-$(TEST_ID) -f compose.yaml -f compose.test.yaml
+COMPOSE_SCREEN := $(MOCK) $(CALM) $(BROWSER) APP_PORT=0 COMPOSE_PROFILES=screen docker compose -p cc-screen-$(TEST_ID) -f compose.yaml -f compose.test.yaml
 
 .PHONY: screen
 screen:
@@ -138,7 +144,7 @@ screen:
 # key. Both commands have a Compose project of their own.
 #
 # `make eval-mock` asks the mock LLM and costs nothing.
-COMPOSE_EVAL_MOCK := $(MOCK) APP_PORT=0 COMPOSE_PROFILES=eval docker compose -p cc-eval-$(TEST_ID) -f compose.yaml -f compose.test.yaml
+COMPOSE_EVAL_MOCK := $(MOCK) $(CALM) APP_PORT=0 COMPOSE_PROFILES=eval docker compose -p cc-eval-$(TEST_ID) -f compose.yaml -f compose.test.yaml
 
 .PHONY: eval-mock
 eval-mock:
@@ -152,7 +158,7 @@ eval-mock:
 # COSTS MONEY: about 6 cents a brief, 25 briefs, at most EVAL_BUDGET_USD
 # (3 dollars unless set). First the Case's own sample five times, then all
 # twenty once. This is the one command of this file that is given the key.
-COMPOSE_EVAL := APP_PORT=0 COMPOSE_PROFILES=eval docker compose -p cc-eval-$(TEST_ID) -f compose.yaml -f compose.test.yaml
+COMPOSE_EVAL := $(CALM) APP_PORT=0 COMPOSE_PROFILES=eval docker compose -p cc-eval-$(TEST_ID) -f compose.yaml -f compose.test.yaml
 
 .PHONY: eval
 eval:

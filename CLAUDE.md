@@ -70,7 +70,12 @@ Five services in `compose.yaml`, one image for the four programs of `backend/cmd
   takes nothing more and finishes what is on its way.
 - `provider` (`cmd/provider`): the mock SMS/e-mail provider. Its ledger is a
   file on its own volume, never the app's database. `server` shows its pages
-  at `/ledger`.
+  at `/ledger`, and passes on the form of the fault panel on that page
+  (`POST /ledger/faults`); only `/ledger` may send a form (`guard.go`). Its
+  faults of its own accord are on in `compose.yaml` (`PROVIDER_FAULTS`); the
+  `Makefile` turns them off (`CALM`) for `make test`, `make race` and
+  `make screen`, whose tests count requests, and `make test-load` runs with
+  them on.
 - `llm` (`cmd/llm`): the mock LLM. It speaks the Messages API, and the app
   reaches it through the official SDK. Who writes is decided in one place,
   `cmd/server/main.go`: Claude when `ANTHROPIC_API_KEY` is set, the mock when
@@ -146,8 +151,12 @@ Rules of this code:
   (`texts.corrected`). The screen never types a text again from its start.
   What `Build` asks of a plan about the
   brief itself (the city, "did not buy", the cart) is in `plan.go`.
-- A message is in exactly one of six states; counts are grouped rows, never
-  stored counters. "Being sent" is the lease columns, not a state.
+- A message is in exactly one of seven states (the seventh, `purchased`, is
+  "bought between the approval and the sending, not sent"); counts are
+  grouped rows, never stored counters. "Being sent" is the lease columns,
+  not a state. Every result carries a reason word (`messages.reason`) from
+  the closed list beside `Reason` in `campaign/api.go`; the screen has a
+  sentence for each, so a new word is added there and on the screen together.
 - An approval that would write no message is refused (`ErrNobody`): a
   campaign never becomes "done" with nothing sent.
 - No text is written before the marketer has seen the audience and gone on:
@@ -193,8 +202,22 @@ Rules of this code:
   end of its day it becomes `unknown`, which is final.
 - A try that never left (no connection), a 429, a 503 with Retry-After, a
   401 or 403, and a try of a closed channel do not cost a message one of
-  its tries: the provider is what failed. What the worker may ask a person's
-  record right before sending goes into `lastLook` and nowhere else.
+  its tries: the provider is what failed.
+- Right before sending the worker looks at each person once more
+  (`lastLook` in `send/send.go`, which asks `campaign.LastLook`, once for a
+  batch): consent and address as `from` reads them, and only the rules that
+  say "did not buy". It holds people back and adds nobody; a new last check
+  goes there and nowhere else. `campaign.Withdraw` (and
+  `POST /api/people/{person}/consents/{channel}/withdraw`) writes a refusal.
+- After the approval the database refuses any change to the texts, the list
+  and the campaign's own words (migration 0010). The worker writes only
+  `messages`, `channels` and `workers`; a test that needs another text after
+  the approval writes its queue by hand, it does not switch the guard off.
+- What the sending step shows comes from `flowOf` and `progressOf` in
+  `campaign/store.go`, read in the view's snapshot: the pace and the pauses
+  of a channel, the last 30 seconds, the reasons, the worker's newest sign
+  of life (`workers`, written every 2 seconds). Moments are the database's;
+  the screen compares them with `flow.at`, never with its own clock.
 - What is approved is a frozen list (`recipients`, `campaign/approve.go`,
   decision 41): written when the texts are ready, for that version. An
   approval sends to the people of the list who may still be sent a message
@@ -240,7 +263,9 @@ Frontend and tests:
 - `frontend/`: the page, Vue and TypeScript, built with Vite. UI text is
   Turkish. The screen is five steps, one at a time with one main button
   (`src/steps/`), beside the customers as dots (`Crowd.vue`); `Composer.vue`
-  holds them together. It follows decisions 13 to 17, 30 and 32 in
+  holds them together. The dots have a second view, a map of the provinces
+  (`map.ts`, `map-border.ts`, drawn by `Crowd.vue`): the same people, the
+  same paint, the same chosen person. It follows decisions 13 to 17, 30 and 32 in
   `DECISIONS.md`. Which step opens, its heading, which dots are drawn and
   the sentences that depend on the campaign are plain functions (`steps.ts`,
   `crowd.ts`, `campaign.ts`) with their tests beside them. Put new logic

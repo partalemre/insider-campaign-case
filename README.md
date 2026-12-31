@@ -22,6 +22,9 @@ Denemek için:
 4. **Onay:** kime, ne, kaç mesaj ve kaç kişinin neden almayacağı tek ekranda. Düğmeye basınca gönderim başlar.
 5. **Gönderim:** sunucuda sürer; sayfayı yenileseniz de kapatıp açsanız da kampanya kaldığı adımda görünür. Üstteki adımlardan biten adıma dönebilirsiniz.
 6. Bitince http://localhost:8080/ledger sayfasına bakın: gönderim servisinin kendi kayıt defteri. Kaç mesajı kabul ettiğini ve aynı mesajın iki kez gelip gelmediğini orada görürsünüz. Sayı ekrandakiyle aynı olmalı.
+7. Gönderim servisini bilerek bozmak için aynı sayfadaki "Arıza denemesi" düğmelerine basın (her arıza 30 saniye sürer): "429 ver" ya da "Mesajı al ama cevap verme" açıkken bir kampanya gönderin. Gönderim adımı kanalın neden beklediğini yazar; arıza bitince kampanya tamamlanır ve defterde aynı kişiye ikinci mesaj çıkmaz. Kaydın yukarısında, noktaların üstündeki iki düğme aynı kişileri haritada gösterir.
+
+Mock gönderim servisi, gerçek bir servis gibi ara sıra kendiliğinden de hata, 429 ve geç cevap verir (yaklaşık iki yüz mesajda bir); uygulama yeniden dener ve kimseye iki kez göndermez. Arızasız bir servis için: `PROVIDER_FAULTS=off docker compose up`.
 
 Key yokken metinleri Claude değil, ayrı çalışan bir mock LLM yazar; ekranın üstünde de böyle yazar. Gerçek Claude için aşağıdaki "Gerçek Claude ile" bölümüne bakın. Mock bir model değil, kalıp okuyucudur: herkese, kadın ve erkek, yaş, şehirler, "son N günde aldı / almadı", sepette bekleyenler, "en çok alan ilk N", "sadık müşteri" ve indirim söyleyişlerini anlar. İsteğin açık bıraktığını varsayar ve yanına seçenek koyar; yalnız kime gideceği ya da indirimin ne kadar olduğu yazmıyorsa, hazır cevaplarla sorar.
 
@@ -100,13 +103,22 @@ make screen
 
 `e2e/screen` altındaki testleri koşar: planın söz söz, metnin harf harf gelmesi (sayfadaki her değişiklikte ölçülür), "hareketi azalt", tek kanallı kampanya, denetçinin bulduğunun kabulü ve pazarlamacının kendi yazdığı metin; onay (eski sekme, kaydedilmemiş taslak ve önizlemesi, aynı mesajın ikinci gönderiminde seçim, seçimin ve isteğin metinlerden sonra değişmesi), kullanılmayan söz ve sayfa politikası. Bu testler sayfayı baştan sona izlediği ya da birkaç kampanyayı sonuna kadar gönderdiği için uzun sürer; `make test` kısa kalsın diye ayrı bir komuttur ve CI onu da koşar. Yavaş bir makinede `make test` ile birlikte koşunca birbirlerini bozuyorlardı: CI'da bir karede 26 harf geldi ve bir metin 20 saniyede bitmedi.
 
+Dördüncü komut büyük gönderimleri ve çökmeleri sınar:
+
+```bash
+make test-load
+```
+
+Gerçek worker'larla, gönderim servisinin kendi arızaları açıkken sekiz senaryo koşar: bir worker ile ve üç worker ile binlerce mesaj; gönderim ortasında bir worker'ın öldürülmesi, bir worker'ın dondurulması, database'in, gönderim servisinin ve `server`'ın yeniden başlatılması; üç kişilik bir kampanyada 30 saniyelik servis kesintisi. Her birinin sonunda aynı şeylere bakar: kampanya bitti; yedi durumun toplamı mesaj sayısına eşit; database'in "gönderildi" dediği sayı servisin defterindekiyle aynı; hiçbir key iki kez kabul edilmedi; hiçbir adrese ikinci mesaj gitmedi; hiçbir kanal hiçbir saniyede 100'ü aşmadı. Hiçbir şeye dokunmayan bir bozma da senaryoyu düşürür. Birkaç dakika sürer; koşarken bilgisayarda başka Docker işi çalışmasın.
+
 ## CI
 
-Her branch'e yapılan her push'ta GitHub Actions dört ayrı iş koşar (`.github/workflows/ci.yml`), her seferinde temiz bir makinede:
+Her branch'e yapılan her push'ta GitHub Actions beş ayrı iş koşar (`.github/workflows/ci.yml`), her seferinde temiz bir makinede:
 
 - **`make test`**: yukarıdaki yedi adımın tamamı.
 - **`make race`**: backend testleri, race dedektörü açıkken.
 - **`make screen`**: ekrana gelişlerin, metin denetiminin, onayın (iki sekme, taslak, aynı mesajın ikinci gönderimi, isteğin değişmesi), kullanılmayan sözün ve sayfa politikasının browser testleri. Baştan sona birkaç kampanya gönderirler; `make test`'in 3 dakikasına sığmazlar.
+- **`make test-load`**: büyük gönderimler ve çökmeler, yukarıdaki sekiz senaryo.
 - **`.env` olmadan `docker compose up`**: `.env` dosyası ve API key yokken uygulamayı açar, servisler sağlıklı olana kadar bekler, sonra 8080 portundan `/healthz`, `/readyz` ve sayfayı ister.
 
 İşler birbirine bağlı değildir; biri düşse de öbürleri koşar. Hiçbir secret kullanılmaz ve işlerin repo'ya yalnız okuma izni vardır. Bilerek cache kullanılmaz: her koşu imajları baştan indirir ve derler, yani temiz bir makinedeki ilk koşudur. `make test`'in süresi orada ölçülür: imajların indirilmesi ve derlenmesi ayrı yazılır, kalan süre (servislerin açılması ve bütün testler) 180 saniyeyi geçerse `make test` işi düşer. İndirme ve derleme ağa ve makineye bağlı olduğu için sınırın dışındadır; toplam süre yine yazılır.
@@ -119,8 +131,8 @@ Her branch'e yapılan her push'ta GitHub Actions dört ayrı iş koşar (`.githu
 |---|---|
 | `db` | PostgreSQL 18. Kuyruk da burada bir tablodur. |
 | `server` | Sayfayı, API'yi ve canlı görünümü (SSE) sunar. Açılışta tabloları kurar ve müşterileri yükler. Kampanyayı hazırlar: modelden planı ve iki metni ister. |
-| `worker` | Sıradaki mesajları alır, gönderim servisine yollar, sonucu yazar. |
-| `provider` | Mock gönderim servisi. Kabul ettiği her mesajı kendi dosyasındaki kayıt defterine yazar; uygulamanın database'ine dokunmaz. |
+| `worker` | Sıradaki mesajları alır, gönderim servisine yollar, sonucu yazar. Birden çok çalışabilir (`docker compose up --scale worker=3`); hız ve molalar hepsi için ortaktır. Durdurulunca yoldaki mesajı bitirip kapanır. |
+| `provider` | Mock gönderim servisi. Kabul ettiği her mesajı kendi dosyasındaki kayıt defterine yazar; uygulamanın database'ine dokunmaz. Aynı key ile yeniden gelen isteği ikinci mesaj saymaz. Ara sıra kendiliğinden hata verir; defter sayfasındaki panelle elle de bozulur. |
 | `llm` | Mock LLM. Claude'un Messages API'siyle aynı adresi, aynı streaming olaylarını ve aynı hata biçimini kullanır. Uygulama ona resmî SDK ile konuşur ve mock olduğunu bilmez. |
 
 Bir istek şöyle ilerler:
@@ -129,17 +141,32 @@ Bir istek şöyle ilerler:
 2. `server` arkada modelden planı ister. Plan, API'nin JSON şemasıyla gelir. Backend her kuralın dayandığı sözü istekte harfi harfine arar; bulamazsa planı reddeder. İki kuralın sözleri üst üste binebilir; ortak kelimeler iki kurala birden bağlanır. Sorguyu kapalı bir kural listesinden kod kurar; modelin yazdığı hiçbir şey SQL olarak çalışmaz. İzin koşulunu da kod ekler.
 3. Kitle belli olunca kampanya pazarlamacıyı bekler. "Mesajlara geç" denince `server` iki metni ister; aynı istek kaç kez gelirse gelsin metinler bir kez yazılır. Metinler yazılırken database'e yazılır; ekran her şeyi oradan okur. Bitince JSON sıkıca denetlenir.
 4. Onay tek bir transaction'dır: kampanya onaylandı diye işaretlenir ve her alıcı için bir mesaj kuyruğa yazılır; ya ikisi de olur ya hiçbiri. Onay, ekranda görülen sürümü ve iki sayıyı taşır; biri değiştiyse hiçbir şey yazılmaz. Mesaj alacak kimse yoksa kampanya onaylanamaz: ekran nedenini yazar, sunucu da reddeder.
-5. `worker` mesajları alır ve yollar. Her mesajın değişmeyen kimliği gönderim servisine idempotency key olarak gider.
+5. `worker` mesajları alır ve yollar. Her mesajın değişmeyen kimliği gönderim servisine idempotency key olarak gider. Bir mesajın yolu: al, son kez bak, kapı, istek, sonuç.
+   - **Son bakış:** kişinin izni ve adresi, aynı numarayı ya da adresi taşıyan öbür kişilerinki de, onayın okuduğu gibi yeniden okunur. İstek "satın almayan" diyorsa o kural da yeniden sorulur. İzni giden, adresi değişen ya da bu arada satın alan kişiye gitmez; her biri kendi adıyla sayılır.
+   - **Kapı:** her istekten hemen önce database'de tek soru: kanal açık mı, bu isteğe sıra var mı (kanal başına saniyede 80, bütün worker'lar için tek sayaç), mesaj hâlâ bu worker'da mı. Deneme yalnız burada sayılır.
+   - **Sonuç:**
+
+     | Ne oldu | Mesaj | Hakkı | Kanal |
+     |---|---|---|---|
+     | Servis aldı | Gönderildi | | açık |
+     | Bağlantı kurulamadı | bekler | yanmaz | art arda 3 hata olursa mola |
+     | 429, ya da `Retry-After`'lı 503 | bekler | yanmaz | istenen süre kadar kapalı |
+     | 401, 403, okunamayan ya da 24 saatten uzun `Retry-After` | bekler | yanmaz | nedeniyle durur |
+     | 5xx, cevapsızlık, kopan bağlantı | aynı key ile yeniden denenir (1, 2, 4, 8 saniye, biraz rastgele; en çok 5 deneme) | yanar | art arda 3 hata olursa mola |
+     | Öbür 4xx | Gönderilemedi | | açık |
+
+   - Kapalı kanalı her moladan sonra tek mesaj yoklar; ilk iyi cevap kanalı açar. Ölen worker'ın mesajlarını 15 saniye sonra başkası devralır. Hakkı biten ya da 24 saati dolan mesaj, gitmiş olabilecekse "Gönderilemedi" olmadan önce servise sorulur; cevap gelmezse günün sonunda "Sonucu bilinmiyor" olur.
 6. Sayfa canlı bilgiyi SSE ile alır; her olay kampanyanın tam görünümüdür. Noktaların ardındaki kişiler görünümde değildir: sayfa onları ayrı adreslerden ister (müşteriler, kampanyanın her kişi için kararı, seçilen kişinin alacağı metinler). Bu cevaplarda telefon ve e-posta adresi yoktur.
 
 Klasörler:
 
-- `backend/`: Go. `cmd/` altında dört program; `internal/` altında `db` (migration'lar ve seed), `llm` (modele üç çağrı), `campaign` (plan, kitle, hazırlama, onay), `web` (HTTP), `send` (worker), `provider` ve `mockllm` (iki mock).
+- `backend/`: Go. `cmd/` altında dört program ve iki test aracı (`eval`, `load`); `internal/` altında `db` (migration'lar ve seed), `llm` (modele üç çağrı), `campaign` (plan, kitle, hazırlama, onay), `web` (HTTP), `send` (worker), `provider` ve `mockllm` (iki mock).
 - `frontend/`: Vue ve TypeScript ile yazılmış sayfa. Ekran beş adımdır (`src/steps/`); adımların, noktaların ve cümlelerin mantığı bileşenlerin dışında, düz dosyalardadır (`steps.ts`, `crowd.ts`, `campaign.ts`) ve testleri yanlarındadır.
 - `contract/api.json`: API'nin her cevabından bir örnek. Go ve TypeScript tipleri elle yazılır; iki tarafın testi de kendi tipini bu dosyayla karşılaştırır.
 - `e2e/`: browser testleri.
 - `compose.test.yaml`: yalnız `make test`, `make race` ve `make screen` kullanır; `compose.yaml`'ın üstüne test servislerini ekler, hiçbir şeyi değiştirmez.
-- `.github/workflows/ci.yml`: CI'ın dört işi.
+- `compose.load.yaml`: yalnız `make test-load` kullanır; yük testinin programını ekler.
+- `.github/workflows/ci.yml`: CI'ın beş işi.
 - `Dockerfile`: tek dosya; uygulamanın ve test gruplarının imajlarını aşama aşama üretir.
 - `.gitattributes`: metin dosyaları her bilgisayara aynı satır sonuyla (LF) iner; Windows'ta indirilen kopyada da script'ler container içinde çalışır. `ai-sessions/` altındaki dosyalara dokunulmaz.
 
@@ -227,14 +254,15 @@ Bu dilim bütün yolu en basit haliyle baştan sona kurar. Aşağıdakiler biler
 - **Metinde istekte olmayan vaat denetimi yok.**
 - **Seçimler ve istek onaya kadar değişir, eski halleri saklanmaz.** Soruya cevap, seçenek ve kabul Kitle adımında, metinler yazıldıktan sonra da değiştirilebilir; o zaman metinler (elle yazılmış olan da) ve alıcı listesi silinir, yeni kitle görülünce yeniden yazılır. "İsteği düzelt" ile istek de aynı kampanyada değişir ve baştan okunur; cevaplar da gider. Geri alma yok: önceki istek ve metinler bir yerde tutulmaz. Onaydan sonra hiçbir şey değişmez (karar 13, 32 ve 41).
 - **Kanal seçilemiyor.** "Sadece SMS olsun" bir kurala dönmez; ekranda "kullanılmadı" diye yazar ve mesaj izni olan herkese iki kanaldan da gider.
-- **Retry yok.** Gönderim servisi "hayır" derse mesaj "Gönderilemedi" olur ve yeniden denenmez.
-- **Hız sınırı yok.** Kanal başına saniyede 100 mesaj sınırı henüz uygulanmıyor.
-- **Gönderim servisinin kendiliğinden hata üretmesi kapalı.** Mock servis hata, gecikme ve 429 üretebiliyor (`POST /faults` ile istenince, ya da `PROVIDER_FAULTS=on` ile ara sıra kendiliğinden), ama bu ayar kapalı duruyor: worker bugün 429 ve 503'ü kesin hata sayıyor.
-- **Aynı telefonu paylaşan iki kişiye iki SMS gider.**
-- **Onaydan sonra çekilen izin dikkate alınmıyor.** İzin onay anında, donmuş listedeki herkes için yeniden okunur (karar 41); onaydan sonra çekilen izin bu kampanyada sayılmaz.
+- **Hız sınırındaki pay üç worker'a göre.** Kanal başına saniyede 80 mesaj çıkar; servisin görebileceği en kötü saniye 3 worker ile 97'dir (karar 46). 5 worker'da hesap 100'ü aşar; hız (`channels.per_second`) düşürülmeli.
+- **Saat geri alınırsa kanal bekler.** Database'in saati geri giderse kanal, saat yetişene kadar nedenini yazmadan bekler; fazla ya da çift gönderim olmaz. Saatin ileri atlaması sorun değildir.
+- **Kesinti bitince kanalın açılması 30 saniyeyi bulabilir.** Kapalı kanal giderek seyrelen aralıklarla, en çok 30 saniyede bir yoklanır.
+- **Hep hata alan tek mesaj bir gün bekleyebilir.** Kanalında yalnız kalan ve her denemede hata alan mesajı uygulama servisin kesintisinden ayıramaz; hakkı yanmaz, 24 saat dolunca nedeniyle kapanır.
+- **Son bakış parti başınadır.** İzin, adres ve "bu arada satın aldı" her 8 mesajlık parti alınırken sorulur; partinin sırasını beklediği anda çekilen izin kaçar. "Yapmadı" kurallarından yalnız satın alma yeniden sorulur.
+- **Adresi değişen kişiye gitmez.** Numarası ya da e-postası onaydan sonra değişen kişiye eski adresinden de yenisinden de gönderilmez; mesaj nedeniyle "Gönderilemedi" olur.
+- **İptal isteği mock'a özgü.** "Bu mesajı aldın mı?" sorusu, almadıysa key'i kalıcı kapatan bir istekle sorulur (karar 45). Gerçek serviste böyle bir uç yoksa mesaj "Sonucu bilinmiyor" olur.
 - **"Aynı metin" harfi harfine karşılaştırılır.** Onay, listedeki kişilerden aynı metni başka bir kampanyayla almış olanları sayar ve pazarlamacıya sorar (karar 40); bir harfi değişmiş metin başka bir metindir ve uyarı çıkarmaz.
 - **Alıcı listesi en çok bir gün eskidir.** Liste metinler hazır olunca dondurulur; o günden onaya kadar kitleye yeni giren kişi mesaj almaz, bir günden eski liste onaylanmaz ve yenilenir.
-- **Sonucu bilinmeyen mesaj öylece kalır.** Cevabı gelmeyen ya da worker'ı duran mesaj "Sonucu bilinmiyor" olur ve yeniden gönderilmez; gönderim servisine sonradan sorulmaz.
 - **Adsız kişide tek kural var:** "Merhaba {{first_name}}," yerine "Merhaba," yazılır.
 - **Ekran iki genişlikte taslakla karşılaştırıldı:** 1440×790 ve 390×844. Browser testleri bu iki genişlikte yana taşma olmadığını ölçer. Öbür genişliklerde yalnız kişi şeridinin metni ölçüldü (900 ile 1920 arasında altı genişlik); düzenin geri kalanına bakılmadı.
 - **Gönderim adımında yalnız boş olmayan durumlar yazar,** saniyelik hız çizimi yok. Noktalar üç şeyi ayırır: gönderildi, sırada, gönderilmedi ya da sonucu bilinmiyor.

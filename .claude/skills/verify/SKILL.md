@@ -19,8 +19,14 @@ a project name of your own so that no other running copy is touched.
 ## 1. Start
 
 ```
-LLM_MOCK=1 APP_PORT=8090 docker compose -p cc-dev up --build --detach --wait
+LLM_MOCK=1 PROVIDER_FAULTS=off APP_PORT=8090 docker compose -p cc-dev up --build --detach --wait
 ```
+
+`PROVIDER_FAULTS=off` because the mock provider otherwise fails now and
+then by itself (an error, a 429, no answer), as `docker compose up` runs
+it: every message is still sent once, but a key may come to the provider
+again, and the numbers of section 3 are those of a provider that does not
+fail. (Run on 31 December on port 8097 as the project `cc-send-verify`.)
 
 `LLM_MOCK=1` because a `.env` with a key of the Claude API may lie in the
 folder: without it every campaign you try here would cost money.
