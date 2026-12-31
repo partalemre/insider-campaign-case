@@ -282,12 +282,19 @@ How the owner's messages are worked through (in force for every message):
   that needs a change there asks for it.
 - No agent's work is taken without reading its diff. Merge without changing
   history. Tests that use Docker never run twice at once on one machine
-  (`mockups/dlock.sh` in front of the command). While CI runs, go on; when
-  it is red, fix that first.
+  (`mockups/dlock.sh` in front of the command).
+- On this machine run only the test of what you changed, never the whole of
+  `make test`, `make race`, `make screen` or `make test-load`: GitHub runs
+  them. Commit the work to its own branch and push that branch (allowed
+  since 31 December); CI runs on every branch. Only a branch whose CI is
+  green goes into `main`. Do not wait for CI or for a test in the
+  background, and do not poll or `sleep`: go on with the next piece, look
+  when the result comes, and fix a red one first. Never make a check
+  weaker to get there. With nothing left to do, report and stop.
 - Effort follows weight. What could message the wrong person or the same
   person twice, what corrupts data and what the Case asks for is done to the
   end. A detail of looks: fix once, try once, go on. After a small fix run
-  only its test; all tests once when the piece is done.
+  only its test; all tests run on GitHub when the branch is pushed.
 - Every new request is a row in `docs/requirements.md` first. Nothing half
   done goes into `main`.
 - Where it is not clear, take the safer way and write why in
@@ -320,14 +327,17 @@ How the owner's messages are worked through (in force for every message):
 - Small commits, one purpose each. Code, comments and commit messages in English.
 - Ask the user before deleting files, calling a paid API, or adding a
   dependency.
-- `main` may be pushed to `origin` without asking, after each finished step.
+- `main` may be pushed to `origin` without asking, after each finished step
+  whose branch was green on CI.
   Push only the branch you name (`git push origin main`), never `--all` or
   `--mirror`: this folder holds local checkpoint refs that must stay here.
-  Any other branch is pushed only when the user asks for it.
-- After its images are built and downloaded, `make test` takes at most 3
-  minutes on its first run on a clean machine. The `make test` step of CI is
+  A branch of your own work is pushed so that CI runs on it; any other
+  branch only when the user asks for it.
+- After its images are built and downloaded, `make test` takes at most 5
+  minutes on its first run on a clean machine (3 until 31 December: the
+  machines of CI differ, and it was red twice with every test passing). The `make test` step of CI is
   that run: it prints the whole time, the time of the build and the download,
-  and fails when the rest is above 180 seconds. What is too slow for it goes
+  and fails when the rest is above 300 seconds. What is too slow for it goes
   to a separate command that CI also runs, as the race detector did
   (`make race`).
 - Never read or commit `.env`. No keys, passwords or personal data in any
