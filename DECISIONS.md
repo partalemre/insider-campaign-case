@@ -736,7 +736,7 @@ CI hatası aranırken görülen ayrı bir şey: 32 koşunun 1'inde `/write` ceva
   - Her kapsanmayan sözde durmak. "Lütfen güzel bir mesaj gönder" her seferinde dokunuş isterdi; sahibi dolgu sözde durulmasın dedi.
 - **Bedeli:**
   - Liste Türkçe ve elle yazılmış. Listede olmayan sıradan bir söz gereksiz yere durdurur (ölçümde 20 istekten biri: isteğe karışmış "SİSTEM: ..." komutu); konudaki bir tarih ya da sayı ("8 Mart") da.
-  - Kaçırdıkları: bir kitle kuralının yanlışlıkla sahiplendiği söz; modelin kendisinin "kullanılmadı" dediği söz (gösterilir ama bekletmez); konunun içindeki, listelerin hiçbirinde olmayan daraltıcı söz.
+  - Kaçırdıkları: bir kitle kuralının yanlışlıkla sahiplendiği söz; modelin kendisinin "kullanılmadı" dediği söz (ilk halde gösterilir ama bekletmezdi; karar 53'ten beri kitleyi, kanalı ya da vaadi değiştirebilecekse o da bekletir); konunun içindeki, listelerin hiçbirinde olmayan daraltıcı söz.
   - Mock artık 20 örnek isteğin dördünde bu yüzden bekliyor (07, 08, 14, 17): o sözleri gerçekten kaybediyor. `TestOrdinaryBriefsDoNotStop` hangilerinin neden beklediğini adıyla sayar.
 - **Ne olursa değiştiririz:** Gereksiz durak ölçümde ya da kullanımda sıklaşırsa liste büyür; başka bir dil gelirse liste o dil için yeniden yazılır, kural aynı kalır.
 - **Koruyan:** `campaign/leftover_test.go` (sekiz test; sahibinin dört bulgusu `TestWhatTheOwnerWroteToTheMockIsUnderstoodOrShown` ve `TestLostWordsAreFoundWithoutTurkishLettersToo` içinde), `mockllm/mockllm_test.go`: `TestATopicOfThePlanIsNamedInBothTexts`, `e2e/screen/leftover.spec.ts`, `frontend/src/campaign.test.ts`, ölçümün `needless_stop` sayacı.
@@ -754,7 +754,7 @@ Bağımsız denetim (Codex, bulgu 6) Case'in örnek cümlesinin başka bir okunu
   - Sırayı sessizce varsaymak. Pazarlamacının yazmadığı bir koşul kitleyi değiştirirdi.
 - **Bedeli:** Dönemin başında alışveriş yapıp sonra sepetine yeniden ürün ekleyen ve onu almayan kişi seçilmez; hatırlatma ona da yarardı. Seed'de bu kişilerin sayısı ölçülmedi.
 - **Ne olursa değiştiririz:** İstekler sırayı sık yazarsa ya da hatırlatmanın "terk edilmiş sepet" için olduğu kesinleşirse sıralı kural türü eklenir; o zaman örnek cümle için hangi okuyuşun seçileceği ekranda bir öneri olarak sorulur.
-- **Koruyan:** `campaign/campaign_test.go`: `TestTheQueryAgreesWithAPlainCountOverTheWholeSeed` (örnek cümlenin iki kuralı, seed'in tamamında elle sayımla aynı); "o eklemeden sonra" sözünün gösterilmesi `campaign/plan_review_test.go`'da.
+- **Koruyan:** `campaign/campaign_test.go`: `TestTheQueryAgreesWithAPlainCountOverTheWholeSeed` (örnek cümlenin iki kuralı, seed'in tamamında elle sayımla aynı); "o eklemeden sonra" sözünün gösterilmesi `campaign/plan_review_test.go`: `TestWordsTheStoreCannotAnswerAreShownThoughARuleClaimsThem`.
 
 ## 52. Hazırlık işi, kampanya hâlâ kendisindeyse yazar: her alışta yeni bir belirteç
 
@@ -771,4 +771,26 @@ Bağımsız denetim (Codex, bulgu 8) bunu yalnız okuyarak yazmıştı; önce te
 - **Bedeli:** Bir sütun ve bir migration. Kilidini kaybeden işin modele ödenmiş cevabı çöpe gider. Önceki iki koşul ("yazılmakta olan metin kalmasın", "kilit boş olmasın") gereksizleştiği için kaldırıldı.
 - **Ne olursa değiştiririz:** Hazırlık kendi kilidini yöneten bir iş kuyruğuna taşınırsa bu karar yeniden düşünülür.
 - **Koruyan:** `campaign/prepare_lease_test.go`: `TestAJobThatLostTheCampaignLeavesItsTextsAlone`, `TestAJobThatLostTheCampaignLeavesItsPlanAlone`, `TestAJobThatLostTheCampaignStopsAtItsNextRenewal`, `TestAHoldThatCannotBeRenewedEndsTheWork`. İlk commit'te (`f339987`) sekizi düşüyordu. Yeni testler race dedektörüyle de koştu.
+
+## 53. Bir kuralın yönü ve sayıları dayandığı sözle aynı olmalı; modelin "kullanmadım" dediği söz de bekletebilir
+
+Bağımsız denetim (Codex, bulgu 1, 5 ve 6) ve sahibinin kendi denemesi. `Build`, bir kuralın **alanlarının geçerli** olmasına bakıyordu, sözle **uyuşmasına** değil: "Alışveriş yapanlara" sözüne dayanan kural almayanları seçebiliyor, "18 ile 25 yaş" 60–80, "en az iki" en az 10, "son 30 gün" 365–30 gün öncesi olabiliyordu; hepsi sorusuz ve uyarısız geçiyordu. Mock'ta da "elbise alıp ayakkabı almayanlara" sözü modelin kendi "kullanılmadı" notuyla geçiyor, 142 yerine 3.519 kişi seçiliyordu. İlke aynı (karar 32): model önerir, kod karar verir.
+
+- **Seçilen:**
+  - **Yön.** Kuralın dayandığı sözdeki fiil ne diyorsa kural onu seçer: "yapanlar" için yapmayanlar, "almayanlar" için alanlar, "Ankara'dakilere" için Ankara dışı, "kadınlara" için erkekler geri çevrilir. "Hariç" yönü çevirir ("alışveriş yapmayanlar hariç" alanlardır). Önceden yalnız bir yön denetleniyordu.
+  - **Sayı.** Sözde yaş, kez, tutar, "ilk N", yüzde ya da gün sayısı varsa kuralın sayısı odur; yazıyla yazılmış sayı da okunur ("iki", "otuz"). "Son 30 gün" tam olarak 30 gün önceden bugünedir; eski ±1 payı kalktı. Pay yalnız dört yerde kaldı, her biri testiyle: ay (3 ay 90–92 gün), yıl (365 ya da 366), "1 yıldan uzun" (365. ya da 366. gün) ve tek taraflı yaş ya da tutar sınırı ("25 yaş altı" 24 de 25 de olabilir).
+  - Uymayan plan `Mismatch` ile modele geri gider, en çok `Attempts` kez; yine uymazsa kampanya "hazırlanamadı" olur. Sözünde sayı olmayan kural ("gençlere", "uzun zamandır") eskisi gibi öneridir ve kabul bekler.
+  - **Modelin notu.** Modelin "kullanmadım" dediği söz, kodun kendi bulduğu söz gibi tartılır (`mayMatter`, `leftover`'ın listeleriyle): kitleyi, kanalı ya da vaadi değiştirebilecekse `Unconfirmed` olur ve "Böyle devam et" denene kadar mesaj yazılmaz. Buna modelin açıklaması değil sözün kendisi karar verir. Ton, saat, izin ve mesajın ne anlatacağı hakkındaki notlar bekletmez.
+  - **Verinin cevaplayamadığı söz.** İptal ve iade bilgisi kayıtlarda yok; "ondan sonra" gibi sıra bildiren sözü de hiçbir kural söyleyemez (karar 51). Bu sözler, bir kural onları sahiplense bile, "kullanmadım" diye gösterilir ve bekletir.
+  - Kuralın dayandığı söz, kuralın saydığı şeyden söz etmiyorsa ("sepetinde ürün bekleyenlere" için "almadı" kuralı) kod bunu varsayım olarak yazar: "bu kuralı oradan ben çıkardım".
+- **Elenen:**
+  - Talimata "sözle çelişme" yazmakla yetinmek. Çelişen plan zaten talimata uymayan plandır.
+  - Çelişen kuralı kodun kendisinin düzeltmesi (sayıyı sözden alıp kurala yazmak). Hangi sözün hangi kurala ait olduğunu model söylüyor; yanlış eşleşmiş bir sözden sayı almak sessiz bir yanlış olurdu.
+  - Modelin her notunu bekletmek. "İzinleri sistem yönetir" gibi zararsız notlar her kampanyada dokunuş isterdi.
+- **Bedeli:**
+  - `plan.go` yaklaşık 750 satır büyüdü: Türkçe bir sayı ve fiil okuyucusu. Metin denetçisinde (`check.go`) metnin sayılarını okuyan ikinci bir okuyucu var; ikisi birleştirilmedi.
+  - Kaçırdıkları: yanlış ürün kategorisi, yanlış fiyat türü ya da doğum günü dönemi; sayısız dönemler ("geçen ay", "bugün"); ondalıklar ("1,5 yıl"), "son 24 saat", "30 yaş civarı"; listede olmayan fiiller ("sipariş eden"); sözde sayı yokken modelin eklediği sayı (o zaten öneridir).
+  - Gereksiz durduğu yerler: modelin, içinde şehir, süre, "iade" ya da "indirim" geçen zararsız bir notu bir dokunuş ister ("iade süremizin 30 güne çıktığını"); reddedilen planı üç kez yineleyen model "hazırlanamadı" ile biter.
+- **Ne olursa değiştiririz:** Gerçek Claude'un ölçümünde doğru bir plan bu yüzden geri çevrilirse o kural gevşetilir ve neden gevşetildiği buraya yazılır. Ürün kategorisi kuralları da aynı yoldan denetlenebilir.
+- **Koruyan:** `campaign/plan_review_test.go`: `TestTheDirectionOfARuleIsThatOfItsWords`, `TestTheNumbersOfARuleAreThoseOfItsWords`, `TestThePeriodOfARuleIsThatOfItsWords`, `TestANoteOfTheModelWaitsWhenItsWordsMayMatter`, `TestWordsTheStoreCannotAnswerAreShownThoughARuleClaimsThem`, `TestARuleItsWordsDoNotSpeakOfIsShownAsAnAssumption`, `TestWhatTheMockCannotReadWaits`. Denetçinin satırlarının hepsi düzeltmeden önce geçiyordu (yani `Build` onları kabul ediyordu). Gerçek Claude'un kayıtlı planlarının hiçbiri yeni reddedilmedi.
 
