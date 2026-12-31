@@ -56,12 +56,19 @@ const approvalLock = 7305001
 // that other campaigns wrote for the same person on the same channel. This
 // is the one place that says what "the same message" is (decision 40): the
 // same channel, the same subject and body letter for letter as they are
-// stored (the name is not yet in them), to the same customer, in a state in
-// which it reached them or still may: not one that failed for good, and not
-// one that was held back because the consent was withdrawn.
+// stored (the name is not yet in them), to the same customer or to the
+// number or address that customer has today, in a state in which it reached
+// them or still may: not one that failed for good, and not one that was
+// held back because the consent was withdrawn.
+//
+// The number counts as well as the customer because "one message to an
+// address" holds inside one campaign only: two people who share a phone and
+// are in the audiences of two campaigns would both get the same SMS on it.
 const earlier = `FROM texts mine
 	JOIN texts other ON other.channel = mine.channel AND other.subject = mine.subject AND other.body = mine.body AND other.campaign_id <> mine.campaign_id
-	JOIN messages m ON m.campaign_id = other.campaign_id AND m.channel = other.channel AND m.customer_id = r.customer_id
+	JOIN customers me ON me.id = r.customer_id
+	JOIN messages m ON m.campaign_id = other.campaign_id AND m.channel = other.channel
+		AND (m.customer_id = r.customer_id OR m.address = CASE r.channel WHEN 'sms' THEN me.phone ELSE me.email END)
 		AND m.status IN ('queued', 'retrying', 'sent', 'unknown')
 	WHERE mine.campaign_id = r.campaign_id AND mine.channel = r.channel`
 

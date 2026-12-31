@@ -386,6 +386,10 @@ export function headlineOf(step: StepName, campaign: Campaign | null, total: num
   if (!campaign || step === 'istek') return { n: total, text: 'müşterin var' }
   if (step === 'kitle' || !audience) {
     if (left !== null) return { n: left, text: 'kişi kaldı' }
+    // While a proposal or unused words wait for the marketer the plan is not
+    // yet what they asked for, and the number does not say that it is.
+    if (audience && (campaign.rules.some((rule) => rule.unconfirmed) || campaign.unused.some((one) => one.unconfirmed)))
+      return { n: audience.matching, text: 'kişi bu kurallara uyuyor; kabul etmediğin bir şey var' }
     if (audience) return { n: audience.matching, text: 'kişi isteğine uyuyor' }
     return {
       n: total,
@@ -432,8 +436,8 @@ export function legendOf(step: StepName, campaign: Campaign | null, perDot: numb
   return [
     ...many,
     { swatch: 'both', n: count(both), text: 'kişi ikisini de alacak' },
-    { swatch: 'sms', n: count(sms_only), text: 'yalnız SMS' },
-    { swatch: 'email', n: count(email_only), text: 'yalnız e-posta' },
-    { swatch: 'hollow', n: count(neither), text: 'mesaj almayacak: izin, adres ya da ortak adres' },
+    { swatch: 'sms', n: count(sms_only), text: 'kişi yalnız SMS alacak' },
+    { swatch: 'email', n: count(email_only), text: 'kişi yalnız e-posta alacak' },
+    { swatch: 'hollow', n: count(neither), text: 'kişi mesaj almayacak: izni ya da adresi yok, ya da adresini başkasıyla paylaşıyor' },
   ]
 }

@@ -259,7 +259,7 @@ func TestTheLaterMigrationsRunOnADatabaseThatHasCampaigns(t *testing.T) {
 		DROP FUNCTION keep_a_stop();
 		ALTER TABLE campaigns DROP COLUMN stopped_at;
 		DROP TABLE workers;
-		DROP INDEX messages_sent, messages_waiting, messages_open;
+		DROP INDEX messages_sent, messages_waiting, messages_open, messages_by_address;
 		ALTER TABLE messages DROP CONSTRAINT messages_status_check;
 		ALTER TABLE messages ADD CONSTRAINT messages_status_check CHECK (status IN
 			('queued', 'retrying', 'unknown', 'sent', 'failed', 'consent_withdrawn'));
@@ -271,6 +271,8 @@ func TestTheLaterMigrationsRunOnADatabaseThatHasCampaigns(t *testing.T) {
 		DROP FUNCTION keep_what_was_approved();
 		DROP FUNCTION keep_the_approved_campaign();
 		ALTER TABLE campaigns DROP COLUMN listed_at, DROP COLUMN listed_version, DROP COLUMN repeat;
+		ALTER TABLE texts DROP COLUMN earlier;
+		ALTER TABLE campaigns DROP COLUMN locked_by;
 		DELETE FROM schema_migrations WHERE version > 1;
 		INSERT INTO campaigns (brief, status) VALUES ('eski bir istek', 'ready'), ('bir başkası', 'done')`); err != nil {
 		t.Fatal(err)

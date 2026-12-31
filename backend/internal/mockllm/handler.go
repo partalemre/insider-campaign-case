@@ -230,6 +230,9 @@ func (h Handler) messages(w http.ResponseWriter, r *http.Request) (problem strin
 		if sms, ok := answer.(smsText); ok && fault == "acele" {
 			answer = smsText{Body: sms.Body + hurry}
 		}
+		if strings.Contains(string(req.System), reviseLine) {
+			answer = revise(channel[1], req)
+		}
 		broken = fault == "kopma"
 	}
 	text, _ := json.Marshal(answer)

@@ -176,6 +176,9 @@ func load(ctx context.Context, pool querier, id int64, now time.Time) (View, err
 		return View{}, err
 	}
 	view.Texts = append(view.Texts, texts...)
+	if view.Notes, err = notesOf(ctx, pool, plan, view); err != nil {
+		return View{}, err
+	}
 
 	if view.Status == Ready || view.Status == Sending || view.Status == Done {
 		if view.List, err = listOf(ctx, pool, id, view.Status); err != nil {

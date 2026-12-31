@@ -50,6 +50,7 @@ func TestTheGoTypesMatchTheContract(t *testing.T) {
 		"said":              &campaign.Said{},
 		"edit":              &campaign.Edit{},
 		"accept":            &campaign.Edit{},
+		"wish":              &campaign.Wish{},
 	} {
 		decoder := json.NewDecoder(bytes.NewReader(contract[key]))
 		decoder.DisallowUnknownFields()

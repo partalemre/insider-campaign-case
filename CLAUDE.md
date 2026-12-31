@@ -183,6 +183,16 @@ Rules of this code:
   marketer (`Unused.Unconfirmed`); `StartWriting` refuses until then. Its
   lists name what may be passed over, never what must be caught. A word
   goes onto a list with a row in `leftover_test.go`.
+- A rule says what the words it cites say: its direction (did / did not,
+  "hariç") and its numbers (age, times, amount, first N, per cent, days)
+  are compared with them in `Build`, and a plan that disagrees goes back to
+  the model (decision 53). A note of the model about unused words waits
+  like one that code found when its words may change the audience, the
+  channel or the promise (`mayMatter`). A new check of this kind gets a row
+  in `plan_review_test.go` that passed `Build` before it.
+- In a text a number is the marketer's only with its unit, and a free thing
+  only with what is free (`figures`, `freeThings` in `check.go`); the tests
+  of the limits write 160, 80 and 18 themselves.
 - What the marketer says after the brief is a list of answers on the
   campaign. `Say` changes the list for the version they saw, and the plan is
   made again from the brief and the list. Never patch a stored plan.
@@ -202,7 +212,7 @@ Rules of this code:
   else, and do not count or limit anything in a worker's memory: the rate,
   the pauses and the requests on their way (`flying`, at most
   `most_flying`) of a channel are its row in `channels`, shared by every
-  worker. The row's own check keeps pace + 5 + `most_flying` at 100 or
+  worker. The row's own check keeps pace + 5 + 2 × `most_flying` at 100 or
   less, so the limit holds with any number of workers.
 - A retry carries the same idempotency key, and Go's client must not repeat
   a request by itself (`GetBody = nil` in `send/request.go`). A message that
@@ -255,6 +265,10 @@ Rules of this code:
   (`ANTHROPIC_API_KEY= LLM_MOCK=1 docker compose -p … up`) unless real
   Claude is what you want to try; `.env` may hold a key. Never print the
   key: no `docker compose config`, no `docker inspect`, no `env`.
+- A preparation job writes only through `job.change` (`prepare.go`), which
+  finds the campaign by the token of its take (`locked_by`), its version
+  and its state; a job that lost the campaign writes nothing, not even its
+  failure. Do not write from a job any other way.
 - A failed request to the model has a kind (`llm.Failure`) and a sentence
   (`whyNot` in `prepare.go`), and never leaves a campaign "writing": the
   texts' failure takes it back to `chosen`, a failure after a tap takes the

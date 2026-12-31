@@ -384,6 +384,41 @@ export interface Campaign {
   list: Recipients | null
   // Null before the approval.
   sending: Progress | null
+  // One for each text that is ready.
+  notes: Note[]
+}
+
+// What stands beside a text that is ready: what its words rest on, and how
+// many earlier texts "Eskiye dön" can take back.
+export interface Note {
+  channel: Channel
+  claims: Claim[]
+  earlier: number
+}
+
+// Something a text says that has to come from the marketer (a discount, a
+// date, a condition), and the marketer's words it rests on. The server finds
+// both; the screen only finds the place: `after` letters of the text follow
+// the words, whatever name is in the greeting.
+export interface Claim {
+  in: 'subject' | 'body'
+  words: string
+  after: number
+  from: Ground[]
+}
+
+// Words of the brief (answer 0) or of an answer, counted from 1; `before`
+// letters of it stand before them.
+export interface Ground {
+  answer: number
+  before: number
+  words: string
+}
+
+// How the marketer wants a text to sound, for the version on their screen.
+export interface Wish {
+  version: number
+  wish: string
 }
 
 // The frozen list of recipients: what the marketer reads on the approval
@@ -518,6 +553,13 @@ export const changeText = (id: number, channel: Channel, edit: Edit) =>
 // A draft as two customers would get it. Nothing is stored.
 export const previewText = (id: number, channel: Channel, draft: Draft) =>
   ask<Preview>(`/api/campaigns/${id}/texts/${channel}/preview`, draft)
+// Changes one text at a wish; answers when the model has. A wish that
+// changed nothing throws the reason, and the text is as it was.
+export const reviseText = (id: number, channel: Channel, wish: Wish) =>
+  ask<Campaign | null>(`/api/campaigns/${id}/texts/${channel}/revise`, wish)
+// Puts back the text that stood before the last revision.
+export const backText = (id: number, channel: Channel, version: number) =>
+  ask<Campaign | null>(`/api/campaigns/${id}/texts/${channel}/back`, { version } satisfies Seen)
 export const getPeople = () => ask<People>('/api/people')
 export const getPersonTexts = (id: number, person: number) => ask<PersonTexts>(`/api/campaigns/${id}/people/${person}`)
 // Asks for the texts of a campaign whose audience is known, for the version

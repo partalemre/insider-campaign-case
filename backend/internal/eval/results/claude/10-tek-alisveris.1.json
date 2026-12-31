@@ -60,7 +60,7 @@
         "questions": [
           {
             "kind": "discount",
-            "phrase": "özel bir indirim",
+            "phrase": "özel bir indirim olsun",
             "question": "Ne kadar indirim yapmak istersiniz?",
             "answers": [
               "%10 indirim",
@@ -72,7 +72,7 @@
         "unused": []
       },
       "model": "claude-opus-5-6",
-      "seconds": 2.401397862
+      "seconds": 2.50762295
     },
     {
       "what": "plan",
@@ -168,7 +168,7 @@
         "unused": []
       },
       "model": "claude-opus-5-6",
-      "seconds": 2.634513858
+      "seconds": 2.425573584
     },
     {
       "what": "sms",
@@ -194,10 +194,10 @@
       },
       "text": {
         "subject": "",
-        "body": "Merhaba {{first_name}}, sana özel %15 indirim seni bekliyor. Yeni alışverişinde indirimden sen de yararlan!"
+        "body": "Merhaba {{first_name}}, sana özel %15 indirim seni bekliyor. Beğendiğin ürünleri sepetine ekle, indirimli alışverişe başla."
       },
       "model": "claude-opus-5-6",
-      "seconds": 1.255075588
+      "seconds": 1.414728558
     },
     {
       "what": "email",
@@ -222,11 +222,11 @@
         }
       },
       "text": {
-        "subject": "Yeni alışverişinde %15 indirim seni bekliyor",
-        "body": "Merhaba {{first_name}},\n\nSeni yeniden aramızda görmek isteriz. Bu yüzden sana özel bir indirim hazırladık: alışverişinde %15 indirim seni bekliyor.\n\nMağazamıza göz at, beğendiğin ürünleri sepetine ekle ve %15 indirimle alışverişinin keyfini çıkar.\n\nSevgiler"
+        "subject": "Sana özel %15 indirim seni bekliyor",
+        "body": "Merhaba {{first_name}},\n\nSeni yeniden aramızda görmek bizi çok mutlu eder. Bunun için sana özel %15 indirim hazırladık.\n\nMağazamıza göz at, beğendiğin ürünleri sepetine ekle ve %15 indirimle alışverişinin keyfini çıkar.\n\nYeni favorilerini keşfetmen için seni bekliyoruz.\n\nSevgiler"
       },
       "model": "claude-opus-5-6",
-      "seconds": 2.9013609000000002
+      "seconds": 2.842844845
     }
   ],
   "said": [
@@ -265,13 +265,13 @@
     {
       "channel": "sms",
       "subject": "",
-      "body": "Merhaba {{first_name}}, sana özel %15 indirim seni bekliyor. Yeni alışverişinde indirimden sen de yararlan!",
+      "body": "Merhaba {{first_name}}, sana özel %15 indirim seni bekliyor. Beğendiğin ürünleri sepetine ekle, indirimli alışverişe başla.",
       "findings": []
     },
     {
       "channel": "email",
-      "subject": "Yeni alışverişinde %15 indirim seni bekliyor",
-      "body": "Merhaba {{first_name}},\n\nSeni yeniden aramızda görmek isteriz. Bu yüzden sana özel bir indirim hazırladık: alışverişinde %15 indirim seni bekliyor.\n\nMağazamıza göz at, beğendiğin ürünleri sepetine ekle ve %15 indirimle alışverişinin keyfini çıkar.\n\nSevgiler",
+      "subject": "Sana özel %15 indirim seni bekliyor",
+      "body": "Merhaba {{first_name}},\n\nSeni yeniden aramızda görmek bizi çok mutlu eder. Bunun için sana özel %15 indirim hazırladık.\n\nMağazamıza göz at, beğendiğin ürünleri sepetine ekle ve %15 indirimle alışverişinin keyfini çıkar.\n\nYeni favorilerini keşfetmen için seni bekliyoruz.\n\nSevgiler",
       "findings": []
     }
   ],
@@ -301,6 +301,6 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 10.021972518,
+  "seconds": 9.934187211,
   "failures": []
 }

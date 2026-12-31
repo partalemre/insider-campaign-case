@@ -142,15 +142,17 @@ func TestThreeWorkersTogetherKeepToTheOneRateOfAChannel(t *testing.T) {
 }
 
 // The settings the app runs with leave room, with any number of workers: the
-// pace, the few requests that may leave ahead of their moment, and those
-// that may be on their way at once add up to less than the hundred a second
-// the provider allows. The database itself refuses settings that do not.
+// pace, the few requests that may leave ahead of their moment, and twice
+// those that may be on their way at once (a clock that jumps ahead forgets
+// the ones that are out, and as many again leave) add up to no more than
+// the hundred a second the provider allows. The database itself refuses
+// settings that do not.
 func TestTheRateTheAppRunsWithStaysBelowAHundredASecond(t *testing.T) {
 	pool := dbtest.New(t)
-	if most := one[int](t, pool, "SELECT max(per_second + most_flying) FROM channels") + send.Burst + 1; most > 100 {
+	if most := one[int](t, pool, "SELECT max(per_second + 2 * most_flying) FROM channels") + send.Burst + 1; most > 100 {
 		t.Errorf("up to %d may arrive in a second, want at most 100", most)
 	}
-	for _, setting := range []string{"per_second = 90", "most_flying = 16", "per_second = 84, most_flying = 12"} {
+	for _, setting := range []string{"per_second = 90", "most_flying = 16", "per_second = 80, most_flying = 10"} {
 		if _, err := pool.Exec(context.Background(), "UPDATE channels SET "+setting); err == nil {
 			t.Errorf("the database took %s, with which more than 100 could arrive in a second", setting)
 		}
@@ -163,14 +165,13 @@ func TestTheRateTheAppRunsWithStaysBelowAHundredASecond(t *testing.T) {
 // with four lanes each would otherwise have twenty-four out at a time.
 func TestHoweverManyWorkersSendOnlyAFewRequestsOfAChannelAreOnTheirWayAtOnce(t *testing.T) {
 	// The second row is the proof that the number in the channel's row is
-	// what holds them back: given room for thirty, the six workers have all
-	// their twenty-four lanes out at once.
+	// what holds them back: with four places, four are out and no more.
 	for name, c := range map[string]struct {
 		setting       string
 		least, atMost int
 	}{
-		"as the app runs":         {"", 9, 12},
-		"with room for many more": {"per_second = 60, most_flying = 30", 20, 24},
+		"as the app runs":  {"", 7, 10},
+		"with four places": {"most_flying = 4", 3, 4},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -500,7 +501,7 @@ func TestAnAnswerToARequestFromBeforeThePauseDoesNotChangeThePause(t *testing.T)
 	}{
 		{"taken", func(http.ResponseWriter) bool { return false }, "sent", 1, false},
 		{"500", func(w http.ResponseWriter) bool { return refuse(w, 500, "") }, "retrying", 1, false},
-		{"429 with two hours", func(w http.ResponseWriter) bool { return refuse(w, 429, "7200") }, "retrying", 0, true},
+		{"429 with four minutes", func(w http.ResponseWriter) bool { return refuse(w, 429, "240") }, "retrying", 0, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			pool, p := crowd(t, 2, 0), startProvider(t)
@@ -536,7 +537,7 @@ func TestAnAnswerToARequestFromBeforeThePauseDoesNotChangeThePause(t *testing.T)
 				t.Errorf("the channel was %q and is %q, want no change", before, after)
 			}
 			pause := one[float64](t, pool, left)
-			if c.longer && (pause < 7100 || pause > 7200) || !c.longer && (pause <= 0 || pause > 60) {
+			if c.longer && (pause < 230 || pause > 240) || !c.longer && (pause <= 0 || pause > 60) {
 				t.Errorf("the channel is closed for another %.0f seconds", pause)
 			}
 			var status string
@@ -553,7 +554,7 @@ func TestAnAnswerToARequestFromBeforeThePauseDoesNotChangeThePause(t *testing.T)
 
 // lateAnswer is a channel with one request that is still on its way when the
 // channel closes. The first SMS waits until answer is closed and is then asked
-// to wait two hours; the second is refused, which closes the channel for a
+// to wait four minutes; the second is refused, which closes the channel for a
 // moment; later says what the others get. Two workers send, one message at a
 // time, so that one goes on while the other waits.
 func lateAnswer(t *testing.T, pool *pgxpool.Pool, p *witness, answer chan struct{}, later func(n int)) []*send.Worker {
@@ -561,7 +562,7 @@ func lateAnswer(t *testing.T, pool *pgxpool.Pool, p *witness, answer chan struct
 		switch n {
 		case 1:
 			<-answer
-			return refuse(w, 429, "7200")
+			return refuse(w, 429, "240")
 		case 2:
 			return refuse(w, 401, "")
 		}
@@ -590,16 +591,16 @@ func TestAChannelThatAnOldAnswerClosesAgainSaysWhy(t *testing.T) {
 			close(answer) // the other two are sent: the channel is open
 			answered = true
 		}
-		return one[float64](t, pool, secondsClosed) > 3600
+		return one[float64](t, pool, secondsClosed) > 200
 	}, lateAnswer(t, pool, p, answer, func(int) {})...)
 
 	if reason := one[string](t, pool, "SELECT reason FROM channels WHERE channel = 'sms'"); reason != "asked" {
-		t.Errorf("the channel is closed for two hours with the reason %q, want \"asked\"", reason)
+		t.Errorf("the channel is closed for four minutes with the reason %q, want \"asked\"", reason)
 	}
 }
 
 // A message is trying the closed channel when an older request is asked to
-// wait two hours. The good answer to the try, which left before that, does
+// wait four minutes. The good answer to the try, which left before that, does
 // not take the wait away.
 func TestAWaitThatWasAskedForIsKeptWhenAMessageIsAlreadyTryingTheChannel(t *testing.T) {
 	pool, p := crowd(t, 3, 0), startProvider(t)
@@ -615,7 +616,7 @@ func TestAWaitThatWasAskedForIsKeptWhenAMessageIsAlreadyTryingTheChannel(t *test
 			default:
 			}
 		case 1:
-			if one[float64](t, pool, secondsClosed) > 3600 {
+			if one[float64](t, pool, secondsClosed) > 200 {
 				close(try)
 				step++
 			}
@@ -628,7 +629,7 @@ func TestAWaitThatWasAskedForIsKeptWhenAMessageIsAlreadyTryingTheChannel(t *test
 		}
 	})...)
 
-	if left := one[float64](t, pool, secondsClosed); left < 3600 {
-		t.Errorf("the channel is closed for another %.0f seconds, want the two hours the provider asked for", left)
+	if left := one[float64](t, pool, secondsClosed); left < 200 {
+		t.Errorf("the channel is closed for another %.0f seconds, want the four minutes the provider asked for", left)
 	}
 }

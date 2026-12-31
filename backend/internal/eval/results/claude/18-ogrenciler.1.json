@@ -63,8 +63,8 @@
             "phrase": "Öğrencilere",
             "question": "Kimin öğrenci olduğunu bilmiyoruz. Mesaj kime gitsin?",
             "answers": [
-              "18-25 yaş arasındakilere",
-              "18-22 yaş arasındakilere",
+              "18-24 yaş arası müşterilere",
+              "18-29 yaş arası müşterilere",
               "Tüm müşterilere"
             ]
           }
@@ -72,7 +72,7 @@
         "unused": []
       },
       "model": "claude-opus-5-6",
-      "seconds": 2.165117845
+      "seconds": 2.198323848
     },
     {
       "what": "plan",
@@ -167,12 +167,12 @@
         "unused": [
           {
             "phrase": "Öğrencilere",
-            "why": "Kimin öğrenci olduğu bilinmiyor; yerine seçtiğin 18-24 yaş arası müşteriler alındı."
+            "why": "Kimin öğrenci olduğu bilinmiyor, yerine cevabında seçtiğin 18-24 yaş arası müşteriler alındı."
           }
         ]
       },
       "model": "claude-opus-5-6",
-      "seconds": 2.35204803
+      "seconds": 2.20107008
     },
     {
       "what": "sms",
@@ -198,10 +198,10 @@
       },
       "text": {
         "subject": "",
-        "body": "Merhaba {{first_name}}, öğrencilere özel %20 indirim seni bekliyor. Sen de öğrenciysen indiriminden yararlan!"
+        "body": "Merhaba {{first_name}}, öğrencilere %20 indirim var! Öğrenciysen sen de alışverişinde %20 indirimden yararlanabilirsin."
       },
       "model": "claude-opus-5-6",
-      "seconds": 1.213657587
+      "seconds": 1.342629817
     },
     {
       "what": "email",
@@ -226,11 +226,11 @@
         }
       },
       "text": {
-        "subject": "Öğrenciysen sana %20 indirim var",
-        "body": "Merhaba {{first_name}},\n\nÖğrenciysen sana güzel bir haberimiz var: Alışverişinde %20 indirim seni bekliyor.\n\nDersler, sınavlar ve projeler arasında kendine de biraz zaman ayır. Mağazamıza göz at, beğendiklerini sepetine ekle ve öğrencilere özel %20 indirimle alışverişinin keyfini çıkar.\n\nSeni aramızda görmekten mutluluk duyarız.\n\nSevgiler"
+        "subject": "Öğrencilere %20 indirim",
+        "body": "Merhaba {{first_name}},\n\nÖğrenciysen sana güzel bir haberimiz var: Öğrencilere özel %20 indirim seni bekliyor.\n\nDerslerin arasında kendine küçük bir mola ver, mağazamıza göz at ve beğendiklerini %20 indirimle sepetine ekle.\n\nKeyifli alışverişler dileriz sana!"
       },
       "model": "claude-opus-5-6",
-      "seconds": 4.093896009
+      "seconds": 2.732782479
     }
   ],
   "said": [
@@ -267,7 +267,7 @@
   "unused": [
     {
       "phrase": "Öğrencilere",
-      "why": "Kimin öğrenci olduğu bilinmiyor; yerine seçtiğin 18-24 yaş arası müşteriler alındı.",
+      "why": "Kimin öğrenci olduğu bilinmiyor, yerine cevabında seçtiğin 18-24 yaş arası müşteriler alındı.",
       "unconfirmed": false
     }
   ],
@@ -275,13 +275,13 @@
     {
       "channel": "sms",
       "subject": "",
-      "body": "Merhaba {{first_name}}, öğrencilere özel %20 indirim seni bekliyor. Sen de öğrenciysen indiriminden yararlan!",
+      "body": "Merhaba {{first_name}}, öğrencilere %20 indirim var! Öğrenciysen sen de alışverişinde %20 indirimden yararlanabilirsin.",
       "findings": []
     },
     {
       "channel": "email",
-      "subject": "Öğrenciysen sana %20 indirim var",
-      "body": "Merhaba {{first_name}},\n\nÖğrenciysen sana güzel bir haberimiz var: Alışverişinde %20 indirim seni bekliyor.\n\nDersler, sınavlar ve projeler arasında kendine de biraz zaman ayır. Mağazamıza göz at, beğendiklerini sepetine ekle ve öğrencilere özel %20 indirimle alışverişinin keyfini çıkar.\n\nSeni aramızda görmekten mutluluk duyarız.\n\nSevgiler",
+      "subject": "Öğrencilere %20 indirim",
+      "body": "Merhaba {{first_name}},\n\nÖğrenciysen sana güzel bir haberimiz var: Öğrencilere özel %20 indirim seni bekliyor.\n\nDerslerin arasında kendine küçük bir mola ver, mağazamıza göz at ve beğendiklerini %20 indirimle sepetine ekle.\n\nKeyifli alışverişler dileriz sana!",
       "findings": []
     }
   ],
@@ -311,6 +311,6 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 10.534369148,
+  "seconds": 9.259227914,
   "failures": []
 }

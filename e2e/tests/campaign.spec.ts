@@ -451,7 +451,8 @@ test('what the brief leaves open is asked on the same screen with ready answers,
 
   // Another percentage with one tap: now it is the marketer's own word.
   await assumed.getByRole('button', { name: '%20 indirim' }).click()
-  await expect(page.locator('.funnel b').last()).toHaveText('Mesajda verilecek söz: %20 indirim', { timeout: 20_000 })
+  // The weekend of the brief stays in the promise: it is a condition of it.
+  await expect(page.locator('.funnel b').last()).toHaveText('Mesajda verilecek söz: Hafta sonuna özel %20 indirim', { timeout: 20_000 })
   await expect(assumed).toHaveCount(0)
   await expect(said).toHaveCount(2)
   await expect(goOn).toBeEnabled()

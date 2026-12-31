@@ -500,6 +500,10 @@ func TestAnOlderCopyWithACampaignInItIsOpenedAndItsQueueIsSent(t *testing.T) {
 	do(t, pool, "ALTER TABLE messages DROP COLUMN attempts, DROP COLUMN doubt, DROP COLUMN next_try_at, DROP COLUMN reason")
 	do(t, pool, `ALTER TABLE messages DROP CONSTRAINT messages_status_check, ADD CONSTRAINT messages_status_check
 		CHECK (status IN ('queued', 'retrying', 'unknown', 'sent', 'failed', 'consent_withdrawn'))`)
+	// Migration 0013 came after the sending: the token of a preparation job.
+	do(t, pool, "ALTER TABLE campaigns DROP COLUMN locked_by")
+	// And 0014: the texts that stood before a revision.
+	do(t, pool, "ALTER TABLE texts DROP COLUMN earlier")
 	do(t, pool, "DELETE FROM schema_migrations WHERE version >= 11")
 	do(t, pool, "UPDATE messages SET status = 'unknown', error = 'the worker that held it stopped' WHERE address = $1 AND channel = 'sms'", ece)
 	do(t, pool, "UPDATE messages SET status = 'sent', sent_at = now() WHERE address = $1 AND channel = 'sms'", nameless)
@@ -788,8 +792,9 @@ func TestAMessageInDoubtWhoseConsentIsThenWithdrawnIsNotCalledUnsent(t *testing.
 		took    bool
 		want    string
 	}{
-		"the provider took it":         {true, true, "sms sent , email sent "},
-		"the provider never took it":   {true, false, "sms consent_withdrawn refused, email sent "},
+		"the provider took it":       {true, true, "sms sent , email sent "},
+		"the provider never took it": {true, false, "sms consent_withdrawn refused, email sent "},
+		// Asked again until its day is over, and only then "unknown".
 		"the provider does not answer": {false, true, "sms unknown no_answer, email sent "},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -820,6 +825,14 @@ func TestAMessageInDoubtWhoseConsentIsThenWithdrawnIsNotCalledUnsent(t *testing.
 				t.Fatal(err)
 			}
 			do(t, pool, "UPDATE messages SET next_try_at = now() WHERE id = $1", id)
+			if !c.answers {
+				// No answer: the message waits to be asked about again and is
+				// not called anything. A day after the approval it is.
+				run(t, func() bool {
+					return one[int](t, pool, "SELECT count(*) FROM messages WHERE id = $1 AND status = 'retrying' AND reason = 'asking' AND locked_by IS NULL", id) == 1
+				}, w)
+				do(t, pool, "UPDATE messages SET created_at = created_at - interval '25 hours', next_try_at = now() WHERE id = $1", id)
+			}
 			finish(t, pool, w)
 			if got := states(t, pool, 1); got != c.want {
 				t.Errorf("Ece's messages: %q, want %q", got, c.want)

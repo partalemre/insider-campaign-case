@@ -155,7 +155,7 @@ func TestAnEverydaySentenceEndsInAPlanTheAppAccepts(t *testing.T) {
 		{"herkese merhaba diyelim", "everyone", ""},
 		{"Yeni sezon geldi, herkese resmi bir dille haber verelim.", "everyone", "resmi bir dille haber verelim"},
 		{"Sepetini unutanlara nazikçe hatırlatalım, emoji kullanma", "cart_add 7-0 [Dönemi yazmadın, son 7 günü aldım.: Son 3 gün / Son 30 gün]; no purchase 7-0", "emoji kullanma"},
-		{"Yeni kadın koleksiyonunu herkese duyur, sıcak bir dille yaz", "everyone; 1 unused", "sıcak bir dille yaz"},
+		{"Yeni kadın koleksiyonunu herkese duyur, sıcak bir dille yaz", "everyone", "sıcak bir dille yaz"},
 		{"8 Mart Kadınlar Günü için herkese samimi bir mesaj yaz, indirimden bahsetme", "everyone", "samimi bir mesaj yaz"},
 		{"25 yaşından küçük müşterilere kısa bir mesaj at", "age 0-24", "müşterilere kısa bir mesaj at"},
 		{"Son bir ayda sipariş verenlere teşekkür edelim. Resmi olsun.", "purchase 30-0", "Resmi olsun."},

@@ -1,8 +1,12 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
-import { changeText, getPersonTexts, previewText, type Campaign, type Channel, type Edit, type Person, type PersonTexts, type Preview } from '../api'
-import { changed, draftOf, dropDraft, follow, openDraft, overtaken, rebase, typeDraft, unsaved } from '../drafts'
-import { rateOf, sentencesOf, sharedStart, shownAfter, swappedOf, typedOf, typedOn } from '../arrive'
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
+import { backText, changeText, getPersonTexts, previewText, reviseText, type Campaign, type Channel, type Claim, type Edit, type Person, type PersonTexts, type Preview } from '../api'
+import ClaimText from '../ClaimText.vue'
+import { draftOf, dropDraft, dropWish, follow, openDraft, openWish, overtaken, rebase, typeDraft, typeWish, unsaved, unsent, wishOf } from '../drafts'
+import SaidText from '../SaidText.vue'
+import { partsLine } from '../sms'
+import { noteOf, restsOn, sameClaim } from '../sources'
+import { rateOf, sharedStart, shownAfter, swappedOf, typedOf, typedOn } from '../arrive'
 import { blockedLine, correctedLine, stopsIn, stopsNote } from '../campaign'
 import { still } from '../motion'
 import { titleOf, type StepName } from '../steps'
@@ -19,6 +23,11 @@ import { titleOf, type StepName } from '../steps'
 // a name, for one with no name on record, or for the person whose dot the
 // marketer pinned. A channel that is closed to that person is shown faint,
 // with the reason.
+//
+// Beside a text that stands whole: the words that rest on the marketer's own
+// are underlined and light them above (sources.ts), a box takes a wish about
+// how it should sound, the text before it can be taken back, and a line says
+// how many parts an operator may count the SMS as.
 const props = defineProps<{
   campaign: Campaign
   // The person whose dot is pinned; null for none.
@@ -122,6 +131,9 @@ onUnmounted(() => cancelAnimationFrame(frame))
 const checking = (channel: Channel) => (text(channel)?.checking ?? false) && (typed.value === null || typed.value >= arrived.value)
 // For each of the three pieces, which of its sentences a correction changed.
 const swapped = ref<boolean[][]>([[], [], []])
+// The text that the marketer has just had changed, or taken back: what
+// changed in it is marked as a correction is.
+let revised: Channel | null = null
 watch([pieces, whose], ([now, who], [before, whoBefore]) => {
   // Another reader is another text, not a correction.
   if (who !== whoBefore || who === 'person') return void (swapped.value = [[], [], []])
@@ -130,16 +142,19 @@ watch([pieces, whose], ([now, who], [before, whoBefore]) => {
     const was = before[i]!.letters
     const is = now[i]!.letters
     if (sharedStart(was, is) < was.length) {
+      const channel = i === 0 ? 'sms' : 'email'
       const shown = typed.value === null ? was.length : Math.max(0, Math.min(was.length, Math.floor(typed.value) - start))
       const after = shownAfter(shown, was, is)
-      // Marked only when the server says the check corrected this text.
-      const fixed = (text(i === 0 ? 'sms' : 'email')?.corrected.length ?? 0) > 0 && after === is.length
+      // Marked only when the server says the check corrected this text, or
+      // when the marketer asked for the change.
+      const fixed = (channel === revised || (text(channel)?.corrected.length ?? 0) > 0) && after === is.length
       swapped.value[i] = fixed ? swappedOf(was.slice(0, shown).join(''), is.join('')) : []
-      if (typed.value !== null) typed.value = start + after
-      return
+      // While the texts are typed only one of them changes at a time.
+      if (typed.value !== null) return void (typed.value = start + after)
     }
     start += is.length
   }
+  revised = null
 })
 // The first finding that stands in the way, brought into view.
 function toFinding() {
@@ -180,7 +195,13 @@ const draft = (channel: Channel) => draftOf(props.campaign.id, channel)
 watch(() => props.campaign, follow, { immediate: true })
 // The texts that were changed and not stored: with one the campaign does
 // not go on to the approval.
-const pending = computed(() => unsaved(props.campaign.id))
+const pending = computed(() =>
+  unsaved(props.campaign.id).length > 0
+    ? 'Kaydetmediğin bir metin var: önce kaydet ya da vazgeç.'
+    : unsent(props.campaign.id).length > 0
+      ? 'Göndermediğin düzeltme var: gönder ya da vazgeç.'
+      : '',
+)
 // A draft as two customers would get it, as the server filled it in.
 const previews = ref<Partial<Record<Channel, Preview>>>({})
 function edit(channel: Channel) {
@@ -222,6 +243,72 @@ const accept = (channel: Channel, accepted: NonNullable<Edit['accept']>) =>
     const now = await changeText(props.campaign.id, channel, { version: props.campaign.version, subject: '', body: '', accept: accepted })
     if (now) emit('changed', now)
   })
+// --- A wish about how a text should sound ---
+
+// The text that is being changed at a wish, and what the server said under
+// each text when it changed nothing. The answer comes when the model has
+// written; until then nothing else is asked for.
+const revising = ref<Channel | null>(null)
+const answered = ref<Partial<Record<Channel, string>>>({})
+async function change(channel: Channel, ask: () => Promise<Campaign | null>) {
+  saving.value = true
+  revising.value = channel
+  // Said before the answer: the live view may bring the new text first.
+  revised = channel
+  delete answered.value[channel]
+  try {
+    const now = await ask()
+    dropWish(props.campaign.id, channel)
+    if (now) emit('changed', now)
+  } catch (reason) {
+    revised = null
+    answered.value[channel] = (reason as Error).message
+  }
+  revising.value = null
+  saving.value = false
+  // The field or the button that had the keyboard was closed meanwhile: it
+  // goes on in the same place.
+  await nextTick()
+  // The answer stands under the box: on a phone the foot of the step would hide it.
+  document.querySelector(`[data-test="answered-${channel}"]`)?.scrollIntoView({ block: 'nearest', behavior: still.value ? 'auto' : 'smooth' })
+  if (document.activeElement === document.body)
+    document.querySelector<HTMLElement>(`[data-test="checked-${channel}"] :is(.rewrite input, .hands button)`)?.focus({ preventScroll: true })
+}
+const wish = (channel: Channel) => wishOf(props.campaign.id, channel)
+const sendWish = (channel: Channel) => {
+  const mine = wish(channel)
+  if (mine?.wish.trim()) change(channel, () => reviseText(props.campaign.id, channel, { version: mine.version, wish: mine.wish }))
+}
+const takeBack = (channel: Channel) => change(channel, () => backText(props.campaign.id, channel, props.campaign.version))
+function closeWish(channel: Channel) {
+  dropWish(props.campaign.id, channel)
+  delete answered.value[channel]
+}
+async function wishFor(channel: Channel) {
+  openWish(props.campaign, channel)
+  // The box was opened by hand: the marketer types into it next.
+  await nextTick()
+  document.getElementById(`wish-${channel}`)?.focus()
+}
+
+// --- What the words of a text rest on ---
+
+// The words the pointer is on, or else the keyboard, in any of the texts.
+const over = ref<Claim | null>(null)
+const focused = ref<Claim | null>(null)
+// Said about a text that stands whole and is going to be read as it stands:
+// not about one that is closed to the person it is shown for.
+const claims = (channel: Channel) => (typed.value === null && !blocked(channel) ? (noteOf(props.campaign, channel)?.claims ?? []) : [])
+const all = computed(() => props.campaign.texts.flatMap((one) => claims(one.channel)))
+// Every view brings the claims anew: the lit one is the one at the same place.
+const lit = computed(() => {
+  const at = over.value ?? focused.value
+  return (at && all.value.find((claim) => sameClaim(claim, at))) ?? null
+})
+const earlier = (channel: Channel) => noteOf(props.campaign, channel)?.earlier ?? 0
+// The SMS as it goes out, name and way out in it, counted as an operator may.
+const parts = computed(() => (typed.value === null && sms.value?.status === 'ready' && !blocked('sms') && body('sms') ? partsLine(body('sms') + sms.value.footer) : ''))
+
 // The findings of a text, once it stands whole on the screen.
 const findings = (channel: Channel) => (typed.value === null ? (text(channel)?.findings ?? []) : [])
 // The way out that the server adds, shown when the text before it is whole.
@@ -241,6 +328,8 @@ const footer = (channel: Channel) =>
             : `Bu kampanya yalnız ${sms ? 'SMS' : 'e-posta'} ile gidiyor; öbür kanal hazırlanmadı.`
       }}
     </p>
+
+    <SaidText :campaign="campaign" :lit="lit" />
 
     <div class="texts" :class="{ one: !sms || !email }">
       <div v-for="one in campaign.texts" :key="one.channel" class="checked" :data-test="`checked-${one.channel}`">
@@ -273,8 +362,7 @@ const footer = (channel: Channel) =>
           <p class="from">Mağazan</p>
           <div class="bubble">
             <p data-test="sms">
-              <span v-for="(sentence, n) in sentencesOf(onScreen.texts[0]!)" :key="n" :class="{ swapped: swapped[0]![n] }">{{ sentence }}</span
-              ><span v-if="caret === 'sms' && !checking('sms')" class="caret"></span>
+              <ClaimText :text="onScreen.texts[0]!" :swapped="swapped[0]!" :claims="claims('sms')" where="body" :lit="lit" says="rests-sms" @over="over = $event" @on="focused = $event" /><span v-if="caret === 'sms' && !checking('sms')" class="caret"></span>
             </p>
             <!-- The way out: code adds it to every message, nobody writes it. -->
             <p v-if="footer('sms')" class="way-out" data-test="sms-footer">{{ footer('sms') }}</p>
@@ -282,15 +370,16 @@ const footer = (channel: Channel) =>
         </div>
         <div v-else class="mail" :class="{ closed: blocked('email') }">
           <p class="subject" data-test="subject">
-            <span v-for="(sentence, n) in sentencesOf(onScreen.texts[1]!)" :key="n" :class="{ swapped: swapped[1]![n] }">{{ sentence }}</span
-            ><span v-if="caret === 'subject'" class="caret"></span>
+            <ClaimText :text="onScreen.texts[1]!" :swapped="swapped[1]!" :claims="claims('email')" where="subject" :lit="lit" says="rests-email" @over="over = $event" @on="focused = $event" /><span v-if="caret === 'subject'" class="caret"></span>
           </p>
           <p class="letter" data-test="email">
-            <span v-for="(sentence, n) in sentencesOf(onScreen.texts[2]!)" :key="n" :class="{ swapped: swapped[2]![n] }">{{ sentence }}</span
-            ><span v-if="caret === 'email' && !checking('email')" class="caret"></span>
+            <ClaimText :text="onScreen.texts[2]!" :swapped="swapped[2]!" :claims="claims('email')" where="body" :lit="lit" says="rests-email" @over="over = $event" @on="focused = $event" /><span v-if="caret === 'email' && !checking('email')" class="caret"></span>
           </p>
           <p v-if="footer('email')" class="way-out" data-test="email-footer">{{ footer('email') }}</p>
         </div>
+        <!-- What is lit above, for whoever does not see it. -->
+        <p v-for="(claim, n) in claims(one.channel)" :id="`rests-${one.channel}-${n}`" :key="n" class="hidden">{{ restsOn(claim) }}</p>
+        <p v-if="one.channel === 'sms' && parts" class="counted" data-test="parts">{{ parts }}</p>
         <!-- What the check changed before the marketer saw the text, and why. -->
         <p v-if="typed === null && correctedLine(one)" class="corrected" :data-test="`corrected-${one.channel}`">{{ correctedLine(one) }}</p>
         <p v-if="blocked(one.channel)" class="blocked" :data-test="`blocked-${one.channel}`">{{ blocked(one.channel) }}</p>
@@ -352,7 +441,39 @@ const footer = (channel: Channel) =>
             <button type="button" :disabled="saving" @click="giveUp(one.channel)">Vazgeç</button>
           </div>
         </form>
-        <button v-else-if="canChange && !sent" type="button" class="pen" @click="edit(one.channel)">Metni düzenle</button>
+        <form v-else-if="canChange && !sent && wish(one.channel)" class="rewrite" :data-test="`wish-${one.channel}`" @submit.prevent="sendWish(one.channel)">
+          <label :for="`wish-${one.channel}`">Ne değişsin?</label>
+          <input
+            :id="`wish-${one.channel}`"
+            :value="wish(one.channel)!.wish"
+            maxlength="200"
+            placeholder="daha samimi olsun"
+            autocomplete="off"
+            :disabled="saving"
+            @input="typeWish(campaign.id, one.channel, ($event.target as HTMLInputElement).value)"
+          />
+          <p class="quiet-note">Yalnız bu metnin üslubu değişir. Kitle, indirim ve kanal Kitle adımında.</p>
+          <p v-if="revising !== one.channel && overtaken(wish(one.channel)!, campaign, one.channel)" class="problem" role="alert" data-test="wish-overtaken">
+            Bu metin sen yazarken başka bir yerde değişti: yeni hâli yukarıda.
+            <button type="button" :disabled="saving" @click="rebase(campaign, one.channel, wish(one.channel))">Yeni hâlini gördüm, onu düzelt</button>
+          </p>
+          <div>
+            <button
+              type="submit"
+              class="save"
+              :disabled="saving || wish(one.channel)!.wish.trim() === '' || overtaken(wish(one.channel)!, campaign, one.channel)"
+            >
+              {{ revising === one.channel ? 'Düzeltiliyor…' : 'Düzelt' }}
+            </button>
+            <button type="button" :disabled="saving" @click="closeWish(one.channel)">Vazgeç</button>
+          </div>
+        </form>
+        <div v-else-if="canChange && !sent" class="hands">
+          <button type="button" class="hand" :disabled="saving" @click="wishFor(one.channel)">Ne değişsin?</button>
+          <button type="button" class="pen" :disabled="saving" @click="edit(one.channel)">Metni düzenle</button>
+          <button v-if="earlier(one.channel) > 0" type="button" class="hand" :disabled="saving" @click="takeBack(one.channel)">Eskiye dön</button>
+        </div>
+        <p v-if="answered[one.channel] && !draft(one.channel)" class="problem answered" role="alert" :data-test="`answered-${one.channel}`">{{ answered[one.channel] }}</p>
         <p v-if="refusal && !draft(one.channel)" class="problem" role="alert">{{ refusal }}</p>
       </div>
     </div>
@@ -379,17 +500,27 @@ const footer = (channel: Channel) =>
           ? 'Mesajlar bitince devam edebilirsin.'
           : sent
             ? ''
-            : pending.length > 0
-              ? 'Kaydetmediğin bir metin var: önce kaydet ya da vazgeç.'
-              : stopsNote(campaign.texts)
+            : pending || stopsNote(campaign.texts)
       }}
     </p>
     <!-- While a finding stands in the way the button leads to it, not on. -->
     <button v-if="ready && !sent && stopsIn(campaign.texts)" type="button" class="main" data-test="to-finding" @click="toFinding">
       Bekleyen bulguyu göster
     </button>
-    <button v-else type="button" class="main" :disabled="!ready || (!sent && pending.length > 0)" @click="emit('go', 'onay')">
+    <button v-else type="button" class="main" :disabled="!ready || (!sent && pending !== '')" @click="emit('go', 'onay')">
       {{ sent ? 'Onaya geç' : 'Son kontrole geç' }}
     </button>
   </div>
 </template>
+
+<style scoped>
+.counted{margin-top:10px;font-size:14px;line-height:1.45;color:var(--soft)}
+.hands{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.hands button{margin:0;background:#fff;border:1.5px solid var(--line);border-radius:9px;padding:8px 14px;font-size:15px;font-weight:600;color:var(--ink)}
+.hands button:hover:enabled{border-color:var(--pine);background:var(--read)}
+.hands button:disabled{opacity:.55}
+.rewrite label{font-weight:600}
+.answered{scroll-margin-bottom:16px}
+@media (max-width:860px){.answered{scroll-margin-bottom:170px}}
+.rewrite .quiet-note{margin:0;font-size:14px}
+</style>
