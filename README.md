@@ -286,7 +286,8 @@ Bu dilim bütün yolu en basit haliyle baştan sona kurar. Aşağıdakiler biler
 - **Ekran iki genişlikte taslakla karşılaştırıldı:** 1440×790 ve 390×844. Browser testleri bu iki genişlikte yana taşma olmadığını ölçer. Öbür genişliklerde yalnız kişi şeridinin metni ölçüldü (900 ile 1920 arasında altı genişlik); düzenin geri kalanına bakılmadı.
 - **Canlı ekranın bazı halleri browser testinde yok.** Gönderim servisinin ulaşılamadığı, uygulamayı reddettiği ve izlenemeyecek bir bekleme istediği cümleler yalnız birim testinde; "kimse göndermiyor" hali elle denendi, testi yok. Sunucu yeniden başlarken kopan canlı bağlantı kendiliğinden yeniden kurulmaz; ekran sayıların eski olabileceğini yazar ve sayfanın yenilenmesini ister.
 - **Bir noktanın birden çok kişi olduğu durum ekranda görülemez.** 5.000'den çok müşteride sunucu bunu yapar ve ekran yazar, ama seed tam 5.000 kişidir; yalnız testte görülür.
-- **Zamanlanmış gönderim, alıcının diline göre içerik ve A/B henüz yok.** Tablolarda yerleri hazır.
+- **Zamanlanmış gönderim ve alıcının diline göre içerik henüz yok.** Tablolarda yerleri hazır.
+- **A/B kazananı söylemez.** İki metin listenin iki yarısına gider, ama mesajın açılıp açılmadığı ölçülmez; ekran da bunu yazar. Oran hep yarı yarıyadır, ikiden çok metin olmaz. B'nin A'dan ne kadar farklı olduğunu kod ölçmez; yalnız birebir aynı olmasını reddeder.
 
 ## Sınırlamalar
 

@@ -37,3 +37,34 @@ func TestTheRoutesOfARevision(t *testing.T) {
 		}
 	}
 }
+
+// The route of the second texts, and the key of one in the routes of a text.
+func TestTheRouteOfTheSecondTexts(t *testing.T) {
+	handler, pool := api(t, true)
+	if _, err := pool.Exec(t.Context(), `INSERT INTO campaigns (id, brief, status, version, plan) OVERRIDING SYSTEM VALUE
+		VALUES (72, 'Herkese duyur.', 'ready', 4, '{"parts":[{"text":"Herkese duyur.","rules":[]}],"rules":[],"questions":[],"unused":[]}');
+		INSERT INTO texts (campaign_id, channel, variant, body, status, made_for) VALUES
+		(72, 'sms', 'A', 'Merhaba {{first_name}}.', 'ready', NULL),
+		(72, 'sms', 'B', 'Selam {{first_name}}.', 'ready', '{"subject":"","body":"Merhaba {{first_name}}."}')`); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		path, body string
+		code       int
+		says       string
+	}{
+		{"/api/campaigns/99/second", `{"version":4,"do":"remove"}`, http.StatusNotFound, "bulunamadı"},
+		{"/api/campaigns/72/second", `{"version":3,"do":"remove"}`, http.StatusConflict, "bu arada değişti"},
+		{"/api/campaigns/72/second", `{"version":4,"do":"send"}`, http.StatusBadRequest, "Böyle bir mesaj yok"},
+		{"/api/campaigns/72/texts/sms", `{"version":4,"subject":"","body":"Merhaba {{first_name}}, yeni sezon geldi.","accept":null}`, http.StatusOK, `"stale":true`},
+		{"/api/campaigns/72/texts/sms-b", `{"version":5,"subject":"","body":"Selam {{first_name}}, yeni sezon burada.","accept":null}`, http.StatusOK, `"body":"Merhaba {{first_name}}, yeni sezon geldi."`},
+		{"/api/campaigns/72/second", `{"version":6,"do":"keep"}`, http.StatusOK, `"stale":false`},
+		{"/api/campaigns/72/second", `{"version":7,"do":"remove"}`, http.StatusOK, `"second":null`},
+		{"/api/campaigns/72/second", `{"version":8,"do":"remove"}`, http.StatusBadRequest, "Böyle bir mesaj yok"},
+	} {
+		answer := post(handler, test.path, test.body, nil)
+		if answer.Code != test.code || !strings.Contains(answer.Body.String(), test.says) {
+			t.Errorf("POST %s %s = %d %s, want %d with %q", test.path, test.body, answer.Code, answer.Body, test.code, test.says)
+		}
+	}
+}

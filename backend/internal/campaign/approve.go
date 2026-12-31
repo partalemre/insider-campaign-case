@@ -58,12 +58,13 @@ const approvalLock = 7305001
 // same channel, the same subject and body letter for letter as they are
 // stored (the name is not yet in them), to the same customer, in a state in
 // which it reached them or still may: not one that failed for good, and not
-// one that was held back because the consent was withdrawn.
+// one that was held back because the consent was withdrawn. Of the two texts
+// of a campaign (second.go) only the one the person gets, or got, counts.
 const earlier = `FROM texts mine
 	JOIN texts other ON other.channel = mine.channel AND other.subject = mine.subject AND other.body = mine.body AND other.campaign_id <> mine.campaign_id
-	JOIN messages m ON m.campaign_id = other.campaign_id AND m.channel = other.channel AND m.customer_id = r.customer_id
+	JOIN messages m ON m.campaign_id = other.campaign_id AND m.channel = other.channel AND m.customer_id = r.customer_id AND m.text_id = other.id
 		AND m.status IN ('queued', 'retrying', 'sent', 'unknown')
-	WHERE mine.campaign_id = r.campaign_id AND mine.channel = r.channel`
+	WHERE mine.campaign_id = r.campaign_id AND mine.channel = r.channel AND mine.second = r.second`
 
 // freeze writes the list of the campaign anew: everybody who would get a
 // message now, on each channel, as from says it. The caller holds the
@@ -83,6 +84,9 @@ func freeze(ctx context.Context, tx pgx.Tx, id int64, now time.Time) error {
 			SELECT $1::bigint, c.id, $2::text FROM %s WHERE c.fits AND c.why_%s = ''`, q.from("customers c"), channel), q.args...); err != nil {
 			return err
 		}
+	}
+	if err := share(ctx, tx, id); err != nil {
+		return err
 	}
 	_, err := tx.Exec(ctx, "UPDATE campaigns SET listed_at = $2, listed_version = version WHERE id = $1", id, now)
 	return err
@@ -242,7 +246,7 @@ func enqueue(ctx context.Context, tx pgx.Tx, id int64, version int, now time.Tim
 		}
 		tag, err := tx.Exec(ctx, fmt.Sprintf(`INSERT INTO messages (campaign_id, campaign_version, customer_id, channel, text_id, first_name, address)
 			SELECT $1::bigint, $3::int, c.id, $2::text, t.id, c.first_name, %s
-			FROM recipients r JOIN customers c ON c.id = r.customer_id JOIN texts t ON t.campaign_id = $1 AND t.channel = $2
+			FROM recipients r JOIN customers c ON c.id = r.customer_id JOIN texts t ON t.campaign_id = $1 AND t.channel = $2 AND t.second = r.second
 			WHERE r.campaign_id = $1 AND r.channel = $2 AND r.dropped = ''`, address), id, channel, version)
 		if err != nil {
 			return 0, err
