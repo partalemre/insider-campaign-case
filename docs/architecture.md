@@ -43,7 +43,7 @@ Kısa hali README'de. Kararlar ve nedenleri `DECISIONS.md`'de; büyüyünce ne o
 
 ## Klasörler
 
-- `backend/`: Go. `cmd/` altında dört program ve iki test aracı (`eval`, `load`); `internal/` altında `db` (migration'lar ve seed), `llm` (modele üç çağrı), `campaign` (plan, kitle, hazırlama, onay), `web` (HTTP), `send` (worker), `provider` ve `mockllm` (iki mock).
+- `backend/`: Go. `cmd/` altında dört program ve iki test aracı (`eval`, `load`); `internal/` altında `db` (migration'lar ve seed), `llm` (modele beş çağrı: plan, iki metin, bir metni düzeltme, A/B'nin ikinci metni), `campaign` (plan, kitle, hazırlama, onay), `web` (HTTP), `send` (worker), `provider` ve `mockllm` (iki mock).
 - `frontend/`: Vue ve TypeScript ile yazılmış sayfa. Ekran beş adımdır (`src/steps/`); adımların, noktaların ve cümlelerin mantığı bileşenlerin dışında, düz dosyalardadır (`steps.ts`, `crowd.ts`, `campaign.ts`, `live.ts`, `schedule.ts`, `proof.ts` gibi) ve testleri yanlarındadır.
 - `contract/api.json`: API'nin her cevabından bir örnek. Go ve TypeScript tipleri elle yazılır; iki tarafın testi de kendi tipini bu dosyayla karşılaştırır.
 - `e2e/`: browser testleri (`tests` `make test`'te, `screen` ve `alone` `make screen`'de koşar).
