@@ -5,7 +5,7 @@ import { canSkip, droppedLines, droppedNote, goes, goesLine, mustChoose, repeatN
 import { count, nobodyReason, sharedNote, stopsNote, timeOf } from '../campaign'
 import { GETS_NOTHING } from '../crowd'
 import { unsaved } from '../drafts'
-import { textsOf } from '../second'
+import { textsOf, unread } from '../second'
 import SecondApproved from '../SecondApproved.vue'
 import { titleOf, type StepName } from '../steps'
 
@@ -43,6 +43,7 @@ const nobody = computed(
     nobodyReason(audience.value) ||
     stopsNote(textsOf(props.campaign)) ||
     props.campaign.second?.problem ||
+    (unread(props.campaign) ? 'B metnini henüz okumadın: Mesajlar adımında oku.' : '') ||
     (unsaved(props.campaign.id).length > 0 ? 'Mesajlar adımında kaydetmediğin bir metin var: önce kaydet ya da vazgeç.' : '') ||
     (on.value.sms + on.value.email === 0 ? 'Listede mesaj gönderilebilecek kimse yok.' : ''),
 )

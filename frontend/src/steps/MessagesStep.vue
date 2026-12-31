@@ -4,7 +4,7 @@ import { askSecond, backText, changeText, getPersonTexts, previewText, reviseTex
 import ClaimText from '../ClaimText.vue'
 import { draftOf, dropDraft, dropWish, follow, openDraft, openWish, overtaken, rebase, typeDraft, typeWish, unsaved, unsent, wishOf } from '../drafts'
 import SaidText from '../SaidText.vue'
-import { secondKey, textsOf } from '../second'
+import { markRead, textsOf, unread as notRead } from '../second'
 import SecondText from '../SecondText.vue'
 import { partsLine } from '../sms'
 import { noteOf, restsOn, sameClaim } from '../sources'
@@ -341,11 +341,11 @@ watch(() => props.campaign.second === null, (none) => none && (side.value = 'fir
 // A second text that was never on the screen is not approved: the button of
 // the step leads to it first.
 watch(
-  [side, () => secondKey(props.campaign)],
-  ([which, key]) => which === 'second' && props.campaign.second && looked.add(key),
+  [side, () => props.campaign.second],
+  () => side.value === 'second' && props.campaign.second && markRead(props.campaign),
   { immediate: true },
 )
-const unread = computed(() => !sent.value && props.campaign.second !== null && !looked.has(secondKey(props.campaign)))
+const unread = computed(() => !sent.value && notRead(props.campaign))
 
 // --- What the words of a text rest on ---
 
@@ -580,12 +580,6 @@ const footer = (channel: Channel) =>
     </button>
   </div>
 </template>
-
-<script lang="ts">
-import { reactive } from 'vue'
-// The second texts that were on the screen in this tab (secondKey).
-const looked = reactive(new Set<string>())
-</script>
 
 <style scoped>
 .counted{margin-top:10px;font-size:14px;line-height:1.45;color:var(--soft)}

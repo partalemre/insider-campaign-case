@@ -11,7 +11,7 @@ const BRIEF = "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İsta
 const sms = (page: Page) => page.locator('[data-test="sms"]')
 const foot = (page: Page) => page.locator('[data-test="stops"]')
 const numbers = async (page: Page, name: string) =>
-  ((await page.locator(`[data-test="${name}"]`).innerText()).match(/[\d.]+(?= (?:SMS|e-posta|kişiye))/g) ?? []).map((n) => Number(n.replace('.', '')))
+  ((await page.locator(`[data-test="${name}"]`).innerText()).match(/[\d.]+(?= (?:SMS|e-posta|kişisi))/g) ?? []).map((n) => Number(n.replace('.', '')))
 const fits = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
 
 test('half of the list gets a second text, the two are read before they are approved, and the ledger has what was read', async ({ page, request }) => {
@@ -45,7 +45,12 @@ test('half of the list gets a second text, the two are read before they are appr
   await page.setViewportSize({ width: 1440, height: 900 })
 
   // After a reload it has to be read again before the way on.
+  const messages = page.url()
+  await page.goto(messages.replace('/mesajlar', '/onay'))
   await page.reload()
+  await expect(page.locator('[data-test="nobody"]')).toContainText('B metnini henüz okumadın')
+  await expect(page.locator('.actions .main')).toBeDisabled()
+  await page.goto(messages)
   await expect(sms(page)).toHaveText(first)
   await page.locator('[data-test="to-second"]').click()
   await expect(sms(page)).toHaveText(second)
@@ -63,7 +68,6 @@ test('half of the list gets a second text, the two are read before they are appr
   await expect(foot(page)).toContainText('birbirine uymuyor')
   await expect(page.getByRole('button', { name: 'Son kontrole geç' })).toBeDisabled()
   // The approval, reached by its address, is closed as well.
-  const messages = page.url()
   await page.goto(messages.replace('/mesajlar', '/onay'))
   await expect(page.locator('[data-test="nobody"]')).toContainText('A metni değişti')
   await expect(page.locator('.actions .main')).toBeDisabled()

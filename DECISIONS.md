@@ -950,6 +950,6 @@ Bağımsız denetim (Codex, bulgu 1, 5 ve 6) ve sahibinin kendi denemesi. `Build
   - B, A'nın sözünü ve koşulunu korumak zorundadır (karar 55'in kontrolü). A sonradan değişirse B eskir ve onay kapanır: yeniden yazdır, böyle kalsın de ya da kaldır. İkisi aynı metinse de kapanır.
   - "Aynı mesaj" (karar 40) kişinin gerçekten aldığı metne bakar: B alan biri A'yı almış sayılmaz.
 - **Elenen:** Grubu gönderim anında hesaplamak: listeden biri düşünce öbürleri grup değiştirebilirdi, ekrandaki sayı da tutmazdı. Kazanan göstermek: açılma ve tıklama ölçülmüyor, eldeki sayı yalnız gönderim başarısıdır.
-- **Bedeli:** İkinci metin iki istek daha demektir. İki metin okunur; B ekrana hiç gelmediyse "Son kontrole geç" önce onu gösterir. Onay sayfasına adresinden gidilirse e-postanın gövdesi orada görünmez, yalnız konusu görünür.
+- **Bedeli:** İkinci metin iki istek daha demektir. İki metin okunur; B o sekmede ekrana hiç gelmediyse onay kapalıdır; sayfa yenilenince bir kez daha okunur. Bunu ekran bekletir, sunucu bilemez.
 - **Ne olursa değiştiririz:** Sağlayıcı açılma ya da tıklama bildirirse sonuç ekranı ve oran seçimi eklenir.
 - **Koruyan:** `campaign/second_test.go`, `e2e/screen/second.spec.ts`.
