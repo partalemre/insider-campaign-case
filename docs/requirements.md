@@ -120,6 +120,21 @@ What is read is what goes out, and an approval passes once. Added by the owner o
 | SEC-2 | Every answer says `X-Content-Type-Options: nosniff` and carries a Content-Security-Policy that allows only the app's own scripts, styles, fonts and connections and no framing (`frame-ancestors 'none'`). The page itself is sent with `Cache-Control: no-cache`. | Owner | `backend/internal/web/guard_test.go`: `TestEveryAnswerCarriesTheSecurityHeaders`, `TestThePageIsAskedForAgainAndSaysItsBuild`; `e2e/screen/policy.spec.ts`: "the policy blocks nothing of the app on any step and nothing of the ledger, and does block an inline style". The provider's ledger page has its styles inside the page, so `/ledger` alone allows inline styles (decision 43) |
 | SEC-3 | A tab that was opened with an older build of the page reloads itself when the server runs a newer one, and loses no text that is being typed. | Owner | `frontend/src/version.test.ts`; `frontend/src/readiness.test.ts`: "it passes on which build of the page the server has"; `e2e/tests/guard.spec.ts`: "a tab opened before an update reloads itself, but not while a text is being typed" (a second real server, `server-updated`, restarts with another build) |
 
+## Findings of the reviewers
+
+Two independent reviews of `4affc49` (Codex, Antigravity) and the owner's own probes, taken up on 31 December. A claim is a failing test first; what did not fail is in `docs/review-findings.md` with the reason. The rows are filled as each is built and tested.
+
+| ID | Requirement | Source | Verified by |
+|---|---|---|---|
+| REV-1 | A text that promises what the brief does not say gets a finding, also when its words are not on a list: a price movement ("fiyatlar yarıya düştü"), a number with another unit than the brief's (30 TL from "son 30 gün"), a second benefit beside the brief's own ("ücretsiz iade" beside free shipping), a deadline ("salı biter"), a bare domain name ("magaza.dev"). The unit of a number and the object of a promise must match the brief's. | Owner (Codex 2, 3, 4, 7) | |
+| REV-2 | A plan whose rule contradicts the words it cites is refused and goes back to the model: buyers for "alışveriş yapanlar" turned into non-buyers, ages 60 to 80 for "18 ile 25 yaş", at least 10 for "en az iki", 365 to 30 days ago for "son 30 gün". | Owner (Codex 1, 5) | |
+| REV-3 | Words that the model itself lists as unused wait for the marketer too when they could change who gets the message, the channel or the promise ("elbise alıp ayakkabı almayanlara": 3,519 people instead of 142). The mock's three wrong runs without a warning are looked at the same way. | Owner | |
+| REV-4 | A preparation job whose lease passed to another job changes nothing of the campaign any more: it deletes no text, stores no text and no plan. | Owner (Codex 8, read only; reproduced first) | |
+| REV-5 | The tests of the SMS limit write 160 themselves: with the app's constant changed to 161 they fail. | Owner (Codex 10) | |
+| REV-6 | A text that has the word "şifre" and asks for nothing ("Yeni sezonun şifresi: renk.") is not refused, if that can be done without letting through a text that asks for a password, a card or a code. | Owner (Codex 9), only if easy and safe | |
+| REV-7 | Cancellations and returns are not in the data. A brief that speaks of them is not read as if it did not: the words are shown as unused and wait. The README says so under its limits. | Owner (Codex 6) | |
+| REV-8 | `docs/review-findings.md` holds every finding of both reviewers and of the owner in one table: the finding, who found it, what we saw, what we did. The README's lines that the review found out of date are corrected. | Owner | |
+
 ## Mock provider and seed data
 
 | ID | Requirement | Source | Verified by |
