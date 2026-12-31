@@ -10,6 +10,9 @@ export default defineConfig({
   // `make test` runs ./tests. ./screen is how things come onto the screen
   // and what the check does to a text; `make screen` runs it (E2E_DIR).
   testDir: process.env.E2E_DIR ?? './tests',
+  // ./alone switches faults of the provider on, and a fault meets every
+  // campaign that is being sent: its files run one after another.
+  workers: process.env.E2E_DIR === './alone' ? 1 : undefined,
   forbidOnly: true,
   retries: 0,
   reporter: 'list',
