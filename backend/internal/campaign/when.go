@@ -388,9 +388,9 @@ var (
 
 // theHourNote is what the marketer reads beside words that name the moment
 // of the sending. They choose nobody and promise nothing, so the campaign
-// does not wait for them on the audience step; the approval proposes the
-// moment there.
-const theHourNote = "Bu söz kimin seçileceğini değiştirmiyor: gönderim saatini Onay adımında önereceğim."
+// does not wait for them on the audience step; the approval asks when
+// first, and proposes the moment if it is still ahead.
+const theHourNote = "Bu söz kimin seçileceğini değiştirmiyor: ne zaman gideceğini Onay adımında sen seçeceksin."
 
 // anyDay is a moment before every sending: read from it, a brief that names
 // a moment for its sending always names a later one.

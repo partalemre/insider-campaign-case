@@ -192,13 +192,18 @@ func load(ctx context.Context, pool querier, id int64, now time.Time) (View, err
 	if view.Status == Scheduled {
 		view.SendAt = sendAt
 	}
-	// A moment the brief itself names for the sending is proposed on the
-	// approval, never chosen (when.go). One far away is more likely a
-	// misreading than a plan, and is not proposed.
+	// The brief itself names a moment for the sending (when.go): the
+	// approval is told, and asks when before anything goes, for those words
+	// did not hold the campaign on the audience step. The moment is proposed,
+	// never chosen. One that has passed, or is far away (more likely a
+	// misreading than a plan), is not proposed: At stays empty.
 	if view.Status == Ready {
-		if proposed := suggest(view.Brief, now); proposed != nil {
-			if at, err := time.ParseInLocation(AtLayout, proposed.At, db.Istanbul); err == nil && at.Sub(now) <= furthestProposal {
-				view.Suggested = proposed
+		if named := suggest(view.Brief, anyDay); named != nil {
+			view.Suggested = &Suggested{Phrase: named.Phrase}
+			if proposed := suggest(view.Brief, now); proposed != nil {
+				if at, err := time.ParseInLocation(AtLayout, proposed.At, db.Istanbul); err == nil && at.Sub(now) <= furthestProposal {
+					view.Suggested = proposed
+				}
 			}
 		}
 	}

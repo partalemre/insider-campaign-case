@@ -460,7 +460,9 @@ export interface Wish {
 
 // A moment for the sending that the server read in the brief.
 export interface Suggested {
-  // As `Approval.at`: "2027-01-01T09:00" on Istanbul's clock.
+  // As `Approval.at`: "2027-01-01T09:00" on Istanbul's clock. '' when the
+  // moment has passed or is too far away to propose: the approval still
+  // asks when, and proposes nothing.
   at: string
   // The words of the brief it was read from.
   phrase: string
