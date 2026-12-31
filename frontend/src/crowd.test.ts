@@ -409,6 +409,23 @@ test('a screen reader hears the whole strip, and hears in words whether a rule f
   )
 })
 
+test('while a sending is being stopped a message still open is said to be asked about', () => {
+  const texts = (stopping: boolean) => stripOf(ece, fails(1, [], 'retrying', 'queued'), 'gonderim', sample.rules, stopping).channels.map((one) => one.text)
+  expect(texts(false)).toEqual(['SMS: Yeniden denenecek', 'E-posta: Sırada'])
+  expect(texts(true)).toEqual(['SMS: Kontrol ediliyor', 'E-posta: Kontrol ediliyor'])
+})
+
+test('a pinned person who no longer fits stays on the approval, as somebody who gets nothing', () => {
+  // The fifth person fails a rule.
+  const scene = sceneOf(people, verdicts, showing('onay', { keep: 4 }))
+  expect(scene.list).toHaveLength(5)
+  expect(scene.list).toContain(4)
+  expect(scene.paint[4]).toEqual({ kind: 'hollow' })
+  expect(sceneOf(people, verdicts, showing('mesajlar', { keep: 4 })).list).not.toContain(4)
+  // Somebody who fits is there anyway, once.
+  expect(sceneOf(people, verdicts, showing('onay', { keep: 1 })).list).toEqual(sceneOf(people, verdicts, showing('onay')).list)
+})
+
 const ready: Campaign = { ...sample, status: 'ready', sending: null }
 
 test('the big number is the number of the step, with a line that says what it counts', () => {

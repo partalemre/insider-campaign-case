@@ -4,7 +4,7 @@
 // neighbourhood, and what the screen says about one person.
 // The component only draws what they return (decision 11).
 import type { Campaign, MessageState, Person, Rule, Verdict } from './api'
-import { count, sendingStateLabel } from './campaign'
+import { count, stateLabel } from './campaign'
 import type { StepName } from './steps'
 
 // --- Which dots, and how they look ---
@@ -52,6 +52,9 @@ export interface Showing {
   rules: number[]
   // Whether the people the rules put out are shown too (step "kitle").
   showOut: boolean
+  // A person who is pinned stays on the approval step also when they no
+  // longer fit a rule (a purchase on trial): the strip still speaks of them.
+  keep?: number
 }
 
 // What the dots of a step are. Without verdicts nobody has been chosen yet:
@@ -66,7 +69,7 @@ function dotsOf(people: Person[], verdicts: Verdict[] | null, showing: Showing):
   if (!verdicts || verdicts.length !== people.length || showing.step === 'istek')
     return { list: everyone, paint: people.map(() => ({ kind: 'plain', alpha: 1 })) }
 
-  const { step, revealed, rules, showOut } = showing
+  const { step, revealed, rules, showOut, keep } = showing
   if (step === 'kitle' && revealed !== null) {
     // A person is still in while none of the rules read so far put them out.
     const read = rules.slice(0, revealed)
@@ -89,11 +92,14 @@ function dotsOf(people: Person[], verdicts: Verdict[] | null, showing: Showing):
   // From here on a dot says what its person gets. Before the approval that
   // is what they may be sent; after it, the messages that were written.
   const sending = step === 'gonderim'
+  const kept = (i: number) => step === 'onay' && i === keep && verdicts[i]!.failed.length > 0
   const channels = (i: number): [Fill | null, Fill | null] =>
     sending
       ? [fillOf(verdicts[i]!.sms), fillOf(verdicts[i]!.email)]
-      : [verdicts[i]!.why_sms === '' ? 'full' : null, verdicts[i]!.why_email === '' ? 'full' : null]
-  const shown = sending ? everyone.filter((i) => verdicts[i]!.failed.length === 0 || verdicts[i]!.sms || verdicts[i]!.email) : fits
+      : kept(i)
+        ? [null, null]
+        : [verdicts[i]!.why_sms === '' ? 'full' : null, verdicts[i]!.why_email === '' ? 'full' : null]
+  const shown = everyone.filter((i) => verdicts[i]!.failed.length === 0 || (sending ? verdicts[i]!.sms || verdicts[i]!.email : kept(i)))
   const group = (i: number) => groupOf(channels(i)[0] !== null, channels(i)[1] !== null)
   shown.sort((a, b) => group(a) - group(b) || a - b)
   return {
@@ -282,7 +288,7 @@ export function factOf(person: Person, rule: Pick<Rule, 'about' | 'span'>, value
 // `known` is whether the verdict was read after the campaign's messages were
 // written. Until then the sending step claims nothing about a message: what
 // the verdict has is from before the approval.
-export function stripOf(person: Person, verdict: Verdict | null, step: StepName, rules: Rule[], known = true): Strip {
+export function stripOf(person: Person, verdict: Verdict | null, step: StepName, rules: Rule[], known = true, stopping = false): Strip {
   const strip: Strip = {
     name: person.first_name || 'Adı kayıtlı değil',
     who: `${person.age} yaşında, ${genderName[person.gender]}`,
@@ -339,7 +345,7 @@ export function stripOf(person: Person, verdict: Verdict | null, step: StepName,
         ? { swatch: 'hollow', text: `${name} gitmedi` }
         : {
             swatch: state === 'unknown' || state === 'failed' || state === 'consent_withdrawn' || state === 'purchased' || state === 'stopped' ? 'bad' : swatch,
-            text: `${name}: ${sendingStateLabel[state]}`,
+            text: `${name}: ${stateLabel(state, stopping)}`,
           },
     )
     strip.note = closed(verdict.sms !== '' && verdict.email !== '')
