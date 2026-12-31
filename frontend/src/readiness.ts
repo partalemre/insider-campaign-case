@@ -2,13 +2,16 @@
 // arrived yet, and in that state the page must not claim anything.
 export type Readiness = 'checking' | 'ready' | 'starting' | 'database-unreachable' | 'no-answer'
 
-// One text per state. A state without a text does not compile.
+// One text per state. A state without a text does not compile. A state in
+// which the marketer can do nothing says what happens next: the page asks
+// again by itself.
+const AGAIN = ' Birkaç saniyede bir yeniden deneniyor; cevap gelince sayfa kendiliğinden devam eder.'
 export const readinessText: Record<Readiness, string> = {
   checking: 'Sunucu kontrol ediliyor…',
   ready: 'Sunucu ve database hazır.',
   starting: 'Sunucu hazırlanıyor…',
-  'database-unreachable': 'Sunucu çalışıyor ama database’e ulaşamıyor.',
-  'no-answer': 'Sunucudan cevap alınamıyor.',
+  'database-unreachable': 'Sunucu çalışıyor ama database’e ulaşamıyor.' + AGAIN,
+  'no-answer': 'Sunucudan cevap alınamıyor.' + AGAIN,
 }
 
 // How long the page waits for one answer, and how long it waits before it

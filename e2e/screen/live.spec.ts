@@ -84,10 +84,10 @@ test('the whole flow, from the brief to the finished sending, with the keyboard 
   await expect(stage(page)).toHaveAttribute('data-step', 'istek')
 })
 
-// Composer.vue gives the focus to the heading as soon as the step changes.
-// After "Hazırla" the new campaign has not been read yet, so there is no
-// heading to take it, and the focus falls back to the top of the page.
-test.fixme('after "Hazırla" the heading of the audience has the focus', async ({ page }) => {
+// Composer.vue gives the focus to the heading when the step changes. After
+// "Hazırla" the new campaign has not been read yet and there is no heading:
+// it takes the focus when it comes.
+test('after "Hazırla" the heading of the audience has the focus', async ({ page }) => {
   await page.goto('/')
   await page.getByLabel('İsteğin').fill("Bursa'daki kadınlara %26 indirimi duyur.")
   await page.getByRole('button', { name: 'Hazırla' }).press('Enter')

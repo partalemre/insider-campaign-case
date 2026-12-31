@@ -269,7 +269,7 @@ Bu dilim bütün yolu en basit haliyle baştan sona kurar. Aşağıdakiler biler
 - **Alıcı listesi en çok bir gün eskidir.** Liste metinler hazır olunca dondurulur; o günden onaya kadar kitleye yeni giren kişi mesaj almaz, bir günden eski liste onaylanmaz ve yenilenir.
 - **Adsız kişide tek kural var:** "Merhaba {{first_name}}," yerine "Merhaba," yazılır.
 - **Ekran iki genişlikte taslakla karşılaştırıldı:** 1440×790 ve 390×844. Browser testleri bu iki genişlikte yana taşma olmadığını ölçer. Öbür genişliklerde yalnız kişi şeridinin metni ölçüldü (900 ile 1920 arasında altı genişlik); düzenin geri kalanına bakılmadı.
-- **Canlı ekranın bazı halleri yalnız birim testinde görüldü.** "Kimse göndermiyor" hali ile gönderim servisinin ulaşılamadığı, uygulamayı reddettiği ve izlenemeyecek bir bekleme istediği cümleler browser'da denenmedi. Sunucu yeniden başlarken kopan canlı bağlantı kendiliğinden yeniden kurulmaz; ekran sayıların eski olabileceğini yazar ve sayfanın yenilenmesini ister.
+- **Canlı ekranın bazı halleri browser testinde yok.** Gönderim servisinin ulaşılamadığı, uygulamayı reddettiği ve izlenemeyecek bir bekleme istediği cümleler yalnız birim testinde; "kimse göndermiyor" hali elle denendi, testi yok. Sunucu yeniden başlarken kopan canlı bağlantı kendiliğinden yeniden kurulmaz; ekran sayıların eski olabileceğini yazar ve sayfanın yenilenmesini ister.
 - **Bir noktanın birden çok kişi olduğu durum ekranda görülemez.** 5.000'den çok müşteride sunucu bunu yapar ve ekran yazar, ama seed tam 5.000 kişidir; yalnız testte görülür.
 - **Zamanlanmış gönderim, alıcının diline göre içerik ve A/B henüz yok.** Tablolarda yerleri hazır.
 

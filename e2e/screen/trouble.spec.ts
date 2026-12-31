@@ -16,6 +16,9 @@ test('an overloaded model is said in a sentence', async ({ page }) => {
   const stage = page.locator('[data-step]')
   await expect(stage).toHaveAttribute('data-status', 'failed', { timeout: 30_000 })
   await expect(page.getByText('İstek okunamadı. Yazan model şu an çok yoğun; birkaç dakika sonra yeniden dene.')).toBeVisible()
+  // And there is a way out: back to the brief, which is still there.
+  await page.getByRole('button', { name: 'İsteği düzelt' }).click()
+  await expect(page.getByLabel('İsteğin')).toHaveValue(/^Kadın müşterilere yeni sezonu duyur\./)
 })
 
 test('a connection that drops in the middle of a text takes the campaign back to its audience', async ({ page, request }) => {

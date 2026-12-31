@@ -48,10 +48,17 @@ for (const [name, step] of Object.entries(steps)) {
   })
 }
 
-// A button of the row shows "2 Kitle 426 kişi" and is called exactly that
-// (the rule label-content-name-mismatch): somebody who speaks to the screen
-// says what they see.
-test('the row of steps: axe finds nothing', async ({ page }) => {
-  await open(page, id, 'kitle')
-  expect(await violations(page, ROW_OF_STEPS)).toEqual([])
-})
+// A button of the row is called by all it can show, number first ("2 Kitle
+// 426 kişi"), so its name holds what is seen on every width (the rule
+// label-content-name-mismatch): somebody who speaks to the screen says what
+// they see, and a phone shows only the number.
+for (const [where, size] of [['a laptop', null], ['a phone', PHONE]] as const) {
+  test(`the row of steps on ${where}: axe finds nothing, and every step is called by its word`, async ({ page }) => {
+    if (size) await page.setViewportSize(size)
+    await open(page, id, 'kitle')
+    expect(await violations(page, ROW_OF_STEPS)).toEqual([])
+    for (const name of ['İstek', 'Kitle', 'Mesajlar', 'Onay', 'Gönderim']) {
+      await expect(page.getByRole('list', { name: 'Adımlar' }).getByRole('button', { name })).toHaveCount(1)
+    }
+  })
+}
