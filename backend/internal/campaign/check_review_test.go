@@ -132,6 +132,39 @@ func TestAPriceThatFellIsADiscountUnderAnotherName(t *testing.T) {
 	}
 }
 
+func TestADayOrAnEndTheBriefDidNotNameIsFound(t *testing.T) {
+	const news = "Herkese yeni sezonu duyur."
+	const tuesday = "Herkese duyur: yeni sezon salı günü bitiyor."
+	const chosen = "Salı günü alışveriş yapanlara yeni sezonu duyur."
+	buyers := llm.Rule{Kind: "event", Event: db.Purchase, Period: last(7), Phrases: []string{"Salı günü alışveriş yapanlara"}}
+	for _, test := range []struct {
+		brief, body, want string
+		rules             []llm.Rule
+	}{
+		{news, "fırsat salı biter.", "(time) (time)", nil},
+		{news, "yeni sezon salı mağazamızda.", "(time)", nil},
+		{news, "yeni sezon Çarşamba'dan itibaren mağazamızda.", "(time)", nil},
+		{news, "yeni sezon perşembeye kadar mağazamızda.", "(time)", nil},
+		{news, "fırsat yakında sona eriyor.", "(time)", nil},
+		{news, "yeni sezon yılbaşına kadar mağazamızda.", "(time)", nil},
+		{news, "fırsat bitmeden gel.", "(time)", nil},
+		{tuesday, "yeni sezon salı biter.", "", nil},
+		{tuesday, "salı gününe kadar yeni sezon seni bekliyor.", "", nil},
+		{tuesday, "yeni sezon cuma biter.", "(time)", nil},
+		{chosen, "fırsat salı günü başlıyor.", "(time)", []llm.Rule{buyers}},
+		// Words that only begin like a day.
+		{news, "yeni sezon salıncakları, pazarlama değil, ne kadar güzel!", "", nil},
+	} {
+		rules := test.rules
+		if rules == nil {
+			rules = []llm.Rule{everybody}
+		}
+		if got := checked(t, test.brief, test.body, rules...); got != test.want {
+			t.Errorf("%q, %q: found %q, want %q", test.brief, test.body, got, test.want)
+		}
+	}
+}
+
 func TestADomainNameIsALinkWhateverItEndsWith(t *testing.T) {
 	const news = "Herkese yeni sezonu duyur."
 	for body, want := range map[string]string{

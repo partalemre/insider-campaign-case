@@ -122,13 +122,16 @@ var (
 	// form ("şifreni", "şifresini"), or of anything else, is asked for.
 	slogan   = regexp.MustCompile(`(sezon|stil|tarz|moda|şıklı[kğ])\p{L}* (şifresi|parolası)($|[^\p{L}])`)
 	promised = regexp.MustCompile(`yarı fiyat\p{L}*|yarı yarıya|bedava\p{L}*|ücretsiz\p{L}*|hediye\p{L}*|kupon\p{L}*|\p{L}+ alana \p{L}+|\d+ al\p{L}* \d+ öde\p{L}*|taksit\p{L}*|para iade\p{L}*`)
-	// Half the price, however it is said.
-	halved    = regexp.MustCompile(`yarı fiyat\p{L}*|yarı yarıya|yarıya (düş|in)\p{L}*|fiyat[^.!?\n]* yarı(ya|sın)\p{L}*`)
-	months    = `ocak|şubat|mart|nisan|mayıs|haziran|temmuz|ağustos|eylül|ekim|kasım|aralık`
-	weekdays  = `pazartesi|salı|çarşamba|perşembe|cuma|cumartesi|pazar`
-	timeWords = regexp.MustCompile(`(sadece |yalnız |yalnızca )?bugün\p{L}* (özel|geçerli|son|kadar|bitiyor)\p{L}*|son (gün|saat|fırsat|şans)\p{L}*|yarın\p{L}*( kadar)?|bu (hafta|ay|akşam|gece)\p{L}*( sonu\p{L}*)?( kadar| özel| boyunca)?|hafta sonu\p{L}* (kadar|özel|boyunca)|(ay|yıl|sezon|hafta) sonuna kadar|gece yarısı\p{L}*( kadar)?` +
-		`|\d+ (saat|gün|hafta|ay)\p{L}*( içinde| boyunca| süreyle| geçerli| kaldı)?|\b[0-3]?\d[./](0?[1-9]|1[0-2])([./]\d{2,4})?\b|\d{1,2} (` + months + `)\p{L}*|(` + weekdays + `)\p{L}* (kadar|günü|akşamı)\p{L}*|(kısa|sınırlı) (bir )?sür\p{L}*|süre(si)? dol\p{L}*`)
-	scarce = regexp.MustCompile(`ilk \d+ (kişi|sipariş|müşteri|alışveriş)\p{L}*|\d+ (adet|ürün|kişi|parça)\p{L}*|sınırlı (sayıda|stok\p{L}*|adet\p{L}*)|stok\p{L}* (sınırlı|tüken\p{L}*|bit\p{L}*)\p{L}*|tükenmeden|bitmeden|son \d+ (ürün|adet)\p{L}*`)
+	// Half the price, however it is said, and the end of something.
+	halved     = regexp.MustCompile(`yarı fiyat\p{L}*|yarı yarıya|yarıya (düş|in)\p{L}*|fiyat[^.!?\n]* yarı(ya|sın)\p{L}*`)
+	itEnds     = regexp.MustCompile(`bit(er|iyor|ecek|mek üzere)\p{L}*|son[au] er\p{L}*`)
+	namesAnEnd = regexp.MustCompile(`bit|son[au] er|son gün|sonu|kadar|sürecek|süre|boyunca`)
+	months     = `ocak|şubat|mart|nisan|mayıs|haziran|temmuz|ağustos|eylül|ekim|kasım|aralık`
+	weekdays   = `pazartesi|salı|çarşamba|perşembe|cuma|cumartesi|pazar`
+	timeWords  = regexp.MustCompile(`(sadece |yalnız |yalnızca )?bugün\p{L}* (özel|geçerli|son|kadar|bitiyor)\p{L}*|son (gün|saat|fırsat|şans)\p{L}*|yarın\p{L}*( kadar)?|bu (hafta|ay|akşam|gece)\p{L}*( sonu\p{L}*)?( kadar| özel| boyunca)?|hafta sonu\p{L}* (kadar|özel|boyunca)|(ay|yıl|sezon|hafta) sonuna kadar|gece yarısı\p{L}*( kadar)?` +
+		`|\d+ (saat|gün|hafta|ay)\p{L}*( içinde| boyunca| süreyle| geçerli| kaldı)?|\b[0-3]?\d[./](0?[1-9]|1[0-2])([./]\d{2,4})?\b( tarihine kadar)?|\d{1,2} (` + months + `)\p{L}*|(` + weekdays + `)\p{L}* (kadar|(günü|akşamı)\p{L}*( kadar)?)|((` + months + `)\p{L}* )?\p{L}{2,}[ae] kadar|(kısa|sınırlı) (bir )?sür\p{L}*|süre(si)? dol\p{L}*`)
+	weekday = regexp.MustCompile(`^(` + weekdays + `)(y?[ae]|y?[ıi]|[dt][ae]n?|n?[ıi]n|l[ae]r\p{L}*)?$`)
+	scarce  = regexp.MustCompile(`ilk \d+ (kişi|sipariş|müşteri|alışveriş)\p{L}*|\d+ (adet|ürün|kişi|parça)\p{L}*|sınırlı (sayıda|stok\p{L}*|adet\p{L}*)|stok\p{L}* (sınırlı|tüken\p{L}*|bit\p{L}*)\p{L}*|tükenmeden|bitmeden|son \d+ (ürün|adet)\p{L}*`)
 	// "Uzun zamandır" watches only with what the customer did not do after it:
 	// "uzun zamandır aklında olan ürün" says nothing about them.
 	notDone  = `( \p{L}+){0,2} \p{L}*(m[ae]d[ıi]|m[ıiuü]yor|m[ae]m[ıi]ş|yok)\p{L}*`
@@ -232,6 +235,15 @@ func isMonth(word string) bool {
 		}
 	}
 	return false
+}
+
+// dayOf is the day of the week a word names, with an ending or without; ""
+// for any other word ("pazarlama").
+func dayOf(word string) string {
+	if day := weekday.FindStringSubmatch(word); day != nil {
+		return day[1]
+	}
+	return ""
 }
 
 // quantity is a number of a text with what it counts.
@@ -677,9 +689,10 @@ func Check(plan Plan, theirs, channel, subject, body string) []Finding {
 			}
 		}
 	}
-	// A month alone ("Kasım ayındaki alışverişlerinde"), unless a date above has it.
+	// A month or a day of the week alone ("Kasım ayındaki alışverişlerinde",
+	// "salı biter"), unless a date above has it.
 	for _, word := range words(timed) {
-		if isMonth(word) && !slices.ContainsFunc(times, func(when string) bool { return strings.Contains(when, word) }) {
+		if (isMonth(word) || dayOf(word) != "") && !slices.ContainsFunc(times, func(when string) bool { return strings.Contains(when, word) }) {
 			times = append(times, word)
 		}
 	}
@@ -698,14 +711,26 @@ func Check(plan Plan, theirs, channel, subject, body string) []Finding {
 		for len(core) > 1 && (slices.Contains(carriesNothing, core[len(core)-1]) || core[len(core)-1] == "boyunca") {
 			core = core[:len(core)-1]
 		}
+		// A day is the same day: "pazar" is not "pazartesi".
+		day := dayOf(phrase[0])
+		has := func(theirs, phrase []string) bool {
+			if day != "" {
+				return slices.ContainsFunc(theirs, func(word string) bool { return dayOf(word) == day })
+			}
+			return saidBy(theirs, phrase)
+		}
 		switch {
-		case saidBy(words(open), phrase):
-		case offer != nil && saidBy(words(offer.Text), core):
-		case saidBy(said, phrase):
+		case has(words(open), phrase):
+		case offer != nil && has(words(offer.Text), core):
+		case has(said, phrase):
 			add(false, "time", when, "“"+when+"” istekte kimin seçileceğini anlatıyordu; metin onu kampanyanın şartı gibi yazıyor.", fmt.Sprintf("The brief says %q only to choose who gets the message. It is not a condition or a date of the campaign: write the text without it.", when))
 		default:
 			add(false, "time", when, "“"+when+"” istekte de cevaplarında da yok: bir tarih, süre, adet ya da aciliyet.", fmt.Sprintf("The text says %q: a date, a duration, a quantity or an urgency the brief does not name. Remove it.", when))
 		}
+	}
+	// That it ends is theirs when they named an end; when it ends is above.
+	if end := itEnds.FindString(timed); end != "" && !namesAnEnd.MatchString(lower(open)) && !slices.ContainsFunc(times, func(when string) bool { return strings.Contains(when, end) }) {
+		add(false, "time", end, "“"+end+"” diyor, ama istekte de cevaplarında da bir bitiş yok.", fmt.Sprintf("The text says %q, and the brief names no end. Remove it.", end))
 	}
 	for _, seen := range watching.FindAllString(small, -1) {
 		add(false, "watching", seen, "“"+seen+"” müşteriye izlendiğini ya da neden seçildiğini söylüyor.", fmt.Sprintf("The text says %q. Never tell the customer what we know about them or why they were chosen.", seen))
