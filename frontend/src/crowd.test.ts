@@ -410,7 +410,7 @@ test('a screen reader hears the whole strip, and hears in words whether a rule f
 })
 
 test('while a sending is being stopped a message still open is said to be asked about', () => {
-  const texts = (stopping: boolean) => stripOf(ece, fails(1, [], 'retrying', 'queued'), 'gonderim', sample.rules, stopping).channels.map((one) => one.text)
+  const texts = (stopping: boolean) => stripOf(ece, fails(1, [], 'retrying', 'queued'), 'gonderim', sample.rules, true, stopping).channels.map((one) => one.text)
   expect(texts(false)).toEqual(['SMS: Yeniden denenecek', 'E-posta: Sırada'])
   expect(texts(true)).toEqual(['SMS: Kontrol ediliyor', 'E-posta: Kontrol ediliyor'])
 })
