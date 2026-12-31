@@ -61,7 +61,7 @@
           {
             "kind": "discount",
             "phrase": "özel bir indirim olsun",
-            "question": "Ne kadar indirim yapmak istersiniz?",
+            "question": "Ne kadar indirim yapalım?",
             "answers": [
               "%10 indirim",
               "%15 indirim",
@@ -72,7 +72,7 @@
         "unused": []
       },
       "model": "claude-opus-5-6",
-      "seconds": 2.50762295
+      "seconds": 2.346931792
     },
     {
       "what": "plan",
@@ -80,7 +80,7 @@
         "Brief": "Toplamda Sadece 1 kere alışveriş yapmış kişilere özel bir indirim olsun",
         "Answers": [
           {
-            "Question": "Ne kadar indirim yapmak istersiniz?",
+            "Question": "Ne kadar indirim yapalım?",
             "Answer": "%15"
           }
         ],
@@ -168,7 +168,7 @@
         "unused": []
       },
       "model": "claude-opus-5-6",
-      "seconds": 2.425573584
+      "seconds": 2.341560476
     },
     {
       "what": "sms",
@@ -176,7 +176,7 @@
         "Brief": "Toplamda Sadece 1 kere alışveriş yapmış kişilere özel bir indirim olsun",
         "Answers": [
           {
-            "Question": "Ne kadar indirim yapmak istersiniz?",
+            "Question": "Ne kadar indirim yapalım?",
             "Answer": "%15"
           }
         ],
@@ -194,10 +194,10 @@
       },
       "text": {
         "subject": "",
-        "body": "Merhaba {{first_name}}, sana özel %15 indirim seni bekliyor. Beğendiğin ürünleri sepetine ekle, indirimli alışverişe başla."
+        "body": "Merhaba {{first_name}}, sana özel %15 indirim seni bekliyor. Yeni alışverişinde indiriminden yararlanabilirsin."
       },
       "model": "claude-opus-5-6",
-      "seconds": 1.414728558
+      "seconds": 1.201024267
     },
     {
       "what": "email",
@@ -205,7 +205,7 @@
         "Brief": "Toplamda Sadece 1 kere alışveriş yapmış kişilere özel bir indirim olsun",
         "Answers": [
           {
-            "Question": "Ne kadar indirim yapmak istersiniz?",
+            "Question": "Ne kadar indirim yapalım?",
             "Answer": "%15"
           }
         ],
@@ -223,16 +223,16 @@
       },
       "text": {
         "subject": "Sana özel %15 indirim seni bekliyor",
-        "body": "Merhaba {{first_name}},\n\nSeni yeniden aramızda görmek bizi çok mutlu eder. Bunun için sana özel %15 indirim hazırladık.\n\nMağazamıza göz at, beğendiğin ürünleri sepetine ekle ve %15 indirimle alışverişinin keyfini çıkar.\n\nYeni favorilerini keşfetmen için seni bekliyoruz.\n\nSevgiler"
+        "body": "Merhaba {{first_name}},\n\nSeni yeniden aramızda görmek bizi çok mutlu eder. Bu yüzden sana özel bir indirim hazırladık: %15 indirim seni bekliyor.\n\nMağazamıza göz atabilir, beğendiğin ürünleri sepetine ekleyebilir ve %15 indirimle alışverişinin keyfini çıkarabilirsin.\n\nSeni tekrar ağırlamak için sabırsızlanıyoruz.\n\nSevgiler"
       },
       "model": "claude-opus-5-6",
-      "seconds": 2.842844845
+      "seconds": 3.147659669
     }
   ],
   "said": [
     {
       "kind": "discount",
-      "question": "Ne kadar indirim yapmak istersiniz?",
+      "question": "Ne kadar indirim yapalım?",
       "answer": "%15"
     }
   ],
@@ -265,13 +265,13 @@
     {
       "channel": "sms",
       "subject": "",
-      "body": "Merhaba {{first_name}}, sana özel %15 indirim seni bekliyor. Beğendiğin ürünleri sepetine ekle, indirimli alışverişe başla.",
+      "body": "Merhaba {{first_name}}, sana özel %15 indirim seni bekliyor. Yeni alışverişinde indiriminden yararlanabilirsin.",
       "findings": []
     },
     {
       "channel": "email",
       "subject": "Sana özel %15 indirim seni bekliyor",
-      "body": "Merhaba {{first_name}},\n\nSeni yeniden aramızda görmek bizi çok mutlu eder. Bunun için sana özel %15 indirim hazırladık.\n\nMağazamıza göz at, beğendiğin ürünleri sepetine ekle ve %15 indirimle alışverişinin keyfini çıkar.\n\nYeni favorilerini keşfetmen için seni bekliyoruz.\n\nSevgiler",
+      "body": "Merhaba {{first_name}},\n\nSeni yeniden aramızda görmek bizi çok mutlu eder. Bu yüzden sana özel bir indirim hazırladık: %15 indirim seni bekliyor.\n\nMağazamıza göz atabilir, beğendiğin ürünleri sepetine ekleyebilir ve %15 indirimle alışverişinin keyfini çıkarabilirsin.\n\nSeni tekrar ağırlamak için sabırsızlanıyoruz.\n\nSevgiler",
       "findings": []
     }
   ],
@@ -301,6 +301,6 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 9.934187211,
+  "seconds": 10.383020485,
   "failures": []
 }

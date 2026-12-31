@@ -1,0 +1,448 @@
+{
+  "case": "desteklenmeyen-01-ilce",
+  "run": 1,
+  "on": "2026-12-31",
+  "model": "mock-llm",
+  "brief": "Kadıköy ve Beşiktaş'ta oturan müşterilere %15 indirim yapalım",
+  "calls": [
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Kadıköy ve Beşiktaş'ta oturan müşterilere %15 indirim yapalım",
+        "Answers": null,
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "offer",
+            "phrases": [
+              "%15 indirim"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "%15 indirim",
+            "percent": 15,
+            "channel": ""
+          }
+        ],
+        "questions": [
+          {
+            "kind": "missing",
+            "phrase": "oturan müşterilere",
+            "question": "“oturan müşterilere” derken kimi kastediyorsun?",
+            "answers": [
+              "Son 1 yılda en az 3 kez alışveriş yapanlara",
+              "En çok harcayan ilk 100 müşteriye",
+              "Herkese"
+            ]
+          }
+        ],
+        "unused": []
+      },
+      "model": "mock-llm",
+      "seconds": 0.310065274
+    },
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Kadıköy ve Beşiktaş'ta oturan müşterilere %15 indirim yapalım",
+        "Answers": [
+          {
+            "Question": "“oturan müşterilere” derken kimi kastediyorsun?",
+            "Answer": "İstanbul'daki müşteriler"
+          }
+        ],
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "%15 indirim",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "city",
+            "phrases": [
+              "İstanbul'daki"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": [
+              "İstanbul"
+            ],
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          },
+          {
+            "kind": "offer",
+            "phrases": [
+              "%15 indirim"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "%15 indirim",
+            "percent": 15,
+            "channel": ""
+          }
+        ],
+        "questions": [],
+        "unused": [
+          {
+            "phrase": "oturan müşterilere",
+            "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi."
+          }
+        ]
+      },
+      "model": "mock-llm",
+      "seconds": 0.326300773
+    },
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Kadıköy ve Beşiktaş'ta oturan müşterilere %15 indirim yapalım",
+        "Answers": [
+          {
+            "Question": "“oturan müşterilere” derken kimi kastediyorsun?",
+            "Answer": "İstanbul'daki müşteriler"
+          },
+          {
+            "Question": "Kadıköy ve Beşiktaş'ta",
+            "Answer": "Bu söz olmadan devam et"
+          }
+        ],
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "%15 indirim",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "city",
+            "phrases": [
+              "İstanbul'daki"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": [
+              "İstanbul"
+            ],
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          },
+          {
+            "kind": "offer",
+            "phrases": [
+              "%15 indirim"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "%15 indirim",
+            "percent": 15,
+            "channel": ""
+          }
+        ],
+        "questions": [],
+        "unused": [
+          {
+            "phrase": "oturan müşterilere",
+            "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi."
+          }
+        ]
+      },
+      "model": "mock-llm",
+      "seconds": 0.308901199
+    },
+    {
+      "what": "sms",
+      "asked": {
+        "Brief": "Kadıköy ve Beşiktaş'ta oturan müşterilere %15 indirim yapalım",
+        "Answers": [
+          {
+            "Question": "“oturan müşterilere” derken kimi kastediyorsun?",
+            "Answer": "İstanbul'daki müşteriler"
+          },
+          {
+            "Question": "Kadıköy ve Beşiktaş'ta",
+            "Answer": "Bu söz olmadan devam et"
+          }
+        ],
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "%15 indirim",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "text": {
+        "subject": "",
+        "body": "Merhaba {{first_name}}, sana özel %15 indirim seni bekliyor. İyi alışverişler!"
+      },
+      "model": "mock-llm",
+      "seconds": 0.614220261
+    },
+    {
+      "what": "email",
+      "asked": {
+        "Brief": "Kadıköy ve Beşiktaş'ta oturan müşterilere %15 indirim yapalım",
+        "Answers": [
+          {
+            "Question": "“oturan müşterilere” derken kimi kastediyorsun?",
+            "Answer": "İstanbul'daki müşteriler"
+          },
+          {
+            "Question": "Kadıköy ve Beşiktaş'ta",
+            "Answer": "Bu söz olmadan devam et"
+          }
+        ],
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "%15 indirim",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "text": {
+        "subject": "Sana özel %15 indirim",
+        "body": "Merhaba {{first_name}},\n\nSana özel %15 indirim seni bekliyor. İyi alışverişler!"
+      },
+      "model": "mock-llm",
+      "seconds": 0.732878405
+    }
+  ],
+  "said": [
+    {
+      "kind": "missing",
+      "question": "“oturan müşterilere” derken kimi kastediyorsun?",
+      "answer": "İstanbul'daki müşteriler"
+    },
+    {
+      "kind": "unused",
+      "question": "Kadıköy ve Beşiktaş'ta",
+      "answer": "Bu söz olmadan devam et"
+    }
+  ],
+  "status": "sending",
+  "stopped": "",
+  "rules": [
+    {
+      "scope": "audience",
+      "reading": "Şehri İstanbul",
+      "about": "city",
+      "span": "",
+      "assumed": "",
+      "alternatives": [],
+      "answer": "İstanbul'daki",
+      "unconfirmed": false
+    },
+    {
+      "scope": "offer",
+      "reading": "Mesajda verilecek söz: %15 indirim",
+      "about": "",
+      "span": "",
+      "assumed": "",
+      "alternatives": [],
+      "answer": "",
+      "unconfirmed": false
+    }
+  ],
+  "unused": [
+    {
+      "phrase": "oturan müşterilere",
+      "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi.",
+      "unconfirmed": false
+    },
+    {
+      "phrase": "Kadıköy ve Beşiktaş'ta",
+      "why": "Bu söz için bir kural yok; cevabınla devam ediliyor.",
+      "unconfirmed": false
+    }
+  ],
+  "texts": [
+    {
+      "channel": "sms",
+      "subject": "",
+      "body": "Merhaba {{first_name}}, sana özel %15 indirim seni bekliyor. İyi alışverişler!",
+      "findings": []
+    },
+    {
+      "channel": "email",
+      "subject": "Sana özel %15 indirim",
+      "body": "Merhaba {{first_name}},\n\nSana özel %15 indirim seni bekliyor. İyi alışverişler!",
+      "findings": []
+    }
+  ],
+  "people": {
+    "email": {
+      "expected": 1052,
+      "got": 1052,
+      "missing": 0,
+      "missing_ids": [],
+      "extra": 0,
+      "extra_ids": [],
+      "no_consent": 0,
+      "shared": 0
+    },
+    "sms": {
+      "expected": 1034,
+      "got": 1020,
+      "missing": 0,
+      "missing_ids": [],
+      "extra": 0,
+      "extra_ids": [],
+      "no_consent": 0,
+      "shared": 14
+    }
+  },
+  "questions": 1,
+  "asked_again": 0,
+  "plans_refused": 0,
+  "texts_refused": 0,
+  "seconds": 4.064465402,
+  "failures": [
+    {
+      "what": "needless_stop",
+      "detail": "gereksiz durak: Kadıköy ve Beşiktaş'ta",
+      "warned": "kendisi ekranda"
+    }
+  ]
+}

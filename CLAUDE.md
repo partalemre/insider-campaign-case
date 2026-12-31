@@ -88,6 +88,9 @@ Packages under `backend/internal/`:
 - `db`: numbered migrations (`migrations/NNNN_*.sql`, applied in order at
   start), the seed, and `dbtest`, which gives every test its own database.
   A schema change is a new numbered file; never edit an applied one. The
+  test databases are copies of a template named after the latest number
+  only (`dbtest`), so a migration that changes before it is committed
+  leaves a stale template in the volume of the local test stack. The
   files are numbered with no gap (`migrations` in `db.go` refuses a gap at
   start), so a number cannot be set aside for a branch: a migration takes
   the next free number when its branch is merged. The
@@ -190,6 +193,16 @@ Rules of this code:
   like one that code found when its words may change the audience, the
   channel or the promise (`mayMatter`). A new check of this kind gets a row
   in `plan_review_test.go` that passed `Build` before it.
+- A rule says no more than its words either (decision 57, `saysMore` and
+  `groupIn` in `plan.go`): a city, a category, a price type or a number of
+  times needs words or an answer that name it, a rule with no period of its
+  own takes the brief's, and "everyone" is not a group. What the model
+  calls its assumption passes and is shown. `hostile_test.go` drives a fake
+  model to the rows of `messages` and works out who may get one from its
+  own list, never from `from`: a new way a plan could be wrong gets a row
+  there.
+- What stands in a customer's name field is looked at where it gets into a
+  text (`isName` in `Render`): what is no name is left out.
 - In a text a number is the marketer's only with its unit, and a free thing
   only with what is free (`figures`, `freeThings` in `check.go`); the tests
   of the limits write 160, 80 and 18 themselves.
@@ -244,7 +257,7 @@ Rules of this code:
   added. A list older than `ListAge`, or of another version, is not
   approved and is made anew (`Refresh`). Do not count recipients for an
   approval any other way.
-- An approval may be for a later hour on Istanbul's clock (decision 57,
+- An approval may be for a later hour on Istanbul's clock (decision 58,
   `campaign/schedule.go`). It writes no message: the campaign waits as
   `scheduled`, and `StartDue` writes the messages at the hour with the
   function the approval uses (`fire`, which calls `enqueue`), once, however
@@ -296,7 +309,7 @@ Frontend and tests:
   same paint, the same chosen person. It follows decisions 13 to 17, 30 and 32 in
   `DECISIONS.md`. Which step opens, its heading, which dots are drawn and
   the sentences that depend on the campaign are plain functions (`steps.ts`,
-  `crowd.ts`, `campaign.ts`, and `live.ts` for the sending step) with their
+  `crowd.ts`, `campaign.ts`, `schedule.ts` for a sending at a later hour, and `live.ts` for the sending step) with their
   tests beside them. Put new logic
   there, not in a component.
 - Whether a person fits a rule, and why a channel is closed to them, is

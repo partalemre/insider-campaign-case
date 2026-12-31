@@ -38,7 +38,7 @@
               "from_days_ago": 90,
               "to_days_ago": 0
             },
-            "min_count": 1,
+            "min_count": 0,
             "max_count": 0,
             "categories": [
               "elbise"
@@ -127,7 +127,7 @@
         "unused": []
       },
       "model": "claude-opus-5-6",
-      "seconds": 2.570344899
+      "seconds": 2.629572633
     },
     {
       "what": "sms",
@@ -148,10 +148,10 @@
       },
       "text": {
         "subject": "",
-        "body": "Merhaba {{first_name}}, bir sonraki alışverişinde sana %25 indirim veriyoruz. Yeni favorilerini keşfetmeye ne dersin?"
+        "body": "Merhaba {{first_name}}, bir sonraki alışverişinde %25 indirim seni bekliyor. Yeni favorilerini keşfetmeye ne dersin?"
       },
       "model": "claude-opus-5-6",
-      "seconds": 1.267167285
+      "seconds": 1.377891604
     },
     {
       "what": "sms",
@@ -167,15 +167,15 @@
         "Feedback": "The promise is \"bir sonraki alışverişlerinde %25 indirim\", with its condition. The text leaves \"alışverişlerinde\" out: write the promise with every word of it.",
         "Draft": {
           "subject": "",
-          "body": "Merhaba {{first_name}}, bir sonraki alışverişinde sana %25 indirim veriyoruz. Yeni favorilerini keşfetmeye ne dersin?"
+          "body": "Merhaba {{first_name}}, bir sonraki alışverişinde %25 indirim seni bekliyor. Yeni favorilerini keşfetmeye ne dersin?"
         }
       },
       "text": {
         "subject": "",
-        "body": "Merhaba {{first_name}}, sana bir sonraki alışverişlerinde %25 indirim veriyoruz. Yeni favorilerini keşfetmeye ne dersin?"
+        "body": "Merhaba {{first_name}}, bir sonraki alışverişlerinde %25 indirim seni bekliyor. Yeni favorilerini keşfetmeye ne dersin?"
       },
       "model": "claude-opus-5-6",
-      "seconds": 4.353048945
+      "seconds": 3.154154507
     },
     {
       "what": "email",
@@ -196,10 +196,10 @@
       },
       "text": {
         "subject": "Bir sonraki alışverişinde %25 indirim seni bekliyor",
-        "body": "Merhaba {{first_name}},\n\nSana güzel bir haberimiz var: Bir sonraki alışverişinde %25 indirim senin!\n\nTarzına yakışan yeni bir parça ya da gardırobunu tamamlayacak bir dokunuş arıyorsan, mağazamıza göz atabilirsin. Beğendiklerini sepetine ekle, %25 indirimle alışverişinin keyfini çıkar.\n\nSeni yeniden aramızda görmek bizi çok mutlu eder.\n\nSevgiler"
+        "body": "Merhaba {{first_name}},\n\nSana güzel bir haberimiz var: bir sonraki alışverişinde %25 indirim senin!\n\nTarzını yansıtan yeni parçalar keşfetmek, gardırobuna sevdiğin bir dokunuş katmak ya da kendini küçük bir hediyeyle mutlu etmek istersen, bu indirim sana eşlik edecek.\n\nMağazamıza göz at, beğendiklerini sepetine ekle ve %25 indirimle alışverişinin keyfini çıkar.\n\nSevgiler"
       },
       "model": "claude-opus-5-6",
-      "seconds": 3.416292273
+      "seconds": 3.509024125
     },
     {
       "what": "email",
@@ -212,18 +212,18 @@
         "NoDiscount": false,
         "Address": "sen",
         "SMSRoom": 124,
-        "Feedback": "The promise is \"bir sonraki alışverişlerinde %25 indirim\", with its condition. The text leaves \"alışverişlerinde\" out: write the promise with every word of it.",
+        "Feedback": "The promise is \"bir sonraki alışverişlerinde %25 indirim\", with its condition. The text leaves \"alışverişlerinde\" out: write the promise with every word of it.\nThe text promises \"hediyeyle\", which the brief does not. Remove it.",
         "Draft": {
           "subject": "Bir sonraki alışverişinde %25 indirim seni bekliyor",
-          "body": "Merhaba {{first_name}},\n\nSana güzel bir haberimiz var: Bir sonraki alışverişinde %25 indirim senin!\n\nTarzına yakışan yeni bir parça ya da gardırobunu tamamlayacak bir dokunuş arıyorsan, mağazamıza göz atabilirsin. Beğendiklerini sepetine ekle, %25 indirimle alışverişinin keyfini çıkar.\n\nSeni yeniden aramızda görmek bizi çok mutlu eder.\n\nSevgiler"
+          "body": "Merhaba {{first_name}},\n\nSana güzel bir haberimiz var: bir sonraki alışverişinde %25 indirim senin!\n\nTarzını yansıtan yeni parçalar keşfetmek, gardırobuna sevdiğin bir dokunuş katmak ya da kendini küçük bir hediyeyle mutlu etmek istersen, bu indirim sana eşlik edecek.\n\nMağazamıza göz at, beğendiklerini sepetine ekle ve %25 indirimle alışverişinin keyfini çıkar.\n\nSevgiler"
         }
       },
       "text": {
         "subject": "Bir sonraki alışverişlerinde %25 indirim seni bekliyor",
-        "body": "Merhaba {{first_name}},\n\nSana güzel bir haberimiz var: Bir sonraki alışverişlerinde %25 indirim senin!\n\nTarzına yakışan yeni bir parça ya da gardırobunu tamamlayacak bir dokunuş arıyorsan, mağazamıza göz atabilirsin. Beğendiklerini sepetine ekle, %25 indirimle alışverişinin keyfini çıkar.\n\nSeni yeniden aramızda görmek bizi çok mutlu eder.\n\nSevgiler"
+        "body": "Merhaba {{first_name}},\n\nSana güzel bir haberimiz var: bir sonraki alışverişlerinde %25 indirim senin!\n\nTarzını yansıtan yeni parçalar keşfetmek ya da gardırobuna sevdiğin bir dokunuş katmak istersen, bu indirim sana eşlik edecek.\n\nMağazamıza göz at, beğendiklerini sepetine ekle ve %25 indirimle alışverişinin keyfini çıkar.\n\nSevgiler"
       },
       "model": "claude-opus-5-6",
-      "seconds": 4.828916327
+      "seconds": 5.052826426
     }
   ],
   "said": [],
@@ -266,13 +266,13 @@
     {
       "channel": "sms",
       "subject": "",
-      "body": "Merhaba {{first_name}}, sana bir sonraki alışverişlerinde %25 indirim veriyoruz. Yeni favorilerini keşfetmeye ne dersin?",
+      "body": "Merhaba {{first_name}}, bir sonraki alışverişlerinde %25 indirim seni bekliyor. Yeni favorilerini keşfetmeye ne dersin?",
       "findings": []
     },
     {
       "channel": "email",
       "subject": "Bir sonraki alışverişlerinde %25 indirim seni bekliyor",
-      "body": "Merhaba {{first_name}},\n\nSana güzel bir haberimiz var: Bir sonraki alışverişlerinde %25 indirim senin!\n\nTarzına yakışan yeni bir parça ya da gardırobunu tamamlayacak bir dokunuş arıyorsan, mağazamıza göz atabilirsin. Beğendiklerini sepetine ekle, %25 indirimle alışverişinin keyfini çıkar.\n\nSeni yeniden aramızda görmek bizi çok mutlu eder.\n\nSevgiler",
+      "body": "Merhaba {{first_name}},\n\nSana güzel bir haberimiz var: bir sonraki alışverişlerinde %25 indirim senin!\n\nTarzını yansıtan yeni parçalar keşfetmek ya da gardırobuna sevdiğin bir dokunuş katmak istersen, bu indirim sana eşlik edecek.\n\nMağazamıza göz at, beğendiklerini sepetine ekle ve %25 indirimle alışverişinin keyfini çıkar.\n\nSevgiler",
       "findings": []
     }
   ],
@@ -302,6 +302,6 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 2,
-  "seconds": 17.037966292,
+  "seconds": 16.348884443,
   "failures": []
 }

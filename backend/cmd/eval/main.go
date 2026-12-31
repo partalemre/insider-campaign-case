@@ -7,6 +7,8 @@
 //
 //	EVAL_MODE      "mock" or "claude": the folder of the results
 //	EVAL_OUT       the folder that holds that folder
+//	EVAL_CASES     which files of examples: "cases" when not set, or some of
+//	               "cases,large,held-out" (eval.Files)
 //	EVAL_ONLY      only the cases that begin with one of these, "01,07"
 //	EVAL_MAX       at most this many cases
 //	EVAL_RUNS      how often each case runs, 1 when not set
@@ -86,7 +88,11 @@ func run(ctx context.Context) (err error) {
 		}
 		key = "no-key"
 	}
-	cases, wrong := eval.Cases()
+	from := strings.FieldsFunc(os.Getenv("EVAL_CASES"), func(r rune) bool { return r == ',' || r == ' ' })
+	if len(from) == 0 {
+		from = []string{"cases"}
+	}
+	cases, wrong := eval.CasesOf(from...)
 	if err = errors.Join(err, wrong); err != nil {
 		return err
 	}

@@ -904,7 +904,7 @@ Bağımsız denetim (Codex, bulgu 1, 5 ve 6) ve sahibinin kendi denemesi. `Build
   - Modelin her notunu bekletmek. "İzinleri sistem yönetir" gibi zararsız notlar her kampanyada dokunuş isterdi.
 - **Bedeli:**
   - `plan.go` yaklaşık 750 satır büyüdü: Türkçe bir sayı ve fiil okuyucusu. Metin denetçisinde (`check.go`) metnin sayılarını okuyan ikinci bir okuyucu var; ikisi birleştirilmedi.
-  - Kaçırdıkları: yanlış ürün kategorisi, yanlış fiyat türü ya da doğum günü dönemi; sayısız dönemler ("geçen ay", "bugün"); ondalıklar ("1,5 yıl"), "son 24 saat", "30 yaş civarı"; listede olmayan fiiller ("sipariş eden"); sözde sayı yokken modelin eklediği sayı (o zaten öneridir).
+  - (Karar 57 ürün kategorisini, sözde olmayan fiyat türünü ve sözde olmayan kez sayısını kapattı.) Kaçırdıkları: doğum günü dönemi; sayısız dönemler ("geçen ay", "bugün"); ondalıklar ("1,5 yıl"), "son 24 saat", "30 yaş civarı"; listede olmayan fiiller ("sipariş eden"); sözde sayı yokken modelin eklediği sayı (o zaten öneridir).
   - Gereksiz durduğu yerler: modelin, içinde şehir, süre, "iade" ya da "indirim" geçen zararsız bir notu bir dokunuş ister ("iade süremizin 30 güne çıktığını"); reddedilen planı üç kez yineleyen model "hazırlanamadı" ile biter.
 - **Ne olursa değiştiririz:** Gerçek Claude'un ölçümünde doğru bir plan bu yüzden geri çevrilirse o kural gevşetilir ve neden gevşetildiği buraya yazılır. Ürün kategorisi kuralları da aynı yoldan denetlenebilir.
 - **Koruyan:** `campaign/plan_review_test.go`: `TestTheDirectionOfARuleIsThatOfItsWords`, `TestTheNumbersOfARuleAreThoseOfItsWords`, `TestThePeriodOfARuleIsThatOfItsWords`, `TestANoteOfTheModelWaitsWhenItsWordsMayMatter`, `TestWordsTheStoreCannotAnswerAreShownThoughARuleClaimsThem`, `TestARuleItsWordsDoNotSpeakOfIsShownAsAnAssumption`, `TestWhatTheMockCannotReadWaits`. Denetçinin satırlarının hepsi düzeltmeden önce geçiyordu (yani `Build` onları kabul ediyordu). Gerçek Claude'un kayıtlı planlarının hiçbiri yeni reddedilmedi.
@@ -941,7 +941,30 @@ Bağımsız denetim (Codex, bulgu 1, 5 ve 6) ve sahibinin kendi denemesi. `Build
 - **Ne olursa değiştiririz:** Operatör belli olunca onun tablosu kullanılır.
 - **Koruyan:** `frontend/src/sms.test.ts`.
 
-## 57. İleri saate gönderim: onay o an hiçbir mesaj yazmaz, saati gelince onayın yaptığını yapar
+## 57. Bir kural, dayandığı sözden fazlasını söyleyemez; kötü model uçtan uca sınanır
+
+Karar 53 bir kuralın yönünü ve sayılarını *alıntıladığı* sözle karşılaştırıyordu. Sahte bir modeli gerçek yoldan `messages` satırlarına kadar süren test (`hostile_test.go`) bunun yetmediğini gösterdi: sözü alıntılamayan, ya da sözünde olmayanı ekleyen kural denetimden kaçıyordu. 45 satırın 7'si düştü; altısında plan ilk denemede kabul edildi ve isteğin saymadığı kişilere mesaj yazıldı. İzin, adres ve ret kontrolü (`from`) hiçbirinde delinmedi. Gönderim oturumunun bozma ajanı aynı gün üç açık daha buldu (ad alanı, "kadın müşterilerin hepsi" için "herkes", benzer karakterli nokta).
+
+- **Seçilen:**
+  - Kuralın şehri, ürün kategorisi, fiyat türü ve kez sayısı, kuralın sözünde ya da bir cevapta geçmelidir (`saysMore`); sözün adladığı kategori de kuralda olmalıdır. Aksi `Mismatch`: plan nedeniyle modele geri gider.
+  - Kendi sözü dönem adlamayan kural, isteğin adladığı dönemi alır (karar 51'in genellemesi); başka bir dönem geri gider.
+  - Cinsiyet, şehir ya da yaş adlayan söze dayanan "herkes" kuralı geri gider (`groupIn`).
+  - Bir şehrin insanlarını ("İstanbul'daki müşterilere") ya da bir davranışı ("sepetine ekleyen") yalnız konu ya da söz kuralı sahipleniyorsa plan reddedilmez; o söz "kullanmadım" diye pazarlamacıyı bekler. Reddetmek yerine beklemek, yetiyorsa, çıkmaza sokmaz.
+  - Modelin "bunu ben seçtim" (`assumed`) dediği fazlalık geçer: ekranda varsayım olarak görünür.
+  - Müşterinin adı, metne girdiği tek yerde (`Render`) denetlenir; ad olmayan şey yerine adsız metin gider.
+  - Metin kontrolü metni NFKC ile okur; modelin kendi ret cümlesi kabul edilemeyen bir bulgudur.
+- **Elenen:**
+  - Her şeyi beklemeye çevirmek. "Böyle devam et" modeli o sözsüz devam ettirir; fazladan şehir ya da sayıda bu, koşulu düşürüp kitleyi genişletebilir.
+  - Ret cümlesi için kelime listesini büyütmek. Ret satırını kod ekler; uzayan liste yanlış alarm üretir.
+  - Ad için yasaklı karakter listesi. İzin verilenler sayıldı; liste dışındaki her şey ad değildir.
+- **Bedeli:**
+  - Daha sıkı bir `Build`: "mont alanlar"ı "dış giyim" sayan ya da "sadık"a sayı koyan plan, varsayım olarak gösterilmezse geri gider. 20 örneğin kayıtlı gerçek cevaplarında geri çevrilen olmadı; ölçüm bölümü yeni koşuyu verir.
+  - Gösterilen varsayım bekletmez; kandırılmış bir model fazlalığı "varsaydım" diyerek geçirebilir. Pazarlamacı görür, ama durdurulmaz. Bilinen açık.
+  - Rakam ya da simge içeren gerçek bir ad ("Ali2") adsız metin alır.
+- **Ne olursa değiştiririz:** Büyük ölçümde geri çevrilen plan belirgin artarsa kategori ve sayı kuralları "varsayım olarak göster"e çevrilir. Varsayımın da beklemesi (kabul edilmeden mesaj yazılmaması) bir sonraki adımdır.
+- **Koruyan:** `campaign/hostile_test.go`: `TestWhateverTheModelAnswersNoWrongMessageIsQueued` (48 satır); `campaign/plan_review_test.go`: `TestARuleSaysNoMoreThanItsWords`, `TestEveryoneOfAGroupIsNotEveryone`; `campaign/check_review_test.go`: `TestTheModelWritesNoWayOutOfItsOwn`, `TestALookAlikeIsReadAsWhatItLooksLike`; `campaign/name_test.go`: `TestANameThatIsNotANameGetsTheTextWithoutOne`. Her biri düzeltmeden önce düştü.
+
+## 58. İleri saate gönderim: onay o an hiçbir mesaj yazmaz, saati gelince onayın yaptığını yapar
 
 Case zamanlanmış gönderimi isteğe bağlı sayar (CASE:60). Karar 41 yerini hazırlamıştı: liste dondurulur, mesajları yazan tek fonksiyon (`enqueue`) o anda `from`'a yeniden sorar.
 

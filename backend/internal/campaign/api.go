@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // The types in this file are what the API sends and receives. The frontend
@@ -318,9 +319,40 @@ var lastName = regexp.MustCompile(`, \{\{first_name\}\}($|[.!?])`)
 // SampleName is the recipient the screen shows the texts for.
 const SampleName = "Ece"
 
+// isName says whether what stands in a customer's name field may go into a
+// message. The field is the store's record, and whatever is in it would be
+// sent as it is: a link, a phone number, HTML, a sentence, a character
+// nobody sees. A name is letters, in words set apart by one space, an
+// apostrophe or a hyphen inside a word, and a full stop that ends a word
+// ("A. Kadir"; "ali.com" is not one). Anything else is no name.
+func isName(name string) bool {
+	last := ' '
+	for _, r := range name {
+		switch {
+		case unicode.IsLetter(r) || unicode.Is(unicode.Mn, r):
+		case r == ' ' && last != ' ':
+		case (r == '\'' || r == '’' || r == '-') && unicode.IsLetter(last):
+		case r == '.' && unicode.IsLetter(last):
+		default:
+			return false
+		}
+		// After a full stop only a space may follow, after the other signs only a letter.
+		if (last == '.' && r != ' ') || ((last == '\'' || last == '’' || last == '-') && !unicode.IsLetter(r)) {
+			return false
+		}
+		last = r
+	}
+	return unicode.IsLetter(last) || last == '.'
+}
+
 // Render puts the name into a text. Without a name the greeting stands
-// alone: "Merhaba {{first_name}}," becomes "Merhaba,".
+// alone: "Merhaba {{first_name}}," becomes "Merhaba,". What is no name
+// (isName) is left out the same way. This is the only place a name gets
+// into a text, so it is the place that looks at it.
 func Render(text, firstName string) string {
+	if !isName(firstName) {
+		firstName = ""
+	}
 	if firstName == "" {
 		// A name at the end of a sentence takes its comma with it.
 		text = lastName.ReplaceAllString(text, "$1")

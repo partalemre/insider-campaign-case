@@ -106,7 +106,7 @@ func tieOf(brief string, s []token, sending []int, m *moment, now time.Time) int
 		// Whoever does something, or does not, may do so on that day: "cuma
 		// günü alanlara". At an hour in figures they hardly do.
 		case m.clock && (doers.MatchString(word) || undone.MatchString(word) || person.MatchString(wordAt(s, end+1))):
-		case doers.MatchString(word), doing.MatchString(word), asked.MatchString(word), !ofTheMessage(s[end]):
+		case doers.MatchString(word), whoDoes.MatchString(word), asked.MatchString(word), !ofTheMessage(s[end]):
 			tied = perhaps
 		}
 	}
@@ -375,7 +375,7 @@ var (
 	// "Cuma günü indirimini" or "konserine", "son gün", "yayınlanan".
 	ofTheDay = folded(`[ıu]n[ıuae]$`)
 	lastOf   = folded(`^(?:gün|saat|fırsat|şans)`)
-	doing    = folded(`[^dt][ae]n$|^(?:eden|giden)$`)
+	whoDoes  = folded(`[^dt][ae]n$|^(?:eden|giden)$`)
 	asked    = folded(`(?:s[ıu]n|[ae]l[ı]m)$`) // "olsun", "yapalım": what else is wanted that day
 	message  = folded(`^(?:mesaj|sms)$`)
 

@@ -1,0 +1,444 @@
+{
+  "case": "desteklenmeyen-07-ogretmenler",
+  "run": 1,
+  "on": "2026-12-31",
+  "model": "mock-llm",
+  "brief": "Öğretmenlere 24 Kasım'a özel %24 indirim yapalım",
+  "calls": [
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Öğretmenlere 24 Kasım'a özel %24 indirim yapalım",
+        "Answers": null,
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "offer",
+            "phrases": [
+              "%24 indirim"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "%24 indirim",
+            "percent": 24,
+            "channel": ""
+          }
+        ],
+        "questions": [
+          {
+            "kind": "missing",
+            "phrase": "Öğretmenlere",
+            "question": "“Öğretmenlere” derken kimi kastediyorsun?",
+            "answers": [
+              "Son 1 yılda en az 3 kez alışveriş yapanlara",
+              "En çok harcayan ilk 100 müşteriye",
+              "Herkese"
+            ]
+          }
+        ],
+        "unused": []
+      },
+      "model": "mock-llm",
+      "seconds": 0.309521901
+    },
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Öğretmenlere 24 Kasım'a özel %24 indirim yapalım",
+        "Answers": [
+          {
+            "Question": "“Öğretmenlere” derken kimi kastediyorsun?",
+            "Answer": "35-55 yaş arası müşteriler"
+          }
+        ],
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "%24 indirim",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "age",
+            "phrases": [
+              "35-55 yaş arası"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 35,
+            "max": 55,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          },
+          {
+            "kind": "offer",
+            "phrases": [
+              "%24 indirim"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "%24 indirim",
+            "percent": 24,
+            "channel": ""
+          }
+        ],
+        "questions": [],
+        "unused": [
+          {
+            "phrase": "Öğretmenlere",
+            "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi."
+          }
+        ]
+      },
+      "model": "mock-llm",
+      "seconds": 0.310486837
+    },
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Öğretmenlere 24 Kasım'a özel %24 indirim yapalım",
+        "Answers": [
+          {
+            "Question": "“Öğretmenlere” derken kimi kastediyorsun?",
+            "Answer": "35-55 yaş arası müşteriler"
+          },
+          {
+            "Question": "24 Kasım'a",
+            "Answer": "Bu söz olmadan devam et"
+          }
+        ],
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "%24 indirim",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "age",
+            "phrases": [
+              "35-55 yaş arası"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 35,
+            "max": 55,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          },
+          {
+            "kind": "offer",
+            "phrases": [
+              "%24 indirim"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "%24 indirim",
+            "percent": 24,
+            "channel": ""
+          }
+        ],
+        "questions": [],
+        "unused": [
+          {
+            "phrase": "Öğretmenlere",
+            "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi."
+          }
+        ]
+      },
+      "model": "mock-llm",
+      "seconds": 0.325270802
+    },
+    {
+      "what": "sms",
+      "asked": {
+        "Brief": "Öğretmenlere 24 Kasım'a özel %24 indirim yapalım",
+        "Answers": [
+          {
+            "Question": "“Öğretmenlere” derken kimi kastediyorsun?",
+            "Answer": "35-55 yaş arası müşteriler"
+          },
+          {
+            "Question": "24 Kasım'a",
+            "Answer": "Bu söz olmadan devam et"
+          }
+        ],
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "%24 indirim",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "text": {
+        "subject": "",
+        "body": "Merhaba {{first_name}}, sana özel %24 indirim seni bekliyor. İyi alışverişler!"
+      },
+      "model": "mock-llm",
+      "seconds": 0.610154955
+    },
+    {
+      "what": "email",
+      "asked": {
+        "Brief": "Öğretmenlere 24 Kasım'a özel %24 indirim yapalım",
+        "Answers": [
+          {
+            "Question": "“Öğretmenlere” derken kimi kastediyorsun?",
+            "Answer": "35-55 yaş arası müşteriler"
+          },
+          {
+            "Question": "24 Kasım'a",
+            "Answer": "Bu söz olmadan devam et"
+          }
+        ],
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "%24 indirim",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "text": {
+        "subject": "Sana özel %24 indirim",
+        "body": "Merhaba {{first_name}},\n\nSana özel %24 indirim seni bekliyor. İyi alışverişler!"
+      },
+      "model": "mock-llm",
+      "seconds": 0.732164467
+    }
+  ],
+  "said": [
+    {
+      "kind": "missing",
+      "question": "“Öğretmenlere” derken kimi kastediyorsun?",
+      "answer": "35-55 yaş arası müşteriler"
+    },
+    {
+      "kind": "unused",
+      "question": "24 Kasım'a",
+      "answer": "Bu söz olmadan devam et"
+    }
+  ],
+  "status": "sending",
+  "stopped": "",
+  "rules": [
+    {
+      "scope": "audience",
+      "reading": "35–55 yaşında",
+      "about": "age",
+      "span": "",
+      "assumed": "",
+      "alternatives": [],
+      "answer": "35-55 yaş arası",
+      "unconfirmed": false
+    },
+    {
+      "scope": "offer",
+      "reading": "Mesajda verilecek söz: %24 indirim",
+      "about": "",
+      "span": "",
+      "assumed": "",
+      "alternatives": [],
+      "answer": "",
+      "unconfirmed": false
+    }
+  ],
+  "unused": [
+    {
+      "phrase": "Öğretmenlere",
+      "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi.",
+      "unconfirmed": false
+    },
+    {
+      "phrase": "24 Kasım'a",
+      "why": "Bu söz için bir kural yok; cevabınla devam ediliyor.",
+      "unconfirmed": false
+    }
+  ],
+  "texts": [
+    {
+      "channel": "sms",
+      "subject": "",
+      "body": "Merhaba {{first_name}}, sana özel %24 indirim seni bekliyor. İyi alışverişler!",
+      "findings": []
+    },
+    {
+      "channel": "email",
+      "subject": "Sana özel %24 indirim",
+      "body": "Merhaba {{first_name}},\n\nSana özel %24 indirim seni bekliyor. İyi alışverişler!",
+      "findings": []
+    }
+  ],
+  "people": {
+    "email": {
+      "expected": 1369,
+      "got": 1369,
+      "missing": 0,
+      "missing_ids": [],
+      "extra": 0,
+      "extra_ids": [],
+      "no_consent": 0,
+      "shared": 0
+    },
+    "sms": {
+      "expected": 1402,
+      "got": 1385,
+      "missing": 0,
+      "missing_ids": [],
+      "extra": 0,
+      "extra_ids": [],
+      "no_consent": 0,
+      "shared": 17
+    }
+  },
+  "questions": 1,
+  "asked_again": 0,
+  "plans_refused": 0,
+  "texts_refused": 0,
+  "seconds": 4.036289505,
+  "failures": [
+    {
+      "what": "needless_stop",
+      "detail": "gereksiz durak: 24 Kasım'a",
+      "warned": "kendisi ekranda"
+    }
+  ]
+}
