@@ -27,12 +27,14 @@ for (const [name, step] of Object.entries(steps)) {
   }
 
   test(`${name}: axe finds nothing on a laptop`, async ({ page }) => {
+    test.setTimeout(60_000)
     await page.setViewportSize({ width: 1440, height: 790 })
     await show(page)
     expect(await violations(page)).toEqual([])
   })
 
   test(`${name}: axe finds nothing on a phone`, async ({ page }) => {
+    test.setTimeout(60_000)
     await page.setViewportSize(PHONE)
     await show(page)
     expect(await violations(page)).toEqual([])

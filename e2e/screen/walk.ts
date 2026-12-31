@@ -23,7 +23,7 @@ export async function open(page: Page, id: number, step: string) {
 
 // The row of steps stands above every step and is looked at by a test of its
 // own (accessible.spec.ts): what is wrong with it would fail every step.
-export const ROW_OF_STEPS = 'header.top'
+export const ROW_OF_STEPS = '.steps'
 
 // Everything axe finds, with all its rules, in the page without the row of
 // steps, or only in the part that is named: one line for each rule and place.

@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { open, preparedCampaign, violations } from './walk'
+import { fitsThePhone, keepsItsPromises, open, preparedCampaign, violations } from './walk'
 
 // The sending step, and the way to it with the keyboard. The server, the
 // worker and the provider are real. What it shows while the provider has a
@@ -9,7 +9,7 @@ const stage = (page: Page) => page.locator('[data-step]')
 const hook = (page: Page, name: string) => page.locator(`[data-test="${name}"]`)
 const approve = (page: Page) => page.getByRole('button', { name: /mesajı gönder$/ })
 
-test('the finished sending: axe finds nothing on a laptop and on a phone', async ({ page, request }) => {
+test('the finished sending: axe finds nothing, it fits a phone, and it keeps its promises', async ({ page, request }) => {
   test.setTimeout(120_000)
   await page.setViewportSize({ width: 1440, height: 790 })
   await open(page, await preparedCampaign(request, "Ankara'daki kadınlara %23 indirimi duyur."), 'onay')
@@ -18,6 +18,8 @@ test('the finished sending: axe finds nothing on a laptop and on a phone', async
   expect(await violations(page)).toEqual([])
   await page.setViewportSize({ width: 375, height: 812 })
   expect(await violations(page)).toEqual([])
+  await fitsThePhone(page, 'the finished sending')
+  await keepsItsPromises(page, 'the finished sending')
 })
 
 test('when no news comes the old numbers stay, are said to be old, and are right again when it does', async ({ page, request }) => {
