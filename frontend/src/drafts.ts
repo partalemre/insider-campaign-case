@@ -133,11 +133,11 @@ export function overtaken(draft: Pick<TextDraft, 'base'>, campaign: Stored, key:
 // When it is another text, the draft keeps the version it was opened in: the
 // server refuses it, and the screen shows both. A draft whose text is gone
 // (the texts are being written again) stays as it is.
-export function follow(campaign: Stored) {
-  // Whether the texts stand as they are: while they are being written again
-  // a text is missing for a moment, and its draft must wait for it.
-  const texts = textsOf(campaign)
-  const settled = texts.length > 0 && texts.every((one) => one.status === 'ready')
+export function follow(campaign: Stored & Partial<Pick<Campaign, 'status'>>) {
+  // Whether the texts stand as they are. While they are being written, or
+  // after one of them failed, a text is missing and its draft waits for it:
+  // only a campaign whose texts are all ready says which channels it has.
+  const settled = campaign.status === 'ready'
   for (const key of KEYS) {
     // So does a text of a channel the campaign no longer writes on (the
     // brief was changed to "only e-mail" with an SMS half typed).

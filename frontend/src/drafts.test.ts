@@ -90,15 +90,17 @@ test('a draft of a second text is its own, and goes with the text when that is r
 
 test('a draft of a channel the campaign no longer writes on does not hold the approval', () => {
   const ready = (channel: 'sms' | 'email', body: string) => ({ ...text(channel, '', body), status: 'ready' }) as MessageText
-  const both = { id: 41, version: 1, second: null, texts: [ready('sms', 'Merhaba'), ready('email', 'Merhaba,')] } as Campaign
+  const both = { id: 41, version: 1, status: 'ready', second: null, texts: [ready('sms', 'Merhaba'), ready('email', 'Merhaba,')] } as Campaign
   openDraft(both, 'sms')
   typeDraft(41, 'sms', { body: 'Merhaba, yarım kaldı' })
   openWish(both, 'sms')
   typeWish(41, 'sms', 'daha kısa')
   expect(unsaved(41)).toEqual(['sms'])
   // The brief was changed: while the texts are written again the draft waits.
-  follow({ ...both, version: 2, texts: [] })
-  follow({ ...both, version: 2, texts: [{ ...ready('email', ''), status: 'writing' } as MessageText] })
+  follow({ ...both, status: 'writing', version: 2, texts: [] })
+  follow({ ...both, status: 'writing', version: 2, texts: [{ ...ready('email', ''), status: 'writing' } as MessageText] })
+  // So it does when a text failed and only the other one is left.
+  follow({ ...both, status: 'chosen', version: 2, texts: [ready('email', 'Merhaba,')] })
   expect(unsaved(41)).toEqual(['sms'])
   // The new texts are there and none is an SMS: nothing is left to show the
   // draft in, and it goes, with what was typed under it.
