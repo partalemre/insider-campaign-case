@@ -91,6 +91,9 @@ test('half of the list gets a second text, the two are read before they are appr
   await page.setViewportSize({ width: 390, height: 844 })
   await fits(page)
   await page.setViewportSize({ width: 1440, height: 900 })
+  // On a database where this test ran before, they had the same messages.
+  const again = page.getByLabel('Yine de gönder')
+  if (await again.isVisible()) await again.check()
   await page.locator('.actions .main').click()
   await expect(page.locator('[data-step]')).toHaveAttribute('data-status', 'done', { timeout: 40_000 })
 
