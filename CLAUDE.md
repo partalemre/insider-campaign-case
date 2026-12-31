@@ -4,10 +4,10 @@ Take-home case for Insider One. A marketer writes a campaign brief; Claude
 turns it into an audience rule and SMS/email copy; a human approves; messages
 go through a queue to a mock provider; a dashboard shows live status.
 
-The first vertical slice works end to end with the sample brief: brief,
-audience, two texts, approval, sending, "done". What is left simple on purpose
-is listed in the README under "Bilerek basit bırakılanlar". A command or a part
-of the architecture is added to this file in the same commit that makes it real.
+The whole flow works end to end: brief, audience, two texts, approval (now or
+for a later hour), sending, "done". What is left simple on purpose is listed
+in `docs/limits.md` under "Bilerek basit bırakılanlar". A command or a part of
+the architecture is added to this file in the same commit that makes it real.
 
 ## Commands
 - `docker compose up`: starts the five services; the page is on
@@ -102,11 +102,14 @@ Packages under `backend/internal/`:
   it is a new version that an older installation is brought up to at start,
   with new field numbers, so that nobody who was there changes. The first
   fingerprint in `seed_test.go` proves that; do not replace it.
-- `llm`: the three calls to the model. Each is given the brief and what the
-  marketer answered since (`Asked`); the plan call also gets today's date
+- `llm`: the calls to the model: `Plan`, `Write` (once for the SMS, once for
+  the e-mail), `Revise` (one text, after a wish of the marketer) and
+  `Another` (the B text of a channel). Each is given the brief and what the
+  marketer answered since (`Asked`), the last two also the text they start
+  from; the plan call also gets today's date
   and the names of the cities, and nothing else about the customers. The
   plan comes through the API's JSON schema, one object per kind of rule; the
-  SMS and the e-mail are JSON asked for in the instruction, so they stream,
+  texts are JSON asked for in the instruction, so that `Write` can stream,
   and are checked strictly when complete.
 - `campaign`: the plan (`Build` checks the model's answer against the brief
   and the answers), the audience query, `PrepareLoop`, `Say` (an answer, a
@@ -121,7 +124,7 @@ Packages under `backend/internal/`:
   `/metrics` (`metrics.go`) is the sending in numbers, counted in the
   database when asked, with labels from closed lists only, so nothing of a
   person can get into it.
-  `send`: the worker. `provider`, `mockllm`: the two mocks.
+- `send`: the worker. `provider`, `mockllm`: the two mocks.
 
 Rules of this code:
 - Who may be messaged is decided in one place, `from` in
@@ -251,7 +254,7 @@ Rules of this code:
   app's own word: the provider is asked (`ask`), and with no answer by the
   end of its day it becomes `unknown`, which is final.
 - A try that never left (no connection), a 429, a 503 with Retry-After, a
-  401 or 403, and a try of a closed channel do not cost a message one of
+  401, 403, 404 or 405, and a try of a closed channel do not cost a message one of
   its tries: the provider is what failed.
 - Right before sending the worker looks at each person once more
   (`lastLook` in `send/send.go`, which asks `campaign.LastLook`, once for a
@@ -261,7 +264,8 @@ Rules of this code:
   `POST /api/people/{person}/consents/{channel}/withdraw`) writes a refusal.
 - After the approval the database refuses any change to the texts, the list
   and the campaign's own words (migration 0010). The worker writes only
-  `messages`, `channels` and `workers`; a test that needs another text after
+  `messages`, `channels`, `workers` and a campaign's `status` when it is
+  done; a test that needs another text after
   the approval writes its queue by hand, it does not switch the guard off.
 - What the sending step shows comes from `flowOf` and `progressOf` in
   `campaign/store.go`, read in the view's snapshot: the pace and the pauses
@@ -348,10 +352,6 @@ Frontend and tests:
 - When the next row of a plan or the next letter of a text is due is decided
   in `arrive.ts`; the components only keep the clock. `e2e/screen/arrival.spec.ts`
   measures the order in the page at every change, not afterwards.
-- The approved drawings are `mockups/c-adim-adim.html` (the five steps),
-  `mockups/d-nokta-bilgisi.html` (the lens and the strip) and
-  `mockups/e-oneri.html` (assumptions, ready answers, the lit phrase) on the
-  owner's machine; `mockups/` is not committed.
 - Versions in `package.json` are exact and `typescript` stays on 6.0: the
   official Vue template pins it and `vue-tsc` is not known to work with 7.
 - `e2e/`: browser tests (Playwright, Chromium) against the running stack and
@@ -361,10 +361,12 @@ Frontend and tests:
   aborting a real request is fine.
 - The Playwright image tag in `Dockerfile` and `@playwright/test` in
   `e2e/package.json` must be the same version.
-- `compose.test.yaml`: used only by `make test`, `make race` and
-  `make screen`. It adds test services on top of `compose.yaml` and changes
-  nothing in it. `backend-race` is in the profile `race` and `e2e-screen` in
-  the profile `screen`, so only their own command builds and removes them.
+- `compose.test.yaml`: used only by `make test`, `make race`, `make screen`,
+  `make eval-mock` and `make eval`. It adds test services on top of
+  `compose.yaml` and changes nothing in it. `backend-race` is in the profile
+  `race`, `e2e-screen` in the profile `screen` and `eval` in the profile
+  `eval`, so only their own command builds and removes them.
+  `make test-load` and `make demo-ariza` use `compose.load.yaml`.
 - `e2e/alone` is run by `make screen` after `e2e/screen`, with nothing
   beside it and one file at a time (`playwright.config.ts`): its tests
   switch a fault of the provider on (the panel, through
@@ -379,17 +381,15 @@ Frontend and tests:
 - `.github/workflows/ci.yml`: the five CI jobs. Actions are pinned to a commit.
 - `.gitattributes`: text files are checked out with LF on every machine.
   Nothing under `ai-sessions/` is converted.
-- `Makefile`: `make test`, `make race`, `make screen` and `make test-load`
-  (its scenarios are `backend/cmd/load/test-load.sh`, its checks
-  `backend/cmd/load/main.go`). To add a test group, add its service to
+- `Makefile`: `make test`, `make race`, `make screen`, `make eval-mock`,
+  `make eval`, `make test-load` (its scenarios are
+  `backend/cmd/load/test-load.sh`, its checks `backend/cmd/load/main.go`)
+  and `make demo-ariza`. To add a test group, add its service to
   `compose.test.yaml` and its name to `GROUPS`; a new service of the app goes
   into `SERVICES`.
 
 ## Working order
 How the owner's messages are worked through (in force for every message):
-- Write each message of the owner word for word to `mockups/mesaj-N.md`
-  first (not committed). After the conversation was summarized, read it
-  before anything else.
 - Independent pieces go to Opus 5.6 subagents, at the same time, each in its
   own worktree. Who has which files is written down before they start; no
   two touch the same file. Each piece opens its own test file.
@@ -398,8 +398,7 @@ How the owner's messages are worked through (in force for every message):
   session, which also hands out migration and decision numbers. An agent
   that needs a change there asks for it.
 - No agent's work is taken without reading its diff. Merge without changing
-  history. Tests that use Docker never run twice at once on one machine
-  (`mockups/dlock.sh` in front of the command).
+  history. Tests that use Docker never run twice at once on one machine.
 - On this machine run only the test of what you changed, never the whole of
   `make test`, `make race`, `make screen` or `make test-load`: GitHub runs
   them. Commit the work to its own branch and push that branch (allowed
@@ -424,7 +423,7 @@ How the owner's messages are worked through (in force for every message):
   with the exact command and what it removes. Never run it for the agent.
 - Touch no container, network or volume of another project on this
   machine, also when Docker has no network left: wait, or tell the owner.
-- Screenshots are saved to `mockups/` and never opened into the conversation.
+- Screenshots are never opened into the conversation.
 
 ## Sources of truth
 - `case/CASE.md` and `case/MAIL.md` are the original brief. Never edit them;
