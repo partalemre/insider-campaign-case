@@ -24,6 +24,7 @@ import {
   tagSpot,
   throughLens,
   type Showing,
+  sceneStep,
 } from './crowd'
 
 const sample = contract.campaign as Campaign
@@ -346,8 +347,8 @@ test('every rule has its line with the record, and whether the person fits it as
 })
 
 test('beside the rules the strip says what the person gets on each channel', () => {
-  const gets = (who: Person, v: Verdict, step: Showing['step']) => {
-    const strip = stripOf(who, v, step, sample.rules)
+  const gets = (who: Person, v: Verdict, step: Showing['step'], known = true) => {
+    const strip = stripOf(who, v, step, sample.rules, known)
     return [strip.status, ...strip.channels.map((channel) => `${channel.swatch} ${channel.text}`), strip.note]
   }
   const why = 'İzni ya da adresi yok.'
@@ -389,6 +390,24 @@ test('beside the rules the strip says what the person gets on each channel', () 
     'hollow E-posta gitmedi',
     why,
   ])
+  // Somebody with a consent and no message: nothing was written for them
+  // (the approval dropped them), so nothing went. "Gitti" is never said from
+  // a consent alone: a browser test read "SMS gitti" for five seconds.
+  expect(gets(ece, fails(1, []), 'gonderim')).toEqual(['Seçildi', 'hollow SMS gitmedi', 'hollow E-posta gitmedi', ''])
+  // And while what the screen has is still from before the approval, it
+  // says so instead of claiming either.
+  expect(gets(ece, fails(1, []), 'gonderim', false)).toEqual(['Seçildi', 'hollow SMS: durumu bekleniyor', 'hollow E-posta: durumu bekleniyor', ''])
+  // A message state is the server's word and is shown as it is.
+  expect(gets(ece, fails(1, [], 'sent', 'queued'), 'gonderim', false)).toEqual(['Seçildi', 'sms SMS: Gönderildi', 'email E-posta: Sırada', ''])
+})
+
+test('until the message states are read the dots stay as the approval showed them', () => {
+  // A browser test chose "the ninth dot" in that moment and found another
+  // person there once the states had come: the order had changed under it.
+  expect(sceneStep('gonderim', false)).toBe('onay')
+  expect(sceneStep('gonderim', true)).toBe('gonderim')
+  expect(sceneStep('onay', false)).toBe('onay')
+  expect(sceneStep('kitle', false)).toBe('kitle')
 })
 
 test('a screen reader hears the whole strip, and hears in words whether a rule fits', () => {
@@ -398,6 +417,23 @@ test('a screen reader hears the whole strip, and hears in words whether a rule f
   expect(stripText(stripOf(ece, null, 'istek', []))).toBe(
     'Ece, 36 yaşında, kadın, İstanbul, 0 sipariş, son 1 yılda 0 TL, Sepetine son ekleme: 3 gün önce, Sipariş sayısı: 0, Son 1 yılda harcadığı: 0 TL, Mesaj izni, SMS: var, E-posta: var',
   )
+})
+
+test('while a sending is being stopped a message still open is said to be asked about', () => {
+  const texts = (stopping: boolean) => stripOf(ece, fails(1, [], 'retrying', 'queued'), 'gonderim', sample.rules, true, stopping).channels.map((one) => one.text)
+  expect(texts(false)).toEqual(['SMS: Yeniden denenecek', 'E-posta: Sırada'])
+  expect(texts(true)).toEqual(['SMS: Kontrol ediliyor', 'E-posta: Kontrol ediliyor'])
+})
+
+test('a pinned person who no longer fits stays on the approval, as somebody who gets nothing', () => {
+  // The fifth person fails a rule.
+  const scene = sceneOf(people, verdicts, showing('onay', { keep: 4 }))
+  expect(scene.list).toHaveLength(5)
+  expect(scene.list).toContain(4)
+  expect(scene.paint[4]).toEqual({ kind: 'hollow' })
+  expect(sceneOf(people, verdicts, showing('mesajlar', { keep: 4 })).list).not.toContain(4)
+  // Somebody who fits is there anyway, once.
+  expect(sceneOf(people, verdicts, showing('onay', { keep: 1 })).list).toEqual(sceneOf(people, verdicts, showing('onay')).list)
 })
 
 const ready: Campaign = { ...sample, status: 'ready', sending: null }

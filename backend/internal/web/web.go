@@ -108,6 +108,11 @@ func Handler(app App) http.Handler {
 	api.HandleFunc("POST /api/campaigns/{id}/approve", app.approve)
 	api.HandleFunc("POST /api/campaigns/{id}/texts/{channel}/revise", app.revise)
 	api.HandleFunc("POST /api/campaigns/{id}/texts/{channel}/back", app.goBack)
+	api.HandleFunc("POST /api/campaigns/{id}/second", app.second)
+	api.HandleFunc("POST /api/campaigns/{id}/stop", app.stop)
+	api.HandleFunc("GET /api/campaigns/{id}/proof", app.proof)
+	api.HandleFunc("POST /api/campaigns/{id}/people/{person}/bought", app.bought)
+	api.HandleFunc("POST /api/campaigns/{id}/unschedule", app.unschedule)
 	mux.Handle("/api/", app.whenPrepared(ownSiteOnly(api)))
 
 	// The provider's own pages, through this server's port.
@@ -235,6 +240,8 @@ func (app App) rebrief(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
 	case errors.Is(err, campaign.ErrSettled):
 		fail(w, http.StatusConflict, "Gönderim başladıktan sonra istek değişmez.")
+	case errors.Is(err, campaign.ErrWaits):
+		fail(w, http.StatusConflict, waitsForItsHour)
 	case errors.Is(err, campaign.ErrChanged):
 		fail(w, http.StatusConflict, "Kampanya bu arada değişti; bu ekran eski hâlini gösteriyordu. İstek değişmedi: yeni hâline bakıp yeniden dene.")
 	case err != nil:
@@ -379,6 +386,8 @@ func (app App) say(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
 	case errors.Is(err, campaign.ErrSettled):
 		fail(w, http.StatusConflict, "Gönderim başladıktan sonra seçimler değişmez. İsteği düzeltip yeni bir kampanya hazırlayabilirsin.")
+	case errors.Is(err, campaign.ErrWaits):
+		fail(w, http.StatusConflict, waitsForItsHour)
 	case errors.Is(err, campaign.ErrChanged):
 		fail(w, http.StatusConflict, "Kampanya bu arada değişti. Ekrandaki yeni hâline bakıp yeniden seç.")
 	case errors.Is(err, campaign.ErrNoSuch):
@@ -409,6 +418,8 @@ func (app App) changeText(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
 	case errors.Is(err, campaign.ErrSettled):
 		fail(w, http.StatusConflict, "Gönderim başladıktan sonra mesajlar değişmez.")
+	case errors.Is(err, campaign.ErrWaits):
+		fail(w, http.StatusConflict, waitsForItsHour)
 	case errors.Is(err, campaign.ErrChanged):
 		fail(w, http.StatusConflict, "Bu metin sen yazarken değişti: başka bir sekmede ya da başka biri kaydetti. Yazdığın kaydedilmedi ve silinmedi; ekrandaki yeni hâline bakıp yeniden kaydedebilirsin.")
 	case errors.Is(err, campaign.ErrNoSuch):
@@ -479,12 +490,135 @@ func (app App) approve(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, "Onayladığın kampanya ya da liste artık bu değil. Hiçbir şey gönderilmedi; ekrandaki yeni hâline bakıp yeniden onayla.")
 	case errors.Is(err, campaign.ErrNoSuch):
 		fail(w, http.StatusBadRequest, "Daha önce alanlar için seçim ya “gönderme” ya da “yine de gönder” olabilir.")
+	case errors.Is(err, campaign.ErrWaits):
+		fail(w, http.StatusConflict, "Bu kampanya başka bir saat için onaylandı ve onu bekliyor. Hiçbir şey değişmedi; saati değiştirmek ya da şimdi göndermek için önce vazgeç.")
+	case errors.Is(err, campaign.ErrWhen):
+		fail(w, http.StatusUnprocessableEntity, "Gönderim saati boş ya da geçmiş. Hiçbir şey gönderilmedi ve hiçbir şey planlanmadı; İstanbul saatiyle ileri bir saat seç.")
 	case errors.As(err, &campaign.Rejected{}):
 		fail(w, http.StatusUnprocessableEntity, "Mesajlarda düzeltilmesi ya da kabul edilmesi gereken bir şey var. Hiçbir şey gönderilmedi.")
 	case err != nil:
 		unexpected(w, err)
 	default:
 		app.done(w, r, id)
+	}
+}
+
+// waitsForItsHour is what a request to change a campaign is told while the
+// campaign waits for the hour it was approved for.
+const waitsForItsHour = "Bu kampanya gönderim saatini bekliyor. Değiştirmek için önce Onay adımında vazgeç."
+
+// unschedule takes back the approval of a campaign that waits for its hour.
+func (app App) unschedule(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+		return
+	}
+	var seen campaign.Seen
+	if !readJSON(w, r, &seen) {
+		return
+	}
+	switch err := campaign.Unschedule(r.Context(), app.DB, id, seen.Version); {
+	case errors.Is(err, campaign.ErrNotFound):
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+	case errors.Is(err, campaign.ErrSettled):
+		fail(w, http.StatusConflict, "Gönderim başladı; artık vazgeçilemez.")
+	case errors.Is(err, campaign.ErrChanged):
+		fail(w, http.StatusConflict, "Bu kampanya artık saatini beklemiyor; ekrandaki yeni hâline bak.")
+	case err != nil:
+		unexpected(w, err)
+	default:
+		app.done(w, r, id)
+	}
+}
+
+// stop ends the sending of a campaign for good. What had not gone out does
+// not go out; what was on its way is asked about at the sending service.
+func (app App) stop(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+		return
+	}
+	switch err := campaign.Stop(r.Context(), app.DB, id); {
+	case errors.Is(err, campaign.ErrNotFound):
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+	case errors.Is(err, campaign.ErrNotSending):
+		fail(w, http.StatusConflict, "Bu kampanya şu an gönderilmiyor: ya bitti ya da daha önce durduruldu. Hiçbir şey değişmedi.")
+	case err != nil:
+		unexpected(w, err)
+	default:
+		app.done(w, r, id)
+	}
+}
+
+// proof is what the sending service's own ledger says about a campaign,
+// beside the app's record. The ledger is asked now, with a timeout; an
+// answer that does not come is said, never replaced by the app's own count.
+func (app App) proof(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || app.Provider == nil {
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	theirs, err := app.ledgerOf(ctx, id)
+	if err != nil {
+		log.Printf("api: campaign %d: the provider's ledger could not be read: %v", id, err)
+		fail(w, http.StatusBadGateway, "Gönderim servisinin kayıt defteri şu an okunamadı. Sayılar gösterilmiyor; biraz sonra yeniden dene.")
+		return
+	}
+	proof, err := campaign.ProofOf(ctx, app.DB, id, theirs)
+	if err != nil {
+		unexpected(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, proof)
+}
+
+// ledgerOf asks the sending service for everything it accepted under the
+// tag of a campaign.
+func (app App) ledgerOf(ctx context.Context, id int64) ([]campaign.LedgerEntry, error) {
+	address := app.Provider.JoinPath("/ledger/entries.json")
+	address.RawQuery = url.Values{"tag": {strconv.FormatInt(id, 10)}}.Encode()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+	answer, err := http.DefaultClient.Do(request)
+	if err != nil {
+		return nil, err
+	}
+	defer answer.Body.Close()
+	if answer.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("the provider answered %d", answer.StatusCode)
+	}
+	var theirs []campaign.LedgerEntry
+	// A ledger of a hundred thousand lines is about 40 MB; more is not read.
+	if err := json.NewDecoder(io.LimitReader(answer.Body, 64<<20)).Decode(&theirs); err != nil {
+		return nil, err
+	}
+	return theirs, nil
+}
+
+// bought writes a purchase of a customer, made now, to try what a campaign
+// for people who did not buy does with them. It is a trial with a made-up
+// customer of the seed, and the screen says so.
+func (app App) bought(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	person, err2 := strconv.ParseInt(r.PathValue("person"), 10, 64)
+	if err != nil || err2 != nil {
+		fail(w, http.StatusNotFound, "Böyle bir kampanya ya da kişi yok.")
+		return
+	}
+	switch found, err := campaign.Bought(r.Context(), app.DB, id, person, app.Now()); {
+	case errors.Is(err, campaign.ErrNotFound) || (err == nil && !found):
+		fail(w, http.StatusNotFound, "Böyle bir kampanya ya da kişi yok.")
+	case err != nil:
+		unexpected(w, err)
+	default:
+		w.WriteHeader(http.StatusNoContent)
 	}
 }
 

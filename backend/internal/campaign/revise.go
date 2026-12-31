@@ -23,6 +23,8 @@ import (
 // Reviser is the model when the marketer wishes a written text otherwise.
 type Reviser interface {
 	Revise(ctx context.Context, channel string, asked llm.Asked, text llm.Text, wish string) (llm.Revision, string, error)
+	// Another writes a second version of a text for an A/B test.
+	Another(ctx context.Context, channel string, asked llm.Asked, text llm.Text) (llm.Text, string, error)
 }
 
 // reviseTimeout is the longest one wish may take, with every correction.
@@ -84,7 +86,21 @@ type stands struct {
 // mayChange reads a text and holds the campaign's row for the rest of the
 // transaction: a text changes only while the campaign waits for approval,
 // and only for the version on the screen of whoever asks, as in ChangeText.
-func mayChange(ctx context.Context, tx pgx.Tx, id int64, channel string, version int) (stands, error) {
+func mayChange(ctx context.Context, tx pgx.Tx, id int64, key string, version int) (stands, error) {
+	s, err := open(ctx, tx, id, version)
+	if err != nil {
+		return s, err
+	}
+	err = tx.QueryRow(ctx, "SELECT subject, body, edited, accepted FROM texts WHERE campaign_id = $1 AND "+keyed+" = $2", id, key).
+		Scan(&s.subject, &s.body, &s.edited, &s.accepted)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return s, ErrNoSuch
+	}
+	return s, err
+}
+
+// open is mayChange without a text: the campaign's own part.
+func open(ctx context.Context, tx pgx.Tx, id int64, version int) (stands, error) {
 	var s stands
 	var status string
 	var now int
@@ -98,16 +114,47 @@ func mayChange(ctx context.Context, tx pgx.Tx, id int64, channel string, version
 		return s, err
 	case status == Sending || status == Done:
 		return s, ErrSettled
+	case status == Scheduled:
+		return s, ErrWaits // approved for a later hour (schedule.go)
 	case status != Ready || plan == nil || now != version:
 		return s, ErrChanged
 	}
 	s.plan = *plan
-	err = tx.QueryRow(ctx, "SELECT subject, body, edited, accepted FROM texts WHERE campaign_id = $1 AND channel = $2", id, channel).
-		Scan(&s.subject, &s.body, &s.edited, &s.accepted)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return s, ErrNoSuch
+	return s, nil
+}
+
+// keeping returns the question asked of every text that the model writes for
+// one that stands: what is wrong with it, in sentences for the marketer and
+// for the model, and which findings of the old text it may keep. Wrong is
+// whatever the check finds that it did not find in the old one, and a
+// promise, a date or the name that was there and is gone.
+func keeping(old stands, channel string) func(subject, body string) (why, forModel, accepted []string) {
+	theirs := Theirs(old.brief, old.answers)
+	had := judged(old.plan, theirs, channel, old.subject, old.body, old.edited, old.accepted)
+	claims := Claims(old.plan, old.brief, old.answers, channel, old.subject, old.body)
+	return func(subject, body string) (why, forModel, accepted []string) {
+		accepted = []string{}
+		for _, f := range judged(old.plan, theirs, channel, subject, body, false, nil) {
+			before := slices.IndexFunc(had, func(other Finding) bool { return other.key() == f.key() })
+			switch {
+			case f.Hard || before < 0:
+				why, forModel = append(why, f.Text), append(forModel, f.forModel)
+			case !had[before].Stops:
+				// It stood in the old text and the marketer let it: they wrote
+				// it, or accepted it.
+				accepted = append(accepted, f.key())
+			}
+		}
+		for _, words := range lost(claims, subject, body) {
+			why = append(why, "“"+words+"” metinden düşmüş; o, isteğindeki söz.")
+			forModel = append(forModel, fmt.Sprintf("The text no longer says %q, which the brief promises. Keep it.", words))
+		}
+		if strings.Contains(old.body, "{{first_name}}") && !strings.Contains(body, "{{first_name}}") {
+			why = append(why, "Selamdaki ad düşmüş.")
+			forModel = append(forModel, "The greeting lost the placeholder {{first_name}}. Keep it.")
+		}
+		return why, forModel, accepted
 	}
-	return s, err
 }
 
 // changed counts a change of a text. The people do not change with a text:
@@ -128,7 +175,8 @@ func changed(ctx context.Context, tx pgx.Tx, id int64) error {
 // The campaign is not held while the model works. The new text is stored only
 // if the version is still the one the wish was made for; the old one is kept
 // beside it (GoBack).
-func Revise(ctx context.Context, pool *pgxpool.Pool, reviser Reviser, id int64, channel string, wish Wish) error {
+func Revise(ctx context.Context, pool *pgxpool.Pool, reviser Reviser, id int64, key string, wish Wish) error {
+	channel := channelOf(key)
 	ctx, stop := context.WithTimeout(ctx, reviseTimeout)
 	defer stop()
 	said := strings.Join(strings.Fields(wish.Wish), " ")
@@ -137,7 +185,7 @@ func Revise(ctx context.Context, pool *pgxpool.Pool, reviser Reviser, id int64, 
 	}
 	var old stands
 	if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) (err error) {
-		old, err = mayChange(ctx, tx, id, channel, wish.Version)
+		old, err = mayChange(ctx, tx, id, key, wish.Version)
 		return err
 	}); err != nil {
 		return err
@@ -146,8 +194,7 @@ func Revise(ctx context.Context, pool *pgxpool.Pool, reviser Reviser, id int64, 
 	if aboutThePlan(said, theirs) {
 		return Unrevised{onTheAudienceStep}
 	}
-	had := judged(old.plan, theirs, channel, old.subject, old.body, old.edited, old.accepted)
-	claims := Claims(old.plan, old.brief, old.answers, channel, old.subject, old.body)
+	keeps := keeping(old, channel)
 
 	asked := askedFor(old)
 	var subject, body, model string
@@ -173,26 +220,7 @@ func Revise(ctx context.Context, pool *pgxpool.Pool, reviser Reviser, id int64, 
 			return Unrevised{alreadySo}
 		}
 		var why, forModel []string
-		accepted = []string{}
-		for _, f := range judged(old.plan, theirs, channel, subject, body, false, nil) {
-			before := slices.IndexFunc(had, func(other Finding) bool { return other.key() == f.key() })
-			switch {
-			case f.Hard || before < 0:
-				why, forModel = append(why, f.Text), append(forModel, f.forModel)
-			case !had[before].Stops:
-				// It stood in the old text and the marketer let it: they wrote
-				// it, or accepted it.
-				accepted = append(accepted, f.key())
-			}
-		}
-		for _, words := range lost(claims, subject, body) {
-			why = append(why, "“"+words+"” metinden düşmüş; o, isteğindeki söz.")
-			forModel = append(forModel, fmt.Sprintf("The text no longer says %q, which the brief promises. Keep it.", words))
-		}
-		if strings.Contains(old.body, "{{first_name}}") && !strings.Contains(body, "{{first_name}}") {
-			why = append(why, "Selamdaki ad düşmüş.")
-			forModel = append(forModel, "The greeting lost the placeholder {{first_name}}. Keep it.")
-		}
+		why, forModel, accepted = keeps(subject, body)
 		if len(why) == 0 {
 			break
 		}
@@ -202,13 +230,13 @@ func Revise(ctx context.Context, pool *pgxpool.Pool, reviser Reviser, id int64, 
 		asked.Draft, asked.Feedback = llm.Text{Subject: subject, Body: body}, strings.Join(forModel, "\n")
 	}
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		if _, err := mayChange(ctx, tx, id, channel, wish.Version); err != nil {
+		if _, err := mayChange(ctx, tx, id, key, wish.Version); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE texts SET earlier = earlier || jsonb_build_array(jsonb_build_object('subject', subject, 'body', body,
 				'written_by', written_by, 'edited', edited, 'accepted', accepted, 'corrected', corrected)),
 				subject = $3, body = $4, written_by = $5, edited = false, accepted = $6, corrected = '[]'
-			WHERE campaign_id = $1 AND channel = $2`, id, channel, subject, body, model, accepted); err != nil {
+			WHERE campaign_id = $1 AND `+keyed+` = $2`, id, key, subject, body, model, accepted); err != nil {
 			return err
 		}
 		return changed(ctx, tx, id)
@@ -217,14 +245,14 @@ func Revise(ctx context.Context, pool *pgxpool.Pool, reviser Reviser, id int64, 
 
 // GoBack puts back the text that stood before the last revision, with what
 // was known about it: who wrote it, and what the marketer accepted in it.
-func GoBack(ctx context.Context, pool *pgxpool.Pool, id int64, channel string, seen int) error {
+func GoBack(ctx context.Context, pool *pgxpool.Pool, id int64, key string, seen int) error {
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		if _, err := mayChange(ctx, tx, id, channel, seen); err != nil {
+		if _, err := mayChange(ctx, tx, id, key, seen); err != nil {
 			return err
 		}
 		tag, err := tx.Exec(ctx, `UPDATE texts SET subject = earlier->-1->>'subject', body = earlier->-1->>'body', written_by = earlier->-1->>'written_by',
 				edited = (earlier->-1->>'edited')::boolean, accepted = earlier->-1->'accepted', corrected = earlier->-1->'corrected', earlier = earlier - -1
-			WHERE campaign_id = $1 AND channel = $2 AND jsonb_array_length(earlier) > 0`, id, channel)
+			WHERE campaign_id = $1 AND `+keyed+` = $2 AND jsonb_array_length(earlier) > 0`, id, key)
 		if err != nil {
 			return err
 		}
@@ -260,25 +288,25 @@ type Note struct {
 	Earlier int     `json:"earlier"`
 }
 
-// notesOf is the notes of the texts of a view, in the order of the texts.
-func notesOf(ctx context.Context, pool querier, plan *Plan, view View) ([]Note, error) {
+// notesOf is the notes of texts of a view, in their order.
+func notesOf(ctx context.Context, pool querier, plan *Plan, view View, texts []TextView) ([]Note, error) {
 	notes := []Note{}
 	if plan == nil {
 		return notes, nil
 	}
-	rows, err := pool.Query(ctx, "SELECT channel, jsonb_array_length(earlier) FROM texts WHERE campaign_id = $1", view.ID)
+	rows, err := pool.Query(ctx, "SELECT id, jsonb_array_length(earlier) FROM texts WHERE campaign_id = $1", view.ID)
 	if err != nil {
 		return nil, err
 	}
-	earlier := map[string]int{}
-	var channel string
+	earlier := map[int64]int{}
+	var id int64
 	var n int
-	if _, err := pgx.ForEachRow(rows, []any{&channel, &n}, func() error { earlier[channel] = n; return nil }); err != nil {
+	if _, err := pgx.ForEachRow(rows, []any{&id, &n}, func() error { earlier[id] = n; return nil }); err != nil {
 		return nil, err
 	}
-	for _, text := range view.Texts {
+	for _, text := range texts {
 		if text.Status == "ready" {
-			notes = append(notes, Note{Channel: text.Channel, Earlier: earlier[text.Channel],
+			notes = append(notes, Note{Channel: text.Channel, Earlier: earlier[text.ID],
 				Claims: claimsOnce(*plan, view.Brief, view.Answers, text.Channel, text.Subject, text.Body)})
 		}
 	}

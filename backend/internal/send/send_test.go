@@ -504,6 +504,16 @@ func TestAnOlderCopyWithACampaignInItIsOpenedAndItsQueueIsSent(t *testing.T) {
 	do(t, pool, "ALTER TABLE campaigns DROP COLUMN locked_by")
 	// And 0014: the texts that stood before a revision.
 	do(t, pool, "ALTER TABLE texts DROP COLUMN earlier")
+	// And 0015: the second text of a campaign, and who gets it.
+	do(t, pool, "ALTER TABLE texts DROP COLUMN second, DROP COLUMN made_for")
+	do(t, pool, "ALTER TABLE recipients DROP COLUMN second")
+	// And the migration after it: a campaign may wait for its hour.
+	do(t, pool, `DROP TRIGGER texts_keep_what_waits ON texts; DROP TRIGGER recipients_keep_what_waits ON recipients;
+		DROP TRIGGER campaigns_keep_what_waits ON campaigns; DROP FUNCTION keep_the_texts_that_wait();
+		DROP FUNCTION keep_the_list_that_waits(); DROP FUNCTION keep_the_waiting_campaign();
+		ALTER TABLE campaigns DROP COLUMN send_at`)
+	do(t, pool, `ALTER TABLE campaigns DROP CONSTRAINT campaigns_status_check, ADD CONSTRAINT campaigns_status_check CHECK (status IN
+		('understanding', 'asking', 'chosen', 'writing', 'ready', 'sending', 'done', 'failed'))`)
 	do(t, pool, "DELETE FROM schema_migrations WHERE version >= 11")
 	do(t, pool, "UPDATE messages SET status = 'unknown', error = 'the worker that held it stopped' WHERE address = $1 AND channel = 'sms'", ece)
 	do(t, pool, "UPDATE messages SET status = 'sent', sent_at = now() WHERE address = $1 AND channel = 'sms'", nameless)
@@ -792,8 +802,9 @@ func TestAMessageInDoubtWhoseConsentIsThenWithdrawnIsNotCalledUnsent(t *testing.
 		took    bool
 		want    string
 	}{
-		"the provider took it":         {true, true, "sms sent , email sent "},
-		"the provider never took it":   {true, false, "sms consent_withdrawn refused, email sent "},
+		"the provider took it":       {true, true, "sms sent , email sent "},
+		"the provider never took it": {true, false, "sms consent_withdrawn refused, email sent "},
+		// Asked again until its day is over, and only then "unknown".
 		"the provider does not answer": {false, true, "sms unknown no_answer, email sent "},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -824,6 +835,14 @@ func TestAMessageInDoubtWhoseConsentIsThenWithdrawnIsNotCalledUnsent(t *testing.
 				t.Fatal(err)
 			}
 			do(t, pool, "UPDATE messages SET next_try_at = now() WHERE id = $1", id)
+			if !c.answers {
+				// No answer: the message waits to be asked about again and is
+				// not called anything. A day after the approval it is.
+				run(t, func() bool {
+					return one[int](t, pool, "SELECT count(*) FROM messages WHERE id = $1 AND status = 'retrying' AND reason = 'asking' AND locked_by IS NULL", id) == 1
+				}, w)
+				do(t, pool, "UPDATE messages SET created_at = created_at - interval '25 hours', next_try_at = now() WHERE id = $1", id)
+			}
 			finish(t, pool, w)
 			if got := states(t, pool, 1); got != c.want {
 				t.Errorf("Ece's messages: %q, want %q", got, c.want)

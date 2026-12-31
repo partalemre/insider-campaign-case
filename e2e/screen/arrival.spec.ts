@@ -218,7 +218,9 @@ test('for a person who asked for less motion the plan and the texts are simply t
   const texts = (await samplesOf(page)).filter((sample) => sample.heading.startsWith('Mesajlar'))
   const grew = texts.filter((sample, i) => i > 0 && sample.sms + sample.subject + sample.email !== texts[i - 1]!.sms + texts[i - 1]!.subject + texts[i - 1]!.email)
   const whole = texts.at(-1)!
-  expect(grew.length / ((grew.at(-1)!.at - grew[0]!.at) / 1000), 'the texts grew this many times a second').toBeLessThan(5)
+  // n growths are n - 1 steps: at the server's four a second, five growths in
+  // one second are four a second, not five.
+  expect((grew.length - 1) / ((grew.at(-1)!.at - grew[0]!.at) / 1000), 'the texts grew this many times a second').toBeLessThan(5)
   expect(whole.sms).toMatch(/^Merhaba Ece, /)
   expect(await page.evaluate(() => document.getAnimations().length)).toBe(0)
 })

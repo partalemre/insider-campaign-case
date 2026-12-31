@@ -29,6 +29,10 @@ var (
 	// something, that the model proposed by itself and the marketer has not
 	// accepted.
 	ErrUnconfirmed = errors.New("a proposal of the model has not been accepted")
+	// ErrWaits means that the campaign was approved for a later hour and
+	// waits for it: nothing about it changes until that approval is taken
+	// back (Unschedule).
+	ErrWaits = errors.New("the campaign waits for its hour")
 	// ErrSettled means that the campaign was approved: nothing about it
 	// changes any more.
 	ErrSettled = errors.New("the campaign was approved")
@@ -102,8 +106,9 @@ func Load(ctx context.Context, pool *pgxpool.Pool, id int64, now time.Time) (vie
 func load(ctx context.Context, pool querier, id int64, now time.Time) (View, error) {
 	view := View{ID: id, Rules: []RuleView{}, Questions: []Question{}, Unused: []Unused{}, Texts: []TextView{}}
 	var plan *Plan
-	err := pool.QueryRow(ctx, "SELECT brief, status, version, rev, error, created_at, written_by, plan, answers FROM campaigns WHERE id = $1", id).
-		Scan(&view.Brief, &view.Status, &view.Version, &view.Rev, &view.Error, &view.CreatedAt, &view.WrittenBy, &plan, &view.Answers)
+	var sendAt *time.Time
+	err := pool.QueryRow(ctx, "SELECT brief, status, version, rev, error, created_at, written_by, plan, answers, send_at FROM campaigns WHERE id = $1", id).
+		Scan(&view.Brief, &view.Status, &view.Version, &view.Rev, &view.Error, &view.CreatedAt, &view.WrittenBy, &plan, &view.Answers, &sendAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return View{}, ErrNotFound
 	} else if err != nil {
@@ -143,7 +148,7 @@ func load(ctx context.Context, pool querier, id int64, now time.Time) (View, err
 		}
 	}
 
-	rows, err := pool.Query(ctx, `SELECT id, channel, language, variant, subject, body, status, written_by, edited, accepted, checking, corrected
+	rows, err := pool.Query(ctx, `SELECT id, `+keyed+`, channel, language, variant, subject, body, status, written_by, edited, accepted, checking, corrected
 		FROM texts WHERE campaign_id = $1 ORDER BY id`, id)
 	if err != nil {
 		return View{}, err
@@ -151,7 +156,7 @@ func load(ctx context.Context, pool querier, id int64, now time.Time) (View, err
 	theirs := Theirs(view.Brief, view.Answers)
 	texts, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (t TextView, err error) {
 		var accepted []string
-		err = row.Scan(&t.ID, &t.Channel, &t.Language, &t.Variant, &t.Subject, &t.Body, &t.Status, &t.WrittenBy, &t.Edited, &accepted, &t.Checking, &t.Corrected)
+		err = row.Scan(&t.ID, &t.Key, &t.Channel, &t.Language, &t.Variant, &t.Subject, &t.Body, &t.Status, &t.WrittenBy, &t.Edited, &accepted, &t.Checking, &t.Corrected)
 		// A placeholder that has only half arrived is not shown.
 		t.Subject, t.Body = halfPlaceholder.ReplaceAllString(t.Subject, ""), halfPlaceholder.ReplaceAllString(t.Body, "")
 		t.BodyNamed, t.BodyNameless = Fit(t.Channel, t.Body, SampleName), Fit(t.Channel, t.Body, "")
@@ -175,14 +180,31 @@ func load(ctx context.Context, pool querier, id int64, now time.Time) (View, err
 	if err != nil {
 		return View{}, err
 	}
-	view.Texts = append(view.Texts, texts...)
-	if view.Notes, err = notesOf(ctx, pool, plan, view); err != nil {
+	if err := lay(ctx, pool, plan, &view, texts); err != nil {
 		return View{}, err
 	}
 
-	if view.Status == Ready || view.Status == Sending || view.Status == Done {
+	if view.Status == Ready || view.Status == Scheduled || view.Status == Sending || view.Status == Done {
 		if view.List, err = listOf(ctx, pool, id, view.Status); err != nil {
 			return View{}, err
+		}
+	}
+	if view.Status == Scheduled {
+		view.SendAt = sendAt
+	}
+	// The brief itself names a moment for the sending (when.go): the
+	// approval is told, and asks when before anything goes, for those words
+	// did not hold the campaign on the audience step. The moment is proposed,
+	// never chosen. One that has passed, or is far away (more likely a
+	// misreading than a plan), is not proposed: At stays empty.
+	if view.Status == Ready {
+		if named := suggest(view.Brief, anyDay); named != nil {
+			view.Suggested = &Suggested{Phrase: named.Phrase}
+			if proposed := suggest(view.Brief, now); proposed != nil {
+				if at, err := time.ParseInLocation(AtLayout, proposed.At, db.Istanbul); err == nil && at.Sub(now) <= furthestProposal {
+					view.Suggested = proposed
+				}
+			}
 		}
 	}
 	if view.Status == Sending || view.Status == Done {
@@ -233,6 +255,8 @@ func progressOf(ctx context.Context, pool querier, id int64) (Progress, error) {
 			counts.ConsentWithdrawn += count
 		case "purchased":
 			counts.Purchased += count
+		case "stopped":
+			counts.Stopped += count
 		}
 		counts.Total += count
 		if reason != "" {
@@ -240,7 +264,16 @@ func progressOf(ctx context.Context, pool querier, id int64) (Progress, error) {
 		}
 		return nil
 	})
-	return progress, err
+	if err != nil {
+		return progress, err
+	}
+	if err := pool.QueryRow(ctx, "SELECT stopped_at FROM campaigns WHERE id = $1", id).Scan(&progress.StoppedAt); err != nil {
+		return progress, err
+	}
+	if progress.StoppedAt != nil {
+		*progress.StoppedAt = progress.StoppedAt.UTC()
+	}
+	return progress, nil
 }
 
 // flowOf is how the sending of a campaign goes at this moment: the pace and
@@ -339,7 +372,7 @@ func startWriting(ctx context.Context, pool *pgxpool.Pool, id int64, seen *int, 
 			return ErrNotFound
 		case err != nil:
 			return err
-		case status == Sending || status == Done:
+		case status == Sending || status == Done || status == Scheduled:
 			return nil // long done
 		case seen != nil && version != *seen:
 			return ErrChanged
@@ -417,6 +450,8 @@ func Say(ctx context.Context, pool *pgxpool.Pool, id int64, said Said) error {
 			return err
 		case status == Sending || status == Done:
 			return ErrSettled
+		case status == Scheduled:
+			return ErrWaits
 		case (status != Asking && status != Chosen && status != Writing && status != Ready) || plan == nil || version != said.Version:
 			return ErrChanged
 		}
@@ -489,6 +524,8 @@ func ChangeBrief(ctx context.Context, pool *pgxpool.Pool, id int64, seen int, br
 			return err
 		case status == Sending || status == Done:
 			return ErrSettled
+		case status == Scheduled:
+			return ErrWaits
 		case version != seen:
 			return ErrChanged
 		}
@@ -527,6 +564,9 @@ func checked(ctx context.Context, tx pgx.Tx, id int64) error {
 		}
 		return nil
 	})
+	if err == nil {
+		stopped, err = pairStops(ctx, tx, id, stopped)
+	}
 	if err == nil && len(stopped) > 0 {
 		return Rejected{Findings: stopped}
 	}
@@ -556,7 +596,8 @@ type Accepted struct {
 // other finding is only shown afterwards, because the marketer may know
 // what the brief did not say. Whatever was accepted for the old text is
 // gone with it. Texts change only while the campaign waits for approval.
-func ChangeText(ctx context.Context, pool *pgxpool.Pool, id int64, channel string, edit Edit) error {
+func ChangeText(ctx context.Context, pool *pgxpool.Pool, id int64, key string, edit Edit) error {
+	channel := channelOf(key)
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		var brief, status string
 		var version int
@@ -571,13 +612,15 @@ func ChangeText(ctx context.Context, pool *pgxpool.Pool, id int64, channel strin
 			return err
 		case status == Sending || status == Done:
 			return ErrSettled
+		case status == Scheduled:
+			return ErrWaits
 		case status != Ready || plan == nil || version != edit.Version:
 			return ErrChanged
 		}
 		var subject, body string
 		var edited bool
 		var accepted []string
-		err = tx.QueryRow(ctx, "SELECT subject, body, edited, accepted FROM texts WHERE campaign_id = $1 AND channel = $2", id, channel).
+		err = tx.QueryRow(ctx, "SELECT subject, body, edited, accepted FROM texts WHERE campaign_id = $1 AND "+keyed+" = $2", id, key).
 			Scan(&subject, &body, &edited, &accepted)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNoSuch
@@ -610,8 +653,8 @@ func ChangeText(ctx context.Context, pool *pgxpool.Pool, id int64, channel strin
 			}
 			edited, accepted = true, []string{}
 		}
-		if _, err := tx.Exec(ctx, "UPDATE texts SET subject = $3, body = $4, edited = $5, accepted = $6, corrected = CASE WHEN $5 THEN '[]'::jsonb ELSE corrected END WHERE campaign_id = $1 AND channel = $2",
-			id, channel, subject, body, edited, accepted); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE texts SET subject = $3, body = $4, edited = $5, accepted = $6, corrected = CASE WHEN $5 THEN '[]'::jsonb ELSE corrected END WHERE campaign_id = $1 AND "+keyed+" = $2",
+			id, key, subject, body, edited, accepted); err != nil {
 			return err
 		}
 		// The people do not change with a text: the list stays, as the list
@@ -637,7 +680,8 @@ func tidy(channel, subject, body string) (string, string) {
 // PreviewDraft shows a text the marketer is writing as two customers would
 // get it, one with a name and one without, and what the check finds in it.
 // Nothing is stored. The name is put in by the function the worker sends with.
-func PreviewDraft(ctx context.Context, pool *pgxpool.Pool, id int64, channel string, draft Draft) (Preview, error) {
+func PreviewDraft(ctx context.Context, pool *pgxpool.Pool, id int64, key string, draft Draft) (Preview, error) {
+	channel := channelOf(key)
 	var brief string
 	var plan *Plan
 	var answers []Answer

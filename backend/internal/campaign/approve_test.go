@@ -264,6 +264,83 @@ func TestTheSameTextFromAnotherCampaignIsSaidAndTheMarketerChooses(t *testing.T)
 	}
 }
 
+// The same text to the same number is the same message, whoever holds the
+// number: two people who share a phone and are in the audiences of two
+// campaigns, or a number that went from one customer to another. A reviewer
+// sent the same SMS twice to 13 numbers this way, with "not to those who had
+// it" chosen, and the marketer was not told.
+func TestTheSameTextToTheSameNumberIsTheSameMessageWhoeverHoldsIt(t *testing.T) {
+	ctx := context.Background()
+	pool, first := ready(t)
+	if err := campaign.Approve(ctx, pool, first, seen, noon); err != nil {
+		t.Fatal(err)
+	}
+	// The number the first campaign sent its SMS to for witness 1 is witness
+	// 3's now, who was on no list and says yes to the SMS.
+	exec(t, pool, "UPDATE customers SET phone = (SELECT phone FROM customers WHERE id = 1) WHERE id = 3")
+	exec(t, pool, "UPDATE customers SET phone = NULL WHERE id = 1")
+	exec(t, pool, "INSERT INTO consents (customer_id, channel, status, changed_at) VALUES (3, 'sms', 'granted', now())")
+
+	second := newCampaign(t, pool)
+	view := written(t, pool, fakeWriter{plan: samplePlan()}, second)
+	if on := number(t, pool, "SELECT count(*) FROM recipients WHERE campaign_id = $1 AND customer_id = 3 AND channel = 'sms'", second); on != 1 {
+		t.Fatalf("witness 3 is on the second list %d times, the test wants once", on)
+	}
+	if view.List.Repeat != (campaign.Channels{SMS: 4, Email: 6}) || view.List.Fresh != (campaign.Channels{}) {
+		t.Fatalf("the second campaign: %+v had it and %+v did not; want all 4 numbers and 6 addresses as having had it",
+			view.List.Repeat, view.List.Fresh)
+	}
+	approval := campaign.Approval{Version: view.Version, SMS: 4, Email: 6, Repeat: campaign.RepeatSkip}
+	if err := campaign.Approve(ctx, pool, second, approval, noon); !errors.Is(err, campaign.ErrAllHadIt) || messages(t, pool, "m.campaign_id = 2") != 0 {
+		t.Errorf("not to those who had it: %v and %d messages, want ErrAllHadIt and none: the number had this SMS", err, messages(t, pool, "m.campaign_id = 2"))
+	}
+}
+
+// A number that becomes somebody else's while an approval runs must not get
+// two messages. The approval drops people and writes messages in two
+// statements, each reading the customers as they are at that moment; it
+// holds the people of its list for both. (A second reviewer read this in
+// the code; nothing in the app changes a number, an import from outside
+// could.)
+func TestANumberThatChangesHandsDuringAnApprovalGetsOneMessage(t *testing.T) {
+	ctx := context.Background()
+	pool, id := ready(t)
+	var shared string
+	if err := pool.QueryRow(ctx, "SELECT phone FROM customers WHERE id = 1").Scan(&shared); err != nil {
+		t.Fatal(err)
+	}
+	var other int64
+	if err := pool.QueryRow(ctx, "SELECT customer_id FROM recipients WHERE campaign_id = $1 AND channel = 'sms' AND customer_id <> 1 ORDER BY customer_id LIMIT 1", id).Scan(&other); err != nil {
+		t.Fatal(err)
+	}
+	// Somebody else on the list is given witness 1's number, and that
+	// change is still open when the approval comes.
+	change, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer change.Rollback(ctx)
+	if _, err := change.Exec(ctx, "UPDATE customers SET phone = $1 WHERE id = $2", shared, other); err != nil {
+		t.Fatal(err)
+	}
+	approved := make(chan error, 1)
+	go func() { approved <- campaign.Approve(ctx, pool, id, seen, noon) }()
+	select {
+	case err := <-approved:
+		t.Fatalf("the approval did not wait for the open change of a number on its list (%v)", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := change.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-approved; err != nil {
+		t.Fatal(err)
+	}
+	if n := messages(t, pool, "m.channel = 'sms' AND m.address = '"+shared+"'"); n != 1 {
+		t.Errorf("%d SMS were written for the number two people have now, want one", n)
+	}
+}
+
 // assuming is a model that proposes something the brief does not say and
 // offers another choice, until the marketer has said which.
 func assuming(asked llm.Asked) llm.Plan {

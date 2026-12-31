@@ -233,6 +233,9 @@ func (h Handler) messages(w http.ResponseWriter, r *http.Request) (problem strin
 		if strings.Contains(string(req.System), reviseLine) {
 			answer = revise(channel[1], req)
 		}
+		if strings.Contains(string(req.System), secondLine) {
+			answer = second(channel[1], req)
+		}
 		broken = fault == "kopma"
 	}
 	text, _ := json.Marshal(answer)

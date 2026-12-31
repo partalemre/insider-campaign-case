@@ -11,6 +11,7 @@ export const statusLabel: Record<CampaignStatus, string> = {
   chosen: 'Kitle hazır, seni bekliyor',
   writing: 'Mesajlar yazılıyor',
   ready: 'Onayını bekliyor',
+  scheduled: 'Saatini bekliyor',
   sending: 'Gönderiliyor',
   done: 'Tamamlandı',
   failed: 'Hazırlanamadı',
@@ -29,8 +30,14 @@ export const sendingStateLabel: Record<keyof Counts, string> = {
   failed: 'Gönderilemedi',
   consent_withdrawn: 'İzni geri çekildi, gönderilmedi',
   purchased: 'Bu arada satın aldı, gönderilmedi',
+  stopped: 'Durduruldu, gönderilmedi',
   total: 'Toplam',
 }
+// Once the sending was stopped, a message that has not reached an end may be
+// at the sending service already, and the service is being asked.
+export const ASKING_LABEL = 'Kontrol ediliyor'
+export const stateLabel = (state: keyof Counts, stopping: boolean) =>
+  stopping && (state === 'queued' || state === 'retrying') ? ASKING_LABEL : sendingStateLabel[state]
 export const SENDING_STATES = Object.keys(sendingStateLabel) as (keyof Counts)[]
 
 const numbers = new Intl.NumberFormat('tr-TR')
@@ -274,12 +281,14 @@ export const sentShare = (counts: Counts) => (counts.total > 0 ? Math.floor((100
 
 // What a channel's line says under its bar. Every message is in one state,
 // and every state that is not empty is named with the fixed names, so the
-// numbers of a channel add up to its total.
-export function laneNote(counts: Counts): string {
+// numbers of a channel add up to its total. While a sending is being stopped
+// all that is still open is one number: what is being asked about.
+export function laneNote(given: Counts, stopping = false): string {
+  const counts = stopping ? { ...given, queued: 0, retrying: given.queued + given.retrying } : given
   if (counts.total === 0) return 'Bu kanaldan mesaj gitmiyor.'
   if (counts.sent === counts.total) return 'Hepsi gönderildi.'
   const rest = SENDING_STATES.filter((state) => state !== 'sent' && state !== 'total' && counts[state] > 0)
-  return rest.map((state) => `${sendingStateLabel[state]}: ${count(counts[state])}`).join(' · ')
+  return rest.map((state) => `${stateLabel(state, stopping)}: ${count(counts[state])}`).join(' · ')
 }
 
 // --- The texts as one person gets them ---

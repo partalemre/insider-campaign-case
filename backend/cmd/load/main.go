@@ -18,6 +18,8 @@
 //	load requests ID      prints how many requests the provider took so far
 //	load quiet ID COUNT   waits a little and fails if it took more than those:
 //	                      a campaign that is done sends nothing
+//	load proof ID         prints the numbers of the proof card, from the ledger;
+//	                      fails when the ledger and the app differ
 package main
 
 import (
@@ -93,7 +95,7 @@ func run(args []string) error {
 	if len(args) > 0 {
 		verb = args[0]
 	}
-	needs := map[string]int{"start": 1, "midway": 1, "held": 1, "open": 1, "requests": 1, "quiet": 2, "outage": 2, "check": 2}[verb]
+	needs := map[string]int{"start": 1, "midway": 1, "held": 1, "open": 1, "requests": 1, "quiet": 2, "outage": 2, "check": 2, "proof": 1}[verb]
 	if needs == 0 || len(args) != needs+1 {
 		return fmt.Errorf("unknown request %q", args)
 	}
@@ -116,6 +118,8 @@ func run(args []string) error {
 		return err
 	case "quiet":
 		return l.quiet(ctx, id, second)
+	case "proof":
+		return l.proof(ctx, id)
 	default:
 		return l.check(ctx, id, second)
 	}
@@ -173,17 +177,17 @@ func (l *load) start(ctx context.Context, people int) error {
 
 // state is a campaign as the app's database has it.
 type state struct {
-	status                                                        string
-	queued, retrying, unknown, sent, failed, withdrawn, purchased int
-	total, sms, email                                             int // sms and email: how many of them were sent
-	seconds                                                       float64
+	status                                                                 string
+	queued, retrying, unknown, sent, failed, withdrawn, purchased, stopped int
+	total, sms, email                                                      int // sms and email: how many of them were sent
+	seconds                                                                float64
 }
 
 func (s state) open() int { return s.queued + s.retrying }
 
 func (s state) String() string {
-	return fmt.Sprintf("%s: %d sent (%d SMS, %d e-mail), %d queued, %d retrying, %d failed, %d unknown, %d withdrawn, %d purchased, of %d",
-		s.status, s.sent, s.sms, s.email, s.queued, s.retrying, s.failed, s.unknown, s.withdrawn, s.purchased, s.total)
+	return fmt.Sprintf("%s: %d sent (%d SMS, %d e-mail), %d queued, %d retrying, %d failed, %d unknown, %d withdrawn, %d purchased, %d stopped, of %d",
+		s.status, s.sent, s.sms, s.email, s.queued, s.retrying, s.failed, s.unknown, s.withdrawn, s.purchased, s.stopped, s.total)
 }
 
 func (l *load) state(ctx context.Context, id int64) (s state, err error) {
@@ -194,11 +198,12 @@ func (l *load) state(ctx context.Context, id int64) (s state, err error) {
 			count(*) FILTER (WHERE m.status = 'unknown'), count(*) FILTER (WHERE m.status = 'sent'),
 			count(*) FILTER (WHERE m.status = 'failed'), count(*) FILTER (WHERE m.status = 'consent_withdrawn'),
 			count(*) FILTER (WHERE m.status = 'purchased'),
+			count(*) FILTER (WHERE m.status = 'stopped'),
 			count(*) FILTER (WHERE m.status = 'sent' AND m.channel = 'sms'),
 			count(*) FILTER (WHERE m.status = 'sent' AND m.channel = 'email'),
 			coalesce(extract(epoch FROM max(m.sent_at) - c.approved_at), 0)::float8
 		FROM campaigns c LEFT JOIN messages m ON m.campaign_id = c.id WHERE c.id = $1 GROUP BY c.id`, id).
-		Scan(&s.status, &s.total, &s.queued, &s.retrying, &s.unknown, &s.sent, &s.failed, &s.withdrawn, &s.purchased, &s.sms, &s.email, &s.seconds)
+		Scan(&s.status, &s.total, &s.queued, &s.retrying, &s.unknown, &s.sent, &s.failed, &s.withdrawn, &s.purchased, &s.stopped, &s.sms, &s.email, &s.seconds)
 	return s, err
 }
 
@@ -345,10 +350,10 @@ func (l *load) check(ctx context.Context, id int64, people int) error {
 			wrong = append(wrong, fmt.Errorf("WRONG: "+format, values...))
 		}
 	}
-	sum := s.open() + s.unknown + s.sent + s.failed + s.withdrawn + s.purchased
+	sum := s.open() + s.unknown + s.sent + s.failed + s.withdrawn + s.purchased + s.stopped
 	must(s.status == campaign.Done, "the campaign is %q, not done", s.status)
 	must(s.open() == 0, "%d messages still wait", s.open())
-	must(s.total == total && sum == total, "%d messages, %d in the seven states, want %d", s.total, sum, total)
+	must(s.total == total && sum == total, "%d messages, %d in the eight states, want %d", s.total, sum, total)
 	must(s.failed == 0 && s.unknown == 0 && s.sent == total, "%d failed, %d unknown, %d sent of %d", s.failed, s.unknown, s.sent, total)
 	must(s.sms == p.SMS && s.email == p.Email, "the database says %d SMS and %d e-mails were sent, the provider accepted %d and %d", s.sms, s.email, p.SMS, p.Email)
 	must(p.Accepted == p.Keys, "%d accepted for %d keys: a message was accepted twice", p.Accepted, p.Keys)
@@ -402,5 +407,55 @@ func (l *load) quiet(ctx context.Context, id int64, before int) error {
 		return fmt.Errorf("WRONG: %d requests reached the provider after campaign %d was done", after-before, id)
 	}
 	log.Printf("campaign %d: nothing more reached the provider", id)
+	return nil
+}
+
+// entries is everything the provider's ledger has under a campaign's tag.
+func (l *load) entries(ctx context.Context, id int64) ([]provider.Entry, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, l.provider+"/ledger/entries.json?tag="+strconv.FormatInt(id, 10), nil)
+	if err != nil {
+		return nil, err
+	}
+	response, err := l.http.Do(request)
+	if err != nil {
+		return nil, err
+	}
+	defer response.Body.Close()
+	var entries []provider.Entry
+	return entries, json.NewDecoder(response.Body).Decode(&entries)
+}
+
+// proof prints the numbers of the proof card of a campaign: how many people
+// got how many messages, counted from the provider's own ledger by the same
+// function the screen's card is made with. It fails when the ledger and the
+// app's record differ, or anybody got a second message.
+func (l *load) proof(ctx context.Context, id int64) error {
+	entries, err := l.entries(ctx, id)
+	if err != nil {
+		return err
+	}
+	theirs := make([]campaign.LedgerEntry, len(entries))
+	for i, e := range entries {
+		theirs[i] = campaign.LedgerEntry{Key: e.Key, Channel: e.Channel, To: e.To, AcceptedAt: e.AcceptedAt}
+	}
+	proof, err := campaign.ProofOf(ctx, l.pool, id, theirs)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Kanıt kartı, kampanya %d (sayılar gönderim servisinin kendi kayıt defterinden):\n", id)
+	for _, lane := range []struct {
+		name string
+		n    campaign.ProofLane
+	}{{"SMS", proof.SMS}, {"E-posta", proof.Email}} {
+		fmt.Printf("  %-8s %d kişi: hiç mesaj almayan %d, bir mesaj alan %d, iki ya da daha çok alan %d; en yoğun saniye %d (sınır %d)\n",
+			lane.name+":", lane.n.People, lane.n.None, lane.n.One, lane.n.More, lane.n.Busiest, limit)
+	}
+	if !proof.Agrees {
+		return fmt.Errorf("the ledger and the app's record differ: %d called sent and not in the ledger, %d in the ledger and not called sent", proof.OnlyOurs, proof.OnlyTheirs)
+	}
+	fmt.Println("  Defter ile uygulamanın kaydı aynı.")
+	if proof.SMS.More+proof.Email.More > 0 {
+		return fmt.Errorf("%d people got a second message", proof.SMS.More+proof.Email.More)
+	}
 	return nil
 }

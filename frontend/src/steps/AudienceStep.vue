@@ -6,7 +6,7 @@ import type { Bond } from '../bond'
 import BriefText from '../BriefText.vue'
 import { still } from '../motion'
 import { acceptLabel, count, emptiedBy, funnelOf, saidAbout, unreachableReason, unusedTitle, waitsForYou } from '../campaign'
-import { furthest, titleOf, type StepName } from '../steps'
+import { furthest, isLocked, titleOf, type StepName } from '../steps'
 
 // Step 2: who. The brief, and under it one row for every phrase that decides
 // who gets the message or what it promises: how the system read it and how
@@ -54,7 +54,8 @@ function slide(row: Element, done: () => void, open: boolean) {
   row.animate(open ? [none, full] : [full, none], { duration: 320, easing: 'cubic-bezier(.2,.7,.2,1)' }).finished.then(end, end)
 }
 const hasMessageWords = computed(() => props.campaign.rules.some((rule) => rule.scope !== 'audience'))
-const sent = computed(() => props.campaign.sending !== null)
+// Approved: nothing here can be changed any more.
+const locked = computed(() => isLocked(props.campaign))
 const canGoOn = computed(() => furthest(props.campaign) !== 'kitle')
 // The plan is being made again after something the marketer said.
 const again = computed(() => props.campaign.status === 'understanding' && props.campaign.rules.length + props.campaign.questions.length > 0)
@@ -65,7 +66,7 @@ const open = computed(() => ['asking', 'chosen', 'writing', 'ready'].includes(pr
 // Something on this step can still be changed, and texts would go with it.
 const rewrites = computed(
   () =>
-    !sent.value &&
+    !locked.value &&
     props.campaign.texts.length > 0 &&
     (props.campaign.answers.length > 0 || props.campaign.rules.some((rule) => rule.alternatives.length > 0)),
 )
@@ -258,7 +259,7 @@ const ruleOf = (place: object) => ('rule' in place ? (place.rule as number) : 0)
       <button type="button" class="main" :disabled="busy || waitsFor !== ''" @click="ask">Mesajlara geç</button>
     </template>
     <template v-else-if="canGoOn">
-      <button type="button" class="second" @click="emit('go', 'istek')">{{ sent ? 'İsteğe dön' : 'İsteği düzelt' }}</button>
+      <button type="button" class="second" @click="emit('go', 'istek')">{{ locked ? 'İsteğe dön' : 'İsteği düzelt' }}</button>
       <p :role="refusal ? 'alert' : undefined" data-test="note">
         {{
           refusal ||
