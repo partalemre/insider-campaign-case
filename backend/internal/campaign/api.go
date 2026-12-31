@@ -284,6 +284,13 @@ type ChannelText struct {
 	Blocked string `json:"blocked"`
 	Subject string `json:"subject"`
 	Body    string `json:"body"`
+	// Their message of this campaign on this channel, once it is approved:
+	// its state ("" when they have none), why (the words of Reason), how
+	// many tries were made, and when the next one is due (nil when none is).
+	State   string     `json:"state"`
+	Why     string     `json:"why"`
+	Tries   int        `json:"tries"`
+	NextTry *time.Time `json:"next_try"`
 }
 
 var lastName = regexp.MustCompile(`, \{\{first_name\}\}($|[.!?])`)
@@ -305,6 +312,11 @@ func Render(text, firstName string) string {
 type Progress struct {
 	SMS   Counts `json:"sms"`
 	Email Counts `json:"email"`
+	// Why messages ended without being sent, or wait for another try: one
+	// line for each channel, state and reason that has messages.
+	Reasons []Reason `json:"reasons"`
+	// How the sending goes right now; nil once the campaign is done.
+	Flow *Flow `json:"flow"`
 }
 
 // Counts has one number for each state a message can be in. Total is their
@@ -316,8 +328,74 @@ type Counts struct {
 	Sent             int `json:"sent"`
 	Failed           int `json:"failed"`
 	ConsentWithdrawn int `json:"consent_withdrawn"`
-	Total            int `json:"total"`
+	// The brief asked for people who did not buy, and they bought between
+	// the approval and the moment their message was due: not sent.
+	Purchased int `json:"purchased"`
+	Total     int `json:"total"`
 }
+
+// Reason is how many messages of a channel are in a state for one reason.
+// The reasons are words the screen has a sentence for:
+//
+//   - retrying: "error" (the sending service answered with an error),
+//     "silent" (it did not answer), "unreachable" (no connection: the
+//     message never left), "asked" (it asked to wait), "app_refused" (it
+//     refuses the app, 401 or 403), "asking" (the tries are spent and it
+//     has not said yet whether it took the message);
+//   - failed: "refused" (the sending service said no to this message),
+//     "tries" (not taken in five tries), "late" (not sent within a day of
+//     the approval), "text" (the text did not pass the last check),
+//     "address" (the number or address is no longer the approved one);
+//   - consent_withdrawn: "refused", "no_consent" or "shared_refused", as in
+//     ChannelText.Blocked;
+//   - unknown: "no_answer" (it may have gone out; nobody could say);
+//   - purchased: "bought".
+type Reason struct {
+	Channel string `json:"channel"`
+	State   string `json:"state"`
+	Why     string `json:"why"`
+	N       int    `json:"n"`
+}
+
+// Flow is how a sending goes at one moment. Every moment in it is one of
+// the database's clock, to be compared with At and never with the clock of
+// the screen, which may be another.
+type Flow struct {
+	// The moment of this view, cut to the second.
+	At time.Time `json:"at"`
+	// The most the sending service takes of one channel in one second.
+	Limit int `json:"limit"`
+	// The newest sign of life of a worker; nil when none ever gave one.
+	WorkerSeenAt *time.Time `json:"worker_seen_at"`
+	SMS          Lane       `json:"sms"`
+	Email        Lane       `json:"email"`
+}
+
+// Lane is how one channel sends.
+type Lane struct {
+	// The pace it keeps, in messages a second; below Limit on purpose.
+	PerSecond int `json:"per_second"`
+	// How many messages of this campaign were sent in each of the 30
+	// seconds before At, the oldest first.
+	Recent []int `json:"recent"`
+	// Why the channel waits: "" (it does not), "asked" (the sending service
+	// asked to wait), "down" (it fails or cannot be reached), "refused" (it
+	// refuses the app) or "retry_after" (it asked to wait in a way that
+	// cannot be followed). Until is when the wait ends; nil when the channel
+	// is being tried again right now, one message at a time.
+	Waiting string     `json:"waiting"`
+	Until   *time.Time `json:"until"`
+	// The earliest moment at which a message that waits for another try is
+	// due; nil when none waits.
+	NextTry *time.Time `json:"next_try"`
+}
+
+// SendLimit is the most the sending service takes of one channel in one
+// second (the Case's rule).
+const SendLimit = 100
+
+// RecentSeconds is how far back Lane.Recent looks.
+const RecentSeconds = 30
 
 // Summary is one line of the list of earlier campaigns.
 type Summary struct {

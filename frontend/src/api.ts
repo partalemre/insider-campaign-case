@@ -189,10 +189,17 @@ export type Blocked = '' | 'refused' | 'no_consent' | 'no_address' | 'shared_ref
 
 // One text as one person would get it, with their name put in by the server.
 // `blocked` says why no message can go to them on the channel; "" when one can.
+// Once the campaign is approved it also says how their message stands: its
+// state ('' when they have none), why, how many tries were made, and when
+// the next one is due.
 export interface ChannelText {
   blocked: Blocked
   subject: string
   body: string
+  state: MessageState
+  why: Why | ''
+  tries: number
+  next_try: string | null
 }
 
 export interface PersonTexts {
@@ -260,10 +267,70 @@ export interface Counts {
   sent: number
   failed: number
   consent_withdrawn: number
+  // The brief asked for people who did not buy, and they bought between the
+  // approval and the moment their message was due: not sent.
+  purchased: number
   total: number
 }
 
-export type Progress = Record<Channel, Counts>
+// Why messages wait for another try or ended without being sent. The words
+// are a closed list, written out beside Reason in api.go.
+export type Why =
+  | 'error'
+  | 'silent'
+  | 'unreachable'
+  | 'asked'
+  | 'app_refused'
+  | 'asking'
+  | 'refused'
+  | 'tries'
+  | 'late'
+  | 'text'
+  | 'address'
+  | 'no_consent'
+  | 'shared_refused'
+  | 'no_answer'
+  | 'bought'
+
+export interface Reason {
+  channel: Channel
+  state: Exclude<MessageState, ''>
+  why: Why
+  n: number
+}
+
+// Why a channel waits; '' when it does not.
+export type Waiting = '' | 'asked' | 'down' | 'refused' | 'retry_after'
+
+// How one channel sends: its pace, what went out in each of the last 30
+// seconds (the oldest first), why and until when it waits (`until` is null
+// when it is being tried again right now), and when the next try of a
+// message is due.
+export interface Lane {
+  per_second: number
+  recent: number[]
+  waiting: Waiting
+  until: string | null
+  next_try: string | null
+}
+
+// How a sending goes at one moment. Every moment in it is one of the
+// server's clock: compare them with `at`, never with the clock of the screen.
+export interface Flow {
+  at: string
+  // The most the sending service takes of one channel in one second.
+  limit: number
+  // The newest sign of life of a worker; null when none ever gave one.
+  worker_seen_at: string | null
+  sms: Lane
+  email: Lane
+}
+
+export interface Progress extends Record<Channel, Counts> {
+  reasons: Reason[]
+  // null once the campaign is done.
+  flow: Flow | null
+}
 
 // Everything the screen shows about one campaign: the answer of
 // GET /api/campaigns/{id} and the data of every SSE event.

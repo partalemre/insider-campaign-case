@@ -77,6 +77,14 @@ services:
   provider:
     build: .
     entrypoint: ["/provider"]
+    environment:
+      # Like a real sending service, the mock now and then answers with an
+      # error, a 429, late or not at all: about one message in two hundred
+      # starts a short run of them. The worker has to cope, and the sending
+      # step shows what it does meanwhile. PROVIDER_FAULTS=off gives a
+      # provider that never fails by itself (the tests that count requests
+      # use it); the panel on /ledger switches a fault on by hand either way.
+      PROVIDER_FAULTS: ${PROVIDER_FAULTS:-on}
     volumes:
       - provider-data:/data
     restart: unless-stopped

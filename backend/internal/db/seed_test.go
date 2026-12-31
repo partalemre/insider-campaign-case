@@ -255,7 +255,18 @@ func TestTheLaterMigrationsRunOnADatabaseThatHasCampaigns(t *testing.T) {
 		DROP TRIGGER campaigns_count_the_change ON campaigns;
 		DROP FUNCTION count_the_change();
 		ALTER TABLE campaigns DROP COLUMN rev;
+		DROP TABLE workers;
+		DROP INDEX messages_sent, messages_waiting, messages_open;
+		ALTER TABLE messages DROP CONSTRAINT messages_status_check;
+		ALTER TABLE messages ADD CONSTRAINT messages_status_check CHECK (status IN
+			('queued', 'retrying', 'unknown', 'sent', 'failed', 'consent_withdrawn'));
+		ALTER TABLE messages DROP COLUMN reason, DROP COLUMN attempts, DROP COLUMN doubt, DROP COLUMN next_try_at;
+		DROP TABLE channels;
+		DROP TRIGGER texts_keep_what_was_approved ON texts;
+		DROP TRIGGER campaigns_keep_the_approved ON campaigns;
 		DROP TABLE recipients;
+		DROP FUNCTION keep_what_was_approved();
+		DROP FUNCTION keep_the_approved_campaign();
 		ALTER TABLE campaigns DROP COLUMN listed_at, DROP COLUMN listed_version, DROP COLUMN repeat;
 		ALTER TABLE texts DROP COLUMN earlier;
 		DELETE FROM schema_migrations WHERE version > 1;

@@ -15,7 +15,7 @@ const settled = (view: Dated) =>
     ? -1
     : (['sms', 'email'] as const).reduce((sum, channel) => {
         const n = view.sending![channel]
-        return sum + n.sent + n.failed + n.unknown + n.consent_withdrawn
+        return sum + n.sent + n.failed + n.unknown + n.consent_withdrawn + n.purchased
       }, 0)
 
 // Whether `next` may take the place of `now` on the screen: it is another

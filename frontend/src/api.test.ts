@@ -69,11 +69,19 @@ const person_texts: PersonTexts = {
     blocked: 'refused',
     subject: '',
     body: 'Merhaba Mert, sepetindeki ürünler seni bekliyor. Alışverişini tamamlarsan %30 indirim senin.',
+    state: '',
+    why: '',
+    tries: 0,
+    next_try: null,
   },
   email: {
     blocked: '',
     subject: 'Sepetindeki ürünler için %30 indirim',
     body: 'Merhaba Mert,\n\nSepetine eklediğin ürünler seni bekliyor. Alışverişini tamamlarsan %30 indirim uygulanacak.',
+    state: 'retrying',
+    why: 'error',
+    tries: 2,
+    next_try: '2026-12-31T09:00:16Z',
   },
 }
 const campaign: Campaign = {
@@ -184,8 +192,31 @@ const campaign: Campaign = {
     ],
   },
   sending: {
-    sms: { queued: 100, retrying: 0, unknown: 1, sent: 160, failed: 1, consent_withdrawn: 0, total: 262 },
-    email: { queued: 0, retrying: 0, unknown: 0, sent: 259, failed: 0, consent_withdrawn: 0, total: 259 },
+    sms: { queued: 100, retrying: 0, unknown: 1, sent: 160, failed: 1, consent_withdrawn: 0, purchased: 0, total: 262 },
+    email: { queued: 0, retrying: 0, unknown: 0, sent: 259, failed: 0, consent_withdrawn: 0, purchased: 0, total: 259 },
+    reasons: [
+      { channel: 'sms', state: 'failed', why: 'refused', n: 1 },
+      { channel: 'sms', state: 'unknown', why: 'no_answer', n: 1 },
+    ],
+    flow: {
+      at: '2026-12-31T09:00:12Z',
+      limit: 100,
+      worker_seen_at: '2026-12-31T09:00:11Z',
+      sms: {
+        per_second: 80,
+        recent: [...Array<number>(28).fill(0), 80, 80],
+        waiting: 'asked',
+        until: '2026-12-31T09:00:14Z',
+        next_try: null,
+      },
+      email: {
+        per_second: 80,
+        recent: [...Array<number>(26).fill(0), 80, 81, 79, 19],
+        waiting: '',
+        until: null,
+        next_try: null,
+      },
+    },
   },
   notes: [
     { channel: 'sms', claims: [{ in: 'body', words: '%30 indirim', after: 7, from: [{ answer: 0, before: 82, words: '%30 indirim' }] }], earlier: 1 },

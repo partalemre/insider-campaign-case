@@ -37,6 +37,7 @@ func Handler(l *Ledger, f *Faults) http.Handler {
 			return
 		}
 		fault := f.next(m.To)
+		fault.hold(r)
 		if fault.refuse(w) {
 			return
 		}
@@ -86,6 +87,7 @@ func Handler(l *Ledger, f *Faults) http.Handler {
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": "lined up"})
 	})
+	mux.HandleFunc("POST /ledger/faults", pressButton(f))
 
 	mux.HandleFunc("GET /ledger.json", func(w http.ResponseWriter, r *http.Request) {
 		// One tag is answered with the counts only: the browser tests compare
@@ -102,7 +104,10 @@ func Handler(l *Ledger, f *Faults) http.Handler {
 	mux.HandleFunc("GET /ledger", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
-		if err := page.Execute(w, lookAtAll(l)); err != nil {
+		if err := page.Execute(w, struct {
+			overview
+			Panel panel
+		}{lookAtAll(l), f.panel()}); err != nil {
 			log.Printf("ledger page: %v", err)
 		}
 	})
@@ -215,11 +220,14 @@ table { border-collapse: collapse; margin: 1.5rem 0; }
 th, td { padding: 0.4rem 1rem 0.4rem 0; border-bottom: 1px solid #44534C; text-align: left; font-weight: normal; }
 td { font-variant-numeric: tabular-nums; }
 thead th { font-weight: bold; }
+.wide { overflow-x: auto; }
 </style>
+{{template "panel-head" .Panel}}
 </head>
 <body>
 <h1>Gönderim servisinin kayıt defteri</h1>
 <p>Bu defter gönderim servisinin kendi kaydıdır, uygulamanın veritabanı değildir: servisin kabul ettiği her mesaj buraya bir satır olarak yazılır. Aynı anahtarla yeniden gelen istek ikinci bir mesaj sayılmaz.</p>
+{{template "panel" .Panel}}
 <table>
 <tr><th scope="row">Kabul edilen mesaj</th><td>{{.Accepted}}</td></tr>
 <tr><th scope="row">SMS</th><td>{{.SMS}}</td></tr>
@@ -232,18 +240,18 @@ thead th { font-weight: bold; }
 <tr><th scope="row">En yoğun saniyede SMS</th><td>{{.BusiestSecond.SMS.Accepted}}</td></tr>
 <tr><th scope="row">En yoğun saniyede e-posta</th><td>{{.BusiestSecond.Email.Accepted}}</td></tr>
 </table>
-{{if .Campaigns}}<table>
+{{if .Campaigns}}<div class="wide"><table>
 <thead><tr><th scope="col">Kampanya</th><th scope="col">Kabul edilen</th><th scope="col">SMS</th><th scope="col">E-posta</th><th scope="col">Birden çok kez gelen anahtar</th><th scope="col">Aynı adrese ikinci mesaj</th><th scope="col">En yoğun saniye</th></tr></thead>
 <tbody>
 {{range .Campaigns}}<tr><td>{{if .Tag}}{{.Tag}}{{else}}(etiketsiz){{end}}</td><td>{{.Accepted}}</td><td>{{.SMS}}</td><td>{{.Email}}</td><td>{{.RepeatedKeys}}</td><td>{{.SecondMessages}}</td><td>{{.BusiestSecond.All.Accepted}}</td></tr>
 {{end}}</tbody>
-</table>{{else}}<p>Henüz kabul edilen mesaj yok.</p>{{end}}
-{{if .Repeated}}<table>
+</table></div>{{else}}<p>Henüz kabul edilen mesaj yok.</p>{{end}}
+{{if .Repeated}}<div class="wide"><table>
 <thead><tr><th scope="col">Birden çok kez gelen anahtar</th><th scope="col">Kampanya</th><th scope="col">Kaç kez geldi</th></tr></thead>
 <tbody>
 {{range .Repeated}}<tr><td>{{.Key}}</td><td>{{if .Tag}}{{.Tag}}{{else}}(etiketsiz){{end}}</td><td>{{.Came}}</td></tr>
 {{end}}</tbody>
-</table>{{end}}
+</table></div>{{end}}
 </body>
 </html>
 `))

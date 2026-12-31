@@ -1,0 +1,16 @@
+# Used only by `make test-load`, on top of compose.yaml. The app is the one
+# that `docker compose up` starts, with a provider that now and then answers
+# with an error, late or not at all.
+services:
+  provider:
+    environment:
+      PROVIDER_FAULTS: "on"
+
+  # Starts campaigns and checks how they ended (backend/cmd/load). It is run
+  # once for every step of backend/cmd/load/test-load.sh.
+  load:
+    build: .
+    entrypoint: ["/load"]
+    environment:
+      DATABASE_URL: postgres://postgres@db:5432/campaign?sslmode=disable&connect_timeout=5
+      PROVIDER_URL: http://provider:8080

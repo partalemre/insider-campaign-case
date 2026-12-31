@@ -493,5 +493,26 @@ func TextsFor(ctx context.Context, conn querier, campaignID, personID int64, now
 		into.Subject, into.Body = Render(subject, firstName), Fit(channel, body, firstName)
 		return nil
 	})
+	if err != nil {
+		return PersonTexts{}, err
+	}
+	// Their messages, once the campaign is approved.
+	rows, err = conn.Query(ctx, "SELECT channel, status, reason, attempts, next_try_at FROM messages WHERE campaign_id = $1 AND customer_id = $2", campaignID, personID)
+	if err != nil {
+		return PersonTexts{}, err
+	}
+	var m ChannelText
+	_, err = pgx.ForEachRow(rows, []any{&channel, &m.State, &m.Why, &m.Tries, &m.NextTry}, func() error {
+		into := &texts.SMS
+		if channel == db.Email {
+			into = &texts.Email
+		}
+		into.State, into.Why, into.Tries, into.NextTry = m.State, m.Why, m.Tries, nil
+		// The next try of a message that still waits for one.
+		if m.State == "retrying" {
+			into.NextTry = utc(m.NextTry)
+		}
+		return nil
+	})
 	return texts, err
 }
