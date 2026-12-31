@@ -105,6 +105,22 @@ Dört ekran hatası Codex'ten, beşincisi (CX5) sahibinin hazırlık oturumundan
 | CX4 | 390 pikselde boşluksuz 80 harf önizlenince sayfa telefondan geniş oluyor. | Doğru: 766 piksel. | Uzun kelime önizlemede, telefon ve e-posta çiziminde ve onay özetinde kırılıyor. |
 | CX5 | Kişi şeridinde "Bırak", "İzni geri çekildi, gönderilmedi" yazısının üstüne biniyor. | Doğru: 861 pikselde de. | Düğme durum satırının sağında, kendi yerinde. Test 390 ile 1440 arasında sekiz genişliğe bakıyor. |
 
+## Codex ve Antigravity, üçüncü inceleme (`35f8f18`, 31 Aralık 2026)
+
+İkisi de tarayıcıda buldu; nedenleri kodda okundu ve gönderim oturumu düzeltti (`screen-last-fixes`). Düzeltmeleri tarayıcıda sahibinin hazırlık oturumu denedi (kendi kopyasında, `39ed6c7` üzerinde; Y6'yı kendisi ölçtü), düzelten oturum denemedi.
+
+| # | Bulgu | Ne gördük | Ne yaptık |
+|---|---|---|---|
+| Y1 | İkinci metin (A/B) yazılırken "Son kontrole geç" ve onay açık; o anda onaylanırsa kampanya tek metinle gidiyor ve kimse söylemiyor. | Doğru: yazım isteği saniyeler sürüyor, görünüm o sırada bir şey demiyor. | Yazım sürerken Mesajlar'ın düğmesi ve Onay adımındaki onay bekliyor, nedenini yazıyor (`second.ts`). Birim testi bayrağı ölçüyor; düğmeleri hazırlık oturumu cevabı 5 saniye bekleterek denedi. Bekleme sekmenin belleğinde: sayfa yenilenirse ya da başka sekmeden onaylanırsa sunucu reddetmiyor. |
+| Y2 | SMS taslağı açıkken istek "yalnız e-posta" yapılırsa SMS kartı gidiyor ama "Kaydetmediğin bir metin var" kalıyor; yenilemek de açmıyor. | Doğru: kaldırılan B için olan temizlik, artık olmayan kanal için yoktu. | Kampanya hazırken kanalı olmayan taslak ve düzeltme isteği siliniyor; metinler yazılırken ya da biri yazılamadığında duruyor (`drafts.ts`, `drafts.test.ts`). |
+| Y3 | Yazılan cevap, başka sekmede ilk soru cevaplanınca ikinci sorunun kutusunda çıkıyor. | Doğru: yazılan, sorunun sırasıyla tutuluyordu. | Sorunun metniyle tutuluyor (`AudienceStep.vue`). Testi yok, elle denendi. |
+| Y4 | Durdurulan kampanyada Kitle başlığı "Bu kişilere gönderildi" diyor. | Doğru. | "Bu kişilere gönderilecekti" (`steps.ts`, `steps.test.ts`). |
+| Y5 | SMS'in kaydetme hatası e-postanın altında da çıkıyor. | Doğru: hata tek bir yazıydı. | Hata yalnız kendi metninin altında. Testi yok, elle denendi. |
+| Y6 | 390×844'te, soru açıkken sayının yanındaki cümle iki satıra iniyor; ikinci satır "Kişiler / Harita" düğmelerinin altında kalıyor. | Doğru: 11 piksel. | 860 pikselin altında sayı ile noktalar arası açıldı; 320 ile 860 arasında altı genişlikte 7 piksel ara kalıyor (hazırlık oturumunun ölçümü). Testi yok. |
+| Y7 | "Önceki kampanyalar"da uzun başlık üç nokta olmadan kesiliyor, saatle hizası kayıyor. | Doğru: cevap düğmelerinin `.said` kuralı listeye sızıyordu. | Liste o kuralın ızgarasını ve boşluğunu almıyor. Testi yok, elle denendi. |
+
+Aynı incelemelerden belgede düzeltilenler: `/ledger` adresi sabit port olmadan yazıldı, healthcheck sayısı beş, kullanıcı kontrolünün dört uygulama servisini kapsadığı, ve `docs/limits.md`'de telefon maddesi (Tab sırası, 44 pikselden küçük düğmeler, `/ledger` tablosu).
+
 ## Açık kalanlar
 
 - **Yazılan SMS daha önceki bir uzunluğa geri döndü (12 koşunun 2'sinde).** 31 Aralık'ta `make screen`'in CI'daki kırmızısını araştıran alt ajan, tarayıcıyı 1,5 işlemciyle sınırlayıp `/write` cevabını bekleterek koştuğu `corrected.spec.ts`'te, o günkü **eski** kodda 12 koşunun 2'sinde ekrandaki SMS'in daha önce akmış bir uzunluğa geri düştüğünü gördü. Asıl hata (ilk çizimin saati) bulundu ve düzeltildi; bu ikinci gözlemin nedeni bulunmadı. Bir açıklama, testin 20 saniyelik bekletmesinin dolmasıydı (o zaman hazırlık işi yeniden alınır); kanıtlanmadı. O günden sonra iki şey değişti ve ikisi de bu belirtiyi verebilecek yolları kapatıyor: ekran eski görünümü yenisinin üstüne koymuyor (karar 42), kilidini kaybeden iş de artık hiçbir şey yazmıyor (karar 52). Düzeltilmiş kodda aynı koşullarda yeniden denenmedi; **açık**.
