@@ -215,6 +215,15 @@ func TestTheMockProposesAndAsksOnlyWhoAndHowMuch(t *testing.T) {
 		{"istanbuldaki kadinlara yuzde 15 indrim yapalim sms ile", nil, `female; İstanbul; offer "%15 indirim" 15; only sms`},
 		{"son 3 ayda alisveris yapmamis uyelere ucretsiz kargo", nil, `no purchase 90-0; offer "Ücretsiz kargo" 0`},
 		{"tum musterilere yuzde on bes indirim", nil, `everyone; offer "%15 indirim" 15`},
+		// "Added in the last week" says nothing of buying; a cart that waits
+		// does. "Except" turns a group around.
+		{"Son 7 günde sepete ürün ekleyenlere yalnız SMS gönder", nil, "cart_add 7-0; only sms"},
+		{"Son 7 günde sepetini unutanlara haber ver", nil, "cart_add 7-0; no purchase 7-0"},
+		{"Alışveriş yapanlar hariç herkese yaz.", nil, "everyone; no purchase ever"},
+		{"Sepete ekleyenler hariç herkese yaz.", nil, "everyone; no cart_add ever"},
+		// The store keeps no cancellations: the words are named, or asked about.
+		{"İptal ve iade edilmiş siparişleri saymadan hiç alışveriş yapmayanlara yaz.", nil, "no purchase ever; 1 unused"},
+		{"Siparişini iptal edenlere yaz.", nil, "? missing (Siparişini iptal edenlere): Son 90 günde alışveriş yapanlara / Herkese"},
 		// A birthday is a rule; without a day it is an assumption.
 		{"Doğum günü bu ay olanlara SMS gönder.", nil, "birthday this_month; only sms"},
 		{"Bugün doğum günü olan kadınlara %10 indirim", nil, `female; birthday today; offer "%10 indirim" 10`},
@@ -601,6 +610,9 @@ func TestTheDayOrTopicOfTheBriefIsInBothTexts(t *testing.T) {
 		"Ankara'da mağazamız açıldı, Ankara'daki müşterilere haber ver.": "mağaza açılışımız",
 		"Anneler Günü için erkek müşterilere %15 indirim.":               "Anneler Günü",
 		"İstanbul mağazamız açıldı, herkese duyur.":                      "mağaza açılışımız",
+		// Cases 12 and 13 of the measurement: neither text named the product.
+		"Ankara'daki kadın müşterilere yeni elbise koleksiyonunu tanıt, indirim yok":      "yeni elbise koleksiyonu",
+		"25-34 yaş arası müşterilere yeni spor koleksiyonunu yalnız e-postayla haber ver": "yeni spor koleksiyonu",
 	} {
 		plan, _, err := client.Plan(context.Background(), asked(brief, "%10"))
 		if err != nil {
@@ -637,7 +649,7 @@ func TestTheDayOrTopicOfTheBriefIsInBothTexts(t *testing.T) {
 func TestATopicOfThePlanIsNamedInBothTexts(t *testing.T) {
 	for brief, name := range map[string]string{
 		"Kadın müşterilere yeni sezonu duyur.":                               "yeni sezon",
-		"Kadın müşterilere yeni elbise koleksiyonunu tanıt":                  "",
+		"Kadın müşterilere yeni elbise koleksiyonunu tanıt":                  "yeni elbise koleksiyonu",
 		"Bugün kadınlar günü. Kadın müşterilere %10 indirim.":                "kadınlar günü",
 		"Haftasonuna özel herkese %20 indirim.":                              "hafta sonu",
 		"Yarın hava güneşliyse Instagram'dan herkese story paylaş.":          "",

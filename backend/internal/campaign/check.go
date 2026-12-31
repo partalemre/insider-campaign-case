@@ -248,8 +248,8 @@ func dayOf(word string) string {
 	return ""
 }
 
-// quantity is a number of a text with what it counts.
-type quantity struct {
+// figure is a number of a text with what it counts.
+type figure struct {
 	said  string // as the text writes it, "30 TL"
 	value string
 	unit  string // one of measures; "" for any other thing
@@ -279,7 +279,7 @@ var (
 	letter     = regexp.MustCompile(`^\p{L}`)
 )
 
-func unitOf(word string) string {
+func measureOf(word string) string {
 	for _, u := range measures {
 		if u.is.MatchString(word) {
 			return u.name
@@ -288,11 +288,11 @@ func unitOf(word string) string {
 	return ""
 }
 
-func (q quantity) money() bool { return q.unit == "tl" || q.unit == "euro" || q.unit == "dolar" }
+func (q figure) money() bool { return q.unit == "tl" || q.unit == "euro" || q.unit == "dolar" }
 
-// quantities reads every number of a text, in digits, and in words where a
+// figures reads every number of a text, in digits, and in words where a
 // unit follows ("elli lira").
-func quantities(small string) []quantity {
+func figures(small string) []figure {
 	at := piece.FindAllStringIndex(small, -1)
 	word := func(i int) string {
 		if i < 0 || i >= len(at) {
@@ -300,13 +300,13 @@ func quantities(small string) []quantity {
 		}
 		return small[at[i][0]:at[i][1]]
 	}
-	var all []quantity
+	var all []figure
 	for i := 0; i < len(at); i++ {
-		first, q := i, quantity{inWords: !digit.MatchString(word(i))}
+		first, q := i, figure{inWords: !digit.MatchString(word(i))}
 		_, broken := strconv.Atoi(word(i))
 		if q.inWords || (broken == nil && (word(i+1) == "bin" || word(i+1) == "yüz")) {
-			n, next := numberAt(word, i)
-			if next == i || (q.inWords && unitOf(word(next)) == "") {
+			n, next := figureAt(word, i)
+			if next == i || (q.inWords && measureOf(word(next)) == "") {
 				continue
 			}
 			q.value, i = strconv.Itoa(n), next-1
@@ -314,9 +314,9 @@ func quantities(small string) []quantity {
 			q.value = strings.NewReplacer(".", "", ",", "").Replace(word(i))
 		}
 		last := i
-		if q.unit = unitOf(word(i + 1)); q.money() {
+		if q.unit = measureOf(word(i + 1)); q.money() {
 			last = i + 1
-		} else if before := unitOf(word(first - 1)); before != "" && !letter.MatchString(word(first-1)) {
+		} else if before := measureOf(word(first - 1)); before != "" && !letter.MatchString(word(first-1)) {
 			q.unit, first = before, first-1
 		}
 		q.said = small[at[first][0]:at[last][1]]
@@ -336,9 +336,9 @@ func quantities(small string) []quantity {
 	return all
 }
 
-// numberAt reads a number in words from the i-th word on ("iki yüz elli",
+// figureAt reads a number in words from the i-th word on ("iki yüz elli",
 // "5 bin"); next is the first word after it, i itself when there is none.
-func numberAt(word func(int) string, i int) (n, next int) {
+func figureAt(word func(int) string, i int) (n, next int) {
 	whole, part := 0, 0
 	if digits, err := strconv.Atoi(word(i)); err == nil {
 		part, i = digits, i+1
@@ -359,10 +359,10 @@ func numberAt(word func(int) string, i int) (n, next int) {
 	}
 }
 
-// same says whether another quantity is this one: the same number of the
+// same says whether another figure is this one: the same number of the
 // same thing. "10-12 saatleri arasında" is "10-12 arası": where one of them
 // names no unit, a word after it is the same.
-func (q quantity) same(theirs quantity) bool {
+func (q figure) same(theirs figure) bool {
 	beside := len(q.next) == 0 || len(theirs.next) == 0 || slices.ContainsFunc(q.next, func(word string) bool { return saidBy(theirs.next, []string{word}) })
 	switch {
 	case q.value != theirs.value:
@@ -668,9 +668,9 @@ func Check(plan Plan, theirs, channel, subject, body string) []Finding {
 	// did not write is a promise nobody made, and neither is one that only
 	// chose the people; any other number is asked about.
 	noPercent := func(small string) string { return percentage.ReplaceAllString(small, " ") }
-	theirNumbers, openNumbers, offeredNumbers := quantities(noPercent(theirSmall)), quantities(noPercent(lower(open))), quantities(noPercent(offered))
+	theirNumbers, openNumbers, offeredNumbers := figures(noPercent(theirSmall)), figures(noPercent(lower(open))), figures(noPercent(offered))
 	unknown := map[string]bool{}
-	for _, q := range quantities(noPercent(small)) {
+	for _, q := range figures(noPercent(small)) {
 		isTheirs := slices.ContainsFunc(theirNumbers, q.same)
 		switch {
 		case q.money() && !q.ranged && !slices.ContainsFunc(openNumbers, q.same) && !(isTheirs && slices.ContainsFunc(offeredNumbers, q.same)):
@@ -727,7 +727,7 @@ func Check(plan Plan, theirs, channel, subject, body string) []Finding {
 		case has(said, phrase):
 			add(false, "time", when, "“"+when+"” istekte kimin seçileceğini anlatıyordu; metin onu kampanyanın şartı gibi yazıyor.", fmt.Sprintf("The brief says %q only to choose who gets the message. It is not a condition or a date of the campaign: write the text without it.", when))
 		default:
-			add(false, "time", when, "“"+when+"” istekte de cevaplarında da yok: bir tarih, süre, adet ya da aciliyet.", fmt.Sprintf("The text says %q: a date, a duration, a quantity or an urgency the brief does not name. Remove it.", when))
+			add(false, "time", when, "“"+when+"” istekte de cevaplarında da yok: bir tarih, süre, adet ya da aciliyet.", fmt.Sprintf("The text says %q: a date, a duration, a figure or an urgency the brief does not name. Remove it.", when))
 		}
 	}
 	// That it ends is theirs when they named an end; when it ends is above.

@@ -467,7 +467,8 @@ func TestWhatTheModelAddedByItselfIsMarked(t *testing.T) {
 			{Kind: "discount", Phrase: "İndirim", Text: "Ne kadar?", Answers: []string{"A", "B", "C"}},
 			{Kind: "missing", Phrase: "yarısına", Text: "Hangi yarısı?", Answers: []string{}},
 		},
-		Unused: []campaign.Unused{{Phrase: "Kargo bedava", Why: "Kargo için kural yok."}, {Phrase: "", Why: "Neden."},
+		// A promise the model says it left out waits for the marketer.
+		Unused: []campaign.Unused{{Phrase: "Kargo bedava", Why: "Kargo için kural yok.", Unconfirmed: true}, {Phrase: "", Why: "Neden."},
 			// What the plan lost is found also while something is asked.
 			{Phrase: "yüzde on beş", Why: "Bu söz için bir kural kurmadım; kime, hangi kanaldan ya da hangi sözle gideceğini değiştiriyor olabilir.", Unconfirmed: true}},
 	}

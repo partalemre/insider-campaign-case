@@ -30,7 +30,8 @@ func TestAnAmountOfMoneyIsTheMarketersOnlyAsMoney(t *testing.T) {
 	const recent = "Son 30 günde alışveriş yapanlara yeni sezonu duyur."
 	buyers := llm.Rule{Kind: "event", Event: db.Purchase, Period: last(30), Phrases: []string{"Son 30 günde alışveriş yapanlara"}}
 	const rich = "Son 1 yılda 5.000 TL üzeri harcayanlara yeni sezonu duyur."
-	spenders := llm.Rule{Kind: "event", Event: db.Purchase, Period: last(365), Phrases: []string{"Son 1 yılda 5.000 TL üzeri harcayanlara"}}
+	// A rule that says what its words say: Build refuses any other (plan_review_test.go).
+	spenders := llm.Rule{Kind: "spend", Period: last(365), MinTotal: 5000, Phrases: []string{"Son 1 yılda 5.000 TL üzeri harcayanlara"}}
 	const third = "Herkese %30 indirim."
 	offer := llm.Rule{Kind: "offer", Percent: 30, Text: "%30 indirim", Phrases: []string{"%30 indirim"}}
 	const voucher = "Herkese 500 TL üzeri alışverişe 50 TL hediye çeki."
@@ -57,10 +58,10 @@ func TestAnAmountOfMoneyIsTheMarketersOnlyAsMoney(t *testing.T) {
 		{"Herkese 500 üzeri alışverişte ücretsiz kargo.", "500 TL üzeri alışverişte ücretsiz kargo.", "", []llm.Rule{everybody}},
 		// Words that chose the people and that the promise of the plan has too.
 		{"1.000 TL üzeri alışveriş yapanlara ücretsiz kargo.", "1.000 TL üzeri alışverişinde ücretsiz kargo senin.", "", []llm.Rule{
-			{Kind: "event", Event: db.Purchase, Period: last(90), MinTotal: 1000, Phrases: []string{"1.000 TL üzeri alışveriş yapanlara"}},
+			{Kind: "spend", Period: last(90), MinTotal: 1000, Phrases: []string{"1.000 TL üzeri alışveriş yapanlara"}},
 			{Kind: "offer", Text: "1.000 TL üzeri ücretsiz kargo", Phrases: []string{"ücretsiz kargo"}}}},
 		{"1.000 TL üzeri alışveriş yapanlara ücretsiz kargo.", "ücretsiz kargo ve 1.000 TL senin.", "promise", []llm.Rule{
-			{Kind: "event", Event: db.Purchase, Period: last(90), MinTotal: 1000, Phrases: []string{"1.000 TL üzeri alışveriş yapanlara"}},
+			{Kind: "spend", Period: last(90), MinTotal: 1000, Phrases: []string{"1.000 TL üzeri alışveriş yapanlara"}},
 			{Kind: "offer", Text: "ücretsiz kargo", Phrases: []string{"ücretsiz kargo"}}}},
 		{"Herkese duyur: 3 yeni mağaza açtık.", "3 yeni mağazamız açıldı.", "", []llm.Rule{everybody}},
 		{"Herkese duyur: 3 yeni mağaza açtık.", "yeni mağazalarımız 3 şehirde.", "(number)", []llm.Rule{everybody}},
