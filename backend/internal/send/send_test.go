@@ -504,6 +504,9 @@ func TestAnOlderCopyWithACampaignInItIsOpenedAndItsQueueIsSent(t *testing.T) {
 	do(t, pool, "ALTER TABLE campaigns DROP COLUMN locked_by")
 	// And 0014: the texts that stood before a revision.
 	do(t, pool, "ALTER TABLE texts DROP COLUMN earlier")
+	// And 0015: the second text of a campaign, and who gets it.
+	do(t, pool, "ALTER TABLE texts DROP COLUMN second, DROP COLUMN made_for")
+	do(t, pool, "ALTER TABLE recipients DROP COLUMN second")
 	do(t, pool, "DELETE FROM schema_migrations WHERE version >= 11")
 	do(t, pool, "UPDATE messages SET status = 'unknown', error = 'the worker that held it stopped' WHERE address = $1 AND channel = 'sms'", ece)
 	do(t, pool, "UPDATE messages SET status = 'sent', sent_at = now() WHERE address = $1 AND channel = 'sms'", nameless)

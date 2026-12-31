@@ -478,7 +478,11 @@ func TextsFor(ctx context.Context, conn querier, campaignID, personID int64, now
 	if name != nil {
 		firstName = *name
 	}
-	rows, err := conn.Query(ctx, "SELECT channel, subject, body FROM texts WHERE campaign_id = $1 ORDER BY id", campaignID)
+	// Of two texts the one that goes to them; the first for whoever is not on the list.
+	if texts.Second, err = getsSecond(ctx, conn, campaignID, personID); err != nil {
+		return PersonTexts{}, err
+	}
+	rows, err := conn.Query(ctx, "SELECT channel, subject, body FROM texts WHERE campaign_id = $1 AND second = $2 ORDER BY id", campaignID, texts.Second)
 	if err != nil {
 		return PersonTexts{}, err
 	}

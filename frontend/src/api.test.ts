@@ -4,6 +4,7 @@ import {
   ask,
   NO_ANSWER,
   type AppInfo,
+  type AskSecond,
   type Approval,
   type Campaign,
   type CampaignStatus,
@@ -50,6 +51,7 @@ const preview: Preview = {
 const edit: Edit = { version: 4, subject: '', body: 'Merhaba {{first_name}}, sepetindeki ürünler seni bekliyor.', accept: null }
 const accept: Edit = { version: 4, subject: '', body: '', accept: { code: 'time', phrase: 'bugüne özel' } }
 const wish: Wish = { version: 4, wish: 'daha samimi olsun' }
+const ask_second: AskSecond = { version: 4, do: 'write' }
 const failure: Failure = { error: 'Kampanya bulunamadı.' }
 const list: Summary[] = [{ id: 12, brief: BRIEF, status: 'sending', created_at: '2026-12-30T06:15:00Z', sent: 419 }]
 const people: People = {
@@ -66,6 +68,7 @@ const verdicts: Verdict[] = [
 ]
 const person_texts: PersonTexts = {
   id: 2,
+  second: false,
   sms: {
     blocked: 'refused',
     subject: '',
@@ -141,6 +144,7 @@ const campaign: Campaign = {
   texts: [
     {
       id: 31,
+      key: 'sms',
       channel: 'sms',
       language: 'tr',
       variant: 'A',
@@ -169,6 +173,7 @@ const campaign: Campaign = {
     },
     {
       id: 32,
+      key: 'email',
       channel: 'email',
       language: 'tr',
       variant: 'A',
@@ -232,6 +237,36 @@ const campaign: Campaign = {
     { channel: 'sms', claims: [{ in: 'body', words: '%30 indirim', after: 7, from: [{ answer: 0, before: 82, words: '%30 indirim' }] }], earlier: 1 },
     { channel: 'email', claims: [], earlier: 0 },
   ],
+  second: {
+    kind: 'ab',
+    texts: [
+      {
+        id: 33,
+        key: 'sms-b',
+        channel: 'sms',
+        language: 'tr',
+        variant: 'B',
+        subject: '',
+        body: 'Merhaba {{first_name}}, sepetin hâlâ dolu. Şimdi tamamla, %30 indirim senin.',
+        status: 'ready',
+        written_by: 'mock-llm',
+        body_named: 'Merhaba Ece, sepetin hâlâ dolu. Şimdi tamamla, %30 indirim senin.',
+        body_nameless: 'Merhaba, sepetin hâlâ dolu. Şimdi tamamla, %30 indirim senin.',
+        subject_named: '',
+        subject_nameless: '',
+        footer: "\nRet için RET yaz 0000'a gönder.",
+        edited: false,
+        findings: [],
+        checking: false,
+        corrected: [],
+      },
+    ],
+    notes: [{ channel: 'sms', claims: [], earlier: 0 }],
+    problem: '',
+    stale: false,
+    first: { sms: 132, email: 130 },
+    other: { sms: 131, email: 129 },
+  },
 }
 
 // What the marketer says on the audience step, and a campaign that proposes,
@@ -296,6 +331,7 @@ const proposal: Campaign = {
   list: null,
   sending: null,
   notes: [],
+  second: null,
 }
 
 test('the TypeScript types say what contract/api.json says, key for key', () => {
@@ -315,6 +351,7 @@ test('the TypeScript types say what contract/api.json says, key for key', () => 
     edit,
     accept,
     wish,
+    ask_second,
     proposal,
     list,
     people,

@@ -83,7 +83,8 @@ func TestAMessageOnItsWayWhenTheSendingStopsIsAskedAboutAtTheProvider(t *testing
 	run(t, func() bool {
 		tried := p.Requests()
 		if !stopped && tried[taken] >= 1 && tried[refused] >= 1 &&
-			one[int](t, pool, "SELECT count(*) FROM messages WHERE status = 'retrying' AND doubt AND locked_by IS NULL") == 2 {
+			one[int](t, pool, "SELECT count(*) FROM messages WHERE status = 'retrying' AND doubt AND locked_by IS NULL") == 2 &&
+			one[int](t, pool, "SELECT count(*) FROM messages WHERE status = 'sent'") == 12 {
 			if err := campaign.Stop(ctx, pool, 1); err != nil {
 				t.Fatal(err)
 			}

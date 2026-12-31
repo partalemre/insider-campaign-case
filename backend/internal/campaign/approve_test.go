@@ -296,6 +296,51 @@ func TestTheSameTextToTheSameNumberIsTheSameMessageWhoeverHoldsIt(t *testing.T) 
 	}
 }
 
+// A number that becomes somebody else's while an approval runs must not get
+// two messages. The approval drops people and writes messages in two
+// statements, each reading the customers as they are at that moment; it
+// holds the people of its list for both. (A second reviewer read this in
+// the code; nothing in the app changes a number, an import from outside
+// could.)
+func TestANumberThatChangesHandsDuringAnApprovalGetsOneMessage(t *testing.T) {
+	ctx := context.Background()
+	pool, id := ready(t)
+	var shared string
+	if err := pool.QueryRow(ctx, "SELECT phone FROM customers WHERE id = 1").Scan(&shared); err != nil {
+		t.Fatal(err)
+	}
+	var other int64
+	if err := pool.QueryRow(ctx, "SELECT customer_id FROM recipients WHERE campaign_id = $1 AND channel = 'sms' AND customer_id <> 1 ORDER BY customer_id LIMIT 1", id).Scan(&other); err != nil {
+		t.Fatal(err)
+	}
+	// Somebody else on the list is given witness 1's number, and that
+	// change is still open when the approval comes.
+	change, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer change.Rollback(ctx)
+	if _, err := change.Exec(ctx, "UPDATE customers SET phone = $1 WHERE id = $2", shared, other); err != nil {
+		t.Fatal(err)
+	}
+	approved := make(chan error, 1)
+	go func() { approved <- campaign.Approve(ctx, pool, id, seen, noon) }()
+	select {
+	case err := <-approved:
+		t.Fatalf("the approval did not wait for the open change of a number on its list (%v)", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := change.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-approved; err != nil {
+		t.Fatal(err)
+	}
+	if n := messages(t, pool, "m.channel = 'sms' AND m.address = '"+shared+"'"); n != 1 {
+		t.Errorf("%d SMS were written for the number two people have now, want one", n)
+	}
+}
+
 // assuming is a model that proposes something the brief does not say and
 // offers another choice, until the marketer has said which.
 func assuming(asked llm.Asked) llm.Plan {

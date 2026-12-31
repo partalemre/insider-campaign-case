@@ -136,7 +136,15 @@ Aşağıdaki koşuların hepsi gönderim servisinin kendi arızaları açıkken 
 | Üç worker 25 saniye donduruldu (iki kez) | 2 × 3.000 | 0 | 0 | 85 / 85 | 67 s ve 59 s |
 | Database 2,5 dakika kapalı; "mesajı al ama cevap verme" az önce basılmış | 3.000 ve 2.000 | 0 | 0 | 85 / 85 | 185 s ve 203 s |
 | Database 45 saniye öldürüldü; aynı düğme | 2.000 | 0 | 0 | 85 / 85 | 64 s |
-DEMO_ROWS
+| `make test-load` (CI, `7176e9d`, hız 80 iken): bir worker | 6.000 | 0 | 0 | 85 / 85 | 66 s |
+| aynı koşu: üç worker | 6.000 | 0 | 0 | 85 / 85 | 44 s |
+| aynı koşu: bir worker öldürüldü | 3.000 | 0 | 0 | 84 / 84 | 50 s |
+| aynı koşu: bir worker donduruldu | 3.000 | 0 | 0 | 85 / 85 | 56 s |
+| aynı koşu: database yeniden başlatıldı | 3.000 | 0 | 0 | 85 / 84 | 40 s |
+| aynı koşu: gönderim servisi yeniden başlatıldı | 3.000 | 0 | 0 | 85 / 85 | 31 s |
+| aynı koşu: `server` yeniden başlatıldı | 3.000 | 0 | 0 | 85 / 84 | 39 s |
+| aynı koşu: 30 saniye gönderim servisi yok | 6 | 0 | 0 | 3 / 3 | 32 s |
+| `make demo-ariza` (bu bilgisayarda, hız 70): tek worker öldürüldü ve yeniden başlatıldı | 3.000 | 0 | 0 | 75 / 75 | 83 s |
 
 Ajanın bütün koşularında servis 57.818 mesajı 57.818 ayrı key ile aldı.
 
@@ -306,7 +314,7 @@ Bu dilim bütün yolu en basit haliyle baştan sona kurar. Aşağıdakiler biler
 - **Kesinti bitince kanalın açılması 30 saniyeyi bulabilir.** Kapalı kanal giderek seyrelen aralıklarla, en çok 30 saniyede bir yoklanır.
 - **Hep hata alan tek mesaj bir gün bekleyebilir.** Kanalında yalnız kalan ve her denemede hata alan mesajı uygulama servisin kesintisinden ayıramaz; hakkı yanmaz, 24 saat dolunca nedeniyle kapanır.
 - **Son bakış parti başınadır ve en çok bir saniye eskidir.** İzin, adres ve "bu arada satın aldı" her 8 mesajlık parti alınırken sorulur. Bakıştan sonra bir saniyeden uzun bekleyen mesaj (servis yavaş cevap veriyorsa ya da kanal doluysa) geri bırakılır ve yeniden bakılır. Kalan aralık: bakıştan en çok bir saniye sonra yola çıkan isteğin kendi süresi (en çok 5 saniye); bu aralıkta çekilen izin o mesajı durdurmaz. "Yapmadı" kurallarından yalnız satın alma yeniden sorulur.
-- **Veritabanına SQL yazabilen birine karşı koruma kapsam dışı.** Onaydan sonra metinleri, listeyi ve kampanyayı database korur (migration 0010 ve 0015); kuyruğun kendisini (`messages`) korumaz ve worker kuyruktaki satırı onayla yeniden karşılaştırmaz.
+- **Veritabanına SQL yazabilen birine karşı koruma kapsam dışı.** Onaydan sonra metinleri, listeyi ve kampanyayı database korur (migration 0010 ve 0016); kuyruğun kendisini (`messages`) korumaz ve worker kuyruktaki satırı onayla yeniden karşılaştırmaz.
 - **Adresi değişen kişiye gitmez.** Numarası ya da e-postası onaydan sonra değişen kişiye eski adresinden de yenisinden de gönderilmez; mesaj nedeniyle "Gönderilemedi" olur.
 - **İptal isteği mock'a özgü.** "Bu mesajı aldın mı?" sorusu, almadıysa key'i kalıcı kapatan bir istekle sorulur (karar 45). Gerçek serviste böyle bir uç yoksa mesaj "Sonucu bilinmiyor" olur.
 - **Aynı telefonu ya da e-postayı paylaşan kişilerden yalnız birine mesaj gider.** Bir adrese tek mesaj; adresi kullananlardan biri reddetmişse o adrese hiç gitmez. Hangisinin alacağı seçilemez (numarası küçük olan müşteri).
@@ -316,7 +324,8 @@ Bu dilim bütün yolu en basit haliyle baştan sona kurar. Aşağıdakiler biler
 - **Ekran iki genişlikte taslakla karşılaştırıldı:** 1440×790 ve 390×844. Browser testleri bu iki genişlikte yana taşma olmadığını ölçer. Öbür genişliklerde yalnız kişi şeridinin metni ölçüldü (900 ile 1920 arasında altı genişlik); düzenin geri kalanına bakılmadı.
 - **Canlı ekranın bazı halleri browser testinde yok.** Gönderim servisinin ulaşılamadığı, uygulamayı reddettiği ve izlenemeyecek bir bekleme istediği cümleler yalnız birim testinde; "kimse göndermiyor" hali elle denendi, testi yok. Sunucu yeniden başlarken kopan canlı bağlantı kendiliğinden yeniden kurulmaz; ekran sayıların eski olabileceğini yazar ve sayfanın yenilenmesini ister.
 - **Bir noktanın birden çok kişi olduğu durum ekranda görülemez.** 5.000'den çok müşteride sunucu bunu yapar ve ekran yazar, ama seed tam 5.000 kişidir; yalnız testte görülür.
-- **Zamanlanmış gönderim, alıcının diline göre içerik ve A/B henüz yok.** Tablolarda yerleri hazır.
+- **Zamanlanmış gönderim ve alıcının diline göre içerik henüz yok.** Tablolarda yerleri hazır.
+- **A/B kazananı söylemez.** İki metin listenin iki yarısına gider, ama mesajın açılıp açılmadığı ölçülmez; ekran da bunu yazar. Oran hep yarı yarıyadır, ikiden çok metin olmaz. B'nin A'dan ne kadar farklı olduğunu kod ölçmez; yalnız birebir aynı olmasını reddeder.
 
 ## Sınırlamalar
 
@@ -324,6 +333,8 @@ Bu dilim bütün yolu en basit haliyle baştan sona kurar. Aşağıdakiler biler
 - **Kurallar birbirinden bağımsız sayılır, sıraya bakılmaz.** "Son 30 günde sepete ekleyip alışveriş yapmayan" aynı dönemde iki ayrı koşuldur (karar 51); "o eklemeden sonra almayan" denirse o söz de "kullanmadım" diye gösterilir.
 - Onaydan günler sonra açılan bir kampanyada Kitle adımındaki sayılar o günün verisiyle yeniden hesaplanır ("son 30 gün" bugünden sayılır). Giden mesajlar onay anındakilerdir ve Gönderim adımı onları gösterir.
 - Örnek kampanyanın gönderimi birkaç saniye sürer (kanal başına saniyede 70 mesaj); noktaların dolduğu bu sürede görülür.
+- **Kapıdan geçtikten sonra donan worker hız hesabının dışında kalır.** İsteği için izin almış bir worker, isteği göndermeden on saniyeden uzun donup çözülürse eski izinle gönderir; o sırada yeri listeden düşmüştür. Her donan worker için en çok dört istek (bir kanaldaki şeritleri). "Kaç worker olursa olsun" sözü bu istisnayla geçerlidir (karar 46).
+- **Sahte gönderim servisinin defteri diske zorla yazılmıyor** (`fsync` yok). Servisin programı ölürse kayıt kalır; elektrik kesilirse son kayıtlar kaybolabilir.
 - **Gerçek gönderim için eksik iki şey.** SMS'te gönderenin MERSİS numarası yok ve uygulama İleti Yönetim Sistemi'ne (İYS) bağlı değil; izinler yalnız kendi tablosunda. Türkiye'de ticari ileti göndermek için ikisi de gerekir.
 - **Durdurulan gönderimde yoldaki mesaj geri çağrılamaz.** Servis onu aldıysa "Gönderildi" olur. Servis soruya cevap vermezse mesaj "kontrol ediliyor"da kalır ve günü dolunca "Sonucu bilinmiyor" olur; kampanya o zamana kadar "durduruluyor" görünür.
 - Çöken servis kendiliğinden geri gelir, ama donup kalan (çıkmayan) bir program yeniden başlatılmaz.

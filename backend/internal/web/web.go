@@ -108,6 +108,7 @@ func Handler(app App) http.Handler {
 	api.HandleFunc("POST /api/campaigns/{id}/approve", app.approve)
 	api.HandleFunc("POST /api/campaigns/{id}/texts/{channel}/revise", app.revise)
 	api.HandleFunc("POST /api/campaigns/{id}/texts/{channel}/back", app.goBack)
+	api.HandleFunc("POST /api/campaigns/{id}/second", app.second)
 	api.HandleFunc("POST /api/campaigns/{id}/stop", app.stop)
 	api.HandleFunc("GET /api/campaigns/{id}/proof", app.proof)
 	api.HandleFunc("POST /api/campaigns/{id}/people/{person}/bought", app.bought)

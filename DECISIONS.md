@@ -198,7 +198,7 @@ Bu karar 30 Aralık'ta yeniden yazıldı: ilk halindeki "yeşil yalnız söz ile
 ## 17. Ekranın uyduğu kurallar
 
 - **Seçilen, ölçülebilenler:**
-  - Durum adları sabit bir listedir: "Gönderildi", "Sırada", "Yeniden denenecek", "Sonucu bilinmiyor", "Gönderilemedi", "İzni geri çekildi, gönderilmedi", "Bu arada satın aldı, gönderilmedi", "Durduruldu, gönderilmedi" (yedincisi son andaki kontrolle geldi, karar 49; sekizincisi durdurmayla, karar 58). Durdurulan bir gönderimde servise sorulan mesajlar sonuçlanana kadar "Kontrol ediliyor" diye görünür; bu bir durum değil, "Sırada" ile "Yeniden denenecek"in o andaki adıdır. "Ulaştı" diye bir durum yoktur; ekran "Gönderildi"nin ne demek olduğunu yazar: gönderim servisi mesajı kabul etti (ilke 2).
+  - Durum adları sabit bir listedir: "Gönderildi", "Sırada", "Yeniden denenecek", "Sonucu bilinmiyor", "Gönderilemedi", "İzni geri çekildi, gönderilmedi", "Bu arada satın aldı, gönderilmedi", "Durduruldu, gönderilmedi" (yedincisi son andaki kontrolle geldi, karar 49; sekizincisi durdurmayla, karar 59). Durdurulan bir gönderimde servise sorulan mesajlar sonuçlanana kadar "Kontrol ediliyor" diye görünür; bu bir durum değil, "Sırada" ile "Yeniden denenecek"in o andaki adıdır. "Ulaştı" diye bir durum yoktur; ekran "Gönderildi"nin ne demek olduğunu yazar: gönderim servisi mesajı kabul etti (ilke 2).
   - Gönderim adımında her kanalın bir şeridi var: kaçının gönderildiği ve toplamı, altında boş olmayan öbür durumların her biri adıyla ve sayısıyla. Bir şeridin sayıları toplamına eşittir. Seçilen kişinin şeridi de kendi mesajının durumunu aynı adlarla yazar.
   - Metinleri kimin yazdığı her ekranda, üstte görünür. API key yokken "Claude bağlı değil" yazar (ilke 2).
   - Kurala uyan kişi sayısı ile mesaj alacak kişi sayısı ayrı yazılır; mesaj almayacak kişi sayısı da nedeniyle yazılır.
@@ -648,7 +648,7 @@ Case "Aynı kişiye aynı mesaj iki kez gitmez" diyor. `94e52d1` sürümünde ö
 - **Bedeli:**
   - Bir harfi değişen metin başka bir mesajdır; uyarı çıkmaz. Adın yerine konmuş hali değil saklanan metin karşılaştırılır.
   - Telefonu ya da e-postası değişen müşteri aynı kişidir. Aynı numarayı sonradan alan başka bir müşteri de "almış" sayılır: numara o mesajı almıştır. Adresler harfi harfine karşılaştırılır; büyük küçük harfi farklı yazılmış aynı e-posta ayrı adres sayılır.
-  - Sayım, onay bekleyen kampanyanın her görünümünde yeniden yapılır: listedeki her kişi için aynı metni taşıyan öbür kampanyalarda iki index araması (müşteri ve adres; `messages_by_address`, migration 0015).
+  - Sayım, onay bekleyen kampanyanın her görünümünde yeniden yapılır: listedeki her kişi için aynı metni taşıyan öbür kampanyalarda iki index araması (müşteri ve adres; `messages_by_address`, migration 0016).
 - **Ne olursa değiştiririz:** Pazarlamacılar aynı metni belli bir süreden sonra yeniden göndermeyi olağan buluyorsa uyarıya bir süre sınırı konur.
 - **Koruyan:** `campaign/approve_test.go`: `TestTheSameTextFromAnotherCampaignIsSaidAndTheMarketerChooses`, `TestTheSameTextToTheSameNumberIsTheSameMessageWhoeverHoldsIt`; `web/approve_test.go`: `TestTheSameMessageASecondTimeNeedsAChoiceThroughTheAPI`; `frontend/src/approval.test.ts`; `e2e/screen/approval.spec.ts`: "the same brief sent twice" (örnek istek ikinci kez, baştan sona).
 
@@ -767,7 +767,7 @@ CI hatası aranırken görülen ayrı bir şey: 32 koşunun 1'inde `/write` ceva
   - Her kanalın `channels` tablosunda bir satırı var; hız (`per_second`, 80) ve bir sonraki isteğin çıkabileceği an (`next_slot`) orada durur. Her worker, her istekten hemen önce, deneme de retry da olsa bu satıra sorar. Hız böylece kaç worker çalışırsa çalışsın tektir.
   - Sıra database'in saatinden yalnız ileri yürür, her istekte bir adım. Sessiz geçen süre biriktirilmez; saat ileri atlasa da patlama olmaz. Bir istek sırasından en çok 4 adım erken çıkabilir, yoksa sormaya giden süre her iki istek arasında kaybolurdu.
   - Servisin sınırı 100; 70 ile arasındaki pay, ayrı çıkıp birlikte varan istekler içindir. Aynı anda yolda olan istekler de aynı satırda sayılır (`flying`) ve en çok 12 olabilir (`most_flying`); kapı, yer yoksa isteği bırakmaz. Hesap: 70 + 5 (erken çıkanlar) + 12 (yoldakiler) = 87, kaç worker çalışırsa çalışsın.
-  - Yoldaki isteğin yeri saatle biter (ölen worker yer tutmasın diye, on saniye). Saat istekler yoldayken on saniyeden fazla ileri atlarsa liste boşalır ve bir o kadar istek daha çıkar; pay bunu da karşılar: 70 + 5 + 2 × 12 = 99. Toplamın 100'ü geçmesini database'in kendi kontrolü reddeder (`never_above_the_limit`, migration 0015).
+  - Yoldaki isteğin yeri saatle biter (ölen worker yer tutmasın diye, on saniye). Saat istekler yoldayken on saniyeden fazla ileri atlarsa liste boşalır ve bir o kadar istek daha çıkar; pay bunu da karşılar: 70 + 5 + 2 × 12 = 99. Toplamın 100'ü geçmesini database'in kendi kontrolü reddeder (`never_above_the_limit`, migration 0016).
   - Önceki iki hali: yoldaki istek worker başına 4 ile sınırlıydı (3 worker'da 97, 4 worker'da 101 ederdi); sonra hız 80 oldu, yer 12 (97) ve saat atlaması hesaba katılmamıştı: bozma denemesinde altı worker ile bir saniyede 104 mesaj vardı.
   - En yoğun saniyeyi servis kendi defterinden ölçer; yük testi o sayıya bakar.
 - **Elenen:**
@@ -775,7 +775,7 @@ CI hatası aranırken görülen ayrı bir şey: 32 koşunun 1'inde `/write` ceva
   - Token bucket: sessiz geçen süre hak biriktirir; Docker'ın saati uyandıktan sonra ileri atlayınca hepsi birden çıkar.
   - Bir partiye topluca sıra vermek: alınıp bekleyen mesajlar saat atlayınca birlikte çıkardı.
 - **Neden:** Sınırı aşan gönderim servisten 429 getirir; sınır gerçek serviste sözleşmedir.
-- **Bedeli:** Her istek database'e bir soru daha. Servis 100 alabilirken 70 hızla gönderilir. Yolda en çok 12 istek olabildiği için, bir isteğe 170 milisaniyeden geç cevap veren bir servise saniyede 70'ten az gider (12 / 0,17). Aynı saniyede iki ayrı saat atlaması olursa sınır aşılabilir. Gönderim sırası onay sırasıdır: büyük bir kampanyanın ardından onaylanan küçük kampanya onun kuyruğunu bekler. Saat geri alınırsa kanal, saat yetişene kadar nedensiz bekler (fazla ya da çift gönderim olmaz).
+- **Bedeli:** Her istek database'e bir soru daha. Servis 100 alabilirken 70 hızla gönderilir. Yolda en çok 12 istek olabildiği için, bir isteğe 170 milisaniyeden geç cevap veren bir servise saniyede 70'ten az gider (12 / 0,17). Aynı saniyede iki ayrı saat atlaması olursa sınır aşılabilir. İzni alıp isteği göndermeden on saniyeden uzun donan bir worker, çözülünce eski izinle gönderir ve o istekler sayılmaz (worker başına kanalda en çok dört); "kaç worker olursa olsun" bu istisnayla geçerlidir. Gönderim sırası onay sırasıdır: büyük bir kampanyanın ardından onaylanan küçük kampanya onun kuyruğunu bekler. Saat geri alınırsa kanal, saat yetişene kadar nedensiz bekler (fazla ya da çift gönderim olmaz).
 - **Ne olursa değiştiririz:** Yoldaki isteğin yeri saate bağlı olmadan tutulabilirse (worker'ın nabzına bağlanırsa) çift pay gerekmez ve hız 85'e çıkar.
 - **Koruyan:** `limit_test.go`: `TestThreeWorkersTogetherKeepToTheOneRateOfAChannel` (hız worker başına sayılınca 60 görür, sınır 38), `TestAClockThatJumpsAheadWithRequestsOnTheirWayStaysBelowAHundred` (`review_test.go`; altı worker, saat bir dakika ileri), `TestTheRateTheAppRunsWithStaysBelowAHundredASecond` (toplamı 100'ü geçen ayarı database almaz), `TestHoweverManyWorkersSendOnlyAFewRequestsOfAChannelAreOnTheirWayAtOnce` (altı worker, en çok 12 istek yolda; satırdaki sayı 30 yapılınca 24), `TestTriesThatAreRepeatedKeepToTheSameRate`, `TestAClockThatJumpsAheadGivesNoBurst`. `make test-load`: bir ve üç worker ile binlerce mesaj, servisin ölçtüğü en yoğun saniye en çok 100.
 
@@ -966,12 +966,25 @@ Karar 53 bir kuralın yönünü ve sayılarını *alıntıladığı* sözle kar�
 - **Ne olursa değiştiririz:** Büyük ölçümde geri çevrilen plan belirgin artarsa kategori ve sayı kuralları "varsayım olarak göster"e çevrilir. Varsayımın da beklemesi (kabul edilmeden mesaj yazılmaması) bir sonraki adımdır.
 - **Koruyan:** `campaign/hostile_test.go`: `TestWhateverTheModelAnswersNoWrongMessageIsQueued` (48 satır); `campaign/plan_review_test.go`: `TestARuleSaysNoMoreThanItsWords`, `TestEveryoneOfAGroupIsNotEveryone`; `campaign/check_review_test.go`: `TestTheModelWritesNoWayOutOfItsOwn`, `TestALookAlikeIsReadAsWhatItLooksLike`; `campaign/name_test.go`: `TestANameThatIsNotANameGetsTheTextWithoutOne`. Her biri düzeltmeden önce düştü.
 
-## 58. Gönderim durdurulabilir; bitince kanıtı gönderim servisinin kendi defteri verir
+## 58. A/B: kimin hangi metni alacağı listeyle birlikte yazılır; kazanan ilan edilmez
+
+- **Seçilen:**
+  - İkinci metin yalnız istenince, Mesajlar adımında yazılır. İstemeyen tek bir düğme görür.
+  - Liste ikiye bölünür (`share`, `campaign/second.go`). Sırayı kampanya ve müşteri numarasının özeti belirler. İki kanalı birden alanlar, yalnız SMS ve yalnız e-posta alanlar ayrı ayrı bölünür; böylece her kanal da yarı yarıya kalır. Bir kişi iki kanalda aynı metni alır.
+  - Kimin hangisini alacağı listeye yazılır (`recipients.second`) ve onayda mesajın `text_id`'si olur. Yeniden deneme ve worker değişimi bunu değiştirmez; gönderim koduna dokunulmadı.
+  - B, A'nın sözünü ve koşulunu korumak zorundadır (karar 55'in kontrolü). A sonradan değişirse B eskir ve onay kapanır: yeniden yazdır, böyle kalsın de ya da kaldır. İkisi aynı metinse de kapanır.
+  - "Aynı mesaj" (karar 40) kişinin gerçekten aldığı metne bakar: B alan biri A'yı almış sayılmaz.
+- **Elenen:** Grubu gönderim anında hesaplamak: listeden biri düşünce öbürleri grup değiştirebilirdi, ekrandaki sayı da tutmazdı. Kazanan göstermek: açılma ve tıklama ölçülmüyor, eldeki sayı yalnız gönderim başarısıdır.
+- **Bedeli:** İkinci metin iki istek daha demektir. İki metin okunur; B o sekmede ekrana hiç gelmediyse onay kapalıdır; sayfa yenilenince bir kez daha okunur. Bunu ekran bekletir, sunucu bilemez.
+- **Ne olursa değiştiririz:** Sağlayıcı açılma ya da tıklama bildirirse sonuç ekranı ve oran seçimi eklenir.
+- **Koruyan:** `campaign/second_test.go`, `e2e/screen/second.spec.ts`.
+
+## 59. Gönderim durdurulabilir; bitince kanıtı gönderim servisinin kendi defteri verir
 
 - **Seçilen:**
   - **Durdurma tek cümledir** (`campaign.Stop`): kampanya işaretlenir (`stopped_at`), hiç istek yapılmamış her mesaj o anda "Durduruldu, gönderilmedi" olur (sekizinci durum), gerisine dokunulmaz. Worker'ın kapısı işareti, isteği bırakan cümlenin içinde okur; işaretten sonra hiçbir istek çıkmaz.
   - **Yolda olan mesaja kendi sözümüzle bir şey denmez.** Servise "bu key'i artık kabul etme" denir (`POST /messages/{key}/cancel`, karar 45'teki kapatma sorusu): aldıysa "Gönderildi", almadıysa "Durduruldu". Cevap gelene kadar ekran "Kontrol ediliyor" yazar; cevap gelmezse soru yinelenir, günü dolunca "Sonucu bilinmiyor" olur.
-  - **Durdurulan kampanya yeniden başlamaz.** Uygulamada bunu yapan bir yol yok; `stopped_at` bir kez ve yalnız gönderilirken yazılabilir, database gerisini reddeder (migration 0016). Kampanya son mesajı sonuçlanana kadar "gönderiliyor", sonra "bitti" durumundadır; yeni bir kampanya durumu eklenmedi, böylece onaylanmış kampanyayı koruyan her kural durdurulanı da korur.
+  - **Durdurulan kampanya yeniden başlamaz.** Uygulamada bunu yapan bir yol yok; `stopped_at` bir kez ve yalnız gönderilirken yazılabilir, database gerisini reddeder (migration 0017). Kampanya son mesajı sonuçlanana kadar "gönderiliyor", sonra "bitti" durumundadır; yeni bir kampanya durumu eklenmedi, böylece onaylanmış kampanyayı koruyan her kural durdurulanı da korur.
   - **Düğme önce ne olacağını söyler ve onay ister**; adımın ana düğmesi değildir.
   - **Kanıt kartı** gönderim bitince çıkar: kanal kanal, kaç kişi hiç mesaj almadı, kaç kişi bir, kaç kişi iki ya da daha çok aldı; yanında en yoğun saniye. Sayılar sorulduğu anda gönderim servisinin defterinden sayılır (`campaign.ProofOf`), kişiler onayın yazdığı numara ya da adresle eşlenir; böylece aynı adrese başka bir key ile giden ikinci mesaj "iki ya da daha çok" görünür. Uygulamanın "Gönderildi" dedikleri ile defterdekiler aynı değilse kart iki sayıyı da yazar. Defter okunamazsa kart sayı göstermez, bunu söyler.
   - **İki deneme düğmesi** ("İznini geri çek", "Satın almış say") seçili kişinin şeridinde, Onay adımından başlayarak durur ve bunların örnek müşterinin kaydını değiştiren denemeler olduğunu yazar. Kimin mesaj alacağına yine tek yer karar verir: onayda `from`, gönderimde son bakış.

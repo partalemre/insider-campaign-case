@@ -180,7 +180,7 @@ Rules of this code:
   message's state. The gate reads the mark in the statement that lets a
   request leave. A stopped campaign stays `sending` until its last message
   is settled and then is `done`; nothing clears `stopped_at`, and the
-  database refuses it (migration 0016).
+  database refuses it (migration 0017).
 - The proof card is counted from the provider's own ledger
   (`campaign.ProofOf`, asked through `GET /api/campaigns/{id}/proof` at the
   moment of the question), never from the app's tables alone, and an answer

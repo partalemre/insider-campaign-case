@@ -57,3 +57,17 @@ func (app App) answerRevision(w http.ResponseWriter, r *http.Request, id int64, 
 		unexpected(w, err)
 	}
 }
+
+// second writes, keeps or removes the second texts of an A/B test.
+func (app App) second(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	var ask campaign.AskSecond
+	if err != nil {
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+		return
+	}
+	if !readJSON(w, r, &ask) {
+		return
+	}
+	app.answerRevision(w, r, id, campaign.ChangeSecond(r.Context(), app.DB, app.Reviser, id, ask))
+}
