@@ -5,7 +5,7 @@ import { paceOf } from './arrive'
 import { useBond } from './bond'
 import { mayReplace } from './fresh'
 import { count, funnelOf, putOutBy, writerLine } from './campaign'
-import { headlineOf, legendOf, sceneOf, stripOf, stripText } from './crowd'
+import { headlineOf, legendOf, sceneOf, sceneStep, stripOf, stripText } from './crowd'
 import Crowd from './Crowd.vue'
 import { still } from './motion'
 import { hashOf, placeInHash, stepsOf, stepToShow, type StepName } from './steps'
@@ -255,7 +255,7 @@ const putOut = computed(() =>
 const keep = computed(() => (pinned.value && (verdicts.value?.[picked.value]?.failed.length ?? 0) > 0 ? picked.value : -1))
 const scene = computed(() =>
   sceneOf(people.value?.people ?? [], verdicts.value, {
-    step: step.value,
+    step: sceneStep(step.value, verdictsAfterApproval.value),
     revealed: readSteps.value,
     rules: campaign.value?.audience?.steps.map((one) => one.rule) ?? [],
     showOut: showOut.value,

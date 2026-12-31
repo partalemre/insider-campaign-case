@@ -5,7 +5,7 @@ import { canSkip, droppedLines, droppedNote, goes, goesLine, mustChoose, repeatN
 import { count, nobodyReason, sharedNote, stopsNote, timeOf } from '../campaign'
 import { GETS_NOTHING } from '../crowd'
 import { unsaved } from '../drafts'
-import { sendLabel, startsLine, suggestLine, whenMissing } from '../schedule'
+import { sendLabel, startsLine, whenMissing } from '../schedule'
 import { textsOf, unread } from '../second'
 import SecondApproved from '../SecondApproved.vue'
 import { titleOf, type StepName } from '../steps'
@@ -59,10 +59,11 @@ const nobody = computed(
 )
 
 // "Now" unless the marketer chooses otherwise. When the brief itself names
-// a moment that is still ahead, nothing is chosen for them: the question
-// stands right under the heading, and the approval waits for the answer.
+// a moment for the sending (also one that has passed, or is too far away to
+// be proposed), nothing is chosen for them: the question stands right under
+// the heading, and the approval waits for the answer.
 const picked = ref<boolean | null>(null)
-const proposed = computed(() => suggestLine(props.campaign.suggested, now.value) !== '')
+const proposed = computed(() => props.campaign.suggested !== null)
 const later = computed<boolean | null>({
   get: () => picked.value ?? (proposed.value ? null : false),
   set: (value) => (picked.value = value),

@@ -157,6 +157,50 @@ func TestAMessageTakenBeforeTheStopDoesNotLeaveAfterIt(t *testing.T) {
 	}
 }
 
+// A stop that lands while a worker's gate waits for the message's row: the
+// channel has given the place, and the message cannot take it any more. The
+// place must not stay behind as a request on its way. (On a slow machine one
+// did, in the test above.)
+func TestAPlaceTheGateGaveToAMessageThatWasStoppedMeanwhileIsGivenBack(t *testing.T) {
+	ctx := context.Background()
+	pool, p := sending(t), startProvider(t)
+	w := worker(pool, p)
+	held, err := w.Take(ctx, "sms", 1)
+	if err != nil || len(held) != 1 {
+		t.Fatalf("took %d messages, %v", len(held), err)
+	}
+	// The stop holds the message's row while the gate comes.
+	stop, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop.Rollback(ctx)
+	if _, err := stop.Exec(ctx, "UPDATE messages SET status = 'stopped', reason = 'stopped' WHERE id = $1", held[0].ID()); err != nil {
+		t.Fatal(err)
+	}
+	granted := make(chan bool, 1)
+	go func() {
+		ok, err := w.Gate(ctx, held[0])
+		if err != nil {
+			t.Error(err)
+		}
+		granted <- ok
+	}()
+	time.Sleep(200 * time.Millisecond) // the gate has its place and waits for the row
+	if err := stop.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if <-granted {
+		t.Error("the gate let a stopped message leave")
+	}
+	if left := one[string](t, pool, "SELECT flying::text FROM channels WHERE channel = 'sms'"); left != "{}" {
+		t.Errorf("the channel counts a request on its way that never left: %s", left)
+	}
+	if len(p.Requests()) != 0 {
+		t.Error("the provider was handed a stopped message")
+	}
+}
+
 // A stopped campaign does not start again, whoever asks: not through the
 // app, and not behind its back.
 func TestAStoppedCampaignNeverStartsAgain(t *testing.T) {

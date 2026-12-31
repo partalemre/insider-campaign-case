@@ -67,7 +67,8 @@ Five services in `compose.yaml`, one image for the four programs of `backend/cmd
 - `server` (`cmd/server`): the only published port, on 127.0.0.1. Serves the
   API, the live view (SSE) and the built page; applies the migrations and the
   seed when it starts; prepares campaigns (asks the model for the plan and the
-  two texts). Until the database is prepared `/readyz` and the API answer 503.
+  two texts). It also starts the campaigns that
+  were approved for a later hour when that hour comes (`ScheduleLoop`). Until the database is prepared `/readyz` and the API answer 503.
 - `worker` (`cmd/worker`): takes queued messages, hands them to the provider,
   writes the result. Several may run (`--scale worker=3`). On SIGTERM it
   takes nothing more and finishes what is on its way.

@@ -397,7 +397,12 @@ func TestAMomentTheBriefNamesIsProposedAndNotChosen(t *testing.T) {
 	for brief, want := range map[string]*campaign.Suggested{
 		sampleBrief + " Yarın sabah 10'da gönder.":           {At: "2026-12-31T10:00", Phrase: "Yarın sabah 10'da"},
 		sampleBrief + " İndirim yarın akşama kadar geçerli.": nil,
-		sampleBrief + " 29 Aralık'ta gönder.":                nil, // the next 29 December is a year away
+		// The next 29 December is a year away: too far to propose. The brief
+		// still names a moment for its sending, so the approval is told, and
+		// asks when before anything goes (the words do not wait on the
+		// audience step any more, so "now" must not be taken for granted).
+		sampleBrief + " 29 Aralık'ta gönder.":     {At: "", Phrase: "29 Aralık'ta"},
+		sampleBrief + " Bugün sabah 9'da gönder.": {At: "", Phrase: "Bugün sabah 9'da"}, // it is noon
 	} {
 		exec(t, pool, "UPDATE campaigns SET brief = $2 WHERE id = $1", id, brief)
 		view, _ := campaign.Load(ctx, pool, id, noon)

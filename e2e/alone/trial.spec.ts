@@ -64,6 +64,10 @@ test('a consent withdrawn and a purchase hold the messages back, and the record 
   await hasRoom(page, 'the trial on the approval')
   expect(await violations(page)).toEqual([])
 
+  // The two people of the sending step, by name: a dot is found by its
+  // place, and the test must not take another person for them.
+  let withdrawn = ''
+  let purchased = ''
   const press = async (fault: string) => expect((await request.post('/ledger/faults', { form: { fault } })).ok()).toBe(true)
   await press('429')
   try {
@@ -74,9 +78,11 @@ test('a consent withdrawn and a purchase hold the messages back, and the record 
     await expect(hook(page, 'waiting-email')).toBeVisible({ timeout: 15_000 })
 
     await pin(page, 8)
+    withdrawn = await hook(page, 'tag').innerText()
     await withdraw(page).press('Enter')
     await expect(hook(page, 'trial-said')).toHaveText(/^SMS: .+ gönderilmeyecek\. E-posta: .+ gönderilmeyecek\.\s*$/)
     await pin(page, 9)
+    purchased = await hook(page, 'tag').innerText()
     await bought(page).press('Enter')
     await expect(hook(page, 'trial-said')).toContainText('Kampanya satın almayanları arıyorsa sırası gelen mesaj gitmez. SMS: ')
     await hasRoom(page, 'the trial on the sending')
@@ -98,8 +104,10 @@ test('a consent withdrawn and a purchase hold the messages back, and the record 
   // The two of them, and nobody else, are the people with no message.
   for (const channel of ['sms', 'email']) expect(await numberOn(page, `proof-none-${channel}`)).toBe(2)
   await pin(page, 8)
+  await expect(hook(page, 'tag')).toHaveText(withdrawn)
   await expect(hook(page, 'person').locator('.gets li')).toHaveText(['SMS: İzni geri çekildi, gönderilmedi', 'E-posta: İzni geri çekildi, gönderilmedi'])
   await pin(page, 9)
+  await expect(hook(page, 'tag')).toHaveText(purchased)
   await expect(hook(page, 'person').locator('.gets li')).toHaveText(['SMS: Bu arada satın aldı, gönderilmedi', 'E-posta: Bu arada satın aldı, gönderilmedi'])
 
   // Somebody whose messages went out: that is said, and nothing is undone.

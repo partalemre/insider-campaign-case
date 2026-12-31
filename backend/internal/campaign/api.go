@@ -74,7 +74,9 @@ type View struct {
 
 // Suggested is a moment for the sending that code read in the brief.
 type Suggested struct {
-	// As Approval.At is written: "2006-01-02T15:04" on Istanbul's clock.
+	// As Approval.At is written: "2006-01-02T15:04" on Istanbul's clock. ""
+	// when the moment has passed or is too far away to propose: the approval
+	// still asks when, and proposes nothing.
 	At string `json:"at"`
 	// The words of the brief it was read from.
 	Phrase string `json:"phrase"`
