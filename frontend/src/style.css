@@ -311,7 +311,7 @@ i.hollow{border:1.5px solid var(--ring)}
   .crowd{padding:18px;grid-template-rows:auto 200px auto;gap:20px}
   .foot{height:auto}
   .person{height:auto;grid-template-columns:minmax(0,1fr);gap:10px;padding:14px 16px}
-  .crowd .head{min-height:44px}
+  .crowd .head{min-height:44px;margin-bottom:18px}
   .crowd .head b{font-size:46px}
   .crowd .head span{font-size:15px}
   .legend{font-size:14px;gap:2px 14px}
