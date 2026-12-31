@@ -212,8 +212,8 @@ i.email{background:var(--email)}
 .whose input{accent-color:var(--pine);width:17px;height:17px;margin:0}
 
 /* 4 The approval */
-.summary{margin-top:28px;border-top:1px solid var(--line)}
-.summary div{display:grid;grid-template-columns:150px minmax(0,1fr);gap:20px;padding:16px 0;border-bottom:1px solid var(--line)}
+.summary{margin-top:20px;border-top:1px solid var(--line)}
+.summary div{display:grid;grid-template-columns:150px minmax(0,1fr);gap:20px;padding:12px 0;border-bottom:1px solid var(--line)}
 .summary dt{color:var(--soft)}
 .summary dd{font-size:17px}
 .summary dd > b{display:block;font-size:20px;font-variant-numeric:tabular-nums}
@@ -221,7 +221,7 @@ i.email{background:var(--email)}
 .summary .more{display:block;margin-top:8px;font-size:15px;color:var(--soft)}
 
 /* 5 The sending */
-.lanes{margin-top:28px;display:grid;gap:26px}
+.lanes{margin-top:22px;display:grid;gap:26px}
 .lane .top{display:flex;align-items:baseline;gap:10px;padding:0;border:0}
 .lane .top > b{font-size:18px}
 .lane .top span{margin-left:auto;font-size:17px;font-variant-numeric:tabular-nums}
@@ -313,7 +313,8 @@ i.hollow{border:1.5px solid var(--ring)}
   .work{display:block}
   .inner{padding:26px 18px 120px;overflow:visible}
   .actions{position:sticky;bottom:0;padding:12px 18px}
-  .actions p{flex-basis:100%;max-width:none}
+  /* What the step says stands above its buttons, and the buttons share a row. */
+  .actions p{order:-1;flex-basis:100%;max-width:none}
   .actions p:empty{display:none}
   .actions .main{margin-left:auto}
   .texts{grid-template-columns:minmax(0,1fr)}

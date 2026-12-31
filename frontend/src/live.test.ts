@@ -127,24 +127,34 @@ test('every reason of the closed list has a sentence', () => {
   const told = Object.entries(whyTold).flatMap(([state, whys]) => Object.keys(whys).map((why) => [state, why] as [Reason['state'], Why]))
   expect(new Set(told.map(([, why]) => why))).toEqual(new Set(Object.keys(words)))
   for (const channel of ['sms', 'email'] as const) {
-    const lines = told.map(([state, why]) => reasonLines(channel, [{ channel, state, why, n: 1 }])[0]!)
-    expect(lines).toHaveLength(17)
-    expect(new Set(lines).size).toBe(lines.length)
-    for (const line of lines) expect(line).toMatch(/^[^:]+: 1\. Neden: .+\.$/)
-    for (const line of lines) expect(line).not.toMatch(/bilinmiyor\.$|provider|email|şablon/i)
+    const lines = told.map(([state, why]) => reasonLines(channel, [{ channel, state, why, n: 1 }])[0])
+    // That the marketer stopped the sending is in the heading; it is not said here again.
+    expect(told.filter((_, i) => lines[i] === undefined)).toEqual([['stopped', 'stopped']])
+    const said = lines.filter((line) => line !== undefined)
+    expect(said).toHaveLength(16)
+    expect(new Set(said).size).toBe(said.length)
+    for (const line of said) expect(line).toMatch(/^[^:]+: .+\.$/)
+    for (const line of said) expect(line).not.toMatch(/bilinmiyor\.$|provider|email|şablon/i)
   }
 })
 
-test('a line names the state, the number and the reason of its own channel only', () => {
+test('a line names the state and the reason of its own channel, and no number that the line above it has', () => {
   expect(reasonLines('sms', sample.sending!.reasons)).toEqual([
-    'Gönderilemedi: 1. Neden: gönderim servisi bu mesajı kabul etmedi.',
-    'Sonucu bilinmiyor: 1. Neden: gitmiş olabilir, gönderim servisi bunu söylemedi.',
+    'Gönderilemedi: gönderim servisi bu mesajı kabul etmedi.',
+    'Sonucu bilinmiyor: gitmiş olabilir, gönderim servisi bunu söylemedi.',
   ])
   expect(reasonLines('email', sample.sending!.reasons)).toEqual([])
   // The same word means another thing in another state.
   expect(reasonLines('email', [{ channel: 'email', state: 'consent_withdrawn', why: 'refused', n: 1200 }])).toEqual([
-    'İzni geri çekildi, gönderilmedi: 1.200. Neden: kişi iznini onaydan sonra geri çekti.',
+    'İzni geri çekildi, gönderilmedi: kişi iznini onaydan sonra geri çekti.',
   ])
+  // Two reasons of one state are told apart by their numbers.
+  expect(
+    reasonLines('sms', [
+      { channel: 'sms', state: 'failed', why: 'refused', n: 1200 },
+      { channel: 'sms', state: 'failed', why: 'tries', n: 3 },
+    ]),
+  ).toEqual(['Gönderilemedi (1.200): gönderim servisi bu mesajı kabul etmedi.', 'Gönderilemedi (3): beş denemede de gönderim servisine verilemedi.'])
 })
 
 test('the heading does not say that messages go out while none does', () => {
@@ -211,6 +221,6 @@ test('while a sending is being stopped no reason speaks of another try', () => {
     { channel: 'sms', state: 'retrying', why: 'silent', n: 2 },
     { channel: 'sms', state: 'stopped', why: 'stopped', n: 5 },
   ]
-  expect(reasonLines('sms', reasons, true)).toEqual(['Durduruldu, gönderilmedi: 5. Neden: gönderimi durdurdun.'])
-  expect(reasonLines('sms', reasons)).toHaveLength(2)
+  expect(reasonLines('sms', reasons, true)).toEqual([])
+  expect(reasonLines('sms', reasons)).toHaveLength(1)
 })

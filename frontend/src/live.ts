@@ -156,17 +156,21 @@ export const whyTold: { [State in keyof Whys]: Record<Whys[State], Told> } = {
   stopped: { stopped: () => 'gönderimi durdurdun' },
 }
 
-// One line for each state and reason of a channel: the fixed name of the
-// state, how many, and why.
+// Why messages of a channel did not go, or go later: one line for each state
+// and reason. How many are in a state stands in the line above (laneNote);
+// it is said again only when a state has more than one reason, to tell them
+// apart. That the marketer stopped the sending is said by the heading alone.
 // While a sending is being stopped nothing is tried again, so why a message
 // waited for its next try is not said any more.
 export function reasonLines(channel: Channel, reasons: Reason[], stopping = false): string[] {
-  return reasons
-    .filter((reason) => reason.channel === channel && reason.n > 0 && !(stopping && reason.state === 'retrying'))
-    .map(({ state, why, n }) => {
-      const told = (whyTold as Partial<Record<Reason['state'], Partial<Record<Why, Told>>>>)[state]?.[why]
-      return `${sendingStateLabel[state]}: ${count(n)}. Neden: ${told ? told(channel) : 'bilinmiyor'}.`
-    })
+  const mine = reasons.filter(
+    (reason) => reason.channel === channel && reason.n > 0 && reason.state !== 'stopped' && !(stopping && reason.state === 'retrying'),
+  )
+  return mine.map(({ state, why, n }) => {
+    const told = (whyTold as Partial<Record<Reason['state'], Partial<Record<Why, Told>>>>)[state]?.[why]
+    const several = mine.filter((other) => other.state === state).length > 1
+    return `${sendingStateLabel[state]}${several ? ` (${count(n)})` : ''}: ${told ? told(channel) : 'nedeni bilinmiyor'}.`
+  })
 }
 
 // --- What the whole step says ---

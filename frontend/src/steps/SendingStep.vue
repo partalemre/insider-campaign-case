@@ -92,9 +92,12 @@ watch(stoppable, async (now) => {
             <p v-if="!nobody && flow[channel].waiting !== ''" class="notice" :data-test="`waiting-${channel}`" :data-why="flow[channel].waiting">
               {{ waitingLine(campaign.sending[channel], flow[channel], flow.at) }}
             </p>
-            <p class="left" :data-test="`time-left-${channel}`">{{ timeLeft(campaign.sending[channel], flow[channel], flow.at, nobody) }}</p>
           </template>
-          <p class="speed" :data-test="`speed-${channel}`">{{ speedLine(flow[channel], flow.limit) }}</p>
+          <!-- One line for both: the two charts stand on the first screen of a laptop. -->
+          <div class="pace">
+            <p v-if="!stale" class="left" :data-test="`time-left-${channel}`">{{ timeLeft(campaign.sending[channel], flow[channel], flow.at, nobody) }}</p>
+            <p class="speed" :data-test="`speed-${channel}`">{{ speedLine(flow[channel], flow.limit) }}</p>
+          </div>
         </template>
         <PaceChart v-if="flow && campaign.sending[channel].total > 0" :channel="channel" :lane="flow[channel]" :limit="flow.limit" />
         <ul v-if="reasonLines(channel, campaign.sending.reasons, stopping).length > 0" class="reasons" :data-test="`reasons-${channel}`">
@@ -124,7 +127,8 @@ watch(stoppable, async (now) => {
 
 <style scoped>
 .notice{margin-top:14px;border-radius:10px;padding:12px 16px;background:var(--ground);font-size:15px;font-weight:600}
-.left{margin-top:7px;font-weight:600}
+.pace{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:0 16px;margin-top:5px}
+.left{font-weight:600}
 .speed{font-size:15px;color:var(--soft)}
 .reasons{margin-top:10px;display:grid;gap:4px;font-size:15px;color:var(--soft)}
 /* Old numbers are faint and still easy to read. */
