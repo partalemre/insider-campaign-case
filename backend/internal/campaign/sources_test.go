@@ -57,11 +57,20 @@ func TestWhatATextSaysRestsOnTheMarketersWords(t *testing.T) {
 		// What the check finds has no source: nothing is made up for it.
 		"a word nobody wrote": {"Herkese %20 indirim.", []llm.Rule{offer("%20 indirim", 20)},
 			"bugüne özel %20 indirim.", "%20 indirim ← %20 indirim"},
-		"another percentage": {"Herkese %20 indirim.", []llm.Rule{offer("%20 indirim", 20)}, "%50 indirim.", ""},
-		"nothing to rest on": {"Herkese yeni sezonu duyur.", nil, "yeni sezon mağazamızda.", ""},
+		"a promise without its condition": {"Herkese %40'a varan indirim.", []llm.Rule{offer("%40'a varan indirim", 40)}, "%40 indirim başladı.", ""},
+		"another percentage":              {"Herkese %20 indirim.", []llm.Rule{offer("%20 indirim", 20)}, "%50 indirim.", ""},
+		"nothing to rest on":              {"Herkese yeni sezonu duyur.", nil, "yeni sezon mağazamızda.", ""},
 	} {
 		plan := planned(t, test.brief, test.rules...)
 		answers := []campaign.Answer{{Kind: "accept", Answer: "Herkese gönder"}}
+		// No claim has words in it that a finding is about.
+		for _, claim := range campaign.Claims(plan, test.brief, answers, db.SMS, "", hello+test.body) {
+			for _, found := range campaign.Check(plan, campaign.Theirs(test.brief, answers), db.SMS, "", hello+test.body) {
+				if found.Phrase != "" && strings.Contains(strings.ToLower(claim.Words), found.Phrase) {
+					t.Errorf("%s: %q is a claim, and the check says %q", name, claim.Words, found.Text)
+				}
+			}
+		}
 		if got := restsOn(campaign.Claims(plan, test.brief, answers, db.SMS, "", hello+test.body)); got != test.want {
 			t.Errorf("%s:\n got %s\nwant %s", name, got, test.want)
 		}

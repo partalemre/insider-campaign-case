@@ -110,6 +110,16 @@ func Claims(plan Plan, brief string, answers []Answer, channel, subject, body st
 			claims = wholePromise(claims, plan, offer, answers, theirs, in, piece, func(rest string) bool { return misses(rest) && !misses(piece) })
 		}
 	}
+	// Nothing is lit for words that Check has something against: not for the
+	// promise when it says that the promise is written without its condition
+	// (it then names the promise, not the words of the text), and not for a
+	// claim that a finding stands in.
+	claims = slices.DeleteFunc(claims, func(claim Claim) bool {
+		return slices.ContainsFunc(found, func(f Finding) bool {
+			lostCondition := f.Code == "discount" && slices.ContainsFunc(plan.Rules, func(r Rule) bool { return r.Kind == KindOffer && r.Text == f.Phrase })
+			return (lostCondition && claim.code == "discount") || (f.Phrase != "" && len(placesOf(claim.Words, f.Phrase)) > 0)
+		})
+	})
 	// The order in which they are read, whatever order they were found in.
 	slices.SortFunc(claims, func(a, b Claim) int {
 		if a.In != b.In {
