@@ -77,6 +77,7 @@ func Handler(app App) http.Handler {
 		}
 		writeStatus(w, http.StatusOK, "ready")
 	})
+	mux.Handle("GET /metrics", app.whenPrepared(http.HandlerFunc(app.metrics)))
 
 	api := http.NewServeMux()
 	api.HandleFunc("GET /api/app", func(w http.ResponseWriter, r *http.Request) {
