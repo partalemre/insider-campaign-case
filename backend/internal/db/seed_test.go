@@ -262,12 +262,19 @@ func TestTheLaterMigrationsRunOnADatabaseThatHasCampaigns(t *testing.T) {
 			('queued', 'retrying', 'unknown', 'sent', 'failed', 'consent_withdrawn'));
 		ALTER TABLE messages DROP COLUMN reason, DROP COLUMN attempts, DROP COLUMN doubt, DROP COLUMN next_try_at;
 		DROP TABLE channels;
+		DROP TRIGGER texts_keep_what_waits ON texts;
+		DROP TRIGGER campaigns_keep_what_waits ON campaigns;
+		DROP FUNCTION keep_the_texts_that_wait();
+		DROP FUNCTION keep_the_list_that_waits() CASCADE;
+		DROP FUNCTION keep_the_waiting_campaign();
+		ALTER TABLE campaigns DROP COLUMN send_at;
 		DROP TRIGGER texts_keep_what_was_approved ON texts;
 		DROP TRIGGER campaigns_keep_the_approved ON campaigns;
 		DROP TABLE recipients;
 		DROP FUNCTION keep_what_was_approved();
 		DROP FUNCTION keep_the_approved_campaign();
 		ALTER TABLE campaigns DROP COLUMN listed_at, DROP COLUMN listed_version, DROP COLUMN repeat;
+		ALTER TABLE texts DROP COLUMN earlier;
 		ALTER TABLE campaigns DROP COLUMN locked_by;
 		DELETE FROM schema_migrations WHERE version > 1;
 		INSERT INTO campaigns (brief, status) VALUES ('eski bir istek', 'ready'), ('bir başkası', 'done')`); err != nil {

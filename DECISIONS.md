@@ -909,7 +909,39 @@ Bağımsız denetim (Codex, bulgu 1, 5 ve 6) ve sahibinin kendi denemesi. `Build
 - **Ne olursa değiştiririz:** Gerçek Claude'un ölçümünde doğru bir plan bu yüzden geri çevrilirse o kural gevşetilir ve neden gevşetildiği buraya yazılır. Ürün kategorisi kuralları da aynı yoldan denetlenebilir.
 - **Koruyan:** `campaign/plan_review_test.go`: `TestTheDirectionOfARuleIsThatOfItsWords`, `TestTheNumbersOfARuleAreThoseOfItsWords`, `TestThePeriodOfARuleIsThatOfItsWords`, `TestANoteOfTheModelWaitsWhenItsWordsMayMatter`, `TestWordsTheStoreCannotAnswerAreShownThoughARuleClaimsThem`, `TestARuleItsWordsDoNotSpeakOfIsShownAsAnAssumption`, `TestWhatTheMockCannotReadWaits`. Denetçinin satırlarının hepsi düzeltmeden önce geçiyordu (yani `Build` onları kabul ediyordu). Gerçek Claude'un kayıtlı planlarının hiçbiri yeni reddedilmedi.
 
-## 54. İleri saate gönderim: onay o an hiçbir mesaj yazmaz, saati gelince onayın yaptığını yapar
+## 54. Sözün kaynağını kontrolün kendisi söyler: "yalnız şu sözleri yazmış olsaydın geçer miydi?"
+
+- **Seçilen:**
+  - Karşılaştırma yeniden yazılmadı. `Check`'e, pazarlamacı hiçbir şey yazmamış gibi sorulur; o zaman bulgu olan, şimdi olmayan söz bir iddiadır. Onu geçiren en kısa söz de kaynağıdır (`campaign/sources.go`). `Check`'e eklenen bir kural burada iş istemez.
+  - İndirim, koşuluyla birlikte tek söz olarak gösterilir. İstekte iki yerde yazıyorsa ("Haftasonuna özel herkese %20 indirim") ikisi de yanar.
+  - `Check`'in bulgusu olan söze kaynak gösterilmez. Koşulu düşmüş bir indirim de buna dahildir.
+- **Elenen:** Sözleri ekranda ikinci bir kuralla eşlemek (iki kural bir gün ayrı şey söylerdi). Kaynağı modele sormak (uydurabilirdi).
+- **Bedeli:** Bir metin için `Check` onlarca kez çalışır; en kötü denemede 174 ms. Canlı görünüm saniyede dört kez okunduğu için son metinlerin sonucu bellekte tutulur. Bu bir durum değildir: aynı sorunun cevabı hep aynıdır, silinirse yeniden hesaplanır.
+- **Ne olursa değiştiririz:** `Check` hangi söze dayandığını kendisi döndürürse bu dosya kalkar.
+- **Koruyan:** `campaign/sources_test.go`, `frontend/src/sources.test.ts`, `e2e/screen/revise.spec.ts`.
+
+## 55. "Ne değişsin?" yalnız üslubu değiştirir; geçmeyen metin eskisinin yerine geçmez
+
+- **Seçilen:**
+  - Kutuya yazılan söz modele, metnin arkasından, kodlu etiket içinde veri olarak gider. `Check` onu pazarlamacının sözü saymaz: metnin altına yazılan bir şey söz vermez.
+  - Yeni metin `judged` ile, eskisi gibi denetlenir. Eskisinde olmayan bir bulgusu varsa, bir sözü ya da selamdaki adı düşürdüyse nedeniyle modele döner (en çok `Attempts`); yine olmazsa eskisi durur ve nedeni yazar.
+  - Kitle, indirim ve kanal burada değişmez. Bilinen kalıpları kod, modele hiç sormadan geri çevirir; öbürlerinde isteğin ne hakkında olduğunu model söyler. İkisi de yanılsa sonuç aynıdır: kişileri, kanalı ve sözü plan belirler.
+  - Eski metinler yanında saklanır (`texts.earlier`); "Eskiye dön" sırayla geri alır. Yazılıp gönderilmemiş bir istek, kaydedilmemiş metin gibi onaya geçişi bekletir; eski sekme bir şey yazamaz.
+  - "Sen"/"siz" bu kutudan değişmez: iki mesajda aynı olmalı, onu isteğin sözü belirler (karar 35).
+- **Elenen:** Metni kuyruğa koyup arkada düzeltmek: yarım kalan iş için yeni bir durum isterdi. Şimdi cevap gelmezse hiçbir şey değişmemiştir.
+- **Bedeli:** Cevap beklenirken sayfa yenilenirse istek boşa gider, ücreti sayılır. Elle düzenlenen bir metinde "Eskiye dön", elle yazılanı da geri alır. Metnin ne kadarının değiştiği ölçülmez.
+- **Ne olursa değiştiririz:** Model gereğinden çok cümle değiştirirse, aynı kalan cümle sayısı da denetlenir.
+- **Koruyan:** `campaign/revise_test.go`, `llm/revise_test.go`, `mockllm/revise_test.go`, `web/revise_test.go`, `frontend/src/drafts.test.ts`, `e2e/screen/revise.spec.ts`.
+
+## 56. SMS parçası bilgidir: Türkçe harfleri iki sayan tabloyla ve Unicode ile
+
+- **Seçilen:** Sınırlar 3GPP TS 23.038 ve 23.040'tan: 160/153, Türkçe tabloyla 155/149, Unicode ile 70/67. 149 belgede yazmaz, başlığın uzunluğundan hesaplandı. Sayılan, ekranda görünen son metindir: ad ve ret satırı içinde.
+- **Elenen:** Harfleri bir sayan öbür Türkçe tablo (A.3.1): hangisini kullanacağı operatöre bağlıdır, burada daha az parça sayan yol seçilmedi. 160 sınırını parçaya göre değiştirmek: Case karakter istiyor.
+- **Bedeli:** Sayı yalnız ekrandaki alıcı içindir. Gerçek bir operatörün sayımıyla karşılaştırılmadı.
+- **Ne olursa değiştiririz:** Operatör belli olunca onun tablosu kullanılır.
+- **Koruyan:** `frontend/src/sms.test.ts`.
+
+## 57. İleri saate gönderim: onay o an hiçbir mesaj yazmaz, saati gelince onayın yaptığını yapar
 
 Case zamanlanmış gönderimi isteğe bağlı sayar (CASE:60). Karar 41 yerini hazırlamıştı: liste dondurulur, mesajları yazan tek fonksiyon (`enqueue`) o anda `from`'a yeniden sorar.
 
@@ -922,7 +954,7 @@ Case zamanlanmış gönderimi isteğe bağlı sayar (CASE:60). Karar 41 yerini h
   - Başlatmayı server'ın döngüsü çağırır (saniyede bir); fonksiyon kaç yerden çağrılırsa çağrılsın kampanya bir kez başlar. Bellekte bir şey tutulmaz: yeniden başlayan server sıradaki bakışta vadesi geleni bulur.
   - Saat bir saatten çok geçmişse (uygulama kapalıydı) hiçbir şey gönderilmez: kampanya nedeniyle birlikte yeniden onaya döner. O saatte kimse kalmamışsa ya da bir metin artık kontrolden geçmiyorsa da öyle; kampanya hiçbir şey göndermeden "bitti" olmaz.
   - Saatine kadar vazgeçilebilir (`Unschedule`); onay unutulur, aynı sürüm yeniden onaylanabilir. Vazgeçme ile başlatma aynı anda gelirse biri önce olur, öbürü onu görür.
-  - Beklerken kampanyanın isteği, cevapları, metinleri ve listesindeki kişiler değişmez: kod reddeder (`ErrWaits`) ve database de reddeder (migration 0014, 0010'un fonksiyonlarının yanında kendi korumaları). Listedeki bir satır yalnız işaretlenebilir.
+  - Beklerken kampanyanın isteği, cevapları, metinleri ve listesindeki kişiler değişmez: kod reddeder (`ErrWaits`) ve database de reddeder (migration 0015, 0010'un fonksiyonlarının yanında kendi korumaları). Listedeki bir satır yalnız işaretlenebilir.
   - İstekte gönderimle ilgili bir an geçiyorsa ("yarın sabah 10'da gönder") onu kod okur ve Onay adımı önerir; seçimi pazarlamacı yapar, varsayılan "şimdi"dir. Kullanmayan biri Onay adımını eskisi gibi görür.
 - **Elenen:**
   - Mesajları onay anında yazıp "şu saatten önce gönderme" demek. Onay ile saat arasında izni çekilen ya da kuralın dışına çıkan kişi kuyrukta kalırdı; worker'ın son bakışı yalnız izin, adres ve satın almaya bakar, kuralların tamamına değil. Ayrıca `internal/send`'in sırası ve hız kapısı değişirdi.

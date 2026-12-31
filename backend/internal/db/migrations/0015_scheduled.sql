@@ -1,14 +1,10 @@
 -- A campaign may be approved for a later hour (BON-2). It waits as
 -- "scheduled" until send_at; then campaign.StartDue writes its messages and
 -- it is "sending". Nothing is in the queue before that moment.
---
--- Every statement can run twice: tests that take a database back to an
--- older state and migrate it again need not know this file.
-ALTER TABLE campaigns DROP CONSTRAINT IF EXISTS campaigns_status_check;
+ALTER TABLE campaigns DROP CONSTRAINT campaigns_status_check;
 ALTER TABLE campaigns ADD CONSTRAINT campaigns_status_check CHECK (status IN
     ('understanding', 'asking', 'chosen', 'writing', 'ready', 'scheduled', 'sending', 'done', 'failed'));
-ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS send_at timestamptz;
-ALTER TABLE campaigns DROP CONSTRAINT IF EXISTS campaigns_scheduled_has_its_hour;
+ALTER TABLE campaigns ADD COLUMN send_at timestamptz;
 ALTER TABLE campaigns ADD CONSTRAINT campaigns_scheduled_has_its_hour CHECK (status <> 'scheduled' OR send_at IS NOT NULL);
 
 -- While a campaign waits for its hour, what was approved stays what was
@@ -19,7 +15,7 @@ ALTER TABLE campaigns ADD CONSTRAINT campaigns_scheduled_has_its_hour CHECK (sta
 -- A text cannot be written, changed or removed. Nobody can be put on the
 -- list or taken off it; a row of the list may only be marked (dropped), as
 -- the start does at the hour for whoever may no longer be sent a message.
-CREATE OR REPLACE FUNCTION keep_the_texts_that_wait() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION keep_the_texts_that_wait() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
     waiting bigint;
 BEGIN
@@ -39,7 +35,7 @@ BEGIN
     RETURN NEW;
 END $$;
 
-CREATE OR REPLACE FUNCTION keep_the_list_that_waits() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION keep_the_list_that_waits() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
     waiting bigint;
 BEGIN
@@ -65,16 +61,14 @@ BEGIN
         USING ERRCODE = 'restrict_violation';
 END $$;
 
-DROP TRIGGER IF EXISTS texts_keep_what_waits ON texts;
 CREATE TRIGGER texts_keep_what_waits BEFORE INSERT OR UPDATE OR DELETE ON texts
     FOR EACH ROW EXECUTE FUNCTION keep_the_texts_that_wait();
-DROP TRIGGER IF EXISTS recipients_keep_what_waits ON recipients;
 CREATE TRIGGER recipients_keep_what_waits BEFORE INSERT OR UPDATE OR DELETE ON recipients
     FOR EACH ROW EXECUTE FUNCTION keep_the_list_that_waits();
 
 -- The campaign itself: from "scheduled" it goes on to "sending", or back to
 -- "ready" (taken back, or its hour was missed), with the same words.
-CREATE OR REPLACE FUNCTION keep_the_waiting_campaign() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION keep_the_waiting_campaign() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     IF OLD.status <> 'scheduled' THEN
         IF TG_OP = 'DELETE' THEN
@@ -97,6 +91,5 @@ BEGIN
     RETURN NEW;
 END $$;
 
-DROP TRIGGER IF EXISTS campaigns_keep_what_waits ON campaigns;
 CREATE TRIGGER campaigns_keep_what_waits BEFORE UPDATE OR DELETE ON campaigns
     FOR EACH ROW EXECUTE FUNCTION keep_the_waiting_campaign();

@@ -244,13 +244,13 @@ Rules of this code:
   added. A list older than `ListAge`, or of another version, is not
   approved and is made anew (`Refresh`). Do not count recipients for an
   approval any other way.
-- An approval may be for a later hour on Istanbul's clock (decision 54,
+- An approval may be for a later hour on Istanbul's clock (decision 57,
   `campaign/schedule.go`). It writes no message: the campaign waits as
   `scheduled`, and `StartDue` writes the messages at the hour with the
   function the approval uses (`fire`, which calls `enqueue`), once, however
   many programs call it. A new way to start a sending goes through `fire`;
   do not write messages anywhere else. While a campaign waits nothing
-  about it changes (`ErrWaits`, and the guards of migration 0014); the
+  about it changes (`ErrWaits`, and the guards of migration 0015); the
   hour, "now" and "late" are passed in, so no test waits for a clock.
 - "The same message" across campaigns is said in one place, `earlier` in
   `approve.go` (decision 40). The marketer chooses what happens to people

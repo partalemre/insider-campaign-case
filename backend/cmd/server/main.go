@@ -69,6 +69,12 @@ func main() {
 		}
 	}
 
+	writer := llm.New(address, key, model)
+	writer.PlanEffort, writer.TextEffort = os.Getenv("LLM_EFFORT_PLAN"), os.Getenv("LLM_EFFORT_TEXT")
+	spend := campaign.Spend{Pool: pool, LimitUSD: limit, Now: app.Now}
+	writer.Before, writer.After = spend.Before, spend.After
+	app.Reviser = writer
+
 	// The server listens at once and prepares the database beside it: it
 	// must answer /healthz and /readyz also when there is no database.
 	var prepared atomic.Bool
@@ -87,10 +93,6 @@ func main() {
 		}
 		prepared.Store(true)
 		log.Print("the database is ready")
-		writer := llm.New(address, key, model)
-		writer.PlanEffort, writer.TextEffort = os.Getenv("LLM_EFFORT_PLAN"), os.Getenv("LLM_EFFORT_TEXT")
-		spend := campaign.Spend{Pool: pool, LimitUSD: limit, Now: app.Now}
-		writer.Before, writer.After = spend.Before, spend.After
 		// Campaigns approved for a later hour are started when it comes.
 		go campaign.ScheduleLoop(context.Background(), pool, app.Now)
 		campaign.PrepareLoop(context.Background(), pool, writer, app.Now)

@@ -16,22 +16,34 @@ export interface TextDraft {
   version: number
 }
 
+// How the marketer wants a text to sound, typed and not sent yet. The same
+// rules hold for it as for a text they are changing: it stays in the tab,
+// and it is sent for the text it was typed under.
+export interface WishDraft {
+  wish: string
+  base: { subject: string; body: string }
+  version: number
+}
+
 type Stored = Pick<Campaign, 'id' | 'version' | 'texts'>
 
 const KEY = 'drafts'
+const WISHES = 'wishes'
 const keyOf = (campaign: number, channel: Channel) => `${campaign}:${channel}`
 
-function read(): Record<string, TextDraft> {
+function read<Kept>(key: string): Record<string, Kept> {
   try {
-    return JSON.parse(globalThis.sessionStorage?.getItem(KEY) ?? '{}')
+    return JSON.parse(globalThis.sessionStorage?.getItem(key) ?? '{}')
   } catch {
     return {}
   }
 }
-const drafts = reactive<Record<string, TextDraft>>(read())
+const drafts = reactive<Record<string, TextDraft>>(read<TextDraft>(KEY))
+const wishes = reactive<Record<string, WishDraft>>(read<WishDraft>(WISHES))
 function keep() {
   try {
     globalThis.sessionStorage?.setItem(KEY, JSON.stringify(drafts))
+    globalThis.sessionStorage?.setItem(WISHES, JSON.stringify(wishes))
   } catch {
     // A full or closed storage loses the draft on a reload only.
   }
@@ -68,6 +80,33 @@ export function dropDraft(campaign: number, channel: Channel) {
   keep()
 }
 
+// The wish typed under a text; undefined while its box is closed.
+export const wishOf = (campaign: number, channel: Channel): WishDraft | undefined => wishes[keyOf(campaign, channel)]
+
+export function openWish(campaign: Stored, channel: Channel) {
+  const base = storedText(campaign, channel)
+  if (!base) return
+  wishes[keyOf(campaign.id, channel)] = { wish: '', base, version: campaign.version }
+  keep()
+}
+
+export function typeWish(campaign: number, channel: Channel, wish: string) {
+  const draft = wishes[keyOf(campaign, channel)]
+  if (!draft) return
+  draft.wish = wish
+  keep()
+}
+
+export function dropWish(campaign: number, channel: Channel) {
+  delete wishes[keyOf(campaign, channel)]
+  keep()
+}
+
+// Whether something was typed under a text and not sent: with it the
+// campaign does not go on to the approval, as with a text that is not stored.
+export const unsent = (campaign: number): Channel[] =>
+  (['sms', 'email'] as const).filter((channel) => (wishOf(campaign, channel)?.wish.trim() ?? '') !== '')
+
 // Whether the draft says something else than the text it started from.
 export const changed = (draft: TextDraft) => !same(draft, draft.base)
 
@@ -81,7 +120,7 @@ export const unsaved = (campaign: number): Channel[] =>
 
 // Whether the stored text is no longer the one the draft started from:
 // another tab, or somebody else, stored another one meanwhile.
-export function overtaken(draft: TextDraft, campaign: Stored, channel: Channel): boolean {
+export function overtaken(draft: Pick<TextDraft, 'base'>, campaign: Stored, channel: Channel): boolean {
   const now = storedText(campaign, channel)
   return now === null || !same(now, draft.base)
 }
@@ -94,18 +133,18 @@ export function overtaken(draft: TextDraft, campaign: Stored, channel: Channel):
 // (the texts are being written again) stays as it is.
 export function follow(campaign: Stored) {
   for (const channel of ['sms', 'email'] as const) {
-    const draft = draftOf(campaign.id, channel)
-    if (draft && !overtaken(draft, campaign, channel) && draft.version !== campaign.version) {
-      draft.version = campaign.version
-      keep()
+    for (const draft of [draftOf(campaign.id, channel), wishOf(campaign.id, channel)]) {
+      if (draft && !overtaken(draft, campaign, channel) && draft.version !== campaign.version) {
+        draft.version = campaign.version
+        keep()
+      }
     }
   }
 }
 
 // The marketer has seen the text that was stored meanwhile and wants theirs
-// instead: the draft now starts from that text.
-export function rebase(campaign: Stored, channel: Channel) {
-  const draft = draftOf(campaign.id, channel)
+// instead: the draft now starts from that text. So does a wish.
+export function rebase(campaign: Stored, channel: Channel, draft: TextDraft | WishDraft | undefined = draftOf(campaign.id, channel)) {
   const now = storedText(campaign, channel)
   if (!draft || !now) return
   draft.base = now

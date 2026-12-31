@@ -20,6 +20,7 @@ import {
   type Seen,
   type Summary,
   type Verdict,
+  type Wish,
 } from './api'
 import { statusLabel } from './campaign'
 
@@ -47,6 +48,7 @@ const preview: Preview = {
 }
 const edit: Edit = { version: 4, subject: '', body: 'Merhaba {{first_name}}, sepetindeki ürünler seni bekliyor.', accept: null }
 const accept: Edit = { version: 4, subject: '', body: '', accept: { code: 'time', phrase: 'bugüne özel' } }
+const wish: Wish = { version: 4, wish: 'daha samimi olsun' }
 const failure: Failure = { error: 'Kampanya bulunamadı.' }
 const list: Summary[] = [{ id: 12, brief: BRIEF, status: 'sending', created_at: '2026-12-30T06:15:00Z', sent: 419 }]
 const people: People = {
@@ -216,6 +218,10 @@ const campaign: Campaign = {
       },
     },
   },
+  notes: [
+    { channel: 'sms', claims: [{ in: 'body', words: '%30 indirim', after: 7, from: [{ answer: 0, before: 82, words: '%30 indirim' }] }], earlier: 1 },
+    { channel: 'email', claims: [], earlier: 0 },
+  ],
   send_at: null,
   suggested: null,
 }
@@ -281,6 +287,7 @@ const proposal: Campaign = {
   texts: [],
   list: null,
   sending: null,
+  notes: [],
   send_at: '2027-01-01T06:00:00Z',
   suggested: { at: '2027-01-01T09:00', phrase: 'yarın sabah' },
 }
@@ -301,6 +308,7 @@ test('the TypeScript types say what contract/api.json says, key for key', () => 
     said,
     edit,
     accept,
+    wish,
     proposal,
     list,
     people,

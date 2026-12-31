@@ -58,6 +58,8 @@ type View struct {
 	List *Recipients `json:"list"`
 	// Null before the approval.
 	Sending *Progress `json:"sending"`
+	// What the words of each text that is ready rest on (revise.go).
+	Notes []Note `json:"notes"`
 	// When the sending starts, while the campaign waits for its hour
 	// (Scheduled); null otherwise.
 	SendAt *time.Time `json:"send_at"`
