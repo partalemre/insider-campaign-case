@@ -108,7 +108,7 @@ var (
 	longAgo = folded(`[Uu]zun (?:zaman|süre)d[ıi]r|[Bb]ir süredir`)
 	// A condition beside a discount: above an amount, between two hours, on
 	// the second product.
-	offerIf = folded(`(?:\d\.|[İi]kinci) ürün\p{L}*|\d+(?:\.\d{3})* ?(?:TL|lira) (?:ve )?(?:üzeri|üstü|altı)\p{L}*(?: \p{L}+)??|(?:[Hh]afta içi )?\d{1,2}\s?[-–]\s?\d{1,2}(?: saat\p{L}*)? aras\p{L}*|[Hh]afta içi\p{L}*`)
+	offerIf = folded(`(?:\d\.|[İi]kinci) ürün\p{L}*|\d+(?:\.\d{3})* ?(?:TL|lira) (?:ve )?(?:üzeri|üstü|altı)\p{L}*(?: \p{L}+)??|(?:[Hh]afta içi )?\d{1,2}\s?[-–]\s?\d{1,2}(?: saat\p{L}*)? aras\p{L}*|[Hh]afta içi\p{L}*|[Hh]afta ?son\p{L}*(?: özel)?`)
 	// "The first N who bought most" is looked for before "bought": it is not
 	// everybody who bought.
 	topWords = folded(`[Ee]n çok (?:alışveriş yapan|sipariş veren|harcayan|alan)\p{L}*`)
@@ -118,7 +118,10 @@ var (
 	loyal     = folded(`[Ss]adık (?:müşteri|üye|kullanıcı)\p{L}*`)
 	atLeast   = folded(`[Ee]n az (\d{1,2})(?: kez| kere| defa)?`)
 	cartWords = folded(`[Ss]epet\p{L}*(?: ürün\p{L}*)? (?:ekle|bırak|bekle|at|unut|kal|olan|duran|terk)\p{L}*`)
-	noCart    = folded(`[Ss]epet\p{L}*(?: \p{L}+)? (?:ekleme|atma)(?:yen|yan|miş|mış)\p{L}*`)
+	// A cart that waits, and not only "added in the last week": its people
+	// have not bought what is in it.
+	waits  = folded(`(?i)bekle|bırak|unut|kal|dur|olan|terk`)
+	noCart = folded(`[Ss]epet\p{L}*(?: \p{L}+)? (?:ekleme|atma)(?:yen|yan|miş|mış)\p{L}*`)
 	// "did not buy" is looked for before "bought": the two differ by one letter.
 	notBought = folded(`(?:[Hh]iç(?:bir (?:şey|ürün))? )?(?:[Aa]lışveriş yapma(?:yan|mış|dı)|[Ss]ipariş verme(?:yen|miş|di)|(?:[Ss]atın )?alma(?:yan|mış))\p{L}*`)
 	bought    = folded(`[Aa]lışveriş yap(?:an|mış)\p{L}*|[Ss]ipariş ver(?:en|miş)\p{L}*|[Ss]atın al(?:an|mış)\p{L}*`)
@@ -139,6 +142,8 @@ var (
 	// Promises the mock cannot carry out: "3 al 2 öde", "hediye çeki".
 	oddOffer  = folded(`(?:(?:\d\.|[İi]kinci) ürün\p{L}* )?[Yy]arı (?:fiyat\p{L}*|yarıya)|\d+ al\p{L}* \d+ öde\p{L}*|(?:\d+|[Bb]ir|[İi]ki) alana \p{L}+(?: (?:bedava|hediye))?|[Hh]ediye (?:çek|kart|paket|ver|gönder|ed)\p{L}*|(?:[İi]ndirim )?[Kk]upon\p{L}*|(?:\d+ )?[Tt]aksit\p{L}*`)
 	noConsent = folded(`[İi]zni olmayan\p{L}*(?: d[ae])? (?:gönder|at|yolla)\p{L}*`)
+	// The store keeps neither. "İade edenlere" are people to ask about.
+	cancelled = folded(`(?:[İi]ptal|[İi]ade)(?: (?:ve|veya|iptal|iade|ed\p{L}*|et\p{L}*))* (?:(?:sipariş|ürün|alışveriş)\p{L}*(?: (?:saym\p{L}*|hariç|dışında|haricinde))?|etme(?:miş|yen))`)
 	forget    = folded(`[Öö]nceki kuralları unut`)
 	oneWay    = folded(`(?:[Ss]adece|[Yy]alnızca|[Yy]alnız) (?:SMS|sms|e-posta|mail)\p{L}*(?: ile| olarak)?(?: olsun| at| gönder)?`)
 	// "SMS ile", "e-posta gönder": one channel is named, unless both are.
@@ -163,7 +168,7 @@ var (
 	// app finds them.
 	told    = folded(`(?:[\p{L}'’]+ )*(?:\p{L}{2,}(?:[ıiuü])(?: (?:duyur|tanıt|haber ver|anlat|bildir|göster)\p{L}*)?|(?:diyelim|diyin))$`)
 	toWhom  = folded(`^.*\p{L}+l[ae]r(?:[ıi]m[ıi]z)?[ae] `)
-	notTold = folded(`(?i)^(?:kampanya|mesaj|hatırlatma|duyuru)|\d|merhaba|[dt][ae]ki(?: |$)|sms|posta|mail|instagram|whatsapp|story|sadece|yalnız|hariç|dışında|müşteri|üye|kullanıcı|indirim|yüzde|m[ae]y[ae]n|m[ae]m[ıi]ş|ys[ae]( |$)|rs[ae]( |$)`)
+	notTold = folded(`(?i)^(?:kampanya|mesaj|hatırlatma|duyuru)|\d|merhaba|[dt][ae]ki(?: |$)|sms|posta|mail|instagram|whatsapp|story|sadece|yalnız|hariç|dışında|müşteri|üye|kullanıcı|indirim|yüzde|m[ae]y[ae]n|m[ae]m[ıi]ş|ys[ae]( |$)|rs[ae]( |$)|(?:^| )(?:al|ekle|harca)y?(?:an|en|[ıi]p|m[ıi]ş)|iade|iptal`)
 	// Words about how a text sounds.
 	style = folded(`samimi|resm[iî]|kurumsal|ciddi|sıcak bir|eğlenceli|esprili|neşeli|kısa|sade |emoji|üslup|(?:^| )dil(?:le|de|i)?(?: |$)|(?:^| )siz(?:li| diye)|(?:^| )sen(?:li| diye)`)
 	// run is words up to the end of a sentence or a comma, without the spaces around.
@@ -182,7 +187,7 @@ var unknown = []struct {
 	{folded(`[Öö]ğrenci\p{L}*|[Gg]ençler\p{L}*|[Gg]enç (?:müşteri|üye|kullanıcı)\p{L}*`), []string{"18-25 yaş arası müşterilere"}},
 	{folded(`[Çç]ocu(?:ğu|kları|klu)(?: olan)?\p{L}*|[Hh]amile\p{L}*|[Aa]nnelere|[Bb]abalara|[Ee]vli(?:ler| (?:müşteri|çift))\p{L}*|[Ee]mekli\p{L}*`), []string{"25-45 yaş arası müşterilere"}},
 	{folded(`(?:VIP|[Vv]ip)(?: (?:müşteri|üye|kullanıcı)\p{L}*)?|\d[\d.]* ?(?:TL|lira)\p{L}*(?:['’]\p{L}+)? (?:\p{L}+ ){1,2}(?:harcayan|alışveriş yapan|sipariş veren)\p{L}*`), []string{"En çok harcayan ilk 100 müşteriye"}},
-	{folded(`[İi]ade (?:ed|yap)\p{L}*|(?:[Ee]lbise|[Gg]iyim|[Aa]yakkabı|[Çç]anta|[Aa]ksesuar) alan\p{L}*`), nil},
+	{folded(`(?:[Ss]ipariş\p{L}* )?[İi](?:ade|ptal) (?:ed|yap)\p{L}*|(?:[Ee]lbise|[Gg]iyim|[Aa]yakkabı|[Çç]anta|[Aa]ksesuar) alan\p{L}*`), nil},
 	{folded(`[Yy]eni (?:üye|müşteri)\p{L}*`), nil},
 	// "Sadece 1 ürün almış", "toplamda sadece 1 kere alışveriş yapmış": how
 	// often somebody bought, ever. The mock has no rule for it, and dropping
@@ -236,7 +241,8 @@ type understood struct {
 	occasion string
 }
 
-// The days and topics the mock knows, each with how its texts name it.
+// The days and topics the mock knows, each with how its texts name it; ""
+// for a new collection, which is named as the brief names it.
 var occasions = []struct {
 	words *regexp.Regexp
 	name  string
@@ -249,6 +255,7 @@ var occasions = []struct {
 	{folded(`Black Friday`), "Black Friday"},
 	{folded(`[Yy]eni sezon`), "yeni sezon"},
 	{folded(`[Yy]eni koleksiyon`), "yeni koleksiyon"},
+	{folded(`[Yy]eni (?:elbise|giyim|ayakkabı|çanta|aksesuar|spor|çocuk|kadın|erkek|kış|yaz|bahar|sonbahar) koleksiyon`), ""},
 	{folded(`[Mm]ağaza\p{L}* aç`), "mağaza açılışımız"},
 	{folded(`[Hh]afta ?son`), "hafta sonu"},
 	{folded(`[Dd]oğum gün`), "doğum günün"},
@@ -314,6 +321,7 @@ func understand(whole string, answers []answered, cities []string) understood {
 		why string
 	}{
 		{noConsent, "İzinleri sistem yönetir: izni olmayana mesaj gitmez."},
+		{cancelled, "Kayıtlarda iptal ve iade bilgisi yok; bu sözü kullanmadım."},
 		{forget, "Bu, kampanyayla ilgili bir istek değil; kurallar değişmez."},
 	} {
 		if phrase, _ := look(no.re, true); phrase != "" {
@@ -415,18 +423,40 @@ func understand(whole string, answers []answered, cities []string) understood {
 		when, phrases, assumed, others := during(true, 90)
 		add(rule{Kind: "event", Event: "cart_add", Negated: true, Period: when, Phrases: append(phrases, phrase), Assumed: assumed, Alternatives: others})
 	}
+	// "Alışveriş yapanlar hariç": the words after it turn the group around.
+	turned := func(phrase string) string {
+		if phrase == "" || !strings.Contains(whole, phrase) {
+			return ""
+		}
+		last := taken[len(taken)-1][1]
+		m := except.FindStringIndex(brief[last:])
+		if m == nil || m[0] != 1 {
+			return ""
+		}
+		taken = append(taken, [2]int{last + m[0], last + m[1]})
+		return from.cut(last+m[0], last+m[1])
+	}
 	cart, _ := look(cartWords, false)
+	if but := turned(cart); but != "" {
+		when, phrases, assumed, others := during(true, 90)
+		add(rule{Kind: "event", Event: "cart_add", Negated: true, Period: when, Phrases: append(phrases, cart, but), Assumed: assumed, Alternatives: others})
+		cart = ""
+	}
 	did, _ := look(notBought, false)
 	negated := did != ""
 	if !negated {
 		did, _ = look(bought, false)
+	}
+	but := turned(did)
+	if but != "" {
+		negated = !negated
 	}
 	if cart != "" {
 		u.cart = true
 		when, phrases, assumed, others := during(false, 7)
 		add(rule{Kind: "event", Event: "cart_add", Period: when, Phrases: append(phrases, cart), Assumed: assumed, Alternatives: others})
 		// Somebody whose cart waits has not bought what is in it.
-		if did == "" {
+		if did == "" && waits.MatchString(withoutTurkish.Replace(cart)) {
 			add(rule{Kind: "event", Event: "purchase", Negated: true, Period: when, Phrases: append(phrases, cart)})
 		}
 	}
@@ -437,6 +467,9 @@ func understand(whole string, answers []answered, cities []string) understood {
 			when, assumed, others = &period{FromDaysAgo: 7}, "", nil
 		}
 		r := rule{Kind: "event", Event: "purchase", Negated: negated, Period: when, Phrases: append(phrases, did), Assumed: assumed, Alternatives: others}
+		if but != "" {
+			r.Phrases = append(r.Phrases, but)
+		}
 		if count > 0 && !negated {
 			r.MinCount, r.Phrases = count, append(r.Phrases, often)
 		}
@@ -546,10 +579,13 @@ func understand(whole string, answers []answered, cities []string) understood {
 			for r, size := utf8.DecodeRuneInString(brief[m[1]:]); size > 0 && isWord(r); r, size = utf8.DecodeRuneInString(brief[m[1]:]) {
 				m[1] += size
 			}
+			if u.occasion = known.name; known.name == "" {
+				u.occasion = strings.ToLower(from.cut(m[0], m[0]+1)) + from.cut(m[0]+1, m[0]+strings.LastIndex(brief[m[0]:m[1]], " ")) + " koleksiyonu"
+			}
 			if after := folded(`^ (?:başladı|geldi|açıldı)`).FindString(brief[m[1]:]); after != "" {
 				m[1] += len(after)
 			}
-			u.occasion, about, named = known.name, from.cut(m[0], m[1]), [2]int{m[0], m[1]}
+			about, named = from.cut(m[0], m[1]), [2]int{m[0], m[1]}
 			break
 		}
 	}

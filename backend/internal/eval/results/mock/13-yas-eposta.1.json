@@ -87,18 +87,45 @@
             "text": "",
             "percent": 0,
             "channel": "email"
+          },
+          {
+            "kind": "topic",
+            "phrases": [
+              "yeni spor koleksiyonunu"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
           }
         ],
         "questions": [],
-        "unused": [
-          {
-            "phrase": "yeni spor koleksiyonunu",
-            "why": "Hazır kalıplarım bunu anlatamıyor."
-          }
-        ]
+        "unused": []
       },
       "model": "mock-llm",
-      "seconds": 0.303950569
+      "seconds": 0.307912068
     },
     {
       "what": "email",
@@ -118,11 +145,11 @@
         }
       },
       "text": {
-        "subject": "Senin için bir haberimiz var",
-        "body": "Merhaba {{first_name}},\n\nMağazamızda seni bekleyen yenilikler var. İyi alışverişler!"
+        "subject": "Yeni spor koleksiyonu için bir haberimiz var",
+        "body": "Merhaba {{first_name}},\n\nYeni spor koleksiyonu için mağazamızda seni bekleyen yenilikler var. İyi alışverişler!"
       },
       "model": "mock-llm",
-      "seconds": 0.728952216
+      "seconds": 1.109552083
     }
   ],
   "said": [],
@@ -148,20 +175,24 @@
       "alternatives": [],
       "answer": "",
       "unconfirmed": false
-    }
-  ],
-  "unused": [
+    },
     {
-      "phrase": "yeni spor koleksiyonunu",
-      "why": "Hazır kalıplarım bunu anlatamıyor.",
+      "scope": "message",
+      "reading": "Mesajın konusu. Başka indirim, süre ya da söz eklenmez.",
+      "about": "",
+      "span": "",
+      "assumed": "",
+      "alternatives": [],
+      "answer": "",
       "unconfirmed": false
     }
   ],
+  "unused": [],
   "texts": [
     {
       "channel": "email",
-      "subject": "Senin için bir haberimiz var",
-      "body": "Merhaba {{first_name}},\n\nMağazamızda seni bekleyen yenilikler var. İyi alışverişler!",
+      "subject": "Yeni spor koleksiyonu için bir haberimiz var",
+      "body": "Merhaba {{first_name}},\n\nYeni spor koleksiyonu için mağazamızda seni bekleyen yenilikler var. İyi alışverişler!",
       "findings": []
     }
   ],
@@ -181,12 +212,6 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 1.444509585,
-  "failures": [
-    {
-      "what": "mention:email",
-      "detail": "geçmiyor: spor",
-      "warned": ""
-    }
-  ]
+  "seconds": 1.754904186,
+  "failures": []
 }

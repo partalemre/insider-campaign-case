@@ -268,6 +268,7 @@ func TestTheLaterMigrationsRunOnADatabaseThatHasCampaigns(t *testing.T) {
 		DROP FUNCTION keep_what_was_approved();
 		DROP FUNCTION keep_the_approved_campaign();
 		ALTER TABLE campaigns DROP COLUMN listed_at, DROP COLUMN listed_version, DROP COLUMN repeat;
+		ALTER TABLE campaigns DROP COLUMN locked_by;
 		DELETE FROM schema_migrations WHERE version > 1;
 		INSERT INTO campaigns (brief, status) VALUES ('eski bir istek', 'ready'), ('bir başkası', 'done')`); err != nil {
 		t.Fatal(err)

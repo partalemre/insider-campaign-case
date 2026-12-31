@@ -26,9 +26,12 @@ type Writer interface {
 // A campaign that is being prepared is held for this long, and the hold is
 // renewed while the work goes on. If the server stops, the hold runs out and
 // whoever looks next takes the campaign over: it does not stay "writing".
+// Whose hold it is, is said by a value each take writes anew (job).
 const (
 	hold      = 20 * time.Second
 	holdRenew = 5 * time.Second
+	// How long the statement that takes a campaign, or gives it back, may last.
+	takeWithin = 5 * time.Second
 )
 
 // AtOnce is how many campaigns are prepared at the same time. One more
@@ -52,16 +55,31 @@ func PrepareLoop(ctx context.Context, pool *pgxpool.Pool, writer Writer, now fun
 		case <-ctx.Done():
 			return
 		}
-		var id int64
-		var version int
-		var brief, status string
+		var j job
+		var brief string
 		var plan *Plan
 		var answers []Answer
-		err := pool.QueryRow(ctx, `UPDATE campaigns SET locked_until = now() + $1::interval
+		// The take is finished also when the loop is told to stop meanwhile. A
+		// statement the database already has takes the campaign whether or
+		// not anybody still listens, and nobody would hold it until the hold
+		// ran out: a campaign created a moment after the stop waited 20
+		// seconds for no reason. What such a take brought is given back.
+		taking, enough := context.WithTimeout(context.WithoutCancel(ctx), takeWithin)
+		err := pool.QueryRow(taking, `UPDATE campaigns SET locked_until = now() + $1::interval, locked_by = gen_random_uuid()
 			WHERE id = (SELECT id FROM campaigns
 				WHERE status IN ('understanding', 'writing') AND (locked_until IS NULL OR locked_until < now())
 				ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED)
-			RETURNING id, version, brief, status, plan, answers`, hold).Scan(&id, &version, &brief, &status, &plan, &answers)
+			RETURNING id, version, status, locked_by::text, brief, plan, answers`, hold).Scan(&j.id, &j.version, &j.status, &j.token, &brief, &plan, &answers)
+		enough()
+		if err == nil && ctx.Err() != nil {
+			back, enough := context.WithTimeout(context.WithoutCancel(ctx), takeWithin)
+			if err := j.change(back, pool, nil, "UPDATE campaigns SET locked_until = NULL WHERE "+mine); err != nil && !errors.Is(err, errLost) {
+				log.Printf("prepare: giving campaign %d back: %v", j.id, err)
+			}
+			enough()
+			<-free
+			return
+		}
 		if err != nil {
 			if err != pgx.ErrNoRows && ctx.Err() == nil {
 				log.Printf("prepare: looking for work: %v", err)
@@ -92,86 +110,138 @@ func PrepareLoop(ctx context.Context, pool *pgxpool.Pool, writer Writer, now fun
 		asked.SMSRoom = SMSLimit - utf8.RuneCountInString(Footer(db.SMS)) - NameRoom + len("{{first_name}}")
 		go func() {
 			defer func() { <-free }()
-			prepare(ctx, pool, writer, id, version, status, asked, answers, plan, now)
+			prepare(ctx, pool, writer, j, asked, answers, plan, now)
 		}()
+	}
+}
+
+// job is one step for one campaign, as it was taken: this version, in this
+// state, under a token that no other take has. While a job waits for the
+// model its hold can run out and the campaign pass to another job, for the
+// same version: the version alone does not say whose the campaign is.
+type job struct {
+	id      int64
+	version int
+	status  string
+	token   string
+}
+
+// mine finds the campaign of a job only while it is still that job's.
+const mine = "id = $1 AND version = $2 AND status = $3 AND locked_by = $4::uuid"
+
+// errLost means that the campaign is not this job's any more: another job
+// took it over, or the marketer changed something. The job stops and leaves
+// the campaign to whoever has it now.
+var errLost = errors.New("the campaign is no longer this job's")
+
+// change is the only way a job writes: it runs sql, an UPDATE of the
+// campaign's row WHERE mine (its own values start at $5), and then, when
+// there is more to write, does that in the same transaction. When no row was
+// the job's it returns errLost and nothing is written.
+func (j job) change(ctx context.Context, pool *pgxpool.Pool, then func(tx pgx.Tx) error, sql string, args ...any) error {
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, sql, append([]any{j.id, j.version, j.status, j.token}, args...)...)
+		switch {
+		case err != nil:
+			return err
+		case tag.RowsAffected() == 0:
+			return errLost
+		case then == nil:
+			return nil
+		}
+		return then(tx)
+	})
+}
+
+// keep renews a hold every so often. It returns when the work is over (ctx),
+// when renew says that the hold is another's, and when no renewal succeeded
+// for as long as a hold lasts: the work must stop then, because somebody
+// else may have it. One renewal that fails is tried again until that moment.
+func keep(ctx context.Context, hold, every time.Duration, renew func(context.Context) error) {
+	until := time.Now().Add(hold)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(min(every, time.Until(until))):
+		}
+		asked := time.Now()
+		within, cancel := context.WithDeadline(ctx, until)
+		err := renew(within)
+		cancel()
+		switch {
+		case err == nil:
+			until = asked.Add(hold)
+		case ctx.Err() != nil:
+			return
+		case errors.Is(err, errLost) || !time.Now().Before(until):
+			log.Printf("prepare: the hold is gone, the work stops: %v", err)
+			return
+		default:
+			log.Printf("prepare: renewing the hold: %v", err)
+		}
 	}
 }
 
 // prepare does one step for one campaign and lets the hold go. The next step
 // is found by the loop again.
-func prepare(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64, version int, status string, asked llm.Asked, answers []Answer, plan *Plan, now func() time.Time) {
+func prepare(ctx context.Context, pool *pgxpool.Pool, writer Writer, j job, asked llm.Asked, answers []Answer, plan *Plan, now func() time.Time) {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	go func() {
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(holdRenew):
-				// The marketer said something meanwhile: this work is for a
-				// plan that is gone. It stops, and stores nothing.
-				var current int
-				if err := pool.QueryRow(ctx, "SELECT version FROM campaigns WHERE id = $1", id).Scan(&current); err == nil && current != version {
-					stop()
-					return
-				}
-				// Only while the campaign is still being prepared: a renewal that
-				// comes a moment after the work is done must not hold it again.
-				pool.Exec(ctx, `UPDATE campaigns SET locked_until = now() + $2::interval
-					WHERE id = $1 AND status IN ('understanding', 'writing') AND locked_until IS NOT NULL AND version = $3`, id, hold, version)
-			}
-		}
+		defer stop()
+		keep(ctx, hold, holdRenew, func(ctx context.Context) error {
+			return j.change(ctx, pool, nil, "UPDATE campaigns SET locked_until = now() + $5::interval WHERE "+mine, hold)
+		})
 	}()
 
 	var err error
-	if status == Understanding {
-		err = understand(ctx, pool, writer, id, version, asked, answers)
+	if j.status == Understanding {
+		err = understand(ctx, pool, writer, j, asked, answers)
 	} else {
-		err = write(ctx, pool, writer, id, version, asked, *plan, now)
+		err = write(ctx, pool, writer, j, stop, asked, *plan, now)
 	}
-	if err == nil || ctx.Err() != nil {
-		return // done; or the server is stopping, the hold runs out and the work is taken up again
+	if err == nil || ctx.Err() != nil || errors.Is(err, errLost) {
+		// Done; or the server is stopping or the hold could not be renewed,
+		// and the work is taken up again when it runs out; or the campaign is
+		// another's by now.
+		return
 	}
-	log.Printf("prepare: campaign %d: %v", id, err)
+	log.Printf("prepare: campaign %d: %v", j.id, err)
 	why := whyNot(err)
 	var mismatch Mismatch
 	rewrite := errors.As(err, &mismatch)
 	// A campaign never stays "being written", and what the marketer already
 	// had is not thrown away with what did not work.
-	switch status {
+	switch j.status {
 	case Writing:
 		// Back to the audience: the texts can be asked for again.
-		// Only for the version this work was for: the texts of a newer plan
-		// are not this failure's to throw away.
-		err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-			tag, err := tx.Exec(ctx, `UPDATE campaigns SET status = 'chosen', error = $2, version = version + 1, locked_until = NULL
-				WHERE id = $1 AND status = 'writing' AND version = $3`, id, "Mesajlar yazılamadı. "+why+" “Mesajlara geç” ile yeniden deneyebilirsin.", version)
-			if err != nil || tag.RowsAffected() == 0 {
-				return err
-			}
-			_, err = tx.Exec(ctx, "DELETE FROM texts WHERE campaign_id = $1", id)
+		err = j.change(ctx, pool, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, "DELETE FROM texts WHERE campaign_id = $1", j.id)
 			return err
-		})
-		if err == nil {
+		}, "UPDATE campaigns SET status = 'chosen', error = $5, version = version + 1, locked_until = NULL WHERE "+mine,
+			"Mesajlar yazılamadı. "+why+" “Mesajlara geç” ile yeniden deneyebilirsin.")
+		if err == nil || errors.Is(err, errLost) {
 			return
 		}
 	case Understanding:
 		// After a tap or an answer: their last word is taken back, and the
 		// proposal they had stays.
-		kept, err := pool.Exec(ctx, `UPDATE campaigns SET answers = answers_before, answers_before = NULL, error = $2,
+		if err := j.change(ctx, pool, nil, `UPDATE campaigns SET answers = answers_before, answers_before = NULL, error = $5,
 				status = CASE WHEN jsonb_array_length(COALESCE(plan->'questions', '[]')) > 0 THEN 'asking' ELSE 'chosen' END,
 				version = version + 1, locked_until = NULL
-			WHERE id = $1 AND status = 'understanding' AND plan IS NOT NULL AND answers_before IS NOT NULL`,
-			id, "Bu cevapla öneri yenilenemedi. "+why+" Önceki öneri duruyor.")
-		if err == nil && kept.RowsAffected() == 1 {
+			WHERE `+mine+" AND plan IS NOT NULL AND answers_before IS NOT NULL",
+			"Bu cevapla öneri yenilenemedi. "+why+" Önceki öneri duruyor."); err == nil {
 			return
 		}
 		if rewrite {
 			why += " İsteği başka sözlerle yazmayı dene."
 		}
 	}
-	pool.Exec(ctx, "UPDATE campaigns SET status = 'failed', error = $2, locked_until = NULL WHERE id = $1 AND version = $3 AND status IN ('understanding', 'writing')",
-		id, "İstek okunamadı. "+why, version)
+	if err := j.change(ctx, pool, nil, "UPDATE campaigns SET status = 'failed', error = $5, locked_until = NULL WHERE "+mine,
+		"İstek okunamadı. "+why); err != nil && !errors.Is(err, errLost) {
+		log.Printf("prepare: campaign %d: %v", j.id, err)
+	}
 }
 
 // whyNot is what went wrong, in a plain sentence for the marketer.
@@ -213,8 +283,8 @@ func whyNot(err error) string {
 var errPlan = errors.New("the plan does not fit the brief")
 
 // understand asks for the plan, checks it against the brief and the answers
-// and stores it. The plan is stored only for the version it was made from.
-func understand(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64, version int, asked llm.Asked, answers []Answer) error {
+// and stores it, if the campaign is still this job's.
+func understand(ctx context.Context, pool *pgxpool.Pool, writer Writer, j job, asked llm.Asked, answers []Answer) error {
 	cities, err := Cities(ctx, pool)
 	if err != nil {
 		return err
@@ -248,34 +318,29 @@ func understand(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64
 	if len(plan.Questions) > 0 {
 		next = Asking
 	}
-	_, err = pool.Exec(ctx, `UPDATE campaigns SET plan = $2, written_by = $3, status = $4, locked_until = NULL, answers_before = NULL, error = ''
-		WHERE id = $1 AND status = 'understanding' AND version = $5`, id, plan, model, next, version)
-	return err
+	return j.change(ctx, pool, nil, `UPDATE campaigns SET plan = $5, written_by = $6, status = $7, locked_until = NULL, answers_before = NULL, error = ''
+		WHERE `+mine, plan, model, next)
 }
 
 // store changes a text of a campaign that is being written, and counts the
 // change on the campaign (rev) in the same transaction, so that a view with
 // the new text never has the number of an older one. The campaign's row is
 // taken first, as everybody who changes a campaign and its texts takes it.
-func store(ctx context.Context, pool *pgxpool.Pool, campaign int64, sql string, args ...any) error {
-	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "UPDATE campaigns SET rev = rev + 1 WHERE id = $1", campaign); err != nil {
-			return err
-		}
+func (j job) store(ctx context.Context, pool *pgxpool.Pool, sql string, args ...any) error {
+	return j.change(ctx, pool, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, sql, args...)
 		return err
-	})
+	}, "UPDATE campaigns SET rev = rev + 1 WHERE "+mine)
 }
 
 // write writes the texts that are not ready yet, one after the other. What
 // has arrived so far is stored as it arrives, so the screen sees it grow.
 //
 // When the last text is ready the campaign waits for approval, and in the
-// same transaction the list of its recipients is written down (freeze). Only
-// for the version the texts were written for: when the marketer changed
-// something meanwhile, the texts of this work are gone and nothing is marked.
-func write(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64, version int, asked llm.Asked, plan Plan, now func() time.Time) error {
-	rows, err := pool.Query(ctx, "SELECT id, channel FROM texts WHERE campaign_id = $1 AND status = 'writing' ORDER BY id", id)
+// same transaction the list of its recipients is written down (freeze). A
+// piece that finds the campaign lost stops the request to the model (stop).
+func write(ctx context.Context, pool *pgxpool.Pool, writer Writer, j job, stop func(), asked llm.Asked, plan Plan, now func() time.Time) error {
+	rows, err := pool.Query(ctx, "SELECT id, channel FROM texts WHERE campaign_id = $1 AND status = 'writing' ORDER BY id", j.id)
 	if err != nil {
 		return err
 	}
@@ -297,7 +362,9 @@ func write(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64, ver
 				return
 			}
 			stored = time.Now()
-			store(ctx, pool, id, "UPDATE texts SET subject = $2, body = $3 WHERE id = $1 AND status = 'writing'", t.id, soFar.Subject, soFar.Body)
+			if err := j.store(ctx, pool, "UPDATE texts SET subject = $2, body = $3 WHERE id = $1 AND status = 'writing'", t.id, soFar.Subject, soFar.Body); errors.Is(err, errLost) {
+				stop()
+			}
 		}
 		final, model, err := writer.Write(ctx, t.channel, asked, show)
 		if err != nil {
@@ -316,7 +383,7 @@ func write(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64, ver
 		first := Check(plan, theirs, t.channel, final.Subject, final.Body)
 		found := first
 		for attempt := 1; len(found) > 0 && attempt < Attempts; attempt++ {
-			if err := store(ctx, pool, id, "UPDATE texts SET subject = $2, body = $3, checking = true WHERE id = $1 AND status = 'writing'",
+			if err := j.store(ctx, pool, "UPDATE texts SET subject = $2, body = $3, checking = true WHERE id = $1 AND status = 'writing'",
 				t.id, final.Subject, final.Body); err != nil {
 				return err
 			}
@@ -335,18 +402,12 @@ func write(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64, ver
 				corrected = append(corrected, f.Text)
 			}
 		}
-		if err := store(ctx, pool, id, `UPDATE texts SET subject = $2, body = $3, written_by = $4, status = 'ready', checking = false, corrected = $5
+		if err := j.store(ctx, pool, `UPDATE texts SET subject = $2, body = $3, written_by = $4, status = 'ready', checking = false, corrected = $5
 			WHERE id = $1 AND status = 'writing'`, t.id, final.Subject, final.Body, model, corrected); err != nil {
 			return err
 		}
 	}
-	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE campaigns SET status = 'ready', locked_until = NULL
-			WHERE id = $1 AND status = 'writing' AND version = $2
-				AND NOT EXISTS (SELECT 1 FROM texts WHERE campaign_id = $1 AND status = 'writing')`, id, version)
-		if err != nil || tag.RowsAffected() == 0 {
-			return err
-		}
-		return freeze(ctx, tx, id, now())
-	})
+	return j.change(ctx, pool, func(tx pgx.Tx) error {
+		return freeze(ctx, tx, j.id, now())
+	}, "UPDATE campaigns SET status = 'ready', locked_until = NULL WHERE "+mine)
 }

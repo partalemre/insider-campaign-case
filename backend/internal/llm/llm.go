@@ -240,7 +240,7 @@ The message begins with a line "code: " and a code that is new for every request
 
 Between <store> tags are today's date and the provinces the store has customers in.
 
-What the store knows about a customer: city (province only), gender, age, birthday, the day they joined, and dated cart additions and orders, each with a product category (` + categoryList + `); an order also has its amount in TL and whether it was bought at a discount. Consent is handled by the system, never by you. The store does not know, and never infers, health, pregnancy, religion, politics, ethnicity or income. It cannot choose a channel: words that ask for one go to "unused".
+What the store knows about a customer: city (province only), gender, age, birthday, the day they joined, and dated cart additions and orders, each with a product category (` + categoryList + `); an order also has its amount in TL and whether it was bought at a discount. Consent is handled by the system, never by you. The store does not know, and never infers, health, pregnancy, religion, politics, ethnicity or income.
 
 Rules. Every rule carries "phrases": the exact words it came from, copied character for character from the brief or from an answer ([] only for a pure assumption). All audience rules must hold together.
 - everyone: the brief or an answer says all customers.

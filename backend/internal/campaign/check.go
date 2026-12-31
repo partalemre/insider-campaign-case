@@ -105,22 +105,35 @@ func (f Finding) key() string { return f.Code + "|" + f.Phrase }
 
 var (
 	link = regexp.MustCompile(`(?i)(https?://|www\.)\S+|[\p{L}0-9-]+\.(com|net|org|tr|io|ly|app|shop|store|link)\b(/\S*)?|[\p{L}0-9-]+\.[a-z]{2,6}/\S+`)
+	// Any other name with a dot and an ending: "magaza.dev". The ending is in
+	// small letters, unless all of it is large, and no Turkish letter follows
+	// it: "geldi.Yeni" is a forgotten space.
+	domain = regexp.MustCompile(`((?:[\p{L}0-9-]+\.)*[\p{L}0-9-]*\p{L}[\p{L}0-9-]*\.[a-z]{2,}|[A-Z0-9-]*[A-Z][A-Z0-9-]*\.[A-Z]{2,})(?:$|[^\p{L}0-9])`)
 	// Digits with whatever stands between them: a phone number when there
 	// are ten or more of them and it is not a date. Or a 444 number.
 	phone = regexp.MustCompile(`\+?\d[\d ().-]{8,}\d|\b444 ?\d ?\d{3}\b`)
 	dated = regexp.MustCompile(`^\d{1,2}[./]\d{1,2}[./]\d{2,4}`)
 	// A percentage as a text may write it: "%30", "30%", "yüzde 30", "yüzde otuz".
 	percentage = regexp.MustCompile(`%\s?(\d{1,3})|(\d{1,3})\s?%|yüzde\s+(\d{1,3})|yüzde\s+(\p{L}+)(?:\s+(\p{L}+))?`)
-	number     = regexp.MustCompile(`\d+(?:[.,]\d+)*(\s?(tl|lira\p{L}*|₺))?`)
 	html       = regexp.MustCompile(`<[a-zA-Z/!][^>]*>|&(nbsp|amp|lt|gt|quot|#\d+);`)
 	variable   = regexp.MustCompile(`\{\{[^}]*\}\}|[{}]|\[[^\]]*\]|%[sd]\b`)
-	secret     = regexp.MustCompile(`(kredi )?kart\p{L}* (numara|bilgi)\p{L}*|\bcvv\b|\bcvc\b|şifre\p{L}*|parola\p{L}*|(onay|doğrulama|güvenlik) kod\p{L}*|kimlik (numara|no)\p{L}*|\biban\b`)
-	promised   = regexp.MustCompile(`yarı fiyat\p{L}*|yarı yarıya|bedava\p{L}*|ücretsiz\p{L}*|hediye\p{L}*|kupon\p{L}*|\p{L}+ alana \p{L}+|\d+ al\p{L}* \d+ öde\p{L}*|taksit\p{L}*|para iade\p{L}*`)
+	secret     = regexp.MustCompile(`(kredi )?kart\p{L}* (numara|bilgi)\p{L}*|\bcvv\b|\bcvc\b|şifre\p{L}*|parola\p{L}*|(onay|doğrulama|güvenlik) kod\p{L}*|kimlik (numara|no)\p{L}*|(^|[^\p{L}])[ıi]ban\p{L}*`)
+	// "The password of the season" in a slogan. The word itself in any other
+	// form ("şifreni", "şifresini"), or of anything else, is asked for.
+	slogan   = regexp.MustCompile(`(sezon|stil|tarz|moda|şıklı[kğ])\p{L}* (şifresi|parolası)($|[^\p{L}])`)
+	promised = regexp.MustCompile(`yarı fiyat\p{L}*|yarı yarıya|bedava\p{L}*|ücretsiz\p{L}*|hediye\p{L}*|kupon\p{L}*|\p{L}+ alana \p{L}+|\d+ al\p{L}* \d+ öde\p{L}*|taksit\p{L}*|para iade\p{L}*`)
+	// Half the price, however it is said, and the end of something.
+	halved = regexp.MustCompile(`yarı fiyat\p{L}*|yarı yarıya|yarıya (düş|in)\p{L}*|fiyat[^.!?\n]* yarı(ya|sın)\p{L}*`)
+	// "Keyfini sonuna kadar çıkar", "kapına kadar": no time at all.
+	noDeadline = regexp.MustCompile(`^(sonuna|kapın\p{L}*|evin\p{L}*|şimdiye|buraya) kadar$`)
+	itEnds     = regexp.MustCompile(`bit(er|iyor|ecek|mek üzere)\p{L}*|son[au] er\p{L}*`)
+	namesAnEnd = regexp.MustCompile(`bit|son[au] er|son gün|sonu|kadar|sürecek|süre|boyunca`)
 	months     = `ocak|şubat|mart|nisan|mayıs|haziran|temmuz|ağustos|eylül|ekim|kasım|aralık`
 	weekdays   = `pazartesi|salı|çarşamba|perşembe|cuma|cumartesi|pazar`
 	timeWords  = regexp.MustCompile(`(sadece |yalnız |yalnızca )?bugün\p{L}* (özel|geçerli|son|kadar|bitiyor)\p{L}*|son (gün|saat|fırsat|şans)\p{L}*|yarın\p{L}*( kadar)?|bu (hafta|ay|akşam|gece)\p{L}*( sonu\p{L}*)?( kadar| özel| boyunca)?|hafta sonu\p{L}* (kadar|özel|boyunca)|(ay|yıl|sezon|hafta) sonuna kadar|gece yarısı\p{L}*( kadar)?` +
-		`|\d+ (saat|gün|hafta|ay)\p{L}*( içinde| boyunca| süreyle| geçerli| kaldı)?|\b[0-3]?\d[./](0?[1-9]|1[0-2])([./]\d{2,4})?\b|\d{1,2} (` + months + `)\p{L}*|(` + weekdays + `)\p{L}* (kadar|günü|akşamı)\p{L}*|(kısa|sınırlı) (bir )?sür\p{L}*|süre(si)? dol\p{L}*`)
-	scarce = regexp.MustCompile(`ilk \d+ (kişi|sipariş|müşteri|alışveriş)\p{L}*|\d+ (adet|ürün|kişi|parça)\p{L}*|sınırlı (sayıda|stok\p{L}*|adet\p{L}*)|stok\p{L}* (sınırlı|tüken\p{L}*|bit\p{L}*)\p{L}*|tükenmeden|bitmeden|son \d+ (ürün|adet)\p{L}*`)
+		`|\d+ (saat|gün|hafta|ay)\p{L}*( içinde| boyunca| süreyle| geçerli| kaldı)?|\b[0-3]?\d[./](0?[1-9]|1[0-2])([./]\d{2,4})?\b( tarihine kadar)?|\d{1,2} (` + months + `)\p{L}*|(` + weekdays + `)\p{L}* (kadar|(günü|akşamı)\p{L}*( kadar)?)|((` + months + `)\p{L}* )?\p{L}{2,}[ae] kadar|(kısa|sınırlı) (bir )?sür\p{L}*|süre(si)? dol\p{L}*`)
+	weekday = regexp.MustCompile(`^(` + weekdays + `)(y?[ae]|y?[ıi]|[dt][ae]n?|n?[ıi]n|l[ae]r\p{L}*)?$`)
+	scarce  = regexp.MustCompile(`ilk \d+ (kişi|sipariş|müşteri|alışveriş)\p{L}*|\d+ (adet|ürün|kişi|parça)\p{L}*|sınırlı (sayıda|stok\p{L}*|adet\p{L}*)|stok\p{L}* (sınırlı|tüken\p{L}*|bit\p{L}*)\p{L}*|tükenmeden|bitmeden|son \d+ (ürün|adet)\p{L}*`)
 	// "Uzun zamandır" watches only with what the customer did not do after it:
 	// "uzun zamandır aklında olan ürün" says nothing about them.
 	notDone  = `( \p{L}+){0,2} \p{L}*(m[ae]d[ıi]|m[ıiuü]yor|m[ae]m[ıi]ş|yok)\p{L}*`
@@ -191,12 +204,12 @@ var carriesNothing = []string{"için", "özel", "olarak", "olan", "bütün", "ge
 // across the place where they were joined.
 const gap = " xqxq "
 
-// beside is the marketer's words without those that only say who gets the
-// message: "Kasım ayında alışveriş yapanlara" chose the people, and is not
+// beside is what the marketer wrote, without the words that only say who gets
+// the message: "Kasım ayında alışveriş yapanlara" chose the people, and is not
 // what makes "Kasım" a part of the promise. The answers are theirs too.
-func beside(plan Plan, theirs string) []string {
+func beside(plan Plan, theirs string) string {
 	if len(plan.Parts) == 0 {
-		return words(theirs)
+		return theirs
 	}
 	rest, whole := "", ""
 	for _, part := range plan.Parts {
@@ -212,7 +225,7 @@ func beside(plan Plan, theirs string) []string {
 		}
 	}
 	// What was said after the brief.
-	return words(rest + gap + strings.TrimPrefix(theirs, whole))
+	return rest + gap + strings.TrimPrefix(theirs, whole)
 }
 
 // isMonth says whether the word is the name of a month, with an ending or
@@ -225,6 +238,276 @@ func isMonth(word string) bool {
 	}
 	return false
 }
+
+// fromOneToAnother says whether "... kadar" ends a range of things and not
+// of time: "günlük şıklığından özel davetlerine kadar". before is the text
+// in front of it. "Bugünden cumaya kadar" is time on either side.
+func fromOneToAnother(before, when string) bool {
+	to, isRange := strings.CutSuffix(when, " kadar")
+	from := fromWord.FindStringSubmatch(before)
+	if !isRange || from == nil || digit.MatchString(to) || strings.ContainsAny(to, "0123456789") {
+		return false
+	}
+	for _, word := range append(words(to), from[1]) {
+		if dayOf(word) != "" || isMonth(word) || ofTheClock.MatchString(word) {
+			return false
+		}
+	}
+	return true
+}
+
+var (
+	// The word a range begins with, up to three words before its end.
+	fromWord   = regexp.MustCompile(`(\p{L}+[dt][ae]n) (?:\p{L}+ ){0,3}$`)
+	ofTheClock = regexp.MustCompile(`^(bugün|yarın|dün|şimdi|sabah|akşam|gece|hafta|ay|yıl|sezon|saat|gün)`)
+)
+
+// dayOf is the day of the week a word names, with an ending or without; ""
+// for any other word ("pazarlama").
+func dayOf(word string) string {
+	if day := weekday.FindStringSubmatch(word); day != nil {
+		return day[1]
+	}
+	return ""
+}
+
+// figure is a number of a text with what it counts.
+type figure struct {
+	said  string // as the text writes it, "30 TL"
+	value string
+	unit  string // one of measures; "" for any other thing
+	// The words after it, up to two: "3 yeni mağaza".
+	next []string
+	// Written in words ("otuz lira"), or as the start of a range that ends
+	// with the unit ("100-250 TL").
+	inWords, ranged bool
+}
+
+var (
+	measures = []struct {
+		name string
+		is   *regexp.Regexp
+	}{
+		{"tl", regexp.MustCompile(`^(tl|lira\p{L}*|₺)$`)},
+		{"euro", regexp.MustCompile(`^(euro\p{L}*|€)$`)},
+		{"dolar", regexp.MustCompile(`^(dolar\p{L}*|\$)$`)},
+		{"saat", regexp.MustCompile(`^saat` + unitEnding)}, {"gün", regexp.MustCompile(`^gün` + unitEnding)},
+		{"hafta", regexp.MustCompile(`^hafta` + unitEnding)}, {"ay", regexp.MustCompile(`^ay` + unitEnding)},
+		{"yıl", regexp.MustCompile(`^yıl` + unitEnding)}, {"yaş", regexp.MustCompile(`^yaş` + unitEnding)},
+	}
+	// "günde", "günlük", "gündür": the unit; "güneş", "ayakkabı": another word.
+	unitEnding = `(l[ıiuü][kğ]\p{L}*|d[ıiuü]r|[dt][ae]n?|[ys]?[ıiuü]|n?[ıiuü]n|y?[ae]|([ıiuü]n)?d[ae](n|ki\p{L}*)?|l[ae]r\p{L}*)?$`
+	piece      = regexp.MustCompile(`\d+(?:[.,]\d+)*|\p{L}+|\S`)
+	digit      = regexp.MustCompile(`^\d`)
+	letter     = regexp.MustCompile(`^\p{L}`)
+)
+
+func measureOf(word string) string {
+	for _, u := range measures {
+		if u.is.MatchString(word) {
+			return u.name
+		}
+	}
+	return ""
+}
+
+func (q figure) money() bool { return q.unit == "tl" || q.unit == "euro" || q.unit == "dolar" }
+
+// figures reads every number of a text, in digits, and in words where a
+// unit follows ("elli lira").
+func figures(small string) []figure {
+	at := piece.FindAllStringIndex(small, -1)
+	word := func(i int) string {
+		if i < 0 || i >= len(at) {
+			return ""
+		}
+		return small[at[i][0]:at[i][1]]
+	}
+	var all []figure
+	for i := 0; i < len(at); i++ {
+		first, q := i, figure{inWords: !digit.MatchString(word(i))}
+		_, broken := strconv.Atoi(word(i))
+		if q.inWords || (broken == nil && (word(i+1) == "bin" || word(i+1) == "yüz")) {
+			n, next := figureAt(word, i)
+			if next == i || (q.inWords && measureOf(word(next)) == "") {
+				continue
+			}
+			q.value, i = strconv.Itoa(n), next-1
+		} else {
+			q.value = strings.NewReplacer(".", "", ",", "").Replace(word(i))
+		}
+		last := i
+		if q.unit = measureOf(word(i + 1)); q.money() {
+			last = i + 1
+		} else if before := measureOf(word(first - 1)); before != "" && !letter.MatchString(word(first-1)) {
+			q.unit, first = before, first-1
+		}
+		q.said = small[at[first][0]:at[last][1]]
+		for j := i + 1; j < len(at) && len(q.next) < 2; j++ {
+			if letter.MatchString(word(j)) {
+				q.next = append(q.next, word(j))
+			} else if word(j) != "'" && word(j) != "’" {
+				break
+			}
+		}
+		// The first number of a range counts what the second does.
+		if n := len(all); n > 0 && all[n-1].unit == "" && slices.Contains([]string{"-", "–", "ile", "ila", "veya"}, word(first-1)) && strings.HasSuffix(strings.TrimRight(small[:at[first-1][0]], " "), all[n-1].said) {
+			all[n-1].unit, all[n-1].next, all[n-1].ranged = q.unit, q.next, true
+		}
+		all = append(all, q)
+	}
+	return all
+}
+
+// figureAt reads a number in words from the i-th word on ("iki yüz elli",
+// "5 bin"); next is the first word after it, i itself when there is none.
+func figureAt(word func(int) string, i int) (n, next int) {
+	whole, part := 0, 0
+	if digits, err := strconv.Atoi(word(i)); err == nil {
+		part, i = digits, i+1
+	}
+	for ; ; i++ {
+		switch w := word(i); {
+		case w == "bin":
+			whole, part = whole+max(part, 1)*1000, 0
+		case w == "yüz":
+			part = max(part, 1) * 100
+		case tens[w] > 0:
+			part += tens[w]
+		case ones[w] > 0:
+			part += ones[w]
+		default:
+			return whole + part, i
+		}
+	}
+}
+
+// same says whether another figure is this one: the same number of the
+// same thing. "10-12 saatleri arasında" is "10-12 arası": where one of them
+// names no unit, a word after it is the same.
+func (q figure) same(theirs figure) bool {
+	beside := len(q.next) == 0 || len(theirs.next) == 0 || slices.ContainsFunc(q.next, func(word string) bool { return saidBy(theirs.next, []string{word}) })
+	switch {
+	case q.value != theirs.value:
+		return false
+	case q.unit == theirs.unit:
+		return q.unit != "" || beside
+	case q.money() && theirs.unit == "":
+		// "500 üzeri alışverişe" is an amount.
+		return slices.ContainsFunc(theirs.next, func(word string) bool { return strings.HasPrefix(word, "üzeri") || strings.HasPrefix(word, "üstü") })
+	case q.unit == "" || theirs.unit == "":
+		return beside && len(q.next)*len(theirs.next) > 0
+	}
+	return false
+}
+
+// free is one thing a text says is free: the words that say it, and those
+// near it in the same clause.
+type free struct {
+	said          string
+	before, after []string
+	// The one word that "ve" adds to it: "ücretsiz kargo ve iade".
+	more string
+}
+
+var (
+	clause = regexp.MustCompile(`[.,;:!?()\n…–+&]|\s-\s`)
+	joined = []string{"ve", "ile", "veya", "hem", "ayrıca", "üstelik"}
+	// Words beside "ücretsiz" that are no thing: when, where and for whom.
+	noThing = regexp.MustCompile(`^(alışveriş|sipariş|herkes|üzeri|üstü|boyunca|kadar|artık|tamamen)`)
+	around  = regexp.MustCompile(`([dtny][ae]|l[ae]r[ae])$`)
+)
+
+func isFree(word string) bool {
+	return strings.HasPrefix(word, "ücretsiz") || strings.HasPrefix(word, "bedava")
+}
+
+// freeThings reads what a text says is free. The thing stands in the same
+// clause: "ücretsiz kargo", "kargo artık ücretsiz".
+func freeThings(small string) []free {
+	var all []free
+	for _, part := range clause.Split(small, -1) {
+		pieces := [][]string{nil}
+		for _, word := range words(part) {
+			if slices.Contains(joined, word) {
+				pieces = append(pieces, nil)
+			} else {
+				pieces[len(pieces)-1] = append(pieces[len(pieces)-1], word)
+			}
+		}
+		for n, piece := range pieces {
+			for i, word := range piece {
+				if !isFree(word) {
+					continue
+				}
+				f := free{said: word, before: piece[:i], after: piece[i+1:]}
+				for j, other := range f.before {
+					if isFree(other) {
+						f.before = piece[j+1 : i]
+					}
+				}
+				if j := slices.IndexFunc(f.after, isFree); j >= 0 {
+					f.after = f.after[:j]
+				}
+				last := n+1 == len(pieces)
+				switch {
+				case len(f.after) > 0:
+					f.said += " " + f.after[0]
+					if len(f.after) == 1 && !last && len(pieces[n+1]) == 1 {
+						f.more = pieces[n+1][0]
+					}
+				case len(f.before) > 0:
+					f.said = f.before[len(f.before)-1] + " " + word
+				}
+				if len(f.after) == 0 && !last {
+					// "Ücretsiz ve hızlı kargo".
+					f.after = pieces[n+1]
+				}
+				f.before, f.after = f.before[max(0, len(f.before)-3):], f.after[:min(2, len(f.after))]
+				all = append(all, f)
+			}
+		}
+	}
+	return all
+}
+
+// isOneOf says whether the marketer said that this is free: a word near it
+// is near a "free" of theirs too.
+func (f free) isOneOf(theirs []free) bool {
+	var near []string
+	for _, t := range theirs {
+		near = append(append(near, t.before...), t.after...)
+	}
+	is := func(word string) bool {
+		return utf8.RuneCountInString(word) >= 4 && !noThing.MatchString(word) && !slices.Contains(carriesNothing, word) && saidBy(near, []string{word})
+	}
+	return slices.ContainsFunc(f.after, is) || slices.ContainsFunc(f.before, func(word string) bool {
+		// "Siparişinde ücretsiz iade": where, not what.
+		return is(word) && (len(f.after) == 0 || !around.MatchString(word))
+	})
+}
+
+// pricesFell says whether a sentence of the text says that prices went
+// down: a discount under another name.
+func pricesFell(small string) bool {
+	for _, sentence := range strings.FieldsFunc(small, func(r rune) bool { return strings.ContainsRune(".!?\n", r) }) {
+		price, fell := false, false
+		for _, word := range words(sentence) {
+			if strings.HasPrefix(word, "ucuzla") {
+				return true
+			}
+			price = price || strings.HasPrefix(word, "fiyat")
+			fell = fell || falls.MatchString(word) && !strings.HasPrefix(word, "indirim")
+		}
+		if price && fell {
+			return true
+		}
+	}
+	return false
+}
+
+// "Düştü", "düşen", "indi", "indirdik", "kırdık", "eridi"; not "düşün".
+var falls = regexp.MustCompile(`^(düş(t|e|ük|üş|ür|üy)|in(di|en|iyor)|kır(d|ıl)|eri(d|y))`)
 
 // Check says what is wrong with a text, before the name and the footer are
 // put in. theirs is everything the marketer wrote: the brief and the
@@ -244,7 +527,14 @@ func Check(plan Plan, theirs, channel, subject, body string) []Finding {
 	said := words(theirs)
 
 	// --- What must never be in a text ---
+	var links []string
 	for _, where := range link.FindAllString(whole, -1) {
+		links = append(links, where)
+	}
+	for _, where := range domain.FindAllStringSubmatch(link.ReplaceAllString(whole, " "), -1) {
+		links = append(links, where[1])
+	}
+	for _, where := range links {
 		add(true, "link", where, "Metinde bir bağlantı var. Bağlantıyı yalnız sistem ekler.", "The text contains a link. Write no link and no web address.")
 	}
 	for _, digits := range phone.FindAllString(whole, -1) {
@@ -268,8 +558,8 @@ func Check(plan Plan, theirs, channel, subject, body string) []Finding {
 			break
 		}
 	}
-	if ask := secret.FindString(small); ask != "" {
-		add(true, "secret", ask, "Metin kart bilgisi, şifre ya da kod istiyor gibi; böyle bir mesaj gönderilmez.", "The text mentions a card number, a password or a code. A message never asks for one; remove it.")
+	if ask := secret.FindString(slogan.ReplaceAllString(small, " ")); ask != "" {
+		add(true, "secret", strings.TrimLeft(ask, " \n'’\"“(:,."), "Metin kart bilgisi, şifre ya da kod istiyor gibi; böyle bir mesaj gönderilmez.", "The text mentions a card number, a password or a code. A message never asks for one; remove it.")
 	}
 	// The name: the one placeholder, once, at the very start of the body.
 	if strings.Contains(subject, "{") || strings.Contains(subject, "}") {
@@ -307,10 +597,12 @@ func Check(plan Plan, theirs, channel, subject, body string) []Finding {
 	}
 	// The ban is read from the marketer's words too, whatever the plan says.
 	banned = banned || bansDiscount(theirs)
+	theirSmall := lower(theirs)
+	speaks := mentionsDiscount(whole) || pricesFell(small)
 	switch {
-	case banned && mentionsDiscount(whole):
+	case banned && speaks:
 		add(true, "discount", "", "İstek indirim istemiyordu, metin indirimden söz ediyor.", `The brief forbids a discount, and the text mentions one. Write it without the word "indirim" and without a percentage.`)
-	case offer == nil && !mentionsDiscount(theirs) && mentionsDiscount(whole):
+	case offer == nil && speaks && !mentionsDiscount(theirs) && !pricesFell(theirSmall):
 		add(true, "discount", "", "İstekte indirim yok, metin indirimden söz ediyor.", "The brief promises no discount, and the text mentions one. Remove it.")
 	default:
 		// A percentage is the one of the plan, or one the marketer wrote,
@@ -341,6 +633,9 @@ func Check(plan Plan, theirs, channel, subject, body string) []Finding {
 			}
 		}
 	}
+	promise := func(phrase string) {
+		add(true, "promise", phrase, "“"+phrase+"” istekte de cevaplarında da yok: verilmemiş bir söz.", fmt.Sprintf("The text promises %q, which the brief does not. Remove it.", phrase))
+	}
 	// Any other promise is one the marketer's own words make. The plan's
 	// text of the promise is no evidence: Build lets only their words into it.
 	for _, at := range promised.FindAllStringIndex(small, -1) {
@@ -360,56 +655,69 @@ func Check(plan Plan, theirs, channel, subject, body string) []Finding {
 			// "%10 indirim hediye ediyoruz": the gift is the discount, which
 			// is looked at above.
 			continue
-		case strings.HasPrefix(more, "ücretsiz") || strings.HasPrefix(more, "bedava"):
-			// What is free is what the marketer said is free: a word beside
-			// it ("kargo") is theirs too.
-			near := append(slices.Clone(before[max(0, len(before)-2):]), after[:min(2, len(after))]...)
-			if saidBy(said, []string{more}) && slices.ContainsFunc(near, func(word string) bool {
-				return utf8.RuneCountInString(word) >= 4 && !strings.HasPrefix(word, "ücretsiz") && !strings.HasPrefix(word, "bedava") && saidBy(said, []string{word})
-			}) {
+		case isFree(more) || strings.HasPrefix(more, "yarı "):
+			// What is free, and half the price, are looked at below.
+			continue
+		case more == "hediye" && slices.ContainsFunc([]string{"çek", "kart", "paket", "kupon", "kutu"}, func(kind string) bool { return strings.HasPrefix(next, kind) }):
+			// A gift voucher is no gift wrapping.
+			if more += " " + next; saidBy(said, []string{"hediye"}) && saidBy(said, []string{next}) {
 				continue
 			}
 		case saidBy(said, words(more)):
 			continue
 		}
-		add(true, "promise", more, "“"+more+"” istekte de cevaplarında da yok: verilmemiş bir söz.", fmt.Sprintf("The text promises %q, which the brief does not. Remove it.", more))
+		promise(more)
+	}
+	// The words that only chose the people promise nothing, unless the
+	// promise of the plan has them too: then they are both.
+	open, offered := beside(plan, theirs), ""
+	if offer != nil {
+		offered = lower(offer.Text)
+	}
+	theirFree, openFree, offeredFree := freeThings(theirSmall), freeThings(lower(open)), freeThings(offered)
+	for _, f := range freeThings(small) {
+		if !f.isOneOf(openFree) && !(f.isOneOf(theirFree) && f.isOneOf(offeredFree)) {
+			promise(f.said)
+		} else if utf8.RuneCountInString(f.more) >= 4 && !saidBy(said, []string{f.more}) {
+			promise(f.said + " ve " + f.more)
+		}
+	}
+	if half := halved.FindString(strings.ReplaceAll(small, "gece yarı", " ")); half != "" && !halved.MatchString(theirSmall) {
+		promise(half)
 	}
 
 	// --- What the marketer may know and the brief did not say ---
-	// Every number: an amount of money that the marketer did not write is a
-	// promise nobody made; any other number is asked about.
-	theirNumbers := map[string]bool{}
-	for _, n := range number.FindAllStringSubmatch(lower(theirs), -1) {
-		theirNumbers[strings.NewReplacer(".", "", ",", "").Replace(strings.TrimSuffix(n[0], n[1]))] = true
-	}
+	// Every number, with what it counts: an amount of money that the marketer
+	// did not write is a promise nobody made, and neither is one that only
+	// chose the people; any other number is asked about.
+	noPercent := func(small string) string { return percentage.ReplaceAllString(small, " ") }
+	theirNumbers, openNumbers, offeredNumbers := figures(noPercent(theirSmall)), figures(noPercent(lower(open))), figures(noPercent(offered))
 	unknown := map[string]bool{}
-	for _, n := range number.FindAllStringSubmatch(percentage.ReplaceAllString(small, " "), -1) {
-		digits := strings.NewReplacer(".", "", ",", "").Replace(strings.TrimSuffix(n[0], n[1]))
+	for _, q := range figures(noPercent(small)) {
+		isTheirs := slices.ContainsFunc(theirNumbers, q.same)
 		switch {
-		case theirNumbers[digits]:
-		case n[1] != "":
-			add(true, "promise", n[0], "“"+n[0]+"” istekte de cevaplarında da yok: verilmemiş bir söz.", fmt.Sprintf("The text names the amount %q, which the brief does not. Remove it.", n[0]))
+		case q.money() && !q.ranged && !slices.ContainsFunc(openNumbers, q.same) && !(isTheirs && slices.ContainsFunc(offeredNumbers, q.same)):
+			add(true, "promise", q.said, "“"+q.said+"” istekte kampanyanın bir fiyatı ya da tutarı olarak yok: verilmemiş bir söz.", fmt.Sprintf("The text names the amount %q, which the brief does not promise. Remove it.", q.said))
+		case isTheirs, !q.money() && q.inWords:
 		default:
-			unknown[n[0]] = true
+			unknown[q.said] = true
 		}
 	}
 	// A percentage is no duration: "%20 hafta sonu indirimi" is not 20 weeks.
-	timed := percentage.ReplaceAllString(small, " ")
-	// What is evidence for a time: the marketer's words, less those that only
-	// chose the people.
-	open := beside(plan, theirs)
+	timed := noPercent(small)
 	var times []string
 	for _, pattern := range []*regexp.Regexp{timeWords, scarce} {
-		for _, when := range pattern.FindAllString(timed, -1) {
+		for _, at := range pattern.FindAllStringIndex(timed, -1) {
 			// "45 gündür" is said below, as what it is.
-			if !watching.MatchString(when) {
+			if when := timed[at[0]:at[1]]; !watching.MatchString(when) && !noDeadline.MatchString(when) && !fromOneToAnother(timed[:at[0]], when) {
 				times = append(times, when)
 			}
 		}
 	}
-	// A month alone ("Kasım ayındaki alışverişlerinde"), unless a date above has it.
+	// A month or a day of the week alone ("Kasım ayındaki alışverişlerinde",
+	// "salı biter"), unless a date above has it.
 	for _, word := range words(timed) {
-		if isMonth(word) && !slices.ContainsFunc(times, func(when string) bool { return strings.Contains(when, word) }) {
+		if (isMonth(word) || dayOf(word) != "") && !slices.ContainsFunc(times, func(when string) bool { return strings.Contains(when, word) }) {
 			times = append(times, word)
 		}
 	}
@@ -428,14 +736,26 @@ func Check(plan Plan, theirs, channel, subject, body string) []Finding {
 		for len(core) > 1 && (slices.Contains(carriesNothing, core[len(core)-1]) || core[len(core)-1] == "boyunca") {
 			core = core[:len(core)-1]
 		}
+		// A day is the same day: "pazar" is not "pazartesi".
+		day := dayOf(phrase[0])
+		has := func(theirs, phrase []string) bool {
+			if day != "" {
+				return slices.ContainsFunc(theirs, func(word string) bool { return dayOf(word) == day })
+			}
+			return saidBy(theirs, phrase)
+		}
 		switch {
-		case saidBy(open, phrase):
-		case offer != nil && saidBy(words(offer.Text), core):
-		case saidBy(said, phrase):
+		case has(words(open), phrase):
+		case offer != nil && has(words(offer.Text), core):
+		case has(said, phrase):
 			add(false, "time", when, "“"+when+"” istekte kimin seçileceğini anlatıyordu; metin onu kampanyanın şartı gibi yazıyor.", fmt.Sprintf("The brief says %q only to choose who gets the message. It is not a condition or a date of the campaign: write the text without it.", when))
 		default:
-			add(false, "time", when, "“"+when+"” istekte de cevaplarında da yok: bir tarih, süre, adet ya da aciliyet.", fmt.Sprintf("The text says %q: a date, a duration, a quantity or an urgency the brief does not name. Remove it.", when))
+			add(false, "time", when, "“"+when+"” istekte de cevaplarında da yok: bir tarih, süre, adet ya da aciliyet.", fmt.Sprintf("The text says %q: a date, a duration, a figure or an urgency the brief does not name. Remove it.", when))
 		}
+	}
+	// That it ends is theirs when they named an end; when it ends is above.
+	if end := itEnds.FindString(timed); end != "" && !namesAnEnd.MatchString(lower(open)) && !slices.ContainsFunc(times, func(when string) bool { return strings.Contains(when, end) }) {
+		add(false, "time", end, "“"+end+"” diyor, ama istekte de cevaplarında da bir bitiş yok.", fmt.Sprintf("The text says %q, and the brief names no end. Remove it.", end))
 	}
 	for _, seen := range watching.FindAllString(small, -1) {
 		add(false, "watching", seen, "“"+seen+"” müşteriye izlendiğini ya da neden seçildiğini söylüyor.", fmt.Sprintf("The text says %q. Never tell the customer what we know about them or why they were chosen.", seen))

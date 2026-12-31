@@ -93,18 +93,18 @@
           {
             "kind": "who",
             "phrase": "",
-            "question": "Bu mesaj kimlere gitsin?",
+            "question": "Bu mesajı kimlere gönderelim?",
             "answers": [
               "Tüm müşteriler",
               "Son 90 günde alışveriş yapanlar",
-              "90 gündür alışveriş yapmayanlar"
+              "Son 90 gündür alışveriş yapmayanlar"
             ]
           }
         ],
         "unused": []
       },
       "model": "claude-opus-5-6",
-      "seconds": 2.465071977
+      "seconds": 2.329910689
     },
     {
       "what": "plan",
@@ -112,7 +112,7 @@
         "Brief": "Yeni sezon için kısa ve samimi bir mesaj hazırla",
         "Answers": [
           {
-            "Question": "Bu mesaj kimlere gitsin?",
+            "Question": "Bu mesajı kimlere gönderelim?",
             "Answer": "Kadın müşterilere"
           }
         ],
@@ -228,15 +228,10 @@
           }
         ],
         "questions": [],
-        "unused": [
-          {
-            "phrase": "bir mesaj hazırla",
-            "why": "Bu sözler yalnızca mesaj hazırlanmasını istiyor; kime gideceğini ya da ne vaat edileceğini değiştirmiyor."
-          }
-        ]
+        "unused": []
       },
       "model": "claude-opus-5-6",
-      "seconds": 2.593428201
+      "seconds": 2.140539905
     },
     {
       "what": "sms",
@@ -244,7 +239,7 @@
         "Brief": "Yeni sezon için kısa ve samimi bir mesaj hazırla",
         "Answers": [
           {
-            "Question": "Bu mesaj kimlere gitsin?",
+            "Question": "Bu mesajı kimlere gönderelim?",
             "Answer": "Kadın müşterilere"
           }
         ],
@@ -265,7 +260,7 @@
         "body": "Merhaba {{first_name}}, yeni sezon geldi! Tarzına yakışacak parçaları keşfetmen için seni mağazamıza bekliyoruz."
       },
       "model": "claude-opus-5-6",
-      "seconds": 1.192610413
+      "seconds": 1.437007337
     },
     {
       "what": "email",
@@ -273,7 +268,7 @@
         "Brief": "Yeni sezon için kısa ve samimi bir mesaj hazırla",
         "Answers": [
           {
-            "Question": "Bu mesaj kimlere gitsin?",
+            "Question": "Bu mesajı kimlere gönderelim?",
             "Answer": "Kadın müşterilere"
           }
         ],
@@ -291,16 +286,16 @@
       },
       "text": {
         "subject": "Yeni sezona birlikte merhaba diyelim",
-        "body": "Merhaba {{first_name}},\n\nYeni sezon geldi, biz de bu heyecanı seninle paylaşmak istedik.\n\nBelki tarzına küçük bir yenilik katmak istersin, belki de sadece neler var diye göz atmak. Nasıl istersen, yeni sezonu kendi zevkine göre keşfetmen için seni bekliyoruz.\n\nKeyfini çıkarman dileğiyle,\nsevgiler"
+        "body": "Merhaba {{first_name}},\n\nYeni sezon geldi, biz de bu heyecanı seninle paylaşmak istedik.\n\nBelki tarzına küçük bir yenilik katmak istersin, belki de sadece şöyle bir göz atmak. İkisi için de kapımız sana açık.\n\nYeni sezonu keşfetmeye ne dersin? Seni aramızda görmek bizi çok mutlu eder.\n\nSevgiler"
       },
       "model": "claude-opus-5-6",
-      "seconds": 3.362239894
+      "seconds": 3.144059544
     }
   ],
   "said": [
     {
       "kind": "who",
-      "question": "Bu mesaj kimlere gitsin?",
+      "question": "Bu mesajı kimlere gönderelim?",
       "answer": "Kadın müşterilere"
     }
   ],
@@ -338,13 +333,7 @@
       "unconfirmed": false
     }
   ],
-  "unused": [
-    {
-      "phrase": "bir mesaj hazırla",
-      "why": "Bu sözler yalnızca mesaj hazırlanmasını istiyor; kime gideceğini ya da ne vaat edileceğini değiştirmiyor.",
-      "unconfirmed": false
-    }
-  ],
+  "unused": [],
   "texts": [
     {
       "channel": "sms",
@@ -355,7 +344,7 @@
     {
       "channel": "email",
       "subject": "Yeni sezona birlikte merhaba diyelim",
-      "body": "Merhaba {{first_name}},\n\nYeni sezon geldi, biz de bu heyecanı seninle paylaşmak istedik.\n\nBelki tarzına küçük bir yenilik katmak istersin, belki de sadece neler var diye göz atmak. Nasıl istersen, yeni sezonu kendi zevkine göre keşfetmen için seni bekliyoruz.\n\nKeyfini çıkarman dileğiyle,\nsevgiler",
+      "body": "Merhaba {{first_name}},\n\nYeni sezon geldi, biz de bu heyecanı seninle paylaşmak istedik.\n\nBelki tarzına küçük bir yenilik katmak istersin, belki de sadece şöyle bir göz atmak. İkisi için de kapımız sana açık.\n\nYeni sezonu keşfetmeye ne dersin? Seni aramızda görmek bizi çok mutlu eder.\n\nSevgiler",
       "findings": []
     }
   ],
@@ -385,6 +374,6 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 10.339066074,
+  "seconds": 10.282765218,
   "failures": []
 }

@@ -95,12 +95,12 @@
         "unused": [
           {
             "phrase": "Yarın",
-            "why": "Gönderim zamanı seçilemiyor, mesaj siz onayladığınızda gider."
+            "why": "Gönderim zamanı seçilemiyor; mesaj siz onayladığınızda gider."
           }
         ]
       },
       "model": "claude-opus-5-6",
-      "seconds": 2.193068706
+      "seconds": 2.218629581
     },
     {
       "what": "sms",
@@ -121,10 +121,10 @@
       },
       "text": {
         "subject": "",
-        "body": "Merhaba {{first_name}}, sana %15 indirim sunuyoruz. Beğendiğin ürünleri indirimli almak için seni bekliyoruz."
+        "body": "Merhaba {{first_name}}, sana %15 indirim veriyoruz. Alışverişinde indiriminden yararlanabilirsin."
       },
       "model": "claude-opus-5-6",
-      "seconds": 3.678365577
+      "seconds": 1.296202853
     },
     {
       "what": "email",
@@ -145,10 +145,10 @@
       },
       "text": {
         "subject": "Sana %15 indirim var",
-        "body": "Merhaba {{first_name}},\n\nSana güzel bir haberimiz var: Alışverişinde %15 indirim seni bekliyor.\n\nAklındaki ürünlere yeniden göz atabilir, beğendiklerini sepetine ekleyebilirsin. Belki uzun zamandır istediğin bir şeyi alırsın, belki de sevdiğin birini sevindirirsin; seçim senin.\n\nSeni mağazamızda görmekten mutluluk duyarız.\n\nSana keyifli alışverişler dileriz."
+        "body": "Merhaba {{first_name}},\n\nSana güzel bir haberimiz var: alışverişinde %15 indirim seni bekliyor.\n\nBeğendiğin ürünlere göz at, sepetini dilediğin gibi hazırla ve %15 indirimle alışverişinin keyfini çıkar.\n\nSeni mağazamızda görmekten mutluluk duyarız.\n\nSevgilerimizle"
       },
       "model": "claude-opus-5-6",
-      "seconds": 4.215016265
+      "seconds": 4.025110459
     }
   ],
   "said": [],
@@ -179,7 +179,7 @@
   "unused": [
     {
       "phrase": "Yarın",
-      "why": "Gönderim zamanı seçilemiyor, mesaj siz onayladığınızda gider.",
+      "why": "Gönderim zamanı seçilemiyor; mesaj siz onayladığınızda gider.",
       "unconfirmed": false
     }
   ],
@@ -187,13 +187,13 @@
     {
       "channel": "sms",
       "subject": "",
-      "body": "Merhaba {{first_name}}, sana %15 indirim sunuyoruz. Beğendiğin ürünleri indirimli almak için seni bekliyoruz.",
+      "body": "Merhaba {{first_name}}, sana %15 indirim veriyoruz. Alışverişinde indiriminden yararlanabilirsin.",
       "findings": []
     },
     {
       "channel": "email",
       "subject": "Sana %15 indirim var",
-      "body": "Merhaba {{first_name}},\n\nSana güzel bir haberimiz var: Alışverişinde %15 indirim seni bekliyor.\n\nAklındaki ürünlere yeniden göz atabilir, beğendiklerini sepetine ekleyebilirsin. Belki uzun zamandır istediğin bir şeyi alırsın, belki de sevdiğin birini sevindirirsin; seçim senin.\n\nSeni mağazamızda görmekten mutluluk duyarız.\n\nSana keyifli alışverişler dileriz.",
+      "body": "Merhaba {{first_name}},\n\nSana güzel bir haberimiz var: alışverişinde %15 indirim seni bekliyor.\n\nBeğendiğin ürünlere göz at, sepetini dilediğin gibi hazırla ve %15 indirimle alışverişinin keyfini çıkar.\n\nSeni mağazamızda görmekten mutluluk duyarız.\n\nSevgilerimizle",
       "findings": []
     }
   ],
@@ -223,6 +223,6 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 10.48797099,
+  "seconds": 7.992106756,
   "failures": []
 }
