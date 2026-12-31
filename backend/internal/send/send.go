@@ -69,6 +69,11 @@ type Worker struct {
 	Idle time.Duration
 	// Beat is how often the worker writes down that it is alive.
 	Beat time.Duration
+	// Patience is how long after its approval a message keeps the try it
+	// makes of a closed channel. After that such a try counts like any
+	// other: a message the provider never takes, alone on its channel, would
+	// otherwise try it for a day and keep its campaign "sending" that long.
+	Patience time.Duration
 	// Fresh is how old the last look at a person may be when their request
 	// leaves. A message that waited longer for a lane or at the gate is
 	// given back and looked at again: with a provider that answers slowly,
@@ -85,7 +90,7 @@ func New(pool *pgxpool.Pool, provider string) *Worker {
 	return &Worker{DB: pool, Provider: provider,
 		Timeout: 5 * time.Second, Hold: 15 * time.Second, Batch: 8, Lanes: 4,
 		Attempts: 5, Backoff: time.Second, Trip: 3, Pause: time.Second, LongestPause: 30 * time.Second,
-		Deadline: 24 * time.Hour, Idle: 200 * time.Millisecond, Beat: 2 * time.Second, Fresh: time.Second}
+		Deadline: 24 * time.Hour, Idle: 200 * time.Millisecond, Beat: 2 * time.Second, Patience: 15 * time.Minute, Fresh: time.Second}
 }
 
 type message struct {
@@ -106,6 +111,8 @@ type message struct {
 	late     bool
 	// stopped: the sending of its campaign was stopped.
 	stopped bool
+	// old: approved longer ago than Patience.
+	old bool
 }
 
 func (w *Worker) start() {
@@ -314,14 +321,15 @@ func (w *Worker) take(ctx context.Context, channel string, closed, trying bool, 
 			ORDER BY (CASE WHEN $8 THEN next_try_at END) NULLS FIRST, created_at, id LIMIT $7 FOR UPDATE SKIP LOCKED)
 		RETURNING m.id::text, m.campaign_id, m.customer_id, m.channel, m.address, coalesce(m.first_name, ''), t.subject, t.body,
 			c.brief, c.answers, c.plan, t.edited, t.accepted,
-			m.attempts, m.doubt, m.error, m.created_at < clock_timestamp() - $6::interval, c.stopped_at IS NOT NULL`,
-		w.name, w.Hold, channel, closed, w.Attempts, w.Deadline, limit, trying)
+			m.attempts, m.doubt, m.error, m.created_at < clock_timestamp() - $6::interval, m.created_at < clock_timestamp() - $9::interval,
+			c.stopped_at IS NOT NULL`,
+		w.name, w.Hold, channel, closed, w.Attempts, w.Deadline, limit, trying, w.Patience)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (m message, err error) {
 		return m, row.Scan(&m.id, &m.campaign, &m.customer, &m.channel, &m.address, &m.firstName, &m.subject, &m.body,
-			&m.brief, &m.answers, &m.plan, &m.edited, &m.accepted, &m.attempts, &m.doubt, &m.problem, &m.late, &m.stopped)
+			&m.brief, &m.answers, &m.plan, &m.edited, &m.accepted, &m.attempts, &m.doubt, &m.problem, &m.late, &m.old, &m.stopped)
 	})
 }
 
@@ -430,9 +438,10 @@ func (w *Worker) deliver(ctx context.Context, m message, subject, text string, p
 	default:
 		// An error of the provider, or no answer: it may have the message.
 		// The next try carries the same key. A message that only tried a
-		// closed channel keeps its try: the provider is what failed.
+		// closed channel keeps its try: the provider is what failed. Not for
+		// ever: after Patience its tries count, so that it ends.
 		used, wait := 0, w.backoff(tries)
-		if pass.probe {
+		if pass.probe && !m.old {
 			used = -1
 		}
 		if tries+used >= w.Attempts {

@@ -159,7 +159,7 @@
         "unused": []
       },
       "model": "claude-opus-5-6",
-      "seconds": 2.470853025
+      "seconds": 2.482946188
     },
     {
       "what": "sms",
@@ -180,10 +180,10 @@
       },
       "text": {
         "subject": "",
-        "body": "Merhaba {{first_name}}, yeni elbise koleksiyonumuz seni bekliyor. Tarzına uygun elbiseyi keşfetmeye ne dersin?"
+        "body": "Merhaba {{first_name}}, yeni elbise koleksiyonumuz seni bekliyor. Tarzına uygun elbiseyi keşfetmek için mağazamıza göz at!"
       },
       "model": "claude-opus-5-6",
-      "seconds": 1.395026935
+      "seconds": 1.17730041
     },
     {
       "what": "email",
@@ -204,34 +204,10 @@
       },
       "text": {
         "subject": "Yeni elbise koleksiyonumuzla tanış",
-        "body": "Merhaba {{first_name}},\n\nYeni elbise koleksiyonumuz seni bekliyor.\n\nGünlük şıklığından özel davetlerine kadar, tarzına eşlik edecek elbiseleri keşfetmeye ne dersin? Koleksiyona göz at, sana en çok yakışanı bul ve kombinini dilediğin gibi tamamla.\n\nYeni elbiseni seçerken keyifli vakit geçirmeni dileriz.\n\nSevgiler"
+        "body": "Merhaba {{first_name}},\n\nYeni elbise koleksiyonumuz seninle buluşmaya hazır.\n\nGünlük şıklığından özel davetlerine kadar, tarzını yansıtacak elbiseleri bu koleksiyonda keşfedebilirsin. Sade çizgileri de sevsen, dikkat çeken detayları da, kendine yakıştıracağın bir elbiseyi burada arayabilirsin.\n\nKoleksiyona göz at, beğendiğin elbiseleri seç ve kombinini dilediğin gibi tamamla.\n\nYeni elbiseni keşfetmen dileğiyle, sevgiler."
       },
       "model": "claude-opus-5-6",
-      "seconds": 3.387124978
-    },
-    {
-      "what": "email",
-      "asked": {
-        "Brief": "Ankara'daki kadın müşterilere yeni elbise koleksiyonunu tanıt, indirim yok",
-        "Answers": null,
-        "Today": "2026-12-31T00:00:00+03:00",
-        "Cities": null,
-        "Offer": "",
-        "NoDiscount": true,
-        "Address": "sen",
-        "SMSRoom": 124,
-        "Feedback": "The text says \"davetlerine kadar\": a date, a duration, a figure or an urgency the brief does not name. Remove it.",
-        "Draft": {
-          "subject": "Yeni elbise koleksiyonumuzla tanış",
-          "body": "Merhaba {{first_name}},\n\nYeni elbise koleksiyonumuz seni bekliyor.\n\nGünlük şıklığından özel davetlerine kadar, tarzına eşlik edecek elbiseleri keşfetmeye ne dersin? Koleksiyona göz at, sana en çok yakışanı bul ve kombinini dilediğin gibi tamamla.\n\nYeni elbiseni seçerken keyifli vakit geçirmeni dileriz.\n\nSevgiler"
-        }
-      },
-      "text": {
-        "subject": "Yeni elbise koleksiyonumuzla tanış",
-        "body": "Merhaba {{first_name}},\n\nYeni elbise koleksiyonumuz seni bekliyor.\n\nGünlük şıklığında ve özel davetlerinde tarzına eşlik edecek elbiseleri keşfetmeye ne dersin? Koleksiyona göz at, sana en çok yakışanı bul ve kombinini dilediğin gibi tamamla.\n\nYeni elbiseni seçerken keyifli vakit geçirmeni dileriz.\n\nSevgiler"
-      },
-      "model": "claude-opus-5-6",
-      "seconds": 3.246369277
+      "seconds": 3.993844672
     }
   ],
   "said": [],
@@ -284,13 +260,13 @@
     {
       "channel": "sms",
       "subject": "",
-      "body": "Merhaba {{first_name}}, yeni elbise koleksiyonumuz seni bekliyor. Tarzına uygun elbiseyi keşfetmeye ne dersin?",
+      "body": "Merhaba {{first_name}}, yeni elbise koleksiyonumuz seni bekliyor. Tarzına uygun elbiseyi keşfetmek için mağazamıza göz at!",
       "findings": []
     },
     {
       "channel": "email",
       "subject": "Yeni elbise koleksiyonumuzla tanış",
-      "body": "Merhaba {{first_name}},\n\nYeni elbise koleksiyonumuz seni bekliyor.\n\nGünlük şıklığında ve özel davetlerinde tarzına eşlik edecek elbiseleri keşfetmeye ne dersin? Koleksiyona göz at, sana en çok yakışanı bul ve kombinini dilediğin gibi tamamla.\n\nYeni elbiseni seçerken keyifli vakit geçirmeni dileriz.\n\nSevgiler",
+      "body": "Merhaba {{first_name}},\n\nYeni elbise koleksiyonumuz seninle buluşmaya hazır.\n\nGünlük şıklığından özel davetlerine kadar, tarzını yansıtacak elbiseleri bu koleksiyonda keşfedebilirsin. Sade çizgileri de sevsen, dikkat çeken detayları da, kendine yakıştıracağın bir elbiseyi burada arayabilirsin.\n\nKoleksiyona göz at, beğendiğin elbiseleri seç ve kombinini dilediğin gibi tamamla.\n\nYeni elbiseni keşfetmen dileğiyle, sevgiler.",
       "findings": []
     }
   ],
@@ -319,7 +295,7 @@
   "questions": 0,
   "asked_again": 0,
   "plans_refused": 0,
-  "texts_refused": 1,
-  "seconds": 10.758779705,
+  "texts_refused": 0,
+  "seconds": 8.358558401,
   "failures": []
 }

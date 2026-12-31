@@ -24,7 +24,7 @@ const maxAnswer = 4 << 10
 // with one message at every pause, as for a provider that is down. It is
 // far below the day a message has: one answer that asks for 24 hours would
 // otherwise let every message of the channel run out of time untried.
-const longestWait = 5 * time.Minute
+const longestWait = 15 * time.Minute
 
 // newClient returns the client for the provider. It follows no redirect: a
 // request that is passed on to another address would be a second sending

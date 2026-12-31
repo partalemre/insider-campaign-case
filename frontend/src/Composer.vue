@@ -128,14 +128,31 @@ function rewritten(view: Campaign | null) {
 
 // --- The people of this campaign ---
 
-let asked = 0
+// Whether the verdicts on the screen were asked for when the campaign's
+// messages were already written. Until then the sending step claims nothing
+// about anybody's message (stripOf).
+const verdictsAfterApproval = ref(false)
+// One question at a time. A question that comes while another is on its way
+// waits for its answer and is then asked once: a large campaign changes many
+// times a second, and questions that pile up come back late, long after the
+// sending is over.
+let asking = false
+let again = false
 async function askVerdicts() {
   const of = campaign.value
   if (!of?.audience) return void (verdicts.value = null)
-  const mine = ++asked
+  if (asking) return void (again = true)
+  asking = true
   const got = await getVerdicts(of.id).catch(() => null)
-  // Only the answer to the latest question counts, and only for this campaign.
-  if (mine === asked && id.value === of.id && got) verdicts.value = got
+  asking = false
+  if (id.value === of.id && got) {
+    verdicts.value = got
+    verdictsAfterApproval.value = of.status === 'sending' || of.status === 'done'
+  }
+  if (again) {
+    again = false
+    askVerdicts()
+  }
 }
 // They are asked for when the audience becomes known and when the state
 // changes; while messages go out, again and again, but not at every event.
@@ -233,7 +250,9 @@ const scene = computed(() =>
 const crowd = useTemplateRef<{ focus: () => void }>('crowd')
 const person = computed(() => people.value?.people[picked.value] ?? null)
 const strip = computed(() =>
-  person.value ? stripOf(person.value, verdicts.value?.[picked.value] ?? null, step.value, campaign.value?.rules ?? []) : null,
+  person.value
+    ? stripOf(person.value, verdicts.value?.[picked.value] ?? null, step.value, campaign.value?.rules ?? [], verdictsAfterApproval.value)
+    : null,
 )
 const nameOf = (place: number) => people.value?.people[place]?.first_name || 'Adsız'
 function letGo() {

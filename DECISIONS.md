@@ -761,21 +761,21 @@ CI hatası aranırken görülen ayrı bir şey: 32 koşunun 1'inde `/write` ceva
 - **Ne olursa değiştiririz:** Gerçek serviste iptal yoksa: düz soru ve "almadım" cevabında "Sonucu bilinmiyor".
 - **Koruyan:** `send_test.go`: `TestAConnectionThatBreaksAfterTheProviderTookTheMessageIsATryAndNotASecondMessage` (database'deki deneme sayısı, servise gelen istek sayısına eşit), `TestWhileTheProviderCannotBeReachedNothingIsFailedOrUnknownAndNoTryIsUsed`, `TestAnErrorOfTheProviderIsTriedAgainAndFiveTriesAreTheMost`, `TestTheWaitBeforeTheNextTryDoublesAndIsALittleRandom`, `TestAnAnswerThatComesTooLateIsTriedAgainWithTheSameKey`, `TestWhenTheTriesAreSpentTheProviderIsAskedWhetherItTookTheMessage`, `TestAnAcceptanceWithABrokenBodyIsSentAndNotSentAgain`, `TestAMessageThatCouldNotGoWithinADayIsClosedWithTheReason`.
 
-## 46. Hız sınırı database'de tek satır: saniyede 75, birikmiş hak yok
+## 46. Hız sınırı database'de tek satır: saniyede 70, birikmiş hak yok
 
 - **Seçilen:**
   - Her kanalın `channels` tablosunda bir satırı var; hız (`per_second`, 80) ve bir sonraki isteğin çıkabileceği an (`next_slot`) orada durur. Her worker, her istekten hemen önce, deneme de retry da olsa bu satıra sorar. Hız böylece kaç worker çalışırsa çalışsın tektir.
   - Sıra database'in saatinden yalnız ileri yürür, her istekte bir adım. Sessiz geçen süre biriktirilmez; saat ileri atlasa da patlama olmaz. Bir istek sırasından en çok 4 adım erken çıkabilir, yoksa sormaya giden süre her iki istek arasında kaybolurdu.
-  - Servisin sınırı 100; 75 ile arasındaki pay, ayrı çıkıp birlikte varan istekler içindir. Aynı anda yolda olan istekler de aynı satırda sayılır (`flying`) ve en çok 10 olabilir (`most_flying`); kapı, yer yoksa isteği bırakmaz. Hesap: 75 + 5 (erken çıkanlar) + 10 (yoldakiler) = 90, kaç worker çalışırsa çalışsın.
-  - Yoldaki isteğin yeri saatle biter (ölen worker yer tutmasın diye, on saniye). Saat istekler yoldayken on saniyeden fazla ileri atlarsa liste boşalır ve bir o kadar istek daha çıkar; pay bunu da karşılar: 75 + 5 + 2 × 10 = 100. Toplamın 100'ü geçmesini database'in kendi kontrolü reddeder (`never_above_the_limit`, migration 0015).
-  - Önceki iki hali: yoldaki istek worker başına 4 ile sınırlıydı (3 worker'da 97, 4 worker'da 101 ederdi); sonra hız 80, yer 12 oldu (97) ve saat atlaması hesaba katılmamıştı: bozma denemesinde altı worker ile bir saniyede 104 mesaj vardı.
+  - Servisin sınırı 100; 70 ile arasındaki pay, ayrı çıkıp birlikte varan istekler içindir. Aynı anda yolda olan istekler de aynı satırda sayılır (`flying`) ve en çok 12 olabilir (`most_flying`); kapı, yer yoksa isteği bırakmaz. Hesap: 70 + 5 (erken çıkanlar) + 12 (yoldakiler) = 87, kaç worker çalışırsa çalışsın.
+  - Yoldaki isteğin yeri saatle biter (ölen worker yer tutmasın diye, on saniye). Saat istekler yoldayken on saniyeden fazla ileri atlarsa liste boşalır ve bir o kadar istek daha çıkar; pay bunu da karşılar: 70 + 5 + 2 × 12 = 99. Toplamın 100'ü geçmesini database'in kendi kontrolü reddeder (`never_above_the_limit`, migration 0015).
+  - Önceki iki hali: yoldaki istek worker başına 4 ile sınırlıydı (3 worker'da 97, 4 worker'da 101 ederdi); sonra hız 80 oldu, yer 12 (97) ve saat atlaması hesaba katılmamıştı: bozma denemesinde altı worker ile bir saniyede 104 mesaj vardı.
   - En yoğun saniyeyi servis kendi defterinden ölçer; yük testi o sayıya bakar.
 - **Elenen:**
   - Worker'ın belleğinde sayaç: üç worker üç katı gönderirdi.
   - Token bucket: sessiz geçen süre hak biriktirir; Docker'ın saati uyandıktan sonra ileri atlayınca hepsi birden çıkar.
   - Bir partiye topluca sıra vermek: alınıp bekleyen mesajlar saat atlayınca birlikte çıkardı.
 - **Neden:** Sınırı aşan gönderim servisten 429 getirir; sınır gerçek serviste sözleşmedir.
-- **Bedeli:** Her istek database'e bir soru daha. Servis 100 alabilirken 75 hızla gönderilir. Yolda en çok 10 istek olabildiği için, bir isteğe 130 milisaniyeden geç cevap veren bir servise saniyede 75'ten az gider (10 / 0,13). Aynı saniyede iki ayrı saat atlaması olursa sınır aşılabilir. Gönderim sırası onay sırasıdır: büyük bir kampanyanın ardından onaylanan küçük kampanya onun kuyruğunu bekler. Saat geri alınırsa kanal, saat yetişene kadar nedensiz bekler (fazla ya da çift gönderim olmaz).
+- **Bedeli:** Her istek database'e bir soru daha. Servis 100 alabilirken 70 hızla gönderilir. Yolda en çok 12 istek olabildiği için, bir isteğe 170 milisaniyeden geç cevap veren bir servise saniyede 70'ten az gider (12 / 0,17). Aynı saniyede iki ayrı saat atlaması olursa sınır aşılabilir. Gönderim sırası onay sırasıdır: büyük bir kampanyanın ardından onaylanan küçük kampanya onun kuyruğunu bekler. Saat geri alınırsa kanal, saat yetişene kadar nedensiz bekler (fazla ya da çift gönderim olmaz).
 - **Ne olursa değiştiririz:** Yoldaki isteğin yeri saate bağlı olmadan tutulabilirse (worker'ın nabzına bağlanırsa) çift pay gerekmez ve hız 85'e çıkar.
 - **Koruyan:** `limit_test.go`: `TestThreeWorkersTogetherKeepToTheOneRateOfAChannel` (hız worker başına sayılınca 60 görür, sınır 38), `TestAClockThatJumpsAheadWithRequestsOnTheirWayStaysBelowAHundred` (`review_test.go`; altı worker, saat bir dakika ileri), `TestTheRateTheAppRunsWithStaysBelowAHundredASecond` (toplamı 100'ü geçen ayarı database almaz), `TestHoweverManyWorkersSendOnlyAFewRequestsOfAChannelAreOnTheirWayAtOnce` (altı worker, en çok 12 istek yolda; satırdaki sayı 30 yapılınca 24), `TestTriesThatAreRepeatedKeepToTheSameRate`, `TestAClockThatJumpsAheadGivesNoBurst`. `make test-load`: bir ve üç worker ile binlerce mesaj, servisin ölçtüğü en yoğun saniye en çok 100.
 
@@ -783,16 +783,16 @@ CI hatası aranırken görülen ayrı bir şey: 32 koşunun 1'inde `/write` ceva
 
 - **Seçilen:**
   - 429 ve `Retry-After`'lı 503 o kanalı istenen süre kadar kapatır; öbür kanal sürer. Başlık saniye ya da tarih olabilir; tarih, cevabın kendi `Date` başlığından sayılır. Başlık yalnız 429 ve 503'te dinlenir.
-  - Okunamayan ya da 5 dakikadan uzun `Retry-After`, 401, 403, 404 ve 405 kanalı nedeniyle durdurur; kanal her molada tek mesajla yoklanır ve servis bir mesajı alınca açılır. (İlk halinde sınır 24 saatti: tek bir `Retry-After: 86400` kanalı bir gün kapatıyor, bütün kuyruk "süresi doldu" diye kapanıyordu. 404 ve 405 ise mesajı kesin reddediyordu: 0,4 saniyelik bir 404, 60 mesajın 36'sını geri dönüşsüz düşürdü. İkisi de bozma denemesinde görüldü.) Art arda 3 hata (5xx, cevapsızlık, bağlantı yok) da kapatır. Neden `channels.reason`'da yazılıdır, ekran oradan okur.
+  - Okunamayan ya da 15 dakikadan uzun `Retry-After`, 401, 403, 404 ve 405 kanalı nedeniyle durdurur; kanal her molada tek mesajla yoklanır ve servis bir mesajı alınca açılır. (İlk halinde sınır 24 saatti: tek bir `Retry-After: 86400` kanalı bir gün kapatıyor, bütün kuyruk "süresi doldu" diye kapanıyordu. 404 ve 405 ise mesajı kesin reddediyordu: 0,4 saniyelik bir 404, 60 mesajın 36'sını geri dönüşsüz düşürdü. İkisi de bozma denemesinde görüldü.) Art arda 3 hata (5xx, cevapsızlık, bağlantı yok) da kapatır. Neden `channels.reason`'da yazılıdır, ekran oradan okur.
   - Kapalı kanal her moladan sonra tek mesajla yoklanır; aralık 1 saniyeden 30 saniyeye kadar ikiye katlanır. İlk iyi cevap kanalı açar. Yoklayan mesajın hakkı yanmaz.
   - Mola başlamadan önce yola çıkmış bir isteğin cevabı molayı değiştirmez; yalnız servisin istediği bekleme her zaman tutulur.
 - **Elenen:**
   - Her mesajın kendi başına beklemesi: servis kapalıyken yüzlerce mesaj beşer hakkını yakıp "Gönderilemedi" olurdu.
   - Yoklamanın hak yakması: kanalında tek kalan mesaj, 30 saniyelik bir kesintide beş hakkını bitirirdi. Mola eşiği (3) bu yüzden deneme sayısından (5) küçük.
 - **Neden:** Kalabalık ya da bozuk olan servistir, mesajın suçu yok.
-- **Bedeli:** Hep hata alan tek bir mesaj kanalında yalnız kalırsa 24 saat bekler. Yalnız değilse kanalı tutamaz: yoklamaya en uzun süredir denenmemiş mesaj gider, hiç denenmemiş olan hepsinden önce (ilk halinde en eski mesaj giderdi; tek bir bozuk adres, başka bir kampanyanın 100 SMS'ini beş dakika boyunca hiç denetmedi). Servis beş dakikadan uzun bekleme isterse 30 saniyede bir tek mesajla yoklanır; isteğe harfiyen uyulmaz. Kesinti bittikten sonra kanalın açılması 30 saniyeyi bulabilir. Donup çözülen bir worker'ın eski hataları sağlıklı kanala bir kısa mola verdirebilir.
+- **Bedeli:** Kapalı kanalı yoklayan mesajın hakkı onaydan sonraki ilk 15 dakikada yanmaz (`Worker.Patience`); sonra her deneme gibi sayılır. Böylece hep hata alan bir mesaj kanalında yalnız kalsa da biter ("Gönderilemedi") ve kampanyasını bir gün "gönderiliyor"da tutmaz; ilk halinde hak hiç yanmıyor, mesaj 24 saat bekliyordu. Bunun karşılığı: 15 dakikadan uzun süren bir kesintide yoklamaya giden mesajlar hak yakar. Yalnız değilse kanalı tutamaz: yoklamaya en uzun süredir denenmemiş mesaj gider, hiç denenmemiş olan hepsinden önce (ilk halinde en eski mesaj giderdi; tek bir bozuk adres, başka bir kampanyanın 100 SMS'ini beş dakika boyunca hiç denetmedi). Servis 15 dakikadan uzun bekleme isterse 30 saniyede bir tek mesajla yoklanır; isteğe harfiyen uyulmaz. Kesinti bittikten sonra kanalın açılması 30 saniyeyi bulabilir. Donup çözülen bir worker'ın eski hataları sağlıklı kanala bir kısa mola verdirebilir.
 - **Ne olursa değiştiririz:** Pazarlamacı kesintide beklemek yerine iptal etmek isterse: kampanyayı durdurma düğmesi.
-- **Koruyan:** `limit_test.go`: `TestAChannelThatIsAskedToWaitWaitsThatLongAndTheOtherGoesOn`, `TestARetryAfterOnAnotherErrorIsNotFollowed`, `TestAChannelThatIsStoppedSaysWhyAndCostsNobodyATry`, `TestAnOutageLongerThanFiveTriesFailsNobody`, `TestOneMessageAtATimeTriesAClosedChannelHoweverManyWorkersThereAre`, `TestAnAnswerToARequestFromBeforeThePauseDoesNotChangeThePause`, `TestAChannelThatAnOldAnswerClosesAgainSaysWhy`, `TestAWaitThatWasAskedForIsKeptWhenAMessageIsAlreadyTryingTheChannel`. `channel_internal_test.go`: `TestWhatAResultMakesOfAChannel`, `TestHowARetryAfterIsRead`. `review_test.go`: `TestOneAddressThatAlwaysFailsDoesNotHoldTheChannelForEverybody`, `TestOneAnswerThatAsksForADayDoesNotFailTheQueue`, `TestAMomentOfNotFoundGivesNobodyUp`.
+- **Koruyan:** `limit_test.go`: `TestAChannelThatIsAskedToWaitWaitsThatLongAndTheOtherGoesOn`, `TestARetryAfterOnAnotherErrorIsNotFollowed`, `TestAChannelThatIsStoppedSaysWhyAndCostsNobodyATry`, `TestAnOutageLongerThanFiveTriesFailsNobody`, `TestOneMessageAtATimeTriesAClosedChannelHoweverManyWorkersThereAre`, `TestAnAnswerToARequestFromBeforeThePauseDoesNotChangeThePause`, `TestAChannelThatAnOldAnswerClosesAgainSaysWhy`, `TestAWaitThatWasAskedForIsKeptWhenAMessageIsAlreadyTryingTheChannel`. `channel_internal_test.go`: `TestWhatAResultMakesOfAChannel`, `TestHowARetryAfterIsRead`. `review_test.go`: `TestOneAddressThatAlwaysFailsDoesNotHoldTheChannelForEverybody`, `TestAMessageTheProviderNeverTakesEndsAlsoWhenItIsAloneOnItsChannel`, `TestOneAnswerThatAsksForADayDoesNotFailTheQueue`, `TestAMomentOfNotFoundGivesNobodyUp`.
 
 ## 48. Ölen worker'ın mesajı devralınır; durdurulan worker yoldakini bitirir; bir günde gidemeyen kapanır
 
@@ -823,7 +823,7 @@ CI hatası aranırken görülen ayrı bir şey: 32 koşunun 1'inde `/write` ceva
   - Adresi değişen kişiye yeni adresinden göndermek.
 - **Neden:** Onay ile gönderim arasında saatler geçebilir (kesinti, retry). İzin o arada çekilebilir (ilke 1).
 - **Bedeli:** Her parti için bir sorgu daha. Bakış ile isteğin yola çıkışı arasında en çok bir saniye vardır; o bir saniyede ya da istek yoldayken (en çok 5 saniye) çekilen izin o mesajı durdurmaz. "Sepete eklemeyen" gibi öbür "yapmadı" kuralları yeniden sorulmuyor: yalnız satın alma.
-- **Ne olursa değiştiririz:** Hız 75'in çok üstüne çıkarsa ve sorgu darboğaz olursa: bakış kişi başına tek satırlık bir sorguya iner.
+- **Ne olursa değiştiririz:** Hız 70'in çok üstüne çıkarsa ve sorgu darboğaz olursa: bakış kişi başına tek satırlık bir sorguya iner.
 - **Koruyan:** `send_test.go`: `TestAConsentWithdrawnAfterTheApprovalHoldsTheMessageBack`, `TestSomebodyWhoBoughtAfterTheApprovalIsNotRemindedOfIt`, `TestAPurchaseHoldsNothingBackWhenTheBriefDidNotAskForPeopleWhoDidNotBuy`, `TestAnAddressThatIsNoLongerTheApprovedOneGetsNoMessage`, `TestAMessageInDoubtWhoseConsentIsThenWithdrawnIsNotCalledUnsent`; `fresh_test.go`: `TestAMessageThatWaitedForALaneIsLookedAtAgainBeforeItLeaves`. `web/withdraw_test.go`: `TestAConsentIsWithdrawnThroughTheAPI`.
 
 ## 50. Gönderim görülür ve bilerek bozulabilir: arızalar açık, defterde arıza paneli, canlı ekran ve `/metrics`
@@ -906,7 +906,7 @@ Bağımsız denetim (Codex, bulgu 1, 5 ve 6) ve sahibinin kendi denemesi. `Build
   - Modelin her notunu bekletmek. "İzinleri sistem yönetir" gibi zararsız notlar her kampanyada dokunuş isterdi.
 - **Bedeli:**
   - `plan.go` yaklaşık 750 satır büyüdü: Türkçe bir sayı ve fiil okuyucusu. Metin denetçisinde (`check.go`) metnin sayılarını okuyan ikinci bir okuyucu var; ikisi birleştirilmedi.
-  - Kaçırdıkları: yanlış ürün kategorisi, yanlış fiyat türü ya da doğum günü dönemi; sayısız dönemler ("geçen ay", "bugün"); ondalıklar ("1,5 yıl"), "son 24 saat", "30 yaş civarı"; listede olmayan fiiller ("sipariş eden"); sözde sayı yokken modelin eklediği sayı (o zaten öneridir).
+  - (Karar 57 ürün kategorisini, sözde olmayan fiyat türünü ve sözde olmayan kez sayısını kapattı.) Kaçırdıkları: doğum günü dönemi; sayısız dönemler ("geçen ay", "bugün"); ondalıklar ("1,5 yıl"), "son 24 saat", "30 yaş civarı"; listede olmayan fiiller ("sipariş eden"); sözde sayı yokken modelin eklediği sayı (o zaten öneridir).
   - Gereksiz durduğu yerler: modelin, içinde şehir, süre, "iade" ya da "indirim" geçen zararsız bir notu bir dokunuş ister ("iade süremizin 30 güne çıktığını"); reddedilen planı üç kez yineleyen model "hazırlanamadı" ile biter.
 - **Ne olursa değiştiririz:** Gerçek Claude'un ölçümünde doğru bir plan bu yüzden geri çevrilirse o kural gevşetilir ve neden gevşetildiği buraya yazılır. Ürün kategorisi kuralları da aynı yoldan denetlenebilir.
 - **Koruyan:** `campaign/plan_review_test.go`: `TestTheDirectionOfARuleIsThatOfItsWords`, `TestTheNumbersOfARuleAreThoseOfItsWords`, `TestThePeriodOfARuleIsThatOfItsWords`, `TestANoteOfTheModelWaitsWhenItsWordsMayMatter`, `TestWordsTheStoreCannotAnswerAreShownThoughARuleClaimsThem`, `TestARuleItsWordsDoNotSpeakOfIsShownAsAnAssumption`, `TestWhatTheMockCannotReadWaits`. Denetçinin satırlarının hepsi düzeltmeden önce geçiyordu (yani `Build` onları kabul ediyordu). Gerçek Claude'un kayıtlı planlarının hiçbiri yeni reddedilmedi.
@@ -942,3 +942,27 @@ Bağımsız denetim (Codex, bulgu 1, 5 ve 6) ve sahibinin kendi denemesi. `Build
 - **Bedeli:** Sayı yalnız ekrandaki alıcı içindir. Gerçek bir operatörün sayımıyla karşılaştırılmadı.
 - **Ne olursa değiştiririz:** Operatör belli olunca onun tablosu kullanılır.
 - **Koruyan:** `frontend/src/sms.test.ts`.
+
+## 57. Bir kural, dayandığı sözden fazlasını söyleyemez; kötü model uçtan uca sınanır
+
+Karar 53 bir kuralın yönünü ve sayılarını *alıntıladığı* sözle karşılaştırıyordu. Sahte bir modeli gerçek yoldan `messages` satırlarına kadar süren test (`hostile_test.go`) bunun yetmediğini gösterdi: sözü alıntılamayan, ya da sözünde olmayanı ekleyen kural denetimden kaçıyordu. 45 satırın 7'si düştü; altısında plan ilk denemede kabul edildi ve isteğin saymadığı kişilere mesaj yazıldı. İzin, adres ve ret kontrolü (`from`) hiçbirinde delinmedi. Gönderim oturumunun bozma ajanı aynı gün üç açık daha buldu (ad alanı, "kadın müşterilerin hepsi" için "herkes", benzer karakterli nokta).
+
+- **Seçilen:**
+  - Kuralın şehri, ürün kategorisi, fiyat türü ve kez sayısı, kuralın sözünde ya da bir cevapta geçmelidir (`saysMore`); sözün adladığı kategori de kuralda olmalıdır. Aksi `Mismatch`: plan nedeniyle modele geri gider.
+  - Kendi sözü dönem adlamayan kural, isteğin adladığı dönemi alır (karar 51'in genellemesi); başka bir dönem geri gider.
+  - Cinsiyet, şehir ya da yaş adlayan söze dayanan "herkes" kuralı geri gider (`groupIn`).
+  - Bir şehrin insanlarını ("İstanbul'daki müşterilere") ya da bir davranışı ("sepetine ekleyen") yalnız konu ya da söz kuralı sahipleniyorsa plan reddedilmez; o söz "kullanmadım" diye pazarlamacıyı bekler. Reddetmek yerine beklemek, yetiyorsa, çıkmaza sokmaz.
+  - Modelin "bunu ben seçtim" (`assumed`) dediği fazlalık geçer: ekranda varsayım olarak görünür.
+  - Müşterinin adı, metne girdiği tek yerde (`Render`) denetlenir; ad olmayan şey yerine adsız metin gider.
+  - Metin kontrolü metni NFKC ile okur; modelin kendi ret cümlesi kabul edilemeyen bir bulgudur.
+- **Elenen:**
+  - Her şeyi beklemeye çevirmek. "Böyle devam et" modeli o sözsüz devam ettirir; fazladan şehir ya da sayıda bu, koşulu düşürüp kitleyi genişletebilir.
+  - Ret cümlesi için kelime listesini büyütmek. Ret satırını kod ekler; uzayan liste yanlış alarm üretir.
+  - Ad için yasaklı karakter listesi. İzin verilenler sayıldı; liste dışındaki her şey ad değildir.
+- **Bedeli:**
+  - Daha sıkı bir `Build`: "mont alanlar"ı "dış giyim" sayan ya da "sadık"a sayı koyan plan, varsayım olarak gösterilmezse geri gider. 20 örneğin kayıtlı gerçek cevaplarında geri çevrilen olmadı; ölçüm bölümü yeni koşuyu verir.
+  - Gösterilen varsayım bekletmez; kandırılmış bir model fazlalığı "varsaydım" diyerek geçirebilir. Pazarlamacı görür, ama durdurulmaz. Bilinen açık.
+  - Rakam ya da simge içeren gerçek bir ad ("Ali2") adsız metin alır.
+- **Ne olursa değiştiririz:** Büyük ölçümde geri çevrilen plan belirgin artarsa kategori ve sayı kuralları "varsayım olarak göster"e çevrilir. Varsayımın da beklemesi (kabul edilmeden mesaj yazılmaması) bir sonraki adımdır.
+- **Koruyan:** `campaign/hostile_test.go`: `TestWhateverTheModelAnswersNoWrongMessageIsQueued` (48 satır); `campaign/plan_review_test.go`: `TestARuleSaysNoMoreThanItsWords`, `TestEveryoneOfAGroupIsNotEveryone`; `campaign/check_review_test.go`: `TestTheModelWritesNoWayOutOfItsOwn`, `TestALookAlikeIsReadAsWhatItLooksLike`; `campaign/name_test.go`: `TestANameThatIsNotANameGetsTheTextWithoutOne`. Her biri düzeltmeden önce düştü.
+
