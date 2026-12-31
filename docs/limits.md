@@ -56,6 +56,7 @@ Kısa hali README'de, [Sınırlar](../README.md#sınırlar) altında. Bir sını
 - **Alıcının diline göre içerik henüz yok.** Tabloda yeri hazır.
 - **A/B kazananı söylemez.** İki metin listenin iki yarısına gider, ama mesajın açılıp açılmadığı ölçülmez; ekran da bunu yazar. Oran hep yarı yarıyadır, ikiden çok metin olmaz. B'nin A'dan ne kadar farklı olduğunu kod ölçmez; yalnız birebir aynı olmasını reddeder.
 - **İleri saate gönderim tek bir andır.** Onay adımında "şimdi" yerine İstanbul saatiyle ileri bir an seçilebilir; o ana kadar vazgeçilir. Saatinde dondurulmuş listeden hâlâ izni olan ve kurallara uyanlara gider; kitleye sonradan giren eklenmez. Yinelenen gönderim ("her pazartesi") yok. Uygulama kapalıyken saat bir saatten çok geçerse gönderilmez, kampanya nedeniyle onaya döner (karar 60).
+- **Modelin talimatı ileri saate gönderimi bilmiyor.** Plan talimatında hâlâ "gönderim saati seçilemez, mesaj onaylanınca gider" yazar (`planInstruction`, `llm.go`). Bilerek değiştirilmedi: 24 koşuluk ölçüm bu talimatla yapıldı. Kodun gönderim anı olarak tanıdığı sözün yanındaki notu model değil kod yazar (`theHourNote`); tanımadığı bir söyleyişte pazarlamacı modelin eski notunu görebilir.
 
 ## Veri, kurulum ve çalıştırma
 

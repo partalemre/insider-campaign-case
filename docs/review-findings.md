@@ -82,6 +82,17 @@ Onayı ve gönderimi yazmamış iki Claude ajanı (Opus 5.6), birbirinin bulgusu
 
 Denenip bir şey bulunmayanlar (ajanların kendi koşuları): onay anında `server`'ın öldürülmesi (8 kez; yarım kuyruk hiç oluşmadı), worker sayısının gönderim ortasında 1→4→1→6→2→0→3→1 değişmesi, servisin 4, 25 ve 90 saniye durdurulması, database'in 2,5 dakika kapalı kalması, sıfır, eksi, geçmiş tarihli ve 9999 yılına tarihli `Retry-After`; paylaşılan telefonda birinin izni çekmesi, şüpheli mesajın izninin sonradan çekilmesi, API'den yanlış sürümle, iki kez ya da aynı anda onay, başka Host ve Origin ile istek, istekte gizli emir (mock ile), API'de ve `/metrics`'te telefon ya da e-posta.
 
+## Antigravity, ikinci inceleme (`7236112`, 31 Aralık 2026)
+
+Sınırı: tarayıcıyı ve Docker'ı açamadı, yalnız okudu. A/B, ileri saat ve vazgeçme akışlarını sahibinin hazırlık oturumu aynı sürümün kopyasında tarayıcıyla denedi (1440 ve 390 genişlik); sorun çıkmadı. Dört bulgunun dördü de belgelerle ilgiliydi; kod değişmedi.
+
+| # | Bulgu | Ne gördük | Ne yaptık |
+|---|---|---|---|
+| AA1 | Karar 44 "mock dört istekte bekliyor (07, 08, 14, 17)" diyor. | Doğru. Karar 60'tan sonra üç (07, 14, 17); `results/mock/summary.md` de 3 yazıyor. | `DECISIONS.md`'deki cümle düzeltildi. |
+| AA2 | README turunda 2. adım "Harita"yı açtırıyor, 6. adım ızgaranın ilk noktalarını istiyor; görünüm kendiliğinden dönmüyor. | Doğru. | 2. adıma "Kişiler"e dönmek eklendi. |
+| AA3 | CON-16, "Ne değişsin?"in gerçek Claude ile denendiğini söylüyor ama kaydının repo'da olmadığını yazıyor. | Doğru. Sekiz isteğin komutu ve çıktısı oturum kaydında duruyor. | Satır kaydın yerini söylüyor: `ai-sessions/records/`, `aba70e2d`. |
+| AA4 | Modelin plan talimatı hâlâ gönderim saatinin seçilemeyeceğini söylüyor. | Doğru. Tanınan gönderim anının notunu kod yazdığı için pazarlamacı o durumda doğrusunu okuyor. | Talimat değişmedi, çünkü 24 koşuluk ölçüm onunla yapıldı; `docs/limits.md`'de sınır olarak yazılı. |
+
 ## Açık kalanlar
 
 - **Yazılan SMS daha önceki bir uzunluğa geri döndü (12 koşunun 2'sinde).** 31 Aralık'ta `make screen`'in CI'daki kırmızısını araştıran alt ajan, tarayıcıyı 1,5 işlemciyle sınırlayıp `/write` cevabını bekleterek koştuğu `corrected.spec.ts`'te, o günkü **eski** kodda 12 koşunun 2'sinde ekrandaki SMS'in daha önce akmış bir uzunluğa geri düştüğünü gördü. Asıl hata (ilk çizimin saati) bulundu ve düzeltildi; bu ikinci gözlemin nedeni bulunmadı. Bir açıklama, testin 20 saniyelik bekletmesinin dolmasıydı (o zaman hazırlık işi yeniden alınır); kanıtlanmadı. O günden sonra iki şey değişti ve ikisi de bu belirtiyi verebilecek yolları kapatıyor: ekran eski görünümü yenisinin üstüne koymuyor (karar 42), kilidini kaybeden iş de artık hiçbir şey yazmıyor (karar 52). Düzeltilmiş kodda aynı koşullarda yeniden denenmedi; **açık**.
