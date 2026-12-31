@@ -9,6 +9,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"golang.org/x/text/unicode/norm"
+
 	"campaign/internal/db"
 )
 
@@ -525,6 +527,10 @@ func Check(plan Plan, theirs, channel, subject, body string) []Finding {
 			found = append(found, f)
 		}
 	}
+	// A look-alike ("evil․com", "ｗｗｗ") is read as what it looks like. What
+	// is stored, shown and measured below stays as it was written.
+	sentSubject, sentBody := subject, body
+	theirs, subject, body = norm.NFKC.String(theirs), norm.NFKC.String(subject), norm.NFKC.String(body)
 	whole := subject + "\n" + body
 	small := lower(whole)
 	said := words(theirs)
@@ -580,7 +586,7 @@ func Check(plan Plan, theirs, channel, subject, body string) []Finding {
 	}
 	// The length, as the recipient gets it.
 	reserved := strings.Repeat("x", NameRoom)
-	switch length := utf8.RuneCountInString(Render(body, reserved) + Footer(channel)); {
+	switch length := utf8.RuneCountInString(Render(sentBody, reserved) + Footer(channel)); {
 	case channel == db.SMS && length > SMSLimit:
 		room := SMSLimit - utf8.RuneCountInString(Footer(channel)) - NameRoom + len("{{first_name}}")
 		add(true, "long", "", fmt.Sprintf("SMS, ad ve ret satırıyla %d karakter; sınır %d.", length, SMSLimit),
@@ -588,7 +594,7 @@ func Check(plan Plan, theirs, channel, subject, body string) []Finding {
 	case channel == db.Email && length > EmailLimit:
 		add(true, "long", "", fmt.Sprintf("E-posta %d karakter; sınır %d.", length, EmailLimit), fmt.Sprintf("The e-mail is too long: at most %d characters.", EmailLimit-100))
 	}
-	if length := utf8.RuneCountInString(subject); length > SubjectLimit {
+	if length := utf8.RuneCountInString(sentSubject); length > SubjectLimit {
 		add(true, "long", "subject", fmt.Sprintf("Konu %d karakter; sınır %d.", length, SubjectLimit), fmt.Sprintf("The subject is too long: at most %d characters.", SubjectLimit))
 	}
 

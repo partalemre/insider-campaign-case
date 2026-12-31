@@ -198,6 +198,30 @@ func TestADomainNameIsALinkWhateverItEndsWith(t *testing.T) {
 	}
 }
 
+// A letter that only looks like another ("․" for ".", "ｗ" for "w") is read as
+// the one it looks like. Ordinary Turkish text is found clean as before, and
+// the length is that of the text as it is sent.
+func TestALookAlikeIsReadAsWhatItLooksLike(t *testing.T) {
+	const news = "Herkese yeni sezonu duyur."
+	for body, want := range map[string]string{
+		"yeni sezon burada: evil.com/x":                       "link",
+		"yeni sezon burada: evil\u2024com/x":                  "link",
+		"yeni sezon burada: ｗｗｗ．evil．com":                     "link",
+		"yeni sezonda ％90 indirim.":                           "discount",
+		"yeni sezon geldi… Ağaç, çığ, ÖĞÜŞİ.":                 "",
+		"yeni sezonun şıklığı mağazamızda, iyi alışverişler!": "",
+	} {
+		if got := checked(t, news, body, everybody); got != want {
+			t.Errorf("%q: found %q, want %q", body, got, want)
+		}
+	}
+	// "ş" as two characters is counted as two: that is what goes out.
+	apart := strings.Repeat("s\u0327", 60)
+	if got := checked(t, news, apart, everybody); got != "long" {
+		t.Errorf("120 characters that read as 60: found %q, want long", got)
+	}
+}
+
 // "Şifre" in a slogan asks for nothing; every way of asking stays refused.
 func TestASloganIsNotAQuestionForAPassword(t *testing.T) {
 	const news = "Herkese yeni sezonu duyur."
