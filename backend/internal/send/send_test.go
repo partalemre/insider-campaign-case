@@ -502,6 +502,8 @@ func TestAnOlderCopyWithACampaignInItIsOpenedAndItsQueueIsSent(t *testing.T) {
 		CHECK (status IN ('queued', 'retrying', 'unknown', 'sent', 'failed', 'consent_withdrawn'))`)
 	// Migration 0013 came after the sending: the token of a preparation job.
 	do(t, pool, "ALTER TABLE campaigns DROP COLUMN locked_by")
+	// And 0014: the texts that stood before a revision.
+	do(t, pool, "ALTER TABLE texts DROP COLUMN earlier")
 	do(t, pool, "DELETE FROM schema_migrations WHERE version >= 11")
 	do(t, pool, "UPDATE messages SET status = 'unknown', error = 'the worker that held it stopped' WHERE address = $1 AND channel = 'sms'", ece)
 	do(t, pool, "UPDATE messages SET status = 'sent', sent_at = now() WHERE address = $1 AND channel = 'sms'", nameless)

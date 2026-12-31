@@ -57,6 +57,8 @@ type View struct {
 	List *Recipients `json:"list"`
 	// Null before the approval.
 	Sending *Progress `json:"sending"`
+	// What the words of each text that is ready rest on (revise.go).
+	Notes []Note `json:"notes"`
 }
 
 // Recipients is the frozen list of recipients: what the marketer reads on
