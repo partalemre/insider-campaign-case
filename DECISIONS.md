@@ -756,3 +756,19 @@ Bağımsız denetim (Codex, bulgu 6) Case'in örnek cümlesinin başka bir okunu
 - **Ne olursa değiştiririz:** İstekler sırayı sık yazarsa ya da hatırlatmanın "terk edilmiş sepet" için olduğu kesinleşirse sıralı kural türü eklenir; o zaman örnek cümle için hangi okuyuşun seçileceği ekranda bir öneri olarak sorulur.
 - **Koruyan:** `campaign/campaign_test.go`: `TestTheQueryAgreesWithAPlainCountOverTheWholeSeed` (örnek cümlenin iki kuralı, seed'in tamamında elle sayımla aynı); "o eklemeden sonra" sözünün gösterilmesi `campaign/plan_review_test.go`'da.
 
+## 52. Hazırlık işi, kampanya hâlâ kendisindeyse yazar: her alışta yeni bir belirteç
+
+Bağımsız denetim (Codex, bulgu 8) bunu yalnız okuyarak yazmıştı; önce tekrarlatıldı. Yazıldığı haliyle ("yeni iş bitirdikten sonra eski iş hata alırsa metinler silinir") artık doğru değildi: onay çalışmasında silme, sürüm koşullu bir güncellemenin arkasına alınmıştı. Ama aynı kök başka yerlerde gerçekti. Model beklenirken işin kilidi (`locked_until`, 20 saniye) dolabilir ve kampanya **aynı sürümle** başka bir işe geçebilir; sürüm numarası bu iki işi ayırmıyordu. Düşen sekiz testte görülen: eski işin geç gelen hatası, yeni işin yazmakta olduğu metinleri siliyor ve kampanyayı Kitle adımına atıyordu; geç gelen metni ve akan parçası yeni işin yarım metninin üstüne yazıyordu; plan çağrısının geç hatası, metinleri yazılmakta olan kampanyayı "okunamadı" yapıyor, pazarlamacının sonradan verdiği cevabı da geri alıyordu (o güncellemede sürüm koşulu hiç yoktu).
+
+- **Seçilen:**
+  - Kampanyayı alan her iş satıra yeni bir belirteç yazar (`campaigns.locked_by`, uuid).
+  - İşin tek yazma yolu `job.change`'tir: aynı transaction'da önce kampanya satırını "bu kampanya, bu sürüm, bu durum, bu belirteç" koşuluyla günceller; satır bulunmazsa hiçbir şey yazmadan durur (`errLost`). Akan parçalar, plan, bitmiş metinler, alıcı listesi ve hata temizliğinin tamamı (metinlerin silinmesi dahil) bu yoldan geçer.
+  - Kilit yenilemesinin hatası artık yutulmaz: yazılır ve yeniden denenir; bir kilit süresi boyunca hiç yenilenemezse ya da kilit başkasınınsa iş durur ve modele giden istek kesilir.
+- **Elenen:**
+  - Kilidin bitiş zamanını belirteç saymak. Her yenilemede değişir; yenileyen ile yazan ortak bir değeri izlemek zorunda kalırdı.
+  - Yalnız hata temizliğine koşul eklemek. Geç gelen metin ve plan yine yeni işin üstüne yazardı.
+  - Kilidi uzatmak. Sorunu seyrekleştirir, kaldırmaz.
+- **Bedeli:** Bir sütun ve bir migration. Kilidini kaybeden işin modele ödenmiş cevabı çöpe gider. Önceki iki koşul ("yazılmakta olan metin kalmasın", "kilit boş olmasın") gereksizleştiği için kaldırıldı.
+- **Ne olursa değiştiririz:** Hazırlık kendi kilidini yöneten bir iş kuyruğuna taşınırsa bu karar yeniden düşünülür.
+- **Koruyan:** `campaign/prepare_lease_test.go`: `TestAJobThatLostTheCampaignLeavesItsTextsAlone`, `TestAJobThatLostTheCampaignLeavesItsPlanAlone`, `TestAJobThatLostTheCampaignStopsAtItsNextRenewal`, `TestAHoldThatCannotBeRenewedEndsTheWork`. İlk commit'te (`f339987`) sekizi düşüyordu. Yeni testler race dedektörüyle de koştu.
+

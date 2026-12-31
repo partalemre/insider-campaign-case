@@ -202,6 +202,10 @@ Rules of this code:
   (`ANTHROPIC_API_KEY= LLM_MOCK=1 docker compose -p … up`) unless real
   Claude is what you want to try; `.env` may hold a key. Never print the
   key: no `docker compose config`, no `docker inspect`, no `env`.
+- A preparation job writes only through `job.change` (`prepare.go`), which
+  finds the campaign by the token of its take (`locked_by`), its version
+  and its state; a job that lost the campaign writes nothing, not even its
+  failure. Do not write from a job any other way.
 - A failed request to the model has a kind (`llm.Failure`) and a sentence
   (`whyNot` in `prepare.go`), and never leaves a campaign "writing": the
   texts' failure takes it back to `chosen`, a failure after a tap takes the
