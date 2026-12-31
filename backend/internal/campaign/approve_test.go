@@ -1,8 +1,10 @@
 package campaign_test
 
 import (
+	"campaign/internal/db/dbtest"
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -338,6 +340,72 @@ func TestANumberThatChangesHandsDuringAnApprovalGetsOneMessage(t *testing.T) {
 	}
 	if n := messages(t, pool, "m.channel = 'sms' AND m.address = '"+shared+"'"); n != 1 {
 		t.Errorf("%d SMS were written for the number two people have now, want one", n)
+	}
+}
+
+// "Who had the same message before" is asked for every person of the list at
+// every view of a campaign that waits, so each of its two ways (by customer,
+// by number or address) must be one index lookup. With an index that began
+// with the campaign, and numbers of the planner from before the tables
+// filled, the question by customer read every message of the earlier
+// campaign for every person: a second for one view, measured by the owner's
+// preparation session. The plan is asked, not the time.
+func TestTheSameMessageIsAskedByAnIndexOfItsOwnEachWay(t *testing.T) {
+	ctx := context.Background()
+	pool := dbtest.New(t)
+	// The planner's numbers are those of empty tables, as on a new installation.
+	exec(t, pool, "ANALYZE messages, recipients, texts, customers")
+	if err := db.SeedPeople(ctx, pool, noon, db.People()[:2000]); err != nil {
+		t.Fatal(err)
+	}
+	var waiting campaign.View
+	for range 3 {
+		waiting = again(t, pool)
+		if waiting.List.Repeat == (campaign.Channels{}) {
+			if err := campaign.Approve(ctx, pool, waiting.ID, approval(waiting), noon); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		choice := approval(waiting)
+		choice.Repeat = campaign.RepeatSend
+		if waiting.ID < 3 {
+			if err := campaign.Approve(ctx, pool, waiting.ID, choice, noon); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	rows, err := pool.Query(ctx, "EXPLAIN SELECT count(*) FILTER (WHERE EXISTS (SELECT 1 "+campaign.Earlier+")) FROM recipients r WHERE r.campaign_id = $1", waiting.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := ""
+	for rows.Next() {
+		var line string
+		if err := rows.Scan(&line); err != nil {
+			t.Fatal(err)
+		}
+		plan += line + "\n"
+	}
+	if rows.Err() != nil {
+		t.Fatal(rows.Err())
+	}
+	for _, index := range []string{"messages_campaign_id_customer_id_channel_key", "messages_by_address"} {
+		if !strings.Contains(plan, index) {
+			t.Errorf("the plan does not use %s:\n%s", index, plan)
+		}
+	}
+	if strings.Contains(plan, "Seq Scan on messages") {
+		t.Errorf("the plan reads all messages:\n%s", plan)
+	}
+	// Each lookup of messages is by the customer, or by the address: never
+	// by the campaign and the channel alone.
+	lines := strings.Split(plan, "\n")
+	for i, line := range lines {
+		if strings.Contains(line, "on messages") && i+1 < len(lines) && strings.Contains(lines[i+1], "Index Cond") &&
+			!strings.Contains(lines[i+1], "customer_id") && !strings.Contains(lines[i+1], "address") {
+			t.Errorf("messages are looked up by %s:\n%s", strings.TrimSpace(lines[i+1]), plan)
+		}
 	}
 }
 
