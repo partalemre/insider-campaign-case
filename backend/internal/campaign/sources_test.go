@@ -57,15 +57,24 @@ func TestWhatATextSaysRestsOnTheMarketersWords(t *testing.T) {
 		// What the check finds has no source: nothing is made up for it.
 		"a word nobody wrote": {"Herkese %20 indirim.", []llm.Rule{offer("%20 indirim", 20)},
 			"bugüne özel %20 indirim.", "%20 indirim ← %20 indirim"},
-		"another percentage":    {"Herkese %20 indirim.", []llm.Rule{offer("%20 indirim", 20)}, "%50 indirim.", ""},
-		"nothing to rest on":    {"Herkese yeni sezonu duyur.", nil, "yeni sezon mağazamızda.", ""},
-		"a number of the brief": {"Herkese yeni sezonu duyur, 7 mağazada.", nil, "yeni sezon 7 mağazamızda.", "7 ← 7"},
+		"another percentage": {"Herkese %20 indirim.", []llm.Rule{offer("%20 indirim", 20)}, "%50 indirim.", ""},
+		"nothing to rest on": {"Herkese yeni sezonu duyur.", nil, "yeni sezon mağazamızda.", ""},
 	} {
 		plan := planned(t, test.brief, test.rules...)
 		answers := []campaign.Answer{{Kind: "accept", Answer: "Herkese gönder"}}
 		if got := restsOn(campaign.Claims(plan, test.brief, answers, db.SMS, "", hello+test.body)); got != test.want {
 			t.Errorf("%s:\n got %s\nwant %s", name, got, test.want)
 		}
+	}
+}
+
+// A number rests on the same number of the brief, with or without the word
+// beside it: how much of it Check looks at is for Check to say.
+func TestANumberRestsOnTheSameNumber(t *testing.T) {
+	const brief = "Herkese 12 ilde 7 mağazamızda yeni sezonu duyur."
+	claims := campaign.Claims(planned(t, brief), brief, nil, db.SMS, "", hello+"yeni sezon 7 mağazamızda.")
+	if len(claims) != 1 || !strings.HasPrefix(claims[0].Words, "7") || len(claims[0].From) != 1 || !strings.HasPrefix(claims[0].From[0].Words, "7") {
+		t.Errorf("got %s", restsOn(claims))
 	}
 }
 

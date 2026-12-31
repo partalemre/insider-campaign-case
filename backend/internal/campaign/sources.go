@@ -33,15 +33,15 @@ type Ground struct {
 	Words  string `json:"words"`
 }
 
-// token is a run of letters without a space, with its place in letters.
+// typed is a run of letters without a space, with its place in letters.
 // source is where it stands: 0 for the brief, or the number of an answer.
-type token struct {
+type typed struct {
 	source, start, end int
 	text               string
 }
 
-func tokensOf(text string, source int) []token {
-	var all []token
+func typedWords(text string, source int) []typed {
+	var all []typed
 	letters := []rune(text)
 	for i := 0; i < len(letters); {
 		if unicode.IsSpace(letters[i]) {
@@ -52,7 +52,7 @@ func tokensOf(text string, source int) []token {
 		for i < len(letters) && !unicode.IsSpace(letters[i]) {
 			i++
 		}
-		all = append(all, token{source, start, i, string(letters[start:i])})
+		all = append(all, typed{source, start, i, string(letters[start:i])})
 	}
 	return all
 }
@@ -68,11 +68,11 @@ func tokensOf(text string, source int) []token {
 // look at is not a claim either: a place without a line is not "correct".
 func Claims(plan Plan, brief string, answers []Answer, channel, subject, body string) []Claim {
 	claims := []Claim{}
-	theirs := tokensOf(brief, 0)
+	theirs := typedWords(brief, 0)
 	for i, answer := range answers {
-		theirs = append(theirs, tokensOf(answer.Answer, i+1)...)
+		theirs = append(theirs, typedWords(answer.Answer, i+1)...)
 	}
-	alone := func(visible []token) []Finding {
+	alone := func(visible []typed) []Finding {
 		plan, words := onlyWith(plan, brief, answers, visible)
 		return Check(plan, words, channel, subject, body)
 	}
@@ -125,7 +125,7 @@ func Claims(plan Plan, brief string, answers []Answer, channel, subject, body st
 // place and the parts of the plan are still the brief in pieces. The promise
 // of the plan keeps the words of it that are visible and says no percentage:
 // a percentage must come from the words.
-func onlyWith(plan Plan, brief string, answers []Answer, visible []token) (Plan, string) {
+func onlyWith(plan Plan, brief string, answers []Answer, visible []typed) (Plan, string) {
 	hide := func(text string, source int) string {
 		letters := []rune(text)
 		shown := make([]bool, len(letters))
@@ -195,14 +195,14 @@ func placesOf(text, phrase string) [][2]int {
 	return places
 }
 
-func claimAt(code, in, piece string, start, end int, on []token) Claim {
+func claimAt(code, in, piece string, start, end int, on []typed) Claim {
 	letters := []rune(piece)
 	return Claim{code: code, In: in, Words: string(letters[start:end]), After: len(letters) - end, From: groundsOf(on)}
 }
 
 // groundsOf joins neighbours of one source to one run of words, without the
 // marks at its two ends.
-func groundsOf(on []token) []Ground {
+func groundsOf(on []typed) []Ground {
 	const marks = ".,;:!?\"'()“”‘’…"
 	var all []Ground
 	for i := 0; i < len(on); {
@@ -230,18 +230,18 @@ func groundsOf(on []token) []Ground {
 // "%30 indirim" of the brief. Words of its condition that stand elsewhere in
 // the text ("hafta içi") are a claim when Check misses them without them;
 // they rest on the promise as the marketer wrote it. needs asks that.
-func wholePromise(claims []Claim, plan Plan, offer int, answers []Answer, theirs []token, in, piece string, needs func(rest string) bool) []Claim {
+func wholePromise(claims []Claim, plan Plan, offer int, answers []Answer, theirs []typed, in, piece string, needs func(rest string) bool) []Claim {
 	promise := words(plan.Rules[offer].Text)
-	promises := func(one token) bool {
+	promises := func(one typed) bool {
 		its := words(one.text)
 		return len(its) > 0 && !slices.ContainsFunc(its, func(word string) bool {
 			return !slices.ContainsFunc(promise, func(its string) bool { return saidBy([]string{its}, []string{word}) })
 		})
 	}
-	letters, tokens := []rune(piece), tokensOf(piece, 0)
+	letters, tokens := []rune(piece), typedWords(piece, 0)
 	// A percentage belongs to the promise however the text writes it: "yüzde
 	// otuz" for "%30".
-	written := func(one token) bool {
+	written := func(one typed) bool {
 		return promises(one) || slices.ContainsFunc(claims, func(claim Claim) bool {
 			to := len(letters) - claim.After
 			return claim.code == "discount" && claim.In == in && one.start < to && one.end > to-utf8.RuneCountInString(claim.Words)
@@ -260,7 +260,7 @@ func wholePromise(claims []Claim, plan Plan, offer int, answers []Answer, theirs
 			end--
 		}
 		// The claims these words are a part of, or beside: they become one.
-		var on []token
+		var on []typed
 		others := claims[:0:0]
 		for _, claim := range claims {
 			to := len(letters) - claim.After
@@ -271,7 +271,7 @@ func wholePromise(claims []Claim, plan Plan, offer int, answers []Answer, theirs
 			}
 			start, end = min(start, from), max(end, to)
 			for _, ground := range claim.From {
-				on = append(on, around(theirs, ground, promises)...)
+				on = append(on, besideToo(theirs, ground, promises)...)
 			}
 		}
 		if len(on) == 0 {
@@ -284,16 +284,16 @@ func wholePromise(claims []Claim, plan Plan, offer int, answers []Answer, theirs
 				continue
 			}
 		}
-		slices.SortFunc(on, func(a, b token) int { return (a.source-b.source)*1_000_000 + a.start - b.start })
+		slices.SortFunc(on, func(a, b typed) int { return (a.source-b.source)*1_000_000 + a.start - b.start })
 		claims = append(others, claimAt("discount", in, piece, start, end, slices.Compact(on)))
 	}
 	return claims
 }
 
-// around is the marketer's words of a ground with the words of the promise
+// besideToo is the marketer's words of a ground with the words of the promise
 // that stand beside them.
-func around(theirs []token, ground Ground, promises func(token) bool) []token {
-	inside := func(one token) bool {
+func besideToo(theirs []typed, ground Ground, promises func(typed) bool) []typed {
+	inside := func(one typed) bool {
 		return one.source == ground.Answer && one.end > ground.Before && one.start < ground.Before+utf8.RuneCountInString(ground.Words)
 	}
 	first := slices.IndexFunc(theirs, inside)
@@ -315,8 +315,8 @@ func around(theirs []token, ground Ground, promises func(token) bool) []token {
 
 // placeOf is where the marketer wrote the promise: the parts of the brief
 // tied to its rule, or the answer it came from.
-func placeOf(plan Plan, offer int, answers []Answer, theirs []token) []token {
-	var on []token
+func placeOf(plan Plan, offer int, answers []Answer, theirs []typed) []typed {
+	var on []typed
 	at := 0
 	for _, part := range plan.Parts {
 		end := at + utf8.RuneCountInString(part.Text)

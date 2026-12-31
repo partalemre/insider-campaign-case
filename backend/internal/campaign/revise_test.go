@@ -56,7 +56,7 @@ func promised(t *testing.T) (*pgxpool.Pool, campaign.View) {
 	return pool, view
 }
 
-func loaded(t *testing.T, pool *pgxpool.Pool, id int64) campaign.View {
+func viewed(t *testing.T, pool *pgxpool.Pool, id int64) campaign.View {
 	t.Helper()
 	view, err := campaign.Load(context.Background(), pool, id, noon)
 	if err != nil {
@@ -74,7 +74,7 @@ func TestAWishChangesOneTextAndTheOldOneCanComeBack(t *testing.T) {
 	if err := campaign.Revise(ctx, pool, &reviser{answers: []llm.Revision{style(warmer)}}, before.ID, db.SMS, campaign.Wish{Version: before.Version, Wish: "daha samimi olsun"}); err != nil {
 		t.Fatal(err)
 	}
-	now := loaded(t, pool, before.ID)
+	now := viewed(t, pool, before.ID)
 	if now.Texts[0].Body != warmer || now.Texts[0].WrittenBy != "fake-reviser" || now.Texts[1].Body != before.Texts[1].Body || now.Notes[0].Earlier != 1 || now.Notes[1].Earlier != 0 {
 		t.Fatalf("after the wish: %+v, notes %+v", now.Texts, now.Notes)
 	}
@@ -92,7 +92,7 @@ func TestAWishChangesOneTextAndTheOldOneCanComeBack(t *testing.T) {
 		if err := campaign.GoBack(ctx, pool, before.ID, db.SMS, now.Version+1+i); err != nil {
 			t.Fatal(err)
 		}
-		if back := loaded(t, pool, before.ID); back.Texts[0].Body != want || back.Notes[0].Earlier != 1-i || (i == 1 && back.Texts[0].WrittenBy != "fake-model") {
+		if back := viewed(t, pool, before.ID); back.Texts[0].Body != want || back.Notes[0].Earlier != 1-i || (i == 1 && back.Texts[0].WrittenBy != "fake-model") {
 			t.Errorf("%d back: %+v, notes %+v", i+1, back.Texts[0], back.Notes[0])
 		}
 	}
@@ -100,7 +100,7 @@ func TestAWishChangesOneTextAndTheOldOneCanComeBack(t *testing.T) {
 		t.Errorf("back once more: %v, want ErrNoSuch", err)
 	}
 	// What came back can be approved as it could before.
-	last := loaded(t, pool, before.ID)
+	last := viewed(t, pool, before.ID)
 	if err := campaign.Approve(ctx, pool, before.ID, campaign.Approval{Version: last.Version, SMS: last.List.SMS, Email: last.List.Email}, noon); err != nil {
 		t.Errorf("the approval after all that: %v", err)
 	}
@@ -135,7 +135,7 @@ func TestATextThatDoesNotPassLeavesTheOldOne(t *testing.T) {
 			t.Errorf("%s: the model was asked %d times, the second time with %+v", name, len(model.asked), model.asked[min(1, len(model.asked)-1)])
 		}
 	}
-	after := loaded(t, pool, before.ID)
+	after := viewed(t, pool, before.ID)
 	if after.Version != before.Version || after.Texts[0].Body != firstSMS || after.Notes[0].Earlier != 0 {
 		t.Errorf("something changed: version %d, %+v", after.Version, after.Texts[0])
 	}
@@ -148,7 +148,7 @@ func TestACorrectedRevisionIsStored(t *testing.T) {
 	if err := campaign.Revise(context.Background(), pool, model, before.ID, db.SMS, campaign.Wish{Version: before.Version, Wish: "daha kısa"}); err != nil {
 		t.Fatal(err)
 	}
-	if now := loaded(t, pool, before.ID); now.Texts[0].Body != "Selam {{first_name}}, %30 indirim senin." || len(model.asked) != 2 {
+	if now := viewed(t, pool, before.ID); now.Texts[0].Body != "Selam {{first_name}}, %30 indirim senin." || len(model.asked) != 2 {
 		t.Errorf("%+v after %d requests", now.Texts[0], len(model.asked))
 	}
 }
@@ -184,7 +184,7 @@ func TestAWishAboutThePlanTouchesNothing(t *testing.T) {
 			t.Errorf("%q was not given to the model: %q", wish, why)
 		}
 	}
-	if after := loaded(t, pool, before.ID); after.Version != before.Version || after.Texts[0].Body != firstSMS {
+	if after := viewed(t, pool, before.ID); after.Version != before.Version || after.Texts[0].Body != firstSMS {
 		t.Errorf("something changed: %+v", after.Texts[0])
 	}
 }
@@ -209,7 +209,7 @@ func TestAWishForAnOlderVersionStoresNothing(t *testing.T) {
 	if err := campaign.GoBack(ctx, pool, before.ID, db.SMS, before.Version); !errors.Is(err, campaign.ErrChanged) {
 		t.Errorf("back in an old tab: %v, want ErrChanged", err)
 	}
-	if now := loaded(t, pool, before.ID); now.Texts[0].Body != mine || !now.Texts[0].Edited || now.Notes[0].Earlier != 0 {
+	if now := viewed(t, pool, before.ID); now.Texts[0].Body != mine || !now.Texts[0].Edited || now.Notes[0].Earlier != 0 {
 		t.Errorf("the text of the other tab: %+v", now.Texts[0])
 	}
 }
@@ -226,7 +226,7 @@ func TestWhatTheMarketerWroteStaysAccepted(t *testing.T) {
 		campaign.Wish{Version: before.Version + 1, Wish: "daha samimi"}); err != nil {
 		t.Fatal(err)
 	}
-	found := loaded(t, pool, before.ID).Texts[0].Findings
+	found := viewed(t, pool, before.ID).Texts[0].Findings
 	if len(found) != 1 || !found[0].Accepted || found[0].Stops {
 		t.Errorf("findings %+v", found)
 	}
@@ -234,7 +234,7 @@ func TestWhatTheMarketerWroteStaysAccepted(t *testing.T) {
 	if err := campaign.GoBack(ctx, pool, before.ID, db.SMS, before.Version+2); err != nil {
 		t.Fatal(err)
 	}
-	if text := loaded(t, pool, before.ID).Texts[0]; !text.Edited || text.Body != "Merhaba {{first_name}}, bugüne özel %30 indirim senin." {
+	if text := viewed(t, pool, before.ID).Texts[0]; !text.Edited || text.Body != "Merhaba {{first_name}}, bugüne özel %30 indirim senin." {
 		t.Errorf("back: %+v", text)
 	}
 }
@@ -259,7 +259,7 @@ func TestAWishThatCannotBeAskedSaysWhy(t *testing.T) {
 	if err := campaign.Revise(ctx, pool, client, before.ID, db.SMS, campaign.Wish{Version: before.Version, Wish: "daha samimi olsun"}); err != nil {
 		t.Fatal(err)
 	}
-	now := loaded(t, pool, before.ID)
+	now := viewed(t, pool, before.ID)
 	if now.Texts[0].Body == firstSMS || !strings.HasPrefix(now.Texts[0].Body, "Selam {{first_name}}") {
 		t.Errorf("the mock's text: %q", now.Texts[0].Body)
 	}
