@@ -107,3 +107,40 @@ test('a sending is put off to a later hour, waits there over a reload, is taken 
   await expect(stage).toHaveAttribute('data-status', 'done', { timeout: 30_000 })
   expect(await accepted()).toBe(list.sms + list.email)
 })
+
+// A brief that names the moment of its sending. The audience step does not
+// hold the campaign for those words ("I did not use this" and, a step later,
+// a proposal of that very hour, was what it did); the approval proposes the
+// moment, and "now" stays chosen until the marketer takes it.
+test('a moment the brief names is proposed on the approval and never chosen for the marketer', async ({ page }) => {
+  test.setTimeout(90_000)
+  const stage = page.locator('[data-step]')
+  const main = page.locator('.main')
+
+  await page.goto('/')
+  await page.getByLabel('İsteğin').fill("İzmir'deki kadınlara %26 indirimi duyur. Yarın sabah 10'da gönder.")
+  await page.getByRole('button', { name: 'Hazırla' }).click()
+  await expect(stage).toHaveAttribute('data-status', 'chosen', { timeout: 20_000 })
+  await page.locator('h1').click()
+  await expect(page.getByText('gönderim saatini Onay adımında önereceğim')).toBeVisible()
+  const goOn = page.getByRole('button', { name: 'Mesajlara geç' })
+  await expect(goOn).toBeEnabled()
+  await goOn.click()
+  await expect(page.getByRole('heading', { name: 'Mesajları oku' })).toBeVisible({ timeout: 30_000 })
+  await page.getByRole('button', { name: 'Son kontrole geç' }).click()
+  await expect(stage).toHaveAttribute('data-step', 'onay')
+
+  // Tomorrow on Istanbul's clock, three hours ahead of UTC.
+  const tomorrow = new Date(Date.now() + (24 + 3) * 3_600_000).toISOString().slice(0, 10)
+  const day = new Intl.DateTimeFormat('tr-TR', { timeZone: 'UTC', day: 'numeric', month: 'long' }).format(new Date(`${tomorrow}T00:00Z`))
+  const proposal = page.locator('[data-test="suggested"]')
+  await expect(proposal).toContainText(`İstekte “Yarın sabah 10'da” yazıyor: ${day} 10:00'u önerebilirim.`)
+  await expect(page.getByLabel('Şimdi gönder')).toBeChecked()
+  await expect(main).toHaveText(/ mesajı gönder$/)
+
+  await proposal.getByRole('button', { name: 'Bu saati seç' }).click()
+  await expect(page.getByLabel('İleri bir saatte gönder')).toBeChecked()
+  await expect(page.getByLabel('Gönderim zamanı (İstanbul saatiyle)')).toHaveValue(`${tomorrow}T10:00`)
+  await expect(main).toHaveText(new RegExp(` mesajı ${day} 10:00'da gönder$`))
+  await expect(proposal).toHaveCount(0)
+})
