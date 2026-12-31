@@ -219,6 +219,9 @@ test("a channel's line names every state that is not empty, so the numbers add u
     'Sırada: 3 · Yeniden denenecek: 2 · İzni geri çekildi, gönderilmedi: 1',
   )
   expect(laneNote(counts({}))).toBe('Bu kanaldan mesaj gitmiyor.')
+  // After a stop whatever is still open is being asked about, in one number.
+  expect(laneNote(counts({ sent: 4, queued: 3, retrying: 2, stopped: 7, total: 16 }), true)).toBe('Kontrol ediliyor: 5 · Durduruldu, gönderilmedi: 7')
+  expect(laneNote(counts({ sent: 4, stopped: 7, total: 11 }), true)).toBe('Durduruldu, gönderilmedi: 7')
 })
 
 test('a campaign that would reach nobody says why it cannot be approved', () => {
