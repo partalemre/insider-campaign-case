@@ -29,7 +29,7 @@ var (
 	labels = map[string][]string{
 		"channel": {"sms", "email"},
 		"state":   {"queued", "retrying", "unknown", "sent", "failed", "consent_withdrawn", "purchased"},
-		"status":  {"understanding", "asking", "chosen", "writing", "ready", "sending", "done", "failed"},
+		"status":  {"understanding", "asking", "chosen", "writing", "ready", "scheduled", "sending", "done", "failed"},
 		"reason":  {"asked", "down", "refused", "retry_after"},
 	}
 )

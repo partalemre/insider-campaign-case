@@ -104,6 +104,7 @@ func Handler(app App) http.Handler {
 	api.HandleFunc("POST /api/campaigns/{id}/texts/{channel}", app.changeText)
 	api.HandleFunc("POST /api/campaigns/{id}/texts/{channel}/preview", app.preview)
 	api.HandleFunc("POST /api/campaigns/{id}/approve", app.approve)
+	api.HandleFunc("POST /api/campaigns/{id}/unschedule", app.unschedule)
 	mux.Handle("/api/", app.whenPrepared(ownSiteOnly(api)))
 
 	// The provider's own pages, through this server's port.
@@ -231,6 +232,8 @@ func (app App) rebrief(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
 	case errors.Is(err, campaign.ErrSettled):
 		fail(w, http.StatusConflict, "Gönderim başladıktan sonra istek değişmez.")
+	case errors.Is(err, campaign.ErrWaits):
+		fail(w, http.StatusConflict, waitsForItsHour)
 	case errors.Is(err, campaign.ErrChanged):
 		fail(w, http.StatusConflict, "Kampanya bu arada değişti; bu ekran eski hâlini gösteriyordu. İstek değişmedi: yeni hâline bakıp yeniden dene.")
 	case err != nil:
@@ -375,6 +378,8 @@ func (app App) say(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
 	case errors.Is(err, campaign.ErrSettled):
 		fail(w, http.StatusConflict, "Gönderim başladıktan sonra seçimler değişmez. İsteği düzeltip yeni bir kampanya hazırlayabilirsin.")
+	case errors.Is(err, campaign.ErrWaits):
+		fail(w, http.StatusConflict, waitsForItsHour)
 	case errors.Is(err, campaign.ErrChanged):
 		fail(w, http.StatusConflict, "Kampanya bu arada değişti. Ekrandaki yeni hâline bakıp yeniden seç.")
 	case errors.Is(err, campaign.ErrNoSuch):
@@ -405,6 +410,8 @@ func (app App) changeText(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
 	case errors.Is(err, campaign.ErrSettled):
 		fail(w, http.StatusConflict, "Gönderim başladıktan sonra mesajlar değişmez.")
+	case errors.Is(err, campaign.ErrWaits):
+		fail(w, http.StatusConflict, waitsForItsHour)
 	case errors.Is(err, campaign.ErrChanged):
 		fail(w, http.StatusConflict, "Bu metin sen yazarken değişti: başka bir sekmede ya da başka biri kaydetti. Yazdığın kaydedilmedi ve silinmedi; ekrandaki yeni hâline bakıp yeniden kaydedebilirsin.")
 	case errors.Is(err, campaign.ErrNoSuch):
@@ -475,8 +482,39 @@ func (app App) approve(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, "Onayladığın kampanya ya da liste artık bu değil. Hiçbir şey gönderilmedi; ekrandaki yeni hâline bakıp yeniden onayla.")
 	case errors.Is(err, campaign.ErrNoSuch):
 		fail(w, http.StatusBadRequest, "Daha önce alanlar için seçim ya “gönderme” ya da “yine de gönder” olabilir.")
+	case errors.Is(err, campaign.ErrWhen):
+		fail(w, http.StatusUnprocessableEntity, "Gönderim saati boş ya da geçmiş. Hiçbir şey gönderilmedi ve hiçbir şey planlanmadı; İstanbul saatiyle ileri bir saat seç.")
 	case errors.As(err, &campaign.Rejected{}):
 		fail(w, http.StatusUnprocessableEntity, "Mesajlarda düzeltilmesi ya da kabul edilmesi gereken bir şey var. Hiçbir şey gönderilmedi.")
+	case err != nil:
+		unexpected(w, err)
+	default:
+		app.done(w, r, id)
+	}
+}
+
+// waitsForItsHour is what a request to change a campaign is told while the
+// campaign waits for the hour it was approved for.
+const waitsForItsHour = "Bu kampanya gönderim saatini bekliyor. Değiştirmek için önce Onay adımında vazgeç."
+
+// unschedule takes back the approval of a campaign that waits for its hour.
+func (app App) unschedule(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+		return
+	}
+	var seen campaign.Seen
+	if !readJSON(w, r, &seen) {
+		return
+	}
+	switch err := campaign.Unschedule(r.Context(), app.DB, id, seen.Version); {
+	case errors.Is(err, campaign.ErrNotFound):
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+	case errors.Is(err, campaign.ErrSettled):
+		fail(w, http.StatusConflict, "Gönderim başladı; artık vazgeçilemez.")
+	case errors.Is(err, campaign.ErrChanged):
+		fail(w, http.StatusConflict, "Bu kampanya artık saatini beklemiyor; ekrandaki yeni hâline bak.")
 	case err != nil:
 		unexpected(w, err)
 	default:

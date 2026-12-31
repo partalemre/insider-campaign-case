@@ -1,0 +1,373 @@
+package campaign_test
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"campaign/internal/campaign"
+	"campaign/internal/db"
+)
+
+// A sending that starts later (BON-2). No test waits for a clock: the hour
+// and "now" are passed in. noon is 30 December 2026, 12:00 in Istanbul.
+
+// later is the approval of the ten witnesses' campaign for a later hour.
+func later(at string) campaign.Approval {
+	approval := seen
+	approval.Later, approval.At = true, at
+	return approval
+}
+
+// evening is an hour of the same day as noon: who fits "the last 30 days"
+// is the same then. thirdDay is not: by then other people fit, and the list
+// is older than the day an approval allows.
+var (
+	evening  = time.Date(2026, 12, 30, 18, 0, 0, 0, db.Istanbul)
+	thirdDay = time.Date(2027, 1, 2, 9, 0, 0, 0, db.Istanbul)
+)
+
+func TestAnApprovalForALaterHourWritesNothingUntilThatHour(t *testing.T) {
+	ctx := context.Background()
+	pool, id := ready(t)
+	// Three days on: the list will be older than the day an approval allows.
+	if err := campaign.Approve(ctx, pool, id, later("2027-01-02T09:00"), noon); err != nil {
+		t.Fatal(err)
+	}
+	view, _ := campaign.Load(ctx, pool, id, noon)
+	if view.Status != campaign.Scheduled || view.SendAt == nil || !view.SendAt.Equal(thirdDay) || view.Sending != nil ||
+		view.List == nil || view.List.SMS != 4 || view.List.Email != 6 || messages(t, pool, "true") != 0 {
+		t.Fatalf("after the approval for later: status %q, at %v, sending %+v, list %+v, %d messages; want scheduled for 2 January 09:00 and nothing queued",
+			view.Status, view.SendAt, view.Sending, view.List, messages(t, pool, "true"))
+	}
+	// The same click arriving again changes nothing and is no error.
+	if err := campaign.Approve(ctx, pool, id, later("2027-01-02T09:00"), noon); err != nil {
+		t.Errorf("the same approval again: %v", err)
+	}
+
+	// Until the hour: witness 1 withdraws the consent for the SMS; witness 3,
+	// who is not on the list, gives one; one of the list moves to Ankara.
+	exec(t, pool, "UPDATE consents SET status = 'refused' WHERE customer_id = 1 AND channel = 'sms'")
+	exec(t, pool, "INSERT INTO consents (customer_id, channel, status, changed_at) VALUES (3, 'sms', 'granted', now())")
+	moved := number(t, pool, "SELECT max(customer_id) FROM recipients WHERE campaign_id = $1 AND channel = 'email'", id)
+	exec(t, pool, "UPDATE customers SET city = 'Ankara' WHERE id = $1", moved)
+
+	// A minute before the hour nothing happens.
+	if started, err := campaign.StartDue(ctx, pool, thirdDay.Add(-time.Minute)); err != nil || started != 0 || messages(t, pool, "true") != 0 {
+		t.Fatalf("a minute before the hour: %d started, %d messages, %v", started, messages(t, pool, "true"), err)
+	}
+	// At the hour: once, to the people of the list who may still be sent a
+	// message and still fit the rules, although the list is three days old.
+	if started, err := campaign.StartDue(ctx, pool, thirdDay); err != nil || started != 1 {
+		t.Fatalf("at the hour: %d started, %v; want 1", started, err)
+	}
+	// Three days on other people fit "the last 30 days", so the number is
+	// not written here: it is the rows of the list that carry no mark.
+	left := number(t, pool, "SELECT count(*) FROM recipients WHERE campaign_id = $1 AND dropped = ''", id)
+	if n := messages(t, pool, "true"); n == 0 || n != left || n > 7 {
+		t.Errorf("%d messages and %d rows of the list without a mark; want the same, and at most the 7 that are left of the 10 without the three who may not be sent one", n, left)
+	}
+	if n := messages(t, pool, "m.customer_id = 3"); n != 0 {
+		t.Errorf("%d messages to witness 3, who was never on the list", n)
+	}
+	if n := messages(t, pool, "m.customer_id = 1 AND m.channel = 'sms'"); n != 0 {
+		t.Errorf("%d SMS to witness 1, who withdrew the consent before the hour", n)
+	}
+	if n := number(t, pool, "SELECT count(*) FROM messages WHERE customer_id = $1", moved); n != 0 {
+		t.Errorf("%d messages to witness %d, who lives in Ankara by the hour", n, moved)
+	}
+	if n := messages(t, pool, "NOT EXISTS (SELECT 1 FROM recipients r WHERE r.campaign_id = m.campaign_id AND r.customer_id = m.customer_id AND r.channel = m.channel AND r.dropped = '')"); n != 0 {
+		t.Errorf("%d messages for people who are not on the list, or are marked as dropped", n)
+	}
+	view, _ = campaign.Load(ctx, pool, id, thirdDay)
+	if view.Status != campaign.Sending || view.SendAt != nil || view.Sending == nil || len(view.List.Dropped) == 0 {
+		t.Errorf("after the start: status %q, at %v, sending %+v, dropped %+v", view.Status, view.SendAt, view.Sending, view.List.Dropped)
+	}
+	// Asked again, a moment later: nothing more.
+	if started, err := campaign.StartDue(ctx, pool, thirdDay.Add(time.Second)); err != nil || started != 0 || messages(t, pool, "true") != left {
+		t.Errorf("asked again: %d started, %d messages, %v", started, messages(t, pool, "true"), err)
+	}
+}
+
+func TestAnEmptyOrPastHourIsRefused(t *testing.T) {
+	ctx := context.Background()
+	pool, id := ready(t)
+	for name, approval := range map[string]campaign.Approval{
+		"later, and no hour":             later(""),
+		"this very minute":               later("2026-12-30T12:00"),
+		"an hour ago":                    later("2026-12-30T11:00"),
+		"yesterday":                      later("2026-12-29T18:00"),
+		"words":                          later("yarın sabah"),
+		"a moment in another form":       later("2026-12-31T09:00:00+03:00"),
+		"a day that does not exist":      later("2026-12-32T09:00"),
+		"an hour, but not said as later": {Version: 1, SMS: 4, Email: 6, At: "2026-12-31T09:00"},
+	} {
+		err := campaign.Approve(ctx, pool, id, approval, noon)
+		view, _ := campaign.Load(ctx, pool, id, noon)
+		if !errors.Is(err, campaign.ErrWhen) || view.Status != campaign.Ready || view.SendAt != nil || messages(t, pool, "true") != 0 {
+			t.Errorf("%s: %v, status %q, %d messages; want ErrWhen, still ready, nothing queued", name, err, view.Status, messages(t, pool, "true"))
+		}
+	}
+	// The next minute is later.
+	if err := campaign.Approve(ctx, pool, id, later("2026-12-30T12:01"), noon); err != nil {
+		t.Errorf("a minute from now: %v", err)
+	}
+}
+
+// The approval for later is refused for the same reasons as one for now: it
+// must not wait for an hour at which it could only fail.
+func TestAnApprovalForLaterIsCheckedLikeOneForNow(t *testing.T) {
+	ctx := context.Background()
+	pool, id := ready(t)
+	wrong := later("2026-12-30T18:00")
+	wrong.SMS = 5
+	if err := campaign.Approve(ctx, pool, id, wrong, noon); !errors.Is(err, campaign.ErrChanged) {
+		t.Errorf("numbers that are not the list's: %v, want ErrChanged", err)
+	}
+	// Nobody may be sent a message: not scheduled, and the list keeps no mark.
+	exec(t, pool, "UPDATE consents SET status = 'refused'")
+	if err := campaign.Approve(ctx, pool, id, later("2026-12-30T18:00"), noon); !errors.Is(err, campaign.ErrNobody) {
+		t.Errorf("nobody who may be sent a message: %v, want ErrNobody", err)
+	}
+	view, _ := campaign.Load(ctx, pool, id, noon)
+	if marked := number(t, pool, "SELECT count(*) FROM recipients WHERE campaign_id = $1 AND dropped <> ''", id); view.Status != campaign.Ready || marked != 0 {
+		t.Errorf("after the refusals: status %q, %d rows of the list marked; want ready and none", view.Status, marked)
+	}
+}
+
+func TestAnApprovalForLaterCanBeTakenBackAndGivenAgain(t *testing.T) {
+	ctx := context.Background()
+	pool, id := ready(t)
+	if err := campaign.Unschedule(ctx, pool, id, 1); !errors.Is(err, campaign.ErrChanged) {
+		t.Errorf("taking back what was never approved: %v, want ErrChanged", err)
+	}
+	if err := campaign.Approve(ctx, pool, id, later("2026-12-30T18:00"), noon); err != nil {
+		t.Fatal(err)
+	}
+	if err := campaign.Unschedule(ctx, pool, id, 2); !errors.Is(err, campaign.ErrChanged) {
+		t.Errorf("for another version: %v, want ErrChanged", err)
+	}
+	if err := campaign.Unschedule(ctx, pool, id, 1); err != nil {
+		t.Fatal(err)
+	}
+	view, _ := campaign.Load(ctx, pool, id, noon)
+	if view.Status != campaign.Ready || view.SendAt != nil || view.Error != "" || view.List == nil || view.List.SMS != 4 || messages(t, pool, "true") != 0 {
+		t.Fatalf("taken back: status %q, at %v, error %q, list %+v", view.Status, view.SendAt, view.Error, view.List)
+	}
+	// Its hour comes and nothing happens.
+	if started, err := campaign.StartDue(ctx, pool, evening); err != nil || started != 0 || messages(t, pool, "true") != 0 {
+		t.Errorf("the hour of an approval that was taken back: %d started, %v", started, err)
+	}
+	// The same version is approved again, now: it is not taken for the click
+	// that already was, and the messages are written.
+	if err := campaign.Approve(ctx, pool, id, seen, noon); err != nil {
+		t.Fatal(err)
+	}
+	if view, _ = campaign.Load(ctx, pool, id, noon); view.Status != campaign.Sending || messages(t, pool, "true") != 10 {
+		t.Errorf("approved again: status %q, %d messages; want sending and 10", view.Status, messages(t, pool, "true"))
+	}
+	if err := campaign.Unschedule(ctx, pool, id, 1); !errors.Is(err, campaign.ErrSettled) {
+		t.Errorf("taking back a sending that started: %v, want ErrSettled", err)
+	}
+}
+
+func TestWhileACampaignWaitsForItsHourNothingAboutItChanges(t *testing.T) {
+	ctx := context.Background()
+	pool, id := ready(t)
+	if err := campaign.Approve(ctx, pool, id, later("2026-12-30T18:00"), noon); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := campaign.Load(ctx, pool, id, noon)
+	for name, err := range map[string]error{
+		"an answer":       campaign.Say(ctx, pool, id, campaign.Said{Version: 1, Rule: 1, Text: "Son 7 gün"}),
+		"another brief":   campaign.ChangeBrief(ctx, pool, id, 1, "Herkese %10 indirim."),
+		"another text":    campaign.ChangeText(ctx, pool, id, db.SMS, campaign.Edit{Version: 1, Body: "Merhaba {{first_name}}, sepetin duruyor."}),
+		"an acceptance":   campaign.ChangeText(ctx, pool, id, db.Email, campaign.Edit{Version: 1, Subject: "Sepetin", Body: "Merhaba."}),
+		"the texts again": campaign.StartWriting(ctx, pool, id, noon),
+	} {
+		if name == "the texts again" {
+			if err != nil {
+				t.Errorf("%s: %v, want nothing to happen", name, err)
+			}
+		} else if !errors.Is(err, campaign.ErrWaits) {
+			t.Errorf("%s: %v, want ErrWaits", name, err)
+		}
+	}
+	// The list is not made anew, however old it gets.
+	if made, err := campaign.Refresh(ctx, pool, id, noon.Add(48*time.Hour)); err != nil || made {
+		t.Errorf("a new list while it waits: made %v, %v", made, err)
+	}
+	// The database refuses too, whoever asks.
+	for _, statement := range []string{
+		"UPDATE texts SET body = 'Kazandınız!' WHERE campaign_id = $1",
+		"DELETE FROM texts WHERE campaign_id = $1",
+		"INSERT INTO recipients (campaign_id, customer_id, channel) VALUES ($1, 3, 'sms')",
+		"DELETE FROM recipients WHERE campaign_id = $1",
+		"UPDATE recipients SET customer_id = 3 WHERE campaign_id = $1 AND customer_id = 1",
+		"UPDATE campaigns SET brief = 'Herkese gönder.' WHERE id = $1",
+		"UPDATE campaigns SET version = version + 1 WHERE id = $1",
+		"UPDATE campaigns SET status = 'done' WHERE id = $1",
+		"UPDATE campaigns SET status = 'understanding' WHERE id = $1",
+		"DELETE FROM campaigns WHERE id = $1",
+	} {
+		if _, err := pool.Exec(ctx, statement, id); err == nil || !strings.Contains(err.Error(), "waits for its hour") {
+			t.Errorf("%s: %v, want the database to refuse it", statement, err)
+		}
+	}
+	after, _ := campaign.Load(ctx, pool, id, noon)
+	if after.Status != campaign.Scheduled || after.Version != before.Version || after.Brief != before.Brief || len(after.Texts) != 2 ||
+		after.Texts[0].Body != before.Texts[0].Body || after.List.SMS != 4 || after.List.Email != 6 {
+		t.Errorf("after all that the campaign is %+v", after)
+	}
+	// And it is still sent at its hour, as it was approved.
+	if started, err := campaign.StartDue(ctx, pool, evening); err != nil || started != 1 || messages(t, pool, "true") != 10 {
+		t.Errorf("at its hour: %d started, %d messages, %v", started, messages(t, pool, "true"), err)
+	}
+}
+
+func TestAnHourMissedByMoreThanAnHourSendsNothing(t *testing.T) {
+	ctx := context.Background()
+	pool, id := ready(t)
+	if err := campaign.Approve(ctx, pool, id, later("2026-12-30T18:00"), noon); err != nil {
+		t.Fatal(err)
+	}
+	// The app was down; it looks again an hour and a second after the hour.
+	if started, err := campaign.StartDue(ctx, pool, evening.Add(campaign.Late+time.Second)); err != nil || started != 0 {
+		t.Fatalf("more than an hour late: %d started, %v", started, err)
+	}
+	view, _ := campaign.Load(ctx, pool, id, evening.Add(2*time.Hour))
+	if view.Status != campaign.Ready || view.SendAt != nil || messages(t, pool, "true") != 0 ||
+		!strings.Contains(view.Error, "30.12.2026 18:00") || !strings.Contains(view.Error, "bir saatten fazla") || !strings.Contains(view.Error, "Hiçbir şey gönderilmedi") {
+		t.Fatalf("after the missed hour: status %q, %d messages, error %q; want ready, nothing queued and the reason with the hour",
+			view.Status, messages(t, pool, "true"), view.Error)
+	}
+	// The marketer approves again; the sentence goes with that.
+	if err := campaign.Approve(ctx, pool, id, seen, evening.Add(2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if view, _ = campaign.Load(ctx, pool, id, evening.Add(2*time.Hour)); view.Status != campaign.Sending || view.Error != "" || messages(t, pool, "true") != 10 {
+		t.Errorf("approved again: status %q, error %q, %d messages", view.Status, view.Error, messages(t, pool, "true"))
+	}
+
+	// Exactly an hour late is still in time.
+	pool, id = ready(t)
+	if err := campaign.Approve(ctx, pool, id, later("2026-12-30T18:00"), noon); err != nil {
+		t.Fatal(err)
+	}
+	if started, err := campaign.StartDue(ctx, pool, evening.Add(campaign.Late)); err != nil || started != 1 || messages(t, pool, "true") != 10 {
+		t.Errorf("an hour late: %d started, %d messages, %v; want it sent", started, messages(t, pool, "true"), err)
+	}
+}
+
+// A campaign never becomes "done" with nothing sent: when nobody of the list
+// may be sent a message at the hour, it goes back to the approval, and the
+// marks the attempt put on the list go with it.
+func TestWhenNobodyIsLeftAtTheHourNothingIsSentAndTheCampaignSaysSo(t *testing.T) {
+	ctx := context.Background()
+	pool, id := ready(t)
+	if err := campaign.Approve(ctx, pool, id, later("2026-12-30T18:00"), noon); err != nil {
+		t.Fatal(err)
+	}
+	exec(t, pool, "UPDATE consents SET status = 'refused'")
+	if started, err := campaign.StartDue(ctx, pool, evening); err != nil || started != 0 {
+		t.Fatalf("with nobody left: %d started, %v", started, err)
+	}
+	view, _ := campaign.Load(ctx, pool, id, evening)
+	marked := number(t, pool, "SELECT count(*) FROM recipients WHERE campaign_id = $1 AND dropped <> ''", id)
+	if view.Status != campaign.Ready || messages(t, pool, "true") != 0 || marked != 0 || !strings.Contains(view.Error, "kimse kalmamıştı") {
+		t.Errorf("status %q, %d messages, %d rows marked, error %q; want ready, none, none and the reason", view.Status, messages(t, pool, "true"), marked, view.Error)
+	}
+}
+
+// Between the approval and the hour another campaign sends the same text to
+// the same people. The marketer was not asked about them, for there were
+// none then: they do not get the message a second time.
+func TestTheSameMessageSentMeanwhileIsNotSentAgainAtTheHour(t *testing.T) {
+	ctx := context.Background()
+	pool, first := ready(t)
+	if err := campaign.Approve(ctx, pool, first, later("2026-12-30T18:00"), noon); err != nil {
+		t.Fatal(err)
+	}
+	second := newCampaign(t, pool)
+	view := written(t, pool, fakeWriter{plan: samplePlan()}, second)
+	if view.List == nil || view.List.Repeat != (campaign.Channels{}) {
+		t.Fatalf("the second campaign: %+v; a campaign that waits has sent nothing, so nobody had the text", view.List)
+	}
+	if err := campaign.Approve(ctx, pool, second, campaign.Approval{Version: view.Version, SMS: 4, Email: 6}, noon); err != nil {
+		t.Fatal(err)
+	}
+	if started, err := campaign.StartDue(ctx, pool, evening); err != nil || started != 0 {
+		t.Fatalf("at the hour of the first: %d started, %v", started, err)
+	}
+	if n := number(t, pool, "SELECT count(*) FROM messages WHERE campaign_id = $1", first); n != 0 {
+		t.Errorf("%d messages of the first campaign, to people who had the same text from the second", n)
+	}
+	if n := number(t, pool, "SELECT count(*) FROM (SELECT 1 FROM messages GROUP BY customer_id, channel HAVING count(*) > 1) twice"); n != 0 {
+		t.Errorf("%d people have the same message twice", n)
+	}
+	if view, _ = campaign.Load(ctx, pool, first, evening); view.Status != campaign.Ready || !strings.Contains(view.Error, "kimse kalmamıştı") {
+		t.Errorf("the first campaign: status %q, error %q", view.Status, view.Error)
+	}
+}
+
+// Several programs look for campaigns whose hour has come at the same
+// moment (several servers, or workers one day): the campaign starts once.
+func TestSeveralStartersStartACampaignOnce(t *testing.T) {
+	ctx := context.Background()
+	pool, id := ready(t)
+	if err := campaign.Approve(ctx, pool, id, later("2026-12-30T18:00"), noon); err != nil {
+		t.Fatal(err)
+	}
+	var started atomic.Int32
+	var together sync.WaitGroup
+	gate := make(chan struct{})
+	for range 8 {
+		together.Add(1)
+		go func() {
+			defer together.Done()
+			<-gate
+			n, err := campaign.StartDue(ctx, pool, evening)
+			if err != nil {
+				t.Errorf("a starter: %v", err)
+			}
+			started.Add(int32(n))
+		}()
+	}
+	close(gate)
+	together.Wait()
+	if started.Load() != 1 {
+		t.Errorf("%d of the 8 say they started the campaign, want exactly one", started.Load())
+	}
+	if n := number(t, pool, "SELECT count(*) FROM messages WHERE campaign_id = $1", id); n != 10 {
+		t.Errorf("%d messages, want the 10 of the list, once", n)
+	}
+	if n := number(t, pool, "SELECT count(*) FROM (SELECT 1 FROM messages GROUP BY campaign_id, customer_id, channel HAVING count(*) > 1) twice"); n != 0 {
+		t.Errorf("%d people are in the queue twice", n)
+	}
+	// A taking back that comes in the same moment as the start loses or wins,
+	// and never leaves half of either.
+	pool, id = ready(t)
+	if err := campaign.Approve(ctx, pool, id, later("2026-12-30T18:00"), noon); err != nil {
+		t.Fatal(err)
+	}
+	var back, start error
+	var n int
+	together.Add(2)
+	go func() { defer together.Done(); back = campaign.Unschedule(ctx, pool, id, 1) }()
+	go func() { defer together.Done(); n, start = campaign.StartDue(ctx, pool, evening) }()
+	together.Wait()
+	view, _ := campaign.Load(ctx, pool, id, evening)
+	queued := number(t, pool, "SELECT count(*) FROM messages WHERE campaign_id = $1", id)
+	switch {
+	case start != nil:
+		t.Errorf("the start: %v", start)
+	case back == nil && (n != 0 || view.Status != campaign.Ready || queued != 0):
+		t.Errorf("taken back, and yet: %d started, status %q, %d messages", n, view.Status, queued)
+	case back != nil && (!errors.Is(back, campaign.ErrSettled) || n != 1 || view.Status != campaign.Sending || queued != 10):
+		t.Errorf("not taken back (%v), and yet: %d started, status %q, %d messages", back, n, view.Status, queued)
+	}
+}

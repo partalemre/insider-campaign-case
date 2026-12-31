@@ -19,9 +19,8 @@ import (
 var (
 	metricChannels = []string{db.SMS, db.Email}
 	metricStates   = []string{"queued", "retrying", "unknown", "sent", "failed", "consent_withdrawn", "purchased"}
-	metricStatuses = []string{campaign.Understanding, campaign.Asking, campaign.Chosen, campaign.Writing,
-		campaign.Ready, campaign.Sending, campaign.Done, campaign.Failed}
-	metricWaits = []string{"asked", "down", "refused", "retry_after"}
+	metricStatuses = campaign.Statuses
+	metricWaits    = []string{"asked", "down", "refused", "retry_after"}
 )
 
 // metrics is the sending in numbers, in the text format of Prometheus. All
