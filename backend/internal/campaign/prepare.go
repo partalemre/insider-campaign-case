@@ -30,6 +30,8 @@ type Writer interface {
 const (
 	hold      = 20 * time.Second
 	holdRenew = 5 * time.Second
+	// How long the statement that takes a campaign, or gives it back, may last.
+	takeWithin = 5 * time.Second
 )
 
 // AtOnce is how many campaigns are prepared at the same time. One more
@@ -57,11 +59,27 @@ func PrepareLoop(ctx context.Context, pool *pgxpool.Pool, writer Writer, now fun
 		var brief string
 		var plan *Plan
 		var answers []Answer
-		err := pool.QueryRow(ctx, `UPDATE campaigns SET locked_until = now() + $1::interval, locked_by = gen_random_uuid()
+		// The take is finished also when the loop is told to stop meanwhile. A
+		// statement the database already has takes the campaign whether or
+		// not anybody still listens, and nobody would hold it until the hold
+		// ran out: a campaign created a moment after the stop waited 20
+		// seconds for no reason. What such a take brought is given back.
+		taking, enough := context.WithTimeout(context.WithoutCancel(ctx), takeWithin)
+		err := pool.QueryRow(taking, `UPDATE campaigns SET locked_until = now() + $1::interval, locked_by = gen_random_uuid()
 			WHERE id = (SELECT id FROM campaigns
 				WHERE status IN ('understanding', 'writing') AND (locked_until IS NULL OR locked_until < now())
 				ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED)
 			RETURNING id, version, status, locked_by::text, brief, plan, answers`, hold).Scan(&j.id, &j.version, &j.status, &j.token, &brief, &plan, &answers)
+		enough()
+		if err == nil && ctx.Err() != nil {
+			back, enough := context.WithTimeout(context.WithoutCancel(ctx), takeWithin)
+			if err := j.change(back, pool, nil, "UPDATE campaigns SET locked_until = NULL WHERE "+mine); err != nil && !errors.Is(err, errLost) {
+				log.Printf("prepare: giving campaign %d back: %v", j.id, err)
+			}
+			enough()
+			<-free
+			return
+		}
 		if err != nil {
 			if err != pgx.ErrNoRows && ctx.Err() == nil {
 				log.Printf("prepare: looking for work: %v", err)

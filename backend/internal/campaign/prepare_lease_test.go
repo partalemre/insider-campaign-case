@@ -316,3 +316,59 @@ func TestAHoldThatCannotBeRenewedEndsTheWork(t *testing.T) {
 		t.Errorf("every other renewal fails: the work ended after %v, want it to go on", took)
 	}
 }
+
+// A loop that is told to stop while the database still has its take does not
+// walk away from it: the statement would take the campaign all the same, and
+// nobody would hold it. (On CI a campaign created right after such a stop
+// stayed "understanding" for more than ten seconds, with nothing in the log.)
+// The loop waits for its statement and gives back what it took.
+func TestALoopThatIsStoppedFinishesTheTakeItSentAndGivesTheCampaignBack(t *testing.T) {
+	ctx := context.Background()
+	pool := witnessed(t)
+	id := newCampaign(t, pool)
+	// The take waits behind a lock on the table, as it would on a slow server.
+	held, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Rollback(ctx)
+	if _, err := held.Exec(ctx, "LOCK TABLE campaigns IN ACCESS EXCLUSIVE MODE"); err != nil {
+		t.Fatal(err)
+	}
+	running, stop := context.WithCancel(ctx)
+	defer stop()
+	done := make(chan struct{})
+	go func() { campaign.PrepareLoop(running, pool, fakeWriter{plan: samplePlan()}, clock); close(done) }()
+	for waiting, deadline := 0, time.Now().Add(10*time.Second); waiting == 0; time.Sleep(10 * time.Millisecond) {
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
+			WHERE c.relname = 'campaigns' AND NOT l.granted`).Scan(&waiting); err != nil || time.Now().After(deadline) {
+			t.Fatalf("the take never waited for the table: %v", err)
+		}
+	}
+	stop()
+	select {
+	case <-done:
+		t.Fatal("the loop left while the database still had its take")
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := held.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the loop did not end after its take was through")
+	}
+	var status string
+	var free bool
+	if err := pool.QueryRow(ctx, "SELECT status, locked_until IS NULL FROM campaigns WHERE id = $1", id).Scan(&status, &free); err != nil {
+		t.Fatal(err)
+	}
+	if status != campaign.Understanding || !free {
+		t.Errorf("after the stop the campaign is %q, free %v; want it waiting for the next loop, held by nobody", status, free)
+	}
+	// The next loop has it at once.
+	if view := prepared(t, pool, fakeWriter{plan: samplePlan()}, id); view.Status != campaign.Chosen {
+		t.Errorf("the next loop: status %q (%s)", view.Status, view.Error)
+	}
+}

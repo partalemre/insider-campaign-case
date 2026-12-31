@@ -882,6 +882,7 @@ Bağımsız denetim (Codex, bulgu 8) bunu yalnız okuyarak yazmıştı; önce te
   - Kilidin bitiş zamanını belirteç saymak. Her yenilemede değişir; yenileyen ile yazan ortak bir değeri izlemek zorunda kalırdı.
   - Yalnız hata temizliğine koşul eklemek. Geç gelen metin ve plan yine yeni işin üstüne yazardı.
   - Kilidi uzatmak. Sorunu seyrekleştirir, kaldırmaz.
+  - Döngü, yolladığı "kampanyayı al" sorgusunu yarıda bırakmaz: durdurulsa da sorgunun bitmesini bekler ve aldığı kampanyayı geri verir. Database, dinleyen kalmasa da sorguyu işler; o zaman kampanya kimse tutmadan 20 saniye kilitli kalırdı (CI'da bir testte görülen 10 saniyelik beklemenin olası nedeni; `docs/review-findings.md`, S5).
 - **Bedeli:** Bir sütun ve bir migration. Kilidini kaybeden işin modele ödenmiş cevabı çöpe gider. Önceki iki koşul ("yazılmakta olan metin kalmasın", "kilit boş olmasın") gereksizleştiği için kaldırıldı.
 - **Ne olursa değiştiririz:** Hazırlık kendi kilidini yöneten bir iş kuyruğuna taşınırsa bu karar yeniden düşünülür.
 - **Koruyan:** `campaign/prepare_lease_test.go`: `TestAJobThatLostTheCampaignLeavesItsTextsAlone`, `TestAJobThatLostTheCampaignLeavesItsPlanAlone`, `TestAJobThatLostTheCampaignStopsAtItsNextRenewal`, `TestAHoldThatCannotBeRenewedEndsTheWork`. İlk commit'te (`f339987`) sekizi düşüyordu. Yeni testler race dedektörüyle de koştu.
