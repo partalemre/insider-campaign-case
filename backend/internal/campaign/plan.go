@@ -742,6 +742,11 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 			if s, err := find(u.Phrase); err == nil && s != nil {
 				note.Unconfirmed = mayMatter(brief, s.start, s.end, cities) && !goOnWithout(u.Phrase, answers)
 			}
+			// The hour of the sending is not the plan's to use: the approval
+			// proposes it (when.go).
+			if isTheHour(brief, u.Phrase) {
+				note.Why, note.Unconfirmed = theHourNote, false
+			}
 			// A reason speaks of the plan. What the message will say is not
 			// known before it is written, so nothing is promised about it.
 			if aboutText.MatchString(lower(why)) {
@@ -1022,6 +1027,9 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 		note := Unused{Phrase: brief[at[0]:at[1]], Why: noRule, Unconfirmed: true}
 		if goOnWithout(note.Phrase, answers) {
 			note.Why, note.Unconfirmed = "Bu söz için bir kural yok; cevabınla devam ediliyor.", false
+		}
+		if isTheHour(brief, note.Phrase) {
+			note.Why, note.Unconfirmed = theHourNote, false
 		}
 		plan.Unused = append(plan.Unused, note)
 		// The key is no phrase: the same words may stand twice in the brief.

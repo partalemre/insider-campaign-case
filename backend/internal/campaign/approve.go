@@ -151,14 +151,16 @@ func Approve(ctx context.Context, pool *pgxpool.Pool, id int64, seen Approval, n
 		var status string
 		var version int
 		var approved, listedVersion *int
-		var listedAt *time.Time
-		err := tx.QueryRow(ctx, "SELECT status, version, approved_version, listed_version, listed_at FROM campaigns WHERE id = $1 FOR UPDATE", id).
-			Scan(&status, &version, &approved, &listedVersion, &listedAt)
+		var listedAt, sendAt *time.Time
+		err := tx.QueryRow(ctx, "SELECT status, version, approved_version, listed_version, listed_at, send_at FROM campaigns WHERE id = $1 FOR UPDATE", id).
+			Scan(&status, &version, &approved, &listedVersion, &listedAt, &sendAt)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 			return ErrNotFound
 		case err != nil:
 			return err
+		case status == Scheduled && approved != nil && *approved == seen.Version && !seen.asks(sendAt):
+			return ErrWaits // it waits for another hour than this approval asks for: taken back first
 		case approved != nil && *approved == seen.Version:
 			return nil // already approved, by this same click arriving again
 		case status != Ready || version != seen.Version:

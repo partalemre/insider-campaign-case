@@ -385,3 +385,21 @@ var (
 	wants      = folded(`^(?:istiyoru[mz]|iste(?:rim|riz|dim|dik)|lazım|gerek(?:li|iyor)?|m[ı]s[ı]n(?:[ı]z)?)$`)
 	parcel     = folded(`^(?:hediye|kargo|paket|sipariş|ürün|numune|sepet)`)
 )
+
+// theHourNote is what the marketer reads beside words that name the moment
+// of the sending. They choose nobody and promise nothing, so the campaign
+// does not wait for them on the audience step; the approval proposes the
+// moment there.
+const theHourNote = "Bu söz kimin seçileceğini değiştirmiyor: gönderim saatini Onay adımında önereceğim."
+
+// anyDay is a moment before every sending: read from it, a brief that names
+// a moment for its sending always names a later one.
+var anyDay = time.Date(2000, 1, 1, 0, 0, 0, 0, db.Istanbul)
+
+// isTheHour says whether words of the brief that no rule uses are nothing
+// but the moment the brief names for its sending, or a part of it. Words
+// that hold anything else ("yarın sabah mağazaya gelenlere") are not.
+func isTheHour(brief, phrase string) bool {
+	moment := suggest(brief, anyDay)
+	return moment != nil && strings.TrimSpace(phrase) != "" && strings.Contains(plain(moment.Phrase), plain(strings.TrimSpace(phrase)))
+}

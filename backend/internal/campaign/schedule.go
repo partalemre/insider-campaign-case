@@ -49,6 +49,14 @@ func (a Approval) moment(now time.Time) (time.Time, error) {
 	return at, nil
 }
 
+// asks says whether the approval asks for the hour a campaign waits for: the
+// same click arriving again does, an approval for now or for another hour
+// does not.
+func (a Approval) asks(sendAt *time.Time) bool {
+	at, err := time.ParseInLocation(AtLayout, a.At, db.Istanbul)
+	return a.Later && err == nil && sendAt != nil && at.Equal(*sendAt)
+}
+
 // back takes a campaign that waits for its hour to the approval again, with
 // nothing sent. why is what the marketer reads there; "" when they took the
 // approval back themselves. The approval is forgotten with it: the same

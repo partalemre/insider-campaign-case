@@ -486,6 +486,8 @@ func (app App) approve(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, "Onayladığın kampanya ya da liste artık bu değil. Hiçbir şey gönderilmedi; ekrandaki yeni hâline bakıp yeniden onayla.")
 	case errors.Is(err, campaign.ErrNoSuch):
 		fail(w, http.StatusBadRequest, "Daha önce alanlar için seçim ya “gönderme” ya da “yine de gönder” olabilir.")
+	case errors.Is(err, campaign.ErrWaits):
+		fail(w, http.StatusConflict, "Bu kampanya başka bir saat için onaylandı ve onu bekliyor. Hiçbir şey değişmedi; saati değiştirmek ya da şimdi göndermek için önce vazgeç.")
 	case errors.Is(err, campaign.ErrWhen):
 		fail(w, http.StatusUnprocessableEntity, "Gönderim saati boş ya da geçmiş. Hiçbir şey gönderilmedi ve hiçbir şey planlanmadı; İstanbul saatiyle ileri bir saat seç.")
 	case errors.As(err, &campaign.Rejected{}):

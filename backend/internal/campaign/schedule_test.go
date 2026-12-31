@@ -3,6 +3,7 @@ package campaign_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -11,6 +12,7 @@ import (
 
 	"campaign/internal/campaign"
 	"campaign/internal/db"
+	"campaign/internal/llm"
 )
 
 // A sending that starts later (BON-2). No test waits for a clock: the hour
@@ -47,6 +49,16 @@ func TestAnApprovalForALaterHourWritesNothingUntilThatHour(t *testing.T) {
 	// The same click arriving again changes nothing and is no error.
 	if err := campaign.Approve(ctx, pool, id, later("2027-01-02T09:00"), noon); err != nil {
 		t.Errorf("the same approval again: %v", err)
+	}
+	// An approval for now, or for another hour, is another choice: it is not
+	// answered as if it had been done. The approval is taken back first.
+	for name, other := range map[string]campaign.Approval{"for now": seen, "for another hour": later("2027-01-03T09:00")} {
+		if err := campaign.Approve(ctx, pool, id, other, noon); !errors.Is(err, campaign.ErrWaits) || messages(t, pool, "true") != 0 {
+			t.Errorf("an approval %s while it waits: %v, %d messages; want ErrWaits and nothing queued", name, err, messages(t, pool, "true"))
+		}
+	}
+	if view, _ = campaign.Load(ctx, pool, id, noon); view.Status != campaign.Scheduled || !view.SendAt.Equal(thirdDay) {
+		t.Fatalf("after them: status %q, at %v", view.Status, view.SendAt)
 	}
 
 	// Until the hour: witness 1 withdraws the consent for the SMS; witness 3,
@@ -409,5 +421,43 @@ func TestAMomentTheBriefNamesIsProposedAndNotChosen(t *testing.T) {
 	}
 	if view, _ := campaign.Load(ctx, pool, id, noon); view.Status != campaign.Sending || messages(t, pool, "true") != 10 {
 		t.Errorf("approved for now: status %q, %d messages", view.Status, messages(t, pool, "true"))
+	}
+}
+
+// Words that name the moment of the sending choose nobody: the campaign does
+// not wait for them on the audience step, where the marketer was told "I did
+// not use this" while the approval proposed that very hour. Words that hold
+// anything besides the moment wait as before.
+func TestTheHourOfTheSendingDoesNotHoldTheCampaignOnTheAudienceStep(t *testing.T) {
+	plan := llm.Plan{Rules: []llm.Rule{{Kind: "everyone", Phrases: []string{"Herkese"}}, {Kind: "offer", Percent: 10, Text: "%10 indirim", Phrases: []string{"%10 indirim"}}}}
+	for brief, want := range map[string]struct {
+		phrase string
+		waits  bool
+	}{
+		"Herkese %10 indirim duyur. Yarın sabah 10'da gönder.":                    {"Yarın sabah 10'da", false},
+		"Herkese %10 indirim duyur. Cuma günü gönderilsin.":                       {"Cuma günü", false},
+		"Herkese %10 indirim duyur. Yarın sabah 10'da mağazaya gelenlere gönder.": {"Yarın sabah 10'da mağazaya gelenlere", true},
+		"Herkese %10 indirim duyur. Mavi gözlülere gönder.":                       {"Mavi gözlülere", true},
+	} {
+		built, err := campaign.Build(brief, plan, nil, cities)
+		if err != nil {
+			t.Errorf("%q: %v", brief, err)
+			continue
+		}
+		at := slices.IndexFunc(built.Unused, func(u campaign.Unused) bool { return u.Phrase == want.phrase })
+		if at < 0 {
+			t.Errorf("%q: the unused words are %+v, want %q among them", brief, built.Unused, want.phrase)
+			continue
+		}
+		if got := built.Unused[at]; got.Unconfirmed != want.waits || strings.Contains(got.Why, "Onay adımında") == want.waits {
+			t.Errorf("%q: %+v; want waits = %v", brief, got, want.waits)
+		}
+	}
+	// The same when the model says it itself.
+	noted := plan
+	noted.Unused = []llm.Unused{{Phrase: "Yarın sabah 10'da", Why: "Gönderim zamanı ayarlanamıyor."}}
+	built, err := campaign.Build("Herkese %10 indirim duyur. Yarın sabah 10'da gönder.", noted, nil, cities)
+	if err != nil || len(built.Unused) != 1 || built.Unused[0].Unconfirmed || !strings.Contains(built.Unused[0].Why, "Onay adımında") {
+		t.Errorf("the model's own note: %+v, %v", built.Unused, err)
 	}
 }
