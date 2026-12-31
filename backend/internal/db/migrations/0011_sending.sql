@@ -52,6 +52,17 @@ CREATE TABLE IF NOT EXISTS channels (
     pauses       integer NOT NULL DEFAULT 0,
     -- Grows with every pause. A request that left before the pause began
     -- carries the old number, and its result does not open the channel.
-    epoch        bigint NOT NULL DEFAULT 0
+    epoch        bigint NOT NULL DEFAULT 0,
+    -- The requests that are on their way: the id of each message and the
+    -- moment by which its answer must have come. Requests that left apart
+    -- can arrive together, so at most most_flying are on their way at once,
+    -- however many workers send. An entry whose moment is over counts no
+    -- more: a worker that died takes no place for long.
+    flying       jsonb NOT NULL DEFAULT '{}',
+    most_flying  integer NOT NULL DEFAULT 12 CHECK (most_flying >= 1),
+    -- What the provider can see in one of its seconds is the pace, the five
+    -- requests that may leave ahead of their moment, and those on their way.
+    -- The database itself keeps that sum at the provider's limit.
+    CONSTRAINT never_above_the_limit CHECK (per_second + 5 + most_flying <= 100)
 );
 INSERT INTO channels (channel) VALUES ('sms'), ('email') ON CONFLICT DO NOTHING;

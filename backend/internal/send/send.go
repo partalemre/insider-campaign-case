@@ -47,7 +47,9 @@ type Worker struct {
 	// Batch is how many messages of a channel are taken at once. They wait
 	// for their moment while held, so it is small.
 	Batch int
-	// Lanes is how many requests of a channel are on their way at once.
+	// Lanes is how many requests of a channel this worker has on their way
+	// at once. How many all workers together may have is in the channel's
+	// row (most_flying).
 	Lanes int
 	// Attempts is how many tries a message has.
 	Attempts int
@@ -355,10 +357,15 @@ func (w *Worker) through(stop, ctx context.Context, m message) (leave, error) {
 		if err != nil || pass.granted || !pass.held || pass.closed {
 			return pass, err
 		}
-		// Only its moment has not come. Counted on this worker's own clock,
-		// which does not jump when the wall clock does, and never for long:
-		// the gate is asked again, whatever it said the wait would be.
-		sleep(stop, min(max(pass.wait, time.Millisecond), time.Second))
+		// Only its moment has not come, or too many requests are on their
+		// way. Counted on this worker's own clock, which does not jump when
+		// the wall clock does, and never for long: the gate is asked again,
+		// whatever it said the wait would be.
+		wait := max(pass.wait, time.Millisecond)
+		if pass.full {
+			wait = max(wait, w.Idle/10)
+		}
+		sleep(stop, min(wait, time.Second))
 	}
 }
 
@@ -366,7 +373,7 @@ func (w *Worker) through(stop, ctx context.Context, m message) (leave, error) {
 // the message and for the channel.
 func (w *Worker) deliver(ctx context.Context, m message, subject, text string, pass leave) {
 	out := w.hand(ctx, m, subject, text)
-	if err := w.report(ctx, m.channel, pass.epoch, out.event); err != nil {
+	if err := w.report(ctx, m.channel, m.id, pass.epoch, out.event); err != nil {
 		log.Printf("worker: %s: writing what the request told about the channel: %v", m.channel, err)
 	}
 	tries := m.attempts + 1

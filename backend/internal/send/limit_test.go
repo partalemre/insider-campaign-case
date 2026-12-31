@@ -141,13 +141,72 @@ func TestThreeWorkersTogetherKeepToTheOneRateOfAChannel(t *testing.T) {
 	p.onceEach(120)
 }
 
-// The settings the app runs with leave room: with three workers the provider
-// never sees more than the hundred a second it allows.
+// The settings the app runs with leave room, with any number of workers: the
+// pace, the few requests that may leave ahead of their moment, and those
+// that may be on their way at once add up to less than the hundred a second
+// the provider allows. The database itself refuses settings that do not.
 func TestTheRateTheAppRunsWithStaysBelowAHundredASecond(t *testing.T) {
 	pool := dbtest.New(t)
-	perSecond := one[int](t, pool, "SELECT max(per_second) FROM channels")
-	if most := perSecond + send.Burst + 1 + 3*send.New(pool, "").Lanes; most > 100 {
+	if most := one[int](t, pool, "SELECT max(per_second + most_flying) FROM channels") + send.Burst + 1; most > 100 {
 		t.Errorf("up to %d may arrive in a second, want at most 100", most)
+	}
+	for _, setting := range []string{"per_second = 90", "most_flying = 16", "per_second = 84, most_flying = 12"} {
+		if _, err := pool.Exec(context.Background(), "UPDATE channels SET "+setting); err == nil {
+			t.Errorf("the database took %s, with which more than 100 could arrive in a second", setting)
+		}
+	}
+}
+
+// Requests that left one after the other can arrive together, when the
+// provider was slow for a moment. So only a few may be on their way at once,
+// and that few is counted in the channel's row, not in a worker: six workers
+// with four lanes each would otherwise have twenty-four out at a time.
+func TestHoweverManyWorkersSendOnlyAFewRequestsOfAChannelAreOnTheirWayAtOnce(t *testing.T) {
+	// The second row is the proof that the number in the channel's row is
+	// what holds them back: given room for thirty, the six workers have all
+	// their twenty-four lanes out at once.
+	for name, c := range map[string]struct {
+		setting       string
+		least, atMost int
+	}{
+		"as the app runs":         {"", 9, 12},
+		"with room for many more": {"per_second = 60, most_flying = 30", 20, 24},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			pool, p := crowd(t, 80, 0), startProvider(t)
+			if c.setting != "" {
+				do(t, pool, "UPDATE channels SET "+c.setting)
+			}
+			var mu sync.Mutex
+			out, highest := 0, 0
+			watch(t, pool, p, func(int, http.ResponseWriter, *http.Request) bool {
+				mu.Lock()
+				out++
+				highest = max(highest, out)
+				mu.Unlock()
+				time.Sleep(300 * time.Millisecond) // a slow provider: every request is on its way for a while
+				mu.Lock()
+				out--
+				mu.Unlock()
+				return false
+			})
+			var workers []*send.Worker
+			for range 6 {
+				w := worker(pool, p)
+				w.Timeout = 5 * time.Second
+				workers = append(workers, w)
+			}
+			finish(t, pool, workers...)
+
+			if highest > c.atMost || highest < c.least {
+				t.Errorf("%d requests were on their way at once, want from %d to %d", highest, c.least, c.atMost)
+			}
+			if left := one[string](t, pool, "SELECT flying::text FROM channels WHERE channel = 'sms'"); left != "{}" {
+				t.Errorf("after the campaign the channel still counts requests on their way: %s", left)
+			}
+			p.onceEach(80)
+		})
 	}
 }
 
