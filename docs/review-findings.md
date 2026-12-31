@@ -119,6 +119,10 @@ Dört ekran hatası Codex'ten, beşincisi (CX5) sahibinin hazırlık oturumundan
 | Y6 | 390×844'te, soru açıkken sayının yanındaki cümle iki satıra iniyor; ikinci satır "Kişiler / Harita" düğmelerinin altında kalıyor. | Doğru: 11 piksel. | 860 pikselin altında sayı ile noktalar arası açıldı; 320 ile 860 arasında altı genişlikte 7 piksel ara kalıyor (hazırlık oturumunun ölçümü). Testi yok. |
 | Y7 | "Önceki kampanyalar"da uzun başlık üç nokta olmadan kesiliyor, saatle hizası kayıyor. | Doğru: cevap düğmelerinin `.said` kuralı listeye sızıyordu. | Liste o kuralın ızgarasını ve boşluğunu almıyor. Testi yok, elle denendi. |
 
+Tutmayan bir bulgu: Antigravity'nin P-2'si ("varsayım değişince eski kural kalıyor"). Hazırlık oturumu sekiz denemede göremedi; Antigravity'nin iki kampanyasında da tek seçim kayıtlı. Kod değişmedi.
+
+Sonradan bir yazım düzeltmesi: gönderilen A/B kampanyasının özetinde "aşağıdaki B." ile "Hangisi daha iyi" arasındaki boşluk düşüyordu (Vue şablondaki baştaki boşluğu atıyor); boşluk artık yazının içinde. Testi yok.
+
 Aynı incelemelerden belgede düzeltilenler: `/ledger` adresi sabit port olmadan yazıldı, healthcheck sayısı beş, kullanıcı kontrolünün dört uygulama servisini kapsadığı, ve `docs/limits.md`'de telefon maddesi (Tab sırası, 44 pikselden küçük düğmeler, `/ledger` tablosu).
 
 ## Açık kalanlar
