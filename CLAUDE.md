@@ -197,10 +197,13 @@ Rules of this code:
 - The way of a message is in the head of `send/send.go`: take, last look,
   gate, request, result. A try is counted only at the gate (`gate` in
   `send/channel.go`), one statement in the database right before the
-  request: the channel is open, it has a moment for this request, the
-  message is still this worker's. Do not send from anywhere else, and do
-  not count or limit anything in a worker's memory: the rate and the pauses
-  of a channel are its row in `channels`, shared by every worker.
+  request: the channel is open, it has a moment and a place for this
+  request, the message is still this worker's. Do not send from anywhere
+  else, and do not count or limit anything in a worker's memory: the rate,
+  the pauses and the requests on their way (`flying`, at most
+  `most_flying`) of a channel are its row in `channels`, shared by every
+  worker. The row's own check keeps pace + 5 + `most_flying` at 100 or
+  less, so the limit holds with any number of workers.
 - A retry carries the same idempotency key, and Go's client must not repeat
   a request by itself (`GetBody = nil` in `send/request.go`). A message that
   may have reached the provider (`doubt`) is never called "failed" on the
