@@ -636,7 +636,7 @@ Case "Aynı kişiye aynı mesaj iki kez gitmez" diyor. `94e52d1` sürümünde ö
 
 - **Seçilen:**
   - **Bir kampanyanın içinde** aynı mesaj, aynı kişiye aynı kanaldan giden mesajdır ve iki kez gidemez: database ikinci satırı reddeder, mesajın kimliği gönderim servisine key olarak gider, sonucu bilinmeyen mesaj yeniden gönderilmez (karar 26). Burada seçim yok.
-  - **Kampanyalar arasında** aynı mesaj şudur: aynı kanal, saklanan konu ve gövde harfi harfine aynı (ad henüz içinde değil), aynı müşteri; ve önceki mesaj ona ulaşmış ya da hâlâ ulaşabilir durumda: gönderildi, sırada, yeniden denenecek ya da sonucu bilinmiyor. "Gönderilemedi" ve "izni geri çekildi" kimseye ulaşmadı, sayılmaz. Süre sınırı yok: geçen yılın metni de aynı metindir; ekran en son ne zaman gittiğini yazar.
+  - **Kampanyalar arasında** aynı mesaj şudur: aynı kanal, saklanan konu ve gövde harfi harfine aynı (ad henüz içinde değil), aynı müşteri ya da o müşterinin bugünkü numarası ya da adresi; ve önceki mesaj ona ulaşmış ya da hâlâ ulaşabilir durumda: gönderildi, sırada, yeniden denenecek ya da sonucu bilinmiyor. "Gönderilemedi" ve "izni geri çekildi" kimseye ulaşmadı, sayılmaz. Süre sınırı yok: geçen yılın metni de aynı metindir; ekran en son ne zaman gittiğini yazar.
   - Onay adımı bunu sayar ve söyler: "Bu listeden 295 kişi aynı SMS'i, 278 kişi aynı e-postayı başka bir kampanyayla daha önce aldı; en son dün." Pazarlamacı seçer: "Onlara gönderme" ya da "Yine de gönder". İkisi de baştan seçili gelmez; seçmeden düğme açılmaz ve sunucu seçimsiz onayı reddeder (ekran ne yaparsa yapsın). Sayım onay anında yeniden yapılır; o an çıkan tekrarlar için de seçim istenir.
   - "Onlara gönderme" herkesi kapsıyorsa (mock her istekte aynı metni yazar, örnek istek ikinci kez gönderilince böyle olur) ekran o seçeneği kapalı gösterir ve nedenini yazar; iki yol kalır: "Yine de gönder" ya da mesajlara dönüp metni değiştirmek. Sunucu da böyle bir onayda hiçbir şey göndermez ve aynı iki yolu söyler; kampanya "alıcı yok" diye kilitlenmez.
   - Onaylar sırayla işlenir (database'de tek bir kilit): aynı metinli iki kampanya aynı anda onaylanırsa ikincisi birincinin mesajlarını görür.
@@ -644,13 +644,13 @@ Case "Aynı kişiye aynı mesaj iki kez gitmez" diyor. `94e52d1` sürümünde ö
   - Aynı metni ikinci kez hiç göndermemek. Hatırlatma, yinelenen duyuru ve mock ile deneme meşru; karar pazarlamacının.
   - Sessizce atlamak ya da sessizce göndermek. İkisinde de pazarlamacı ne olduğunu bilmez (ilke 2).
   - "Aynı"yı benzerlikle ölçmek (bir kelimesi değişmiş metin). Eşiği kimse savunamaz; harfi harfine karşılaştırma test edilebilir ve ne dediği bellidir.
-  - Kişiyi adresle eşlemek. Bir adrese tek mesaj kuralı zaten kampanya içinde aynı müşteriyi seçer (karar 36).
+  - Kişiyi yalnız müşteri numarasıyla eşlemek. İlk hali buydu, gerekçesi "bir adrese tek mesaj kuralı zaten aynı müşteriyi seçer" idi (karar 36). O kural yalnız bir kampanyanın içinde geçerli: telefonu paylaşan bir kadın ile bir erkek, biri kadınlara biri erkeklere giden iki kampanyanın kitlesindeyse aynı numara aynı SMS'i iki kez alıyordu. Bozma denemesinde 13 numarada görüldü; "onlara gönderme" seçiliydi ve ekran bu kişileri saymamıştı.
 - **Bedeli:**
   - Bir harfi değişen metin başka bir mesajdır; uyarı çıkmaz. Adın yerine konmuş hali değil saklanan metin karşılaştırılır.
-  - Telefonu ya da e-postası değişen müşteri aynı kişidir; aynı numarayı sonradan alan başka bir müşteri "almış" sayılmaz.
-  - Sayım, onay bekleyen kampanyanın her görünümünde yeniden yapılır: listedeki her kişi için aynı metni taşıyan öbür kampanyalarda bir index araması.
+  - Telefonu ya da e-postası değişen müşteri aynı kişidir. Aynı numarayı sonradan alan başka bir müşteri de "almış" sayılır: numara o mesajı almıştır. Adresler harfi harfine karşılaştırılır; büyük küçük harfi farklı yazılmış aynı e-posta ayrı adres sayılır.
+  - Sayım, onay bekleyen kampanyanın her görünümünde yeniden yapılır: listedeki her kişi için aynı metni taşıyan öbür kampanyalarda iki index araması (müşteri ve adres; `messages_by_address`, migration 0014).
 - **Ne olursa değiştiririz:** Pazarlamacılar aynı metni belli bir süreden sonra yeniden göndermeyi olağan buluyorsa uyarıya bir süre sınırı konur.
-- **Koruyan:** `campaign/approve_test.go`: `TestTheSameTextFromAnotherCampaignIsSaidAndTheMarketerChooses`; `web/approve_test.go`: `TestTheSameMessageASecondTimeNeedsAChoiceThroughTheAPI`; `frontend/src/approval.test.ts`; `e2e/screen/approval.spec.ts`: "the same brief sent twice" (örnek istek ikinci kez, baştan sona).
+- **Koruyan:** `campaign/approve_test.go`: `TestTheSameTextFromAnotherCampaignIsSaidAndTheMarketerChooses`, `TestTheSameTextToTheSameNumberIsTheSameMessageWhoeverHoldsIt`; `web/approve_test.go`: `TestTheSameMessageASecondTimeNeedsAChoiceThroughTheAPI`; `frontend/src/approval.test.ts`; `e2e/screen/approval.spec.ts`: "the same brief sent twice" (örnek istek ikinci kez, baştan sona).
 
 ## 41. Onaylanan şey donmuş bir listedir; onay o listeden hâlâ gönderilebilenlere gider, kimse eklenmez
 
@@ -816,13 +816,13 @@ CI hatası aranırken görülen ayrı bir şey: 32 koşunun 1'inde `/write` ceva
   - Cevapsız kalmış (gitmiş olabilecek) bir mesajın izni sonradan çekilirse yeniden denenmez; servise sorulur: aldıysa "Gönderildi", almadıysa "İzni geri çekildi, gönderilmedi", cevap yoksa hemen "Sonucu bilinmiyor".
   - İzni geri çeken adres: `POST /api/people/{kişi}/consents/{kanal}/withdraw`.
 - **Elenen:**
-  - Bakışı mesaj başına yapmak: saniyede 160 kez bütün kitle sorgusu. Parti başına bir kez sorulur; bir parti (8 mesaj) kanalın hızında bir an içinde yola çıkar, beklemesi gereken parti bırakılıp yeniden bakılır.
+  - Bakışı mesaj başına yapmak: saniyede 160 kez bütün kitle sorgusu. Parti başına bir kez sorulur; bir parti (8 mesaj) kanalın hızında bir an içinde yola çıkar. Çıkamayan (servis yavaş cevap veriyor, şeritler dolu ya da kanal dolu) mesaj, bakışın üstünden bir saniye geçince (`Worker.Fresh`) geri bırakılır ve yeniden bakılır. İlk halinde bu sınır yoktu: bozma denemesinde, cevabı 4,8 saniye geciktirilen serviste izni çekilen iki kişiye 4,5 saniye sonra mesaj gitti.
   - Bütün kuralları yeniden sormak: onaylanan listeden, pazarlamacının haberi olmadan başka nedenlerle de kişi düşerdi.
   - Adresi değişen kişiye yeni adresinden göndermek.
 - **Neden:** Onay ile gönderim arasında saatler geçebilir (kesinti, retry). İzin o arada çekilebilir (ilke 1).
-- **Bedeli:** Her parti için bir sorgu daha. Bakış ile istek arasında (bir partinin sırasını beklediği an) çekilen izin kaçar. "Sepete eklemeyen" gibi öbür "yapmadı" kuralları yeniden sorulmuyor: yalnız satın alma.
+- **Bedeli:** Her parti için bir sorgu daha. Bakış ile isteğin yola çıkışı arasında en çok bir saniye vardır; o bir saniyede ya da istek yoldayken (en çok 5 saniye) çekilen izin o mesajı durdurmaz. "Sepete eklemeyen" gibi öbür "yapmadı" kuralları yeniden sorulmuyor: yalnız satın alma.
 - **Ne olursa değiştiririz:** Hız 80'in çok üstüne çıkarsa ve sorgu darboğaz olursa: bakış kişi başına tek satırlık bir sorguya iner.
-- **Koruyan:** `send_test.go`: `TestAConsentWithdrawnAfterTheApprovalHoldsTheMessageBack`, `TestSomebodyWhoBoughtAfterTheApprovalIsNotRemindedOfIt`, `TestAPurchaseHoldsNothingBackWhenTheBriefDidNotAskForPeopleWhoDidNotBuy`, `TestAnAddressThatIsNoLongerTheApprovedOneGetsNoMessage`, `TestAMessageInDoubtWhoseConsentIsThenWithdrawnIsNotCalledUnsent`. `web/withdraw_test.go`: `TestAConsentIsWithdrawnThroughTheAPI`.
+- **Koruyan:** `send_test.go`: `TestAConsentWithdrawnAfterTheApprovalHoldsTheMessageBack`, `TestSomebodyWhoBoughtAfterTheApprovalIsNotRemindedOfIt`, `TestAPurchaseHoldsNothingBackWhenTheBriefDidNotAskForPeopleWhoDidNotBuy`, `TestAnAddressThatIsNoLongerTheApprovedOneGetsNoMessage`, `TestAMessageInDoubtWhoseConsentIsThenWithdrawnIsNotCalledUnsent`; `fresh_test.go`: `TestAMessageThatWaitedForALaneIsLookedAtAgainBeforeItLeaves`. `web/withdraw_test.go`: `TestAConsentIsWithdrawnThroughTheAPI`.
 
 ## 50. Gönderim görülür ve bilerek bozulabilir: arızalar açık, defterde arıza paneli, canlı ekran ve `/metrics`
 

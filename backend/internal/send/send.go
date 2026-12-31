@@ -69,6 +69,11 @@ type Worker struct {
 	Idle time.Duration
 	// Beat is how often the worker writes down that it is alive.
 	Beat time.Duration
+	// Fresh is how old the last look at a person may be when their request
+	// leaves. A message that waited longer for a lane or at the gate is
+	// given back and looked at again: with a provider that answers slowly,
+	// or a full channel, the wait after a look has no other bound.
+	Fresh time.Duration
 
 	name   string // this worker's own id, written on the messages it holds
 	client *http.Client
@@ -80,7 +85,7 @@ func New(pool *pgxpool.Pool, provider string) *Worker {
 	return &Worker{DB: pool, Provider: provider,
 		Timeout: 5 * time.Second, Hold: 15 * time.Second, Batch: 8, Lanes: 4,
 		Attempts: 5, Backoff: time.Second, Trip: 3, Pause: time.Second, LongestPause: 30 * time.Second,
-		Deadline: 24 * time.Hour, Idle: 200 * time.Millisecond, Beat: 2 * time.Second}
+		Deadline: 24 * time.Hour, Idle: 200 * time.Millisecond, Beat: 2 * time.Second, Fresh: time.Second}
 }
 
 type message struct {
@@ -208,6 +213,8 @@ func (w *Worker) pass(ctx context.Context, channel string) (int, error) {
 		w.release(started, batch)
 		return 0, err
 	}
+	// What the look said holds until then (Fresh), on this worker's clock.
+	stale := time.Now().Add(w.Fresh)
 
 	var wait sync.WaitGroup
 	lanes := make(chan struct{}, w.Lanes)
@@ -241,12 +248,13 @@ func (w *Worker) pass(ctx context.Context, channel string) (int, error) {
 			worked++
 			continue
 		}
-		pass, err := w.through(ctx, started, m)
+		pass, err := w.through(ctx, started, m, stale)
 		if err != nil || !pass.granted {
 			<-lanes
 			if err != nil || pass.held {
-				// The channel closed, the worker is stopping or the database
-				// did not answer: the rest goes back for whoever is next.
+				// The channel closed, the worker is stopping, the look at
+				// these people is too old or the database did not answer:
+				// the rest goes back for whoever is next.
 				w.release(started, batch[i:])
 				wait.Wait()
 				return worked, err
@@ -347,10 +355,12 @@ func (w *Worker) lastLook(ctx context.Context, channel string, batch []message) 
 
 // through waits at the gate until the request may go out. It comes back
 // without leave when the message is no longer this worker's, and when the
-// channel closed or the worker was asked to stop while it waited.
-func (w *Worker) through(stop, ctx context.Context, m message) (leave, error) {
+// channel closed, the worker was asked to stop or the last look at its
+// person became too old (stale) while it waited: the message is still held,
+// and the caller gives it back to be looked at again.
+func (w *Worker) through(stop, ctx context.Context, m message, stale time.Time) (leave, error) {
 	for {
-		if stop.Err() != nil {
+		if stop.Err() != nil || time.Now().After(stale) {
 			return leave{held: true}, nil
 		}
 		pass, err := w.gate(ctx, m)

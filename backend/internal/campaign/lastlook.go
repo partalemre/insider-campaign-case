@@ -82,9 +82,11 @@ func LastLook(ctx context.Context, conn querier, campaignID int64, channel strin
 }
 
 // Withdraw writes down that a customer no longer wants messages on a
-// channel. From this moment no message of any campaign goes to them on it,
-// nor to anybody else who has the same number or address: the queue is
-// looked at again before every message. It says whether the customer exists.
+// channel. From then on no message of any campaign is handed over for them
+// on it, nor for anybody else who has the same number or address: the queue
+// is looked at again before messages go out, and a look is at most a second
+// old when a request leaves (Worker.Fresh). A request that is already on
+// its way is not called back. It says whether the customer exists.
 func Withdraw(ctx context.Context, pool *pgxpool.Pool, customerID int64, channel string, now time.Time) (bool, error) {
 	tag, err := pool.Exec(ctx, `INSERT INTO consents (customer_id, channel, status, changed_at)
 		SELECT id, $2, 'refused', $3 FROM customers WHERE id = $1
