@@ -95,13 +95,15 @@ Sınırı: tarayıcıyı ve Docker'ı açamadı, yalnız okudu. A/B, ileri saat 
 
 ## Codex, teslimden önceki inceleme (`35f8f18`, 31 Aralık 2026)
 
-Üç ekran hatası. Üçü de önce düşen bir browser testine çevrildi (`e2e/screen/nothing-unseen.spec.ts`); üçü de düştü, yani doğruydu.
+Dört ekran hatası Codex'ten, beşincisi (CX5) sahibinin hazırlık oturumundan. Hepsi önce düşen bir browser testine çevrildi (`e2e/screen/nothing-unseen.spec.ts`, CX5 `e2e/alone/trial.spec.ts`); beşi de düştü, yani doğruydu.
 
 | # | Bulgu | Ne gördük | Ne yaptık |
 |---|---|---|---|
 | CX1 | "Ne değişsin?" kutusuna yazılıp gönderilmemiş bir istek, üstteki "Onay" adımından geçilince onayı durdurmuyor. | Doğru: Mesajlar'ın kendi düğmesi kapalıydı, Onay adımı yalnız kaydedilmemiş metne bakıyordu. | Onay ikisine de bakıyor ve nedenini yazıyor. |
 | CX2 | İstek adımı açıkken istek başka bir sekmede değişirse kutuda eskisi kalıyor; "Yeniden hazırla" onu yenisinin üstüne yazabiliyor. | Doğru. | Bir şey yazılmadıysa kutu yeni isteği gösteriyor. Yazıldıysa yazılan kalıyor ve üstüne yazıldığı sürümle gidiyor; istek bu arada değiştiyse sunucu reddediyor (`brief.ts`, `brief.test.ts`). |
 | CX3 | 390 pikselde klavyeyle gezerken odaktaki söz alttaki düğme şeridinin arkasında kalıyor. | Doğru: Kitle adımında iki söz, 59 piksele kadar. | Telefonda sayfa odağı şeridin üstünde durduruyor (`scroll-padding-bottom`). Test Kitle, Mesajlar ve Onay adımlarını geziyor. |
+| CX4 | 390 pikselde boşluksuz 80 harf önizlenince sayfa telefondan geniş oluyor. | Doğru: 766 piksel. | Uzun kelime önizlemede, telefon ve e-posta çiziminde ve onay özetinde kırılıyor. |
+| CX5 | Kişi şeridinde "Bırak", "İzni geri çekildi, gönderilmedi" yazısının üstüne biniyor. | Doğru: 861 pikselde de. | Düğme durum satırının sağında, kendi yerinde. Test 390 ile 1440 arasında sekiz genişliğe bakıyor. |
 
 ## Açık kalanlar
 

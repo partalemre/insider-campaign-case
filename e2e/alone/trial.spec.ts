@@ -110,6 +110,31 @@ test('a consent withdrawn and a purchase hold the messages back, and the record 
   await expect(hook(page, 'tag')).toHaveText(purchased)
   await expect(hook(page, 'person').locator('.gets li')).toHaveText(['SMS: Bu arada satın aldı, gönderilmedi', 'E-posta: Bu arada satın aldı, gönderilmedi'])
 
+  // The longest state on both channels: the button that lets the person go
+  // stands on none of the words, on any width of the pane.
+  await pin(page, 8)
+  for (const width of [390, 861, 900, 1024, 1180, 1181, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 790 })
+    const covered = await page.evaluate(() => {
+      const button = document.querySelector('.release')!.getBoundingClientRect()
+      const words = document.createTreeWalker(document.querySelector('.person')!, NodeFilter.SHOW_TEXT)
+      const under: string[] = []
+      while (words.nextNode()) {
+        if (words.currentNode.parentElement!.closest('.release, .hidden')) continue
+        const range = document.createRange()
+        range.selectNodeContents(words.currentNode)
+        for (const line of range.getClientRects()) {
+          if (line.left < button.right && line.right > button.left && line.top < button.bottom && line.bottom > button.top) under.push(words.currentNode.textContent!)
+        }
+      }
+      return under
+    })
+    expect(covered, `under "Bırak" at ${width}`).toEqual([])
+    const over = await hook(page, 'person').evaluate((strip) => strip.scrollHeight - strip.clientHeight)
+    expect(over, `the strip at ${width} holds its lines`).toBeLessThanOrEqual(1)
+  }
+  await page.setViewportSize({ width: 1440, height: 790 })
+
   // Somebody whose messages went out: that is said, and nothing is undone.
   await pin(page, 10)
   await withdraw(page).press('Enter')

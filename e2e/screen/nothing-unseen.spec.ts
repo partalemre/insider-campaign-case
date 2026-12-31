@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { open, preparedCampaign } from './walk'
+import { fitsThePhone, open, preparedCampaign } from './walk'
 
 // What Codex found before the delivery: something typed and not sent that
 // did not hold the approval, a brief changed in another tab, and a focus
@@ -79,4 +79,22 @@ test('on a phone the keyboard never stands behind the foot of the step', async (
     }
     expect(hidden, `${step}: behind the foot`).toEqual([])
   }
+})
+
+test('a word of eighty letters makes no step wider than the phone', async ({ page, request }) => {
+  const id = await preparedCampaign(request, 'Kadın müşterilere %17 indirimi duyur.')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await open(page, id, 'mesajlar')
+  const card = page.locator('[data-test="checked-sms"]')
+  await card.getByRole('button', { name: 'Metni düzenle' }).click()
+  await page.getByLabel('SMS metni').fill(`Merhaba {{first_name}}, ${'a'.repeat(80)} %17 indirim.`)
+  await card.getByRole('button', { name: 'Önizle' }).click()
+  await expect(page.locator('[data-test="preview"]')).toBeVisible()
+  await fitsThePhone(page, 'the preview')
+  await card.getByRole('button', { name: 'Kaydet' }).click()
+  await expect(page.locator('[data-test="sms"]')).toContainText('aaaa')
+  await fitsThePhone(page, 'the stored text')
+  await open(page, id, 'onay')
+  await expect(page.locator('.summary')).toContainText('aaaa')
+  await fitsThePhone(page, 'the approval')
 })
