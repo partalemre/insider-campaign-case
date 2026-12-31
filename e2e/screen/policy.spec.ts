@@ -13,7 +13,7 @@ function blockedOn(page: Page): string[] {
 }
 
 test('the policy blocks nothing of the app on any step and nothing of the ledger, and does block an inline style', async ({ page }) => {
-  test.setTimeout(90_000)
+  test.setTimeout(150_000)
   const blocked = blockedOn(page)
   const answer = await page.goto('/')
   expect(answer!.headers()).toMatchObject({
@@ -39,7 +39,8 @@ test('the policy blocks nothing of the app on any step and nothing of the ledger
   await expect(stage).toHaveAttribute('data-step', 'onay')
   await page.getByRole('button', { name: /mesajı gönder$/ }).click()
   await expect(stage).toHaveAttribute('data-step', 'gonderim')
-  await expect(stage).toHaveAttribute('data-status', 'done', { timeout: 20_000 })
+  // Every woman of the store gets a message, and a channel sends 80 a second.
+  await expect(stage).toHaveAttribute('data-status', 'done', { timeout: 75_000 })
 
   await page.goto('/ledger')
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()

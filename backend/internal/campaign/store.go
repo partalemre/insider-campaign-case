@@ -187,44 +187,120 @@ func load(ctx context.Context, pool querier, id int64, now time.Time) (View, err
 		if err != nil {
 			return View{}, err
 		}
+		if view.Status == Sending {
+			if progress.Flow, err = flowOf(ctx, pool, id); err != nil {
+				return View{}, err
+			}
+		}
 		view.Sending = &progress
 	}
 	return view, nil
 }
 
-// progressOf counts the messages by channel and state. Nothing is stored as
-// a counter: the total is the sum of the rows, so it cannot disagree.
+// progressOf counts the messages by channel and state, and says for what
+// reasons they are in a state that is not "sent" or "queued". Nothing is
+// stored as a counter: the total is the sum of the rows, so it cannot
+// disagree.
 func progressOf(ctx context.Context, pool querier, id int64) (Progress, error) {
-	rows, err := pool.Query(ctx, "SELECT channel, status, count(*) FROM messages WHERE campaign_id = $1 GROUP BY channel, status", id)
+	rows, err := pool.Query(ctx, `SELECT channel, status, reason, count(*) FROM messages WHERE campaign_id = $1
+		GROUP BY channel, status, reason ORDER BY channel DESC, status, reason`, id)
 	if err != nil {
 		return Progress{}, err
 	}
-	var progress Progress
-	var channel, status string
+	progress := Progress{Reasons: []Reason{}}
+	var channel, status, reason string
 	var count int
-	_, err = pgx.ForEachRow(rows, []any{&channel, &status, &count}, func() error {
+	_, err = pgx.ForEachRow(rows, []any{&channel, &status, &reason, &count}, func() error {
 		counts := &progress.SMS
 		if channel == db.Email {
 			counts = &progress.Email
 		}
 		switch status {
 		case "queued":
-			counts.Queued = count
+			counts.Queued += count
 		case "retrying":
-			counts.Retrying = count
+			counts.Retrying += count
 		case "unknown":
-			counts.Unknown = count
+			counts.Unknown += count
 		case "sent":
-			counts.Sent = count
+			counts.Sent += count
 		case "failed":
-			counts.Failed = count
+			counts.Failed += count
 		case "consent_withdrawn":
-			counts.ConsentWithdrawn = count
+			counts.ConsentWithdrawn += count
+		case "purchased":
+			counts.Purchased += count
 		}
 		counts.Total += count
+		if reason != "" {
+			progress.Reasons = append(progress.Reasons, Reason{Channel: channel, State: status, Why: reason, N: count})
+		}
 		return nil
 	})
 	return progress, err
+}
+
+// flowOf is how the sending of a campaign goes at this moment: the pace and
+// the pauses of each channel, what went out in the last seconds, when the
+// next try is due, and the newest sign of life of a worker. All of it is
+// read from the database, in the snapshot of the view.
+func flowOf(ctx context.Context, pool querier, id int64) (*Flow, error) {
+	flow := Flow{Limit: SendLimit}
+	if err := pool.QueryRow(ctx, "SELECT date_trunc('second', now()), (SELECT max(seen_at) FROM workers)").Scan(&flow.At, &flow.WorkerSeenAt); err != nil {
+		return nil, err
+	}
+	flow.At = flow.At.UTC()
+	if flow.WorkerSeenAt != nil {
+		*flow.WorkerSeenAt = flow.WorkerSeenAt.UTC()
+	}
+	lane := func(channel string) *Lane {
+		if channel == db.SMS {
+			return &flow.SMS
+		}
+		return &flow.Email
+	}
+	flow.SMS.Recent, flow.Email.Recent = make([]int, RecentSeconds), make([]int, RecentSeconds)
+
+	rows, err := pool.Query(ctx, `SELECT c.channel, c.per_second, c.reason, CASE WHEN c.paused_until > now() THEN c.paused_until END,
+			(SELECT min(m.next_try_at) FROM messages m WHERE m.campaign_id = $1 AND m.channel = c.channel AND m.status = 'retrying')
+		FROM channels c`, id)
+	if err != nil {
+		return nil, err
+	}
+	var channel string
+	var one Lane
+	if _, err := pgx.ForEachRow(rows, []any{&channel, &one.PerSecond, &one.Waiting, &one.Until, &one.NextTry}, func() error {
+		l := lane(channel)
+		l.PerSecond, l.Waiting, l.Until, l.NextTry = one.PerSecond, one.Waiting, utc(one.Until), utc(one.NextTry)
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+
+	rows, err = pool.Query(ctx, `SELECT channel, floor(extract(epoch FROM date_trunc('second', now()) - sent_at))::int, count(*)
+		FROM messages WHERE campaign_id = $1 AND sent_at < date_trunc('second', now())
+			AND sent_at >= date_trunc('second', now()) - make_interval(secs => $2)
+		GROUP BY 1, 2`, id, RecentSeconds)
+	if err != nil {
+		return nil, err
+	}
+	var ago, count int
+	_, err = pgx.ForEachRow(rows, []any{&channel, &ago, &count}, func() error {
+		if ago >= 0 && ago < RecentSeconds {
+			lane(channel).Recent[RecentSeconds-1-ago] = count
+		}
+		return nil
+	})
+	return &flow, err
+}
+
+// utc is the same moment as the API writes it.
+func utc(at *time.Time) *time.Time {
+	if at != nil {
+		u := at.UTC()
+		return &u
+	}
+	return nil
 }
 
 // StartWriting is the marketer saying "this is the audience I meant": only

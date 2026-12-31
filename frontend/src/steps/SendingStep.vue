@@ -1,32 +1,55 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import type { Campaign } from '../api'
 import { droppedLines, droppedNote } from '../approval'
 import { CHANNELS, channelName, count, laneNote, sentShare } from '../campaign'
-import { titleOf } from '../steps'
+import { announcement, isStale, nobodySends, NOBODY_NOTE, reasonLines, sendingTitle, speedLine, STALE_NOTE, stillWaiting, timeLeft, waitingLine } from '../live'
+import PaceChart from './PaceChart.vue'
 
 // Step 5: the sending. One lane per channel: how many messages the sending
-// service has accepted, and under it every other state that is not empty,
-// by its fixed name (decision 17). The numbers of a lane add up to its total.
+// service has accepted, every other state that is not empty by its fixed
+// name (decision 17), how fast it goes, how long it still takes, and why a
+// channel waits or a message did not go. The numbers of a lane add up to its
+// total.
 const props = defineProps<{ campaign: Campaign }>()
 const emit = defineEmits<{ fresh: [] }>()
 
 const done = computed(() => props.campaign.status === 'done')
+const flow = computed(() => props.campaign.sending?.flow ?? null)
 const unknown = computed(() => CHANNELS.some((channel) => (props.campaign.sending?.[channel].unknown ?? 0) > 0))
+
+// Whether the numbers may be old. A view with a new moment of the server's
+// clock comes about once a second while messages go out; this clock notices
+// when none does.
+const heardAt = ref(performance.now())
+const now = ref(heardAt.value)
+watch(
+  () => flow.value?.at,
+  () => (heardAt.value = now.value = performance.now()),
+)
+const clock = window.setInterval(() => (now.value = performance.now()), 1000)
+onUnmounted(() => window.clearInterval(clock))
+const stale = computed(() => isStale(props.campaign.status, heardAt.value, now.value))
+const nobody = computed(() => nobodySends(props.campaign))
 </script>
 
 <template>
-  <div class="inner">
-    <h1 tabindex="-1">{{ titleOf('gonderim', campaign, false) }}</h1>
+  <!-- The pane scrolls inside the window: the keyboard has to reach it. -->
+  <div class="inner" tabindex="0" role="group" aria-label="Gönderimin durumu">
+    <h1 tabindex="-1">{{ sendingTitle(campaign) }}</h1>
     <p class="sub">
       {{
         done
           ? '“Gönderildi”, gönderim servisi mesajı kabul etti demek. Telefona ya da gelen kutusuna ulaşıp ulaşmadığını bilemeyiz.'
-          : 'Sayfayı kapatsan da sürer.'
+          : 'Bu sayfayı kapatman gönderimi durdurmaz.'
       }}
     </p>
+    <p class="hidden" aria-live="polite" data-test="announcement">{{ announcement(campaign, stale) }}</p>
 
-    <div v-if="campaign.sending" class="lanes">
+    <p v-if="stale" class="notice" data-test="stale">{{ STALE_NOTE }}</p>
+    <p v-else-if="nobody" class="notice" data-test="nobody-sends">{{ NOBODY_NOTE }}</p>
+
+    <div v-if="campaign.sending" class="lanes" :class="{ stale }">
       <div v-for="channel in CHANNELS" :key="channel" class="lane">
         <p class="top">
           <b>{{ channelName[channel] }}</b>
@@ -37,6 +60,20 @@ const unknown = computed(() => CHANNELS.some((channel) => (props.campaign.sendin
         </p>
         <div class="track"><i :class="channel" :style="{ width: `${sentShare(campaign.sending[channel])}%` }"></i></div>
         <p class="note" :data-test="`lane-note-${channel}`">{{ laneNote(campaign.sending[channel]) }}</p>
+        <template v-if="flow && stillWaiting(campaign.sending[channel]) > 0">
+          <!-- Old numbers say nothing about how long it takes, and with nobody sending no channel is being tried. -->
+          <template v-if="!stale">
+            <p v-if="!nobody && flow[channel].waiting !== ''" class="notice" :data-test="`waiting-${channel}`" :data-why="flow[channel].waiting">
+              {{ waitingLine(campaign.sending[channel], flow[channel], flow.at) }}
+            </p>
+            <p class="left" :data-test="`time-left-${channel}`">{{ timeLeft(campaign.sending[channel], flow[channel], flow.at, nobody) }}</p>
+          </template>
+          <p class="speed" :data-test="`speed-${channel}`">{{ speedLine(flow[channel], flow.limit) }}</p>
+        </template>
+        <PaceChart v-if="flow && campaign.sending[channel].total > 0" :channel="channel" :lane="flow[channel]" :limit="flow.limit" />
+        <ul v-if="reasonLines(channel, campaign.sending.reasons).length > 0" class="reasons" :data-test="`reasons-${channel}`">
+          <li v-for="line in reasonLines(channel, campaign.sending.reasons)" :key="line">{{ line }}</li>
+        </ul>
       </div>
     </div>
     <!-- The people of the approved list who got no message after all, and why. -->
@@ -57,3 +94,13 @@ const unknown = computed(() => CHANNELS.some((channel) => (props.campaign.sendin
     <button type="button" class="main" @click="emit('fresh')">Yeni kampanya</button>
   </div>
 </template>
+
+<style scoped>
+.notice{margin-top:14px;border-radius:10px;padding:12px 16px;background:var(--ground);font-size:15px;font-weight:600}
+.left{margin-top:7px;font-weight:600}
+.speed{font-size:15px;color:var(--soft)}
+.reasons{margin-top:10px;display:grid;gap:4px;font-size:15px;color:var(--soft)}
+/* Old numbers are faint and still easy to read. */
+.stale,.stale .top{color:var(--soft)}
+.stale .track,.stale figure :deep(svg){opacity:.45}
+</style>

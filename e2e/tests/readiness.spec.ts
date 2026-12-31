@@ -2,8 +2,10 @@ import { expect, test } from '@playwright/test'
 
 // The texts a person reads on the page (frontend/src/readiness.ts).
 const CHECKING = 'Sunucu kontrol ediliyor…'
-const DATABASE_UNREACHABLE = 'Sunucu çalışıyor ama database’e ulaşamıyor.'
-const NO_ANSWER = 'Sunucudan cevap alınamıyor.'
+// What cannot be mended from the page also says what happens next.
+const AGAIN = ' Birkaç saniyede bir yeniden deneniyor; cevap gelince sayfa kendiliğinden devam eder.'
+const DATABASE_UNREACHABLE = 'Sunucu çalışıyor ama database’e ulaşamıyor.' + AGAIN
+const NO_ANSWER = 'Sunucudan cevap alınamıyor.' + AGAIN
 
 test('shows the app only after the server and the database really answered', async ({ page }) => {
   // Hold the answer back for a moment. It is still the server's own answer.

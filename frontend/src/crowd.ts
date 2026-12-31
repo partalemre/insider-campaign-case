@@ -26,7 +26,12 @@ export interface Scene {
   list: number[]
   // By place in `people`.
   paint: Paint[]
+  // Where each of them lives, by place in `people`: the map stands on it.
+  cities: string[]
 }
+
+// The two views of the same dots: side by side, or each in its city.
+export type View = 'kisiler' | 'harita'
 
 // How visible a person the rules put out is, when they are shown at all.
 export const OUT = 0.2
@@ -51,7 +56,12 @@ export interface Showing {
 
 // What the dots of a step are. Without verdicts nobody has been chosen yet:
 // every customer is there, all alike.
-export function sceneOf(people: Person[], verdicts: Verdict[] | null, showing: Showing): Scene {
+export const sceneOf = (people: Person[], verdicts: Verdict[] | null, showing: Showing): Scene => ({
+  ...dotsOf(people, verdicts, showing),
+  cities: people.map((person) => person.city),
+})
+
+function dotsOf(people: Person[], verdicts: Verdict[] | null, showing: Showing): Pick<Scene, 'list' | 'paint'> {
   const everyone = people.map((_person, i) => i)
   if (!verdicts || verdicts.length !== people.length || showing.step === 'istek')
     return { list: everyone, paint: people.map(() => ({ kind: 'plain', alpha: 1 })) }
@@ -94,6 +104,10 @@ export function sceneOf(people: Person[], verdicts: Verdict[] | null, showing: S
     }),
   }
 }
+
+// Whether a dot is one of the people the step is about, and not one of those
+// the rules put out who are only shown beside them.
+export const counts = (paint: Paint | undefined) => paint !== undefined && (paint.kind !== 'plain' || paint.alpha > OUT)
 
 // --- Where a dot stands ---
 
@@ -321,7 +335,7 @@ export function stripOf(person: Person, verdict: Verdict | null, step: StepName,
       state === ''
         ? { swatch: 'hollow', text: `${name} gitmedi` }
         : {
-            swatch: state === 'unknown' || state === 'failed' || state === 'consent_withdrawn' ? 'bad' : swatch,
+            swatch: state === 'unknown' || state === 'failed' || state === 'consent_withdrawn' || state === 'purchased' ? 'bad' : swatch,
             text: `${name}: ${sendingStateLabel[state]}`,
           },
     )
@@ -406,7 +420,7 @@ export function legendOf(step: StepName, campaign: Campaign | null, perDot: numb
   const many = perDot > 1 ? [dot] : []
   if (step === 'gonderim' && campaign.sending) {
     const { sms, email } = campaign.sending
-    const bad = [sms, email].reduce((n, c) => n + c.unknown + c.failed + c.consent_withdrawn, 0)
+    const bad = [sms, email].reduce((n, c) => n + c.unknown + c.failed + c.consent_withdrawn + c.purchased, 0)
     return [
       ...many,
       { swatch: 'sms', n: count(sms.sent), text: 'SMS gönderildi' },
