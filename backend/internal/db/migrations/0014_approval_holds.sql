@@ -8,14 +8,22 @@
 CREATE OR REPLACE FUNCTION keep_what_was_approved() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
     approved bigint;
+    status text;
 BEGIN
+    -- The row is locked first and its status read afterwards: a condition
+    -- on the status in the same statement would be tested before the lock,
+    -- on the row as it was, and a row that does not pass is not locked.
     IF TG_OP <> 'INSERT' THEN
-        SELECT c.id INTO approved FROM (SELECT id, status FROM campaigns WHERE id = OLD.campaign_id FOR SHARE) c
-            WHERE c.status IN ('sending', 'done');
+        SELECT c.status INTO status FROM campaigns c WHERE c.id = OLD.campaign_id FOR SHARE;
+        IF status IN ('sending', 'done') THEN
+            approved := OLD.campaign_id;
+        END IF;
     END IF;
     IF approved IS NULL AND TG_OP <> 'DELETE' THEN
-        SELECT c.id INTO approved FROM (SELECT id, status FROM campaigns WHERE id = NEW.campaign_id FOR SHARE) c
-            WHERE c.status IN ('sending', 'done');
+        SELECT c.status INTO status FROM campaigns c WHERE c.id = NEW.campaign_id FOR SHARE;
+        IF status IN ('sending', 'done') THEN
+            approved := NEW.campaign_id;
+        END IF;
     END IF;
     IF approved IS NOT NULL THEN
         RAISE EXCEPTION 'campaign % was approved: its % can no longer change', approved, TG_TABLE_NAME
