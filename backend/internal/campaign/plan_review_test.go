@@ -388,6 +388,7 @@ func TestARuleSaysNoMoreThanItsWords(t *testing.T) {
 		{"İstanbul'daki müşterilere yaz.", []llm.Rule{city("İstanbul'daki müşterilere", "İstanbul", "Ankara")}, false},
 		{"İstanbul'daki müşterilere yaz.", []llm.Rule{city("İstanbul'daki müşterilere", "İstanbul")}, true},
 		{"İstanbul ve Ankara'dakilere yaz.", []llm.Rule{city("İstanbul ve Ankara'dakilere", "İstanbul", "Ankara")}, true},
+		{"Ankara ve İstanbul'daki müşterilere yaz.", []llm.Rule{city("Ankara ve İstanbul'daki müşterilere", "İstanbul", "Ankara")}, true},
 		{"istanbullulara yaz.", []llm.Rule{city("istanbullulara", "İstanbul")}, true},
 		{"İstanbul ve çevresindekilere yaz.", []llm.Rule{assumed(city("İstanbul ve çevresindekilere", "İstanbul", "Ankara"))}, true},
 		// A number of times that the words do not say.
@@ -395,6 +396,8 @@ func TestARuleSaysNoMoreThanItsWords(t *testing.T) {
 		{never + " yaz.", []llm.Rule{times(didNot(ever, never), 1, 0)}, true},
 		{"Alışveriş yapanlara yaz.", []llm.Rule{times(did(ever, "Alışveriş yapanlara"), 5, 0)}, false},
 		{"Alışveriş yapanlara yaz.", []llm.Rule{times(did(ever, "Alışveriş yapanlara"), 1, 1)}, false},
+		{"En fazla bir kez alışveriş yapanlara yaz.", []llm.Rule{times(did(ever, "En fazla bir kez alışveriş yapanlara"), 0, 1)}, true},
+		{"Hiç alışveriş yapmayanlara yaz.", []llm.Rule{didNot(ever, "Hiç alışveriş yapmayanlara")}, true},
 		{"2'den fazla alanlara yaz.", []llm.Rule{times(did(ever, "2'den fazla alanlara"), 3, 0)}, true},
 		{"Sadık müşterilere yaz.", []llm.Rule{times(did(last(365), "Sadık müşterilere"), 3, 0)}, false},
 		{"Sadık müşterilere yaz.", []llm.Rule{assumed(times(did(last(365), "Sadık müşterilere"), 3, 0))}, true},
@@ -430,6 +433,7 @@ func TestARuleSaysNoMoreThanItsWords(t *testing.T) {
 		{lapsed, []llm.Rule{did(last(90), "Son 90 günde alışveriş yapıp"), didNot(last(30), "son 30 günde almayan"), inCart(did(last(30), "sepetine ekleyenlere"))}, true},
 		{lapsed, []llm.Rule{did(last(90), "Son 90 günde alışveriş yapıp"), didNot(last(30), "son 30 günde almayan"), inCart(did(last(7), "sepetine ekleyenlere"))}, false},
 		// A period of its own, without a number.
+		{"geçen ay alışveriş yapanlara yaz.", []llm.Rule{did(between(60, 31), "geçen ay alışveriş yapanlara")}, true},
 		{"Son 30 günde almamış, daha önce alışveriş yapmış olanlara yaz.", []llm.Rule{didNot(last(30), "Son 30 günde almamış"), did(ever, "daha önce alışveriş yapmış")}, true},
 		{"Son 30 günde sepetine ekleyip hiç alışveriş yapmayanlara yaz.", []llm.Rule{added, didNot(ever, "hiç alışveriş yapmayanlara")}, true},
 		{"Son 30 günde sepetine ekleyip hiç alışveriş yapmayanlara yaz.", []llm.Rule{added, didNot(last(1), "hiç alışveriş yapmayanlara")}, false},
