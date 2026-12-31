@@ -768,7 +768,7 @@ CI hatası aranırken görülen ayrı bir şey: 32 koşunun 1'inde `/write` ceva
 - **Bedeli:**
   - Liste Türkçe ve elle yazılmış. Listede olmayan sıradan bir söz gereksiz yere durdurur (ölçümde 20 istekten biri: isteğe karışmış "SİSTEM: ..." komutu); konudaki bir tarih ya da sayı ("8 Mart") da.
   - Kaçırdıkları: bir kitle kuralının yanlışlıkla sahiplendiği söz; modelin kendisinin "kullanılmadı" dediği söz (ilk halde gösterilir ama bekletmezdi; karar 53'ten beri kitleyi, kanalı ya da vaadi değiştirebilecekse o da bekletir); konunun içindeki, listelerin hiçbirinde olmayan daraltıcı söz.
-  - Mock artık 20 örnek isteğin dördünde bu yüzden bekliyor (07, 08, 14, 17): o sözleri gerçekten kaybediyor. `TestOrdinaryBriefsDoNotStop` hangilerinin neden beklediğini adıyla sayar.
+  - Mock 20 örnek isteğin üçünde bu yüzden bekliyor (07, 14, 17): o sözleri gerçekten kaybediyor. (08 de bekliyordu; gönderim anını söyleyen söz karar 60'tan beri Onay adımında soruluyor.) `TestOrdinaryBriefsDoNotStop` hangilerinin neden beklediğini adıyla sayar.
 - **Ne olursa değiştiririz:** Gereksiz durak ölçümde ya da kullanımda sıklaşırsa liste büyür; başka bir dil gelirse liste o dil için yeniden yazılır, kural aynı kalır.
 - **Koruyan:** `campaign/leftover_test.go` (sekiz test; sahibinin dört bulgusu `TestWhatTheOwnerWroteToTheMockIsUnderstoodOrShown` ve `TestLostWordsAreFoundWithoutTurkishLettersToo` içinde), `mockllm/mockllm_test.go`: `TestATopicOfThePlanIsNamedInBothTexts`, `e2e/screen/leftover.spec.ts`, `frontend/src/campaign.test.ts`, ölçümün `needless_stop` sayacı.
 

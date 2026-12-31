@@ -35,7 +35,7 @@ cp .env.example .env
 ## Beş dakikada deneyin
 
 1. **İstek.** "Bir örnekle başla" altındaki ilk cümleye, sonra "Hazırla"ya basın.
-2. **Bir noktaya bakın.** Sağdaki her nokta bir müşteri. Birine tıklayın: altta kim olduğu ve her kurala uyup uymadığı yazar. "Elenenleri göster" deyip soluk bir noktaya tıklayınca neden elendiği görünür. "Harita" aynı kişileri kendi ilinde gösterir.
+2. **Bir noktaya bakın.** Sağdaki her nokta bir müşteri. Birine tıklayın: altta kim olduğu ve her kurala uyup uymadığı yazar. "Elenenleri göster" deyip soluk bir noktaya tıklayınca neden elendiği görünür. "Harita" aynı kişileri kendi ilinde gösterir; baktıktan sonra "Kişiler"e dönün.
 3. **Sözün kaynağına bakın.** "Mesajlara geç" deyin. Metinler gelince altı çizili bir sözün, örneğin indirimin, üstüne gelin: yukarıda, isteğinizde dayandığı yer yanar.
 4. **Servisi bekletin.** "Son kontrole geç" deyin ama henüz göndermeyin. Yeni sekmede http://localhost:8080/ledger sayfasını açın ve "429 ver"e basın: gönderim servisi 30 saniye boyunca hiçbir mesajı almaz. Bu sayfa servisin kendi kayıt defteridir.
 5. **Onaylayın.** Öbür sekmeye dönüp "... mesajı gönder"e basın. Ekran "Gönderim bekliyor" der ve nedenini yazar. (Örnek kampanya birkaç saniyede gider; servisi bu yüzden önce bekletiyoruz.) "Gönderimi durdur" da bu adımdadır: önce ne olacağını söyler, onaylarsanız henüz çıkmamış mesajlar gitmez ve kampanya yeniden başlamaz.
