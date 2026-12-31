@@ -18,6 +18,8 @@
 //	load requests ID      prints how many requests the provider took so far
 //	load quiet ID COUNT   waits a little and fails if it took more than those:
 //	                      a campaign that is done sends nothing
+//	load proof ID         prints the numbers of the proof card, from the ledger;
+//	                      fails when the ledger and the app differ
 package main
 
 import (
@@ -93,7 +95,7 @@ func run(args []string) error {
 	if len(args) > 0 {
 		verb = args[0]
 	}
-	needs := map[string]int{"start": 1, "midway": 1, "held": 1, "open": 1, "requests": 1, "quiet": 2, "outage": 2, "check": 2}[verb]
+	needs := map[string]int{"start": 1, "midway": 1, "held": 1, "open": 1, "requests": 1, "quiet": 2, "outage": 2, "check": 2, "proof": 1}[verb]
 	if needs == 0 || len(args) != needs+1 {
 		return fmt.Errorf("unknown request %q", args)
 	}
@@ -116,6 +118,8 @@ func run(args []string) error {
 		return err
 	case "quiet":
 		return l.quiet(ctx, id, second)
+	case "proof":
+		return l.proof(ctx, id)
 	default:
 		return l.check(ctx, id, second)
 	}
@@ -403,5 +407,55 @@ func (l *load) quiet(ctx context.Context, id int64, before int) error {
 		return fmt.Errorf("WRONG: %d requests reached the provider after campaign %d was done", after-before, id)
 	}
 	log.Printf("campaign %d: nothing more reached the provider", id)
+	return nil
+}
+
+// entries is everything the provider's ledger has under a campaign's tag.
+func (l *load) entries(ctx context.Context, id int64) ([]provider.Entry, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, l.provider+"/ledger/entries.json?tag="+strconv.FormatInt(id, 10), nil)
+	if err != nil {
+		return nil, err
+	}
+	response, err := l.http.Do(request)
+	if err != nil {
+		return nil, err
+	}
+	defer response.Body.Close()
+	var entries []provider.Entry
+	return entries, json.NewDecoder(response.Body).Decode(&entries)
+}
+
+// proof prints the numbers of the proof card of a campaign: how many people
+// got how many messages, counted from the provider's own ledger by the same
+// function the screen's card is made with. It fails when the ledger and the
+// app's record differ, or anybody got a second message.
+func (l *load) proof(ctx context.Context, id int64) error {
+	entries, err := l.entries(ctx, id)
+	if err != nil {
+		return err
+	}
+	theirs := make([]campaign.LedgerEntry, len(entries))
+	for i, e := range entries {
+		theirs[i] = campaign.LedgerEntry{Key: e.Key, Channel: e.Channel, To: e.To, AcceptedAt: e.AcceptedAt}
+	}
+	proof, err := campaign.ProofOf(ctx, l.pool, id, theirs)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Kanıt kartı, kampanya %d (sayılar gönderim servisinin kendi kayıt defterinden):\n", id)
+	for _, lane := range []struct {
+		name string
+		n    campaign.ProofLane
+	}{{"SMS", proof.SMS}, {"E-posta", proof.Email}} {
+		fmt.Printf("  %-8s %d kişi: hiç mesaj almayan %d, bir mesaj alan %d, iki ya da daha çok alan %d; en yoğun saniye %d (sınır %d)\n",
+			lane.name+":", lane.n.People, lane.n.None, lane.n.One, lane.n.More, lane.n.Busiest, limit)
+	}
+	if !proof.Agrees {
+		return fmt.Errorf("the ledger and the app's record differ: %d called sent and not in the ledger, %d in the ledger and not called sent", proof.OnlyOurs, proof.OnlyTheirs)
+	}
+	fmt.Println("  Defter ile uygulamanın kaydı aynı.")
+	if proof.SMS.More+proof.Email.More > 0 {
+		return fmt.Errorf("%d people got a second message", proof.SMS.More+proof.Email.More)
+	}
 	return nil
 }
