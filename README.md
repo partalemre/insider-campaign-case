@@ -209,13 +209,19 @@ Kodun durdurmadığı: kurallara uyan ama kötü yazılmış, kaba ya da yanılt
 
 - **Metin denetçisi az sayıda açık kuraldır, her cümleyi anlamaz.** Neyi yakaladığı karar 35'te. Yakalamadıkları:
   - Listesinde olmayan bir vaat ("sürpriz", "çekiliş", "özel fiyat") ya da aciliyet sözü ("kaçırma", "hemen").
-  - Sayıyla yazılmamış süre ve tarih ("iki gün", "önümüzdeki cuma"), dolaylı izleme cümleleri ("seni bir süredir göremedik").
+  - Sayıyla yazılmamış süre ("iki gün"), dolaylı izleme cümleleri ("seni bir süredir göremedik"). Günün adı yakalanır ("önümüzdeki cuma", "salı biter"), ama yalnız adına bakılır: istek "cumaya kadar" derken yazılmış "cumadan itibaren" fark edilmez.
+  - Sayı, isteğin aynı sayısıyla ve aynı birimiyle eşleşmelidir ("son 30 gün" metindeki "30 TL"yi haklı çıkarmaz). Aynı sayı aynı birimle başka bir işe yazılırsa fark edilmez ("500 TL üzeri" yerine "elbiseler 500 TL"); yazıyla yazılmış sayı yalnız para biriminin önünde okunur.
+  - "Ücretsiz" ve "bedava", neyin ücretsiz olduğuyla birlikte isteğe bakılarak denetlenir ("ücretsiz kargo" isteği "ücretsiz iade"yi haklı çıkarmaz). "İade ve kargo ücretsiz" gibi bir sıralamada yalnız "ücretsiz"e yakın sözlere bakılır; uzaktaki uydurma kaçabilir.
+  - Düşen fiyat indirim sayılır, ama yalnız "yarı", "ucuzla-" ve "fiyat" ile aynı cümledeki düşme fiilleri tanınır; "maliyetine" ya da "etiketler eridi" geçer.
+  - Uydurma bitiş ("bitiyor", "sona eriyor") istekte bir bitiş yoksa yakalanır; istekte "kadar", "süre" ya da "sonu" geçiyorsa (örneğin "%40'a kadar") yakalanmaz.
+  - Noktalı her ad bağlantı sayılır ("magaza.dev"); "magaza nokta dev", "magaza . dev" ve yalnız rakamdan oluşan adlar ("24.co") geçer.
+  - "Şifre" ve "parola" sözü geri çevrilir; yalnız "sezonun / stilin / tarzın / modanın şifresi" sloganı serbesttir. Başka bir konunun şifresi ("mutluluğun şifresi") yine reddedilir. "İndirim yok" diyen bir metin de, istekte indirim yoksa, indirimden söz ettiği için geri çevrilir: "yok"u okumak "indirim yok deme, büyük indirim var"ı geçirirdi.
   - Yanlış ama kurala uyan her şey: yanlış ürün adı, yazım hatası, kaba bir ton. Bunlar için son söz ekrandaki önizlemeyi okuyan pazarlamacıdadır.
   - "Sen"/"siz" ayrımı zamirlere ve "-ınız" eklerine bakar; ekleri başka biçimde yazılmış bir cümleyi kaçırabilir.
   - Sözün koşulu dört kalıpla tanınır: "%40'a varan", "500 TL üzeri", "10-12 arası", "hafta içi". Başka bir koşul ("ikinci üründe", "seçili ürünlerde") planda kaybolursa kod fark etmez.
   - "Hediye" sözü, müşterinin kendi alacağı hediye için serbesttir ("hediye seç", "hediye al"); bu kalıba uydurulmuş bir vaat geçebilir.
   - Ay adı tek başına tarih sayılır; kitleyi seçen bir ay metinde geçerse bulgu çıkar, ama "geçen ay" gibi adı olmayan bir dönem yakalanmaz.
-  - Tersine, masum bir cümleyi de durdurabilir ("bu hafta" gibi); o zaman tek dokunuşla kabul edilir ya da metin düzeltilir.
+  - Tersine, masum bir cümleyi de durdurabilir ("bu hafta" gibi); o zaman tek dokunuşla kabul edilir ya da metin düzeltilir. Noktadan sonra boşluk unutulup küçük harfle devam edilirse ("geldi.yeni") bağlantı sanılır; "ücretsiz kargo ve sürprizler" gibi "ve"den sonraki tek kelime de ücretsiz sayılır ve geri çevrilir.
 - **SMS'te karakter sayılır, parça sayılmaz.** Türkçe harfli bir SMS operatörde 160'tan kısa parçalara bölünebilir; sınır yine de Case'in istediği 160 karakterdir.
 - **Ret satırındaki numara ve bağlantı uydurmadır.** "Ret için RET yaz 0000'a gönder." ve `https://magaza.example/ayril` kimseye ulaşmaz; gerçek bir sistemde operatörün kısa numarası ve mağazanın abonelikten çıkma sayfası yazılır. Cevap olarak gelen "RET" de işlenmez.
 - **Kimseye mesaj gidemeyen kitle browser'da denenmedi.** Seed'le, mock'un okuduğu hiçbir istek böyle bir kitle vermiyor; kural Go testinde, cümlesi Vitest'te.
