@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { atMoment, isAhead, momentMissing, momentOf, sendLabel, startsLine, suggestLine, waitingTitle, wallOf } from './schedule'
+import { atMoment, isAhead, momentMissing, momentOf, sendLabel, startsLine, suggestLine, waitingTitle, wallOf, whenMissing } from './schedule'
 
 // Half past midnight of 1 January in Istanbul, still 31 December in UTC.
 const newYear = new Date('2026-12-31T21:30:20Z')
@@ -65,3 +65,14 @@ test('the heading of the wait says the instant of the server on the clock of Ist
   expect(waitingTitle('2026-12-31T21:30:00Z', now)).toBe("Gönderim 1 Ocak 00:30'da başlayacak")
   expect(waitingTitle('2027-01-01T09:00:00+03:00', now)).toBe("Gönderim 1 Ocak 09:00'da başlayacak")
 })
+
+// The brief names a moment: "now" is not taken for granted, and the approval
+// waits until the marketer has chosen one of the two.
+test('with a moment in the brief the approval waits for the choice of when', () => {
+  expect(whenMissing(null, '', now)).toBe('Ne zaman gideceğini seç.')
+  expect(whenMissing(false, '', now)).toBe('')
+  expect(whenMissing(true, '', now)).toBe('Önce gönderim saatini seç.')
+  expect(whenMissing(true, at, now)).toBe('')
+  expect(startsLine(null, '', now)).toContain('önce onu seç')
+})
+

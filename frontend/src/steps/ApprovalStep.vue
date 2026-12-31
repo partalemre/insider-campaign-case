@@ -5,8 +5,9 @@ import { canSkip, droppedLines, droppedNote, goes, goesLine, mustChoose, repeatN
 import { count, nobodyReason, sharedNote, stopsNote, timeOf } from '../campaign'
 import { GETS_NOTHING } from '../crowd'
 import { unsaved } from '../drafts'
-import { momentMissing, sendLabel, startsLine, suggestLine, wallOf } from '../schedule'
+import { sendLabel, startsLine, suggestLine, whenMissing } from '../schedule'
 import { titleOf, type StepName } from '../steps'
+import WhenChoice from './WhenChoice.vue'
 
 // Step 4: the approval. One look says to whom, what, how many messages, and
 // how many people get nothing and why. The one button starts the sending.
@@ -53,26 +54,21 @@ const nobody = computed(
     (on.value.sms + on.value.email === 0 ? 'Listede mesaj gönderilebilecek kimse yok.' : ''),
 )
 
-// "Now" unless the marketer chooses otherwise, also when the brief names a
-// moment: that one is only proposed.
-const later = ref(false)
+// "Now" unless the marketer chooses otherwise. When the brief itself names
+// a moment that is still ahead, nothing is chosen for them: the question
+// stands right under the heading, and the approval waits for the answer.
+const picked = ref<boolean | null>(null)
+const proposed = computed(() => suggestLine(props.campaign.suggested, now.value) !== '')
+const later = computed<boolean | null>({
+  get: () => picked.value ?? (proposed.value ? null : false),
+  set: (value) => (picked.value = value),
+})
 const at = ref('')
-const missing = computed(() => (later.value ? momentMissing(at.value, now.value) : ''))
-const suggestion = computed(() =>
-  later.value && at.value === props.campaign.suggested?.at ? '' : suggestLine(props.campaign.suggested, now.value),
-)
-const field = useTemplateRef<HTMLInputElement>('field')
-async function takeSuggestion() {
-  later.value = true
-  at.value = props.campaign.suggested!.at
-  // The button that was pressed is gone.
-  await nextTick()
-  field.value?.focus()
-}
+const missing = computed(() => whenMissing(later.value, at.value, now.value))
 // Back from the wait the approval starts anew, with nothing chosen.
 watch(waits, (waiting) => {
   if (waiting) return
-  later.value = false
+  picked.value = null
   at.value = ''
   choice.value = ''
 })
@@ -87,7 +83,7 @@ const refusal = ref('')
 async function approve() {
   approving.value = true
   refusal.value = ''
-  const when = { later: later.value, at: later.value ? at.value : '' }
+  const when = { later: later.value === true, at: later.value ? at.value : '' }
   try {
     const view = await approveCampaign(props.campaign.id, { version: props.campaign.version, ...on.value, repeat: chosen.value, ...when })
     if (when.later) await stay(view)
@@ -132,6 +128,15 @@ async function stay(view: Campaign | null) {
     </p>
     <p v-else-if="nobody" class="sub" data-test="nobody">{{ nobody }}</p>
     <p v-else class="sub">{{ startsLine(later, at, now) }}</p>
+    <!-- The brief names a moment: when to send is asked first. -->
+    <WhenChoice
+      v-if="!sent && !waits && !nobody && proposed"
+      v-model:later="later"
+      v-model:at="at"
+      :suggested="campaign.suggested"
+      :now="now"
+      :disabled="approving"
+    />
     <p v-if="sent && droppedNote(campaign)" class="sub" data-test="dropped">{{ droppedNote(campaign) }}</p>
 
     <dl class="summary">
@@ -194,23 +199,14 @@ async function stay(view: Campaign | null) {
     </fieldset>
 
     <!-- When: at once, unless the marketer chooses a later moment. -->
-    <template v-if="!sent && !waits && !nobody">
-      <fieldset class="whose" data-test="when">
-        <legend>Ne zaman?</legend>
-        <label><input v-model="later" type="radio" name="when" :value="false" :disabled="approving" />Şimdi gönder</label>
-        <label><input v-model="later" type="radio" name="when" :value="true" :disabled="approving" />İleri bir saatte gönder</label>
-      </fieldset>
-      <p v-if="later" class="quiet-note">
-        <label>
-          Gönderim zamanı (İstanbul saatiyle)
-          <input ref="field" v-model="at" type="datetime-local" :min="wallOf(now)" :disabled="approving" />
-        </label>
-      </p>
-      <p v-if="suggestion" class="quiet-note" data-test="suggested">
-        {{ suggestion }}
-        <button type="button" class="second" :disabled="approving" @click="takeSuggestion">Bu saati seç</button>
-      </p>
-    </template>
+    <WhenChoice
+      v-if="!sent && !waits && !nobody && !proposed"
+      v-model:later="later"
+      v-model:at="at"
+      :suggested="campaign.suggested"
+      :now="now"
+      :disabled="approving"
+    />
     <p v-if="refusal" class="problem" role="alert">{{ refusal }}</p>
   </div>
 

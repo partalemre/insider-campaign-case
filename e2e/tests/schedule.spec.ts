@@ -112,7 +112,7 @@ test('a sending is put off to a later hour, waits there over a reload, is taken 
 // hold the campaign for those words ("I did not use this" and, a step later,
 // a proposal of that very hour, was what it did); the approval proposes the
 // moment, and "now" stays chosen until the marketer takes it.
-test('a moment the brief names is proposed on the approval and never chosen for the marketer', async ({ page }) => {
+test('with a moment in the brief the approval asks when first, and nothing goes until the marketer chooses', async ({ page }) => {
   test.setTimeout(90_000)
   const stage = page.locator('[data-step]')
   const main = page.locator('.main')
@@ -135,7 +135,19 @@ test('a moment the brief names is proposed on the approval and never chosen for 
   const day = new Intl.DateTimeFormat('tr-TR', { timeZone: 'UTC', day: 'numeric', month: 'long' }).format(new Date(`${tomorrow}T00:00Z`))
   const proposal = page.locator('[data-test="suggested"]')
   await expect(proposal).toContainText(`İstekte “Yarın sabah 10'da” yazıyor: ${day} 10:00'u önerebilirim.`)
-  await expect(page.getByLabel('Şimdi gönder')).toBeChecked()
+  // Nothing is chosen for them, and nothing goes until they choose: whoever
+  // wrote "yarın sabah" must not send at once by pressing the one button.
+  // The question stands above the summary, in sight without scrolling.
+  const when = page.locator('[data-test="when"]')
+  await expect(when).toBeInViewport()
+  expect((await when.boundingBox())!.y).toBeLessThan((await page.locator('.summary').boundingBox())!.y)
+  await expect(page.getByLabel('Şimdi gönder')).not.toBeChecked()
+  await expect(page.getByLabel('İleri bir saatte gönder')).not.toBeChecked()
+  await expect(main).toBeDisabled()
+  await expect(page.locator('[data-test="goes"]')).toHaveText('Ne zaman gideceğini seç.')
+  // "Now" is theirs to choose.
+  await page.getByLabel('Şimdi gönder').check()
+  await expect(main).toBeEnabled()
   await expect(main).toHaveText(/ mesajı gönder$/)
 
   await proposal.getByRole('button', { name: 'Bu saati seç' }).click()

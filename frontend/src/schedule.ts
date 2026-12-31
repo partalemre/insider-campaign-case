@@ -71,12 +71,21 @@ export function momentMissing(at: string, now: Date): string {
   return isAhead(at, now) ? '' : 'Bu saat ileride değil: ileri bir saat seç.'
 }
 
+// Why the approval cannot be given yet for what was chosen about when; ''
+// when it can. `later` is null while the marketer has to choose and has not:
+// the brief names a moment, so "now" is not taken for granted.
+export function whenMissing(later: boolean | null, at: string, now: Date): string {
+  if (later === null) return 'Ne zaman gideceğini seç.'
+  return later ? momentMissing(at, now) : ''
+}
+
 // The main button. `at` is '' for a sending that starts at once.
 export const sendLabel = (n: number, at: string, now: Date) =>
   isAhead(at, now) ? `${count(n)} mesajı ${atMoment(at, now)} gönder` : `${count(n)} mesajı gönder`
 
 // What the approval does, under the heading.
-export function startsLine(later: boolean, at: string, now: Date): string {
+export function startsLine(later: boolean | null, at: string, now: Date): string {
+  if (later === null) return 'İsteğinde bir gönderim zamanı geçiyor: şimdi mi, ileri bir saatte mi gitsin, önce onu seç.'
   if (!later) return 'Bastığın anda gönderim başlar ve geri alınamaz.'
   return `Gönderim ${isAhead(at, now) ? atMoment(at, now) : 'seçtiğin saatte'} başlar. O ana kadar vazgeçebilirsin.`
 }
