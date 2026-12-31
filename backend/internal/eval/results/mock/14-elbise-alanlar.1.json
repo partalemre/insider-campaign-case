@@ -103,7 +103,7 @@
         "unused": []
       },
       "model": "mock-llm",
-      "seconds": 0.319803037
+      "seconds": 0.316376651
     },
     {
       "what": "plan",
@@ -203,7 +203,7 @@
         ]
       },
       "model": "mock-llm",
-      "seconds": 0.341314745
+      "seconds": 0.308959701
     }
   ],
   "said": [
@@ -303,7 +303,7 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 0.893291721,
+  "seconds": 1.130062612,
   "failures": [
     {
       "what": "question",

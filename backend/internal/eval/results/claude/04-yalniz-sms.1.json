@@ -93,7 +93,7 @@
         "unused": []
       },
       "model": "claude-opus-5-6",
-      "seconds": 5.3246939189999996
+      "seconds": 2.3459566179999998
     },
     {
       "what": "sms",
@@ -114,10 +114,10 @@
       },
       "text": {
         "subject": "",
-        "body": "Merhaba {{first_name}}, sepetindeki ürünler seni bekliyor. Alışverişini dilediğin zaman tamamlayabilirsin."
+        "body": "Merhaba {{first_name}}, sepetin seni bekliyor. Alışverişini mağazamızda dilediğin gibi tamamlayabilirsin."
       },
       "model": "claude-opus-5-6",
-      "seconds": 1.303532428
+      "seconds": 1.432103061
     }
   ],
   "said": [],
@@ -150,7 +150,7 @@
     {
       "channel": "sms",
       "subject": "",
-      "body": "Merhaba {{first_name}}, sepetindeki ürünler seni bekliyor. Alışverişini dilediğin zaman tamamlayabilirsin.",
+      "body": "Merhaba {{first_name}}, sepetin seni bekliyor. Alışverişini mağazamızda dilediğin gibi tamamlayabilirsin.",
       "findings": []
     }
   ],
@@ -170,6 +170,6 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 7.011447361,
+  "seconds": 4.23526779,
   "failures": []
 }

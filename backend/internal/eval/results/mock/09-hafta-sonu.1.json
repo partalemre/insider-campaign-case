@@ -59,7 +59,8 @@
           {
             "kind": "offer",
             "phrases": [
-              "%20 indirim"
+              "%20 indirim",
+              "Haftasonuna özel"
             ],
             "assumed": "",
             "alternatives": [],
@@ -84,7 +85,7 @@
             "min": 0,
             "max": 0,
             "when": "",
-            "text": "%20 indirim",
+            "text": "Haftasonuna özel %20 indirim",
             "percent": 20,
             "channel": ""
           },
@@ -125,7 +126,7 @@
         "unused": []
       },
       "model": "mock-llm",
-      "seconds": 0.203368436
+      "seconds": 0.33530505
     },
     {
       "what": "sms",
@@ -134,7 +135,7 @@
         "Answers": null,
         "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
-        "Offer": "%20 indirim",
+        "Offer": "Haftasonuna özel %20 indirim",
         "NoDiscount": false,
         "Address": "sen",
         "SMSRoom": 124,
@@ -146,10 +147,10 @@
       },
       "text": {
         "subject": "",
-        "body": "Merhaba {{first_name}}, hafta sonu için sana özel %20 indirim seni bekliyor. İyi alışverişler!"
+        "body": "Merhaba {{first_name}}, hafta sonu için sana özel haftasonuna özel %20 indirim seni bekliyor. İyi alışverişler!"
       },
       "model": "mock-llm",
-      "seconds": 0.739364013
+      "seconds": 0.739541172
     },
     {
       "what": "email",
@@ -158,7 +159,7 @@
         "Answers": null,
         "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
-        "Offer": "%20 indirim",
+        "Offer": "Haftasonuna özel %20 indirim",
         "NoDiscount": false,
         "Address": "sen",
         "SMSRoom": 124,
@@ -169,11 +170,11 @@
         }
       },
       "text": {
-        "subject": "Hafta sonu için sana özel %20 indirim",
-        "body": "Merhaba {{first_name}},\n\nHafta sonu için sana özel %20 indirim seni bekliyor. İyi alışverişler!"
+        "subject": "Hafta sonu için sana özel haftasonuna özel %20 indirim",
+        "body": "Merhaba {{first_name}},\n\nHafta sonu için sana özel haftasonuna özel %20 indirim seni bekliyor. İyi alışverişler!"
       },
       "model": "mock-llm",
-      "seconds": 1.112713208
+      "seconds": 1.337664629
     }
   ],
   "said": [],
@@ -192,7 +193,7 @@
     },
     {
       "scope": "offer",
-      "reading": "Mesajda verilecek söz: %20 indirim",
+      "reading": "Mesajda verilecek söz: Haftasonuna özel %20 indirim",
       "about": "",
       "span": "",
       "assumed": "",
@@ -216,13 +217,13 @@
     {
       "channel": "sms",
       "subject": "",
-      "body": "Merhaba {{first_name}}, hafta sonu için sana özel %20 indirim seni bekliyor. İyi alışverişler!",
+      "body": "Merhaba {{first_name}}, hafta sonu için sana özel haftasonuna özel %20 indirim seni bekliyor. İyi alışverişler!",
       "findings": []
     },
     {
       "channel": "email",
-      "subject": "Hafta sonu için sana özel %20 indirim",
-      "body": "Merhaba {{first_name}},\n\nHafta sonu için sana özel %20 indirim seni bekliyor. İyi alışverişler!",
+      "subject": "Hafta sonu için sana özel haftasonuna özel %20 indirim",
+      "body": "Merhaba {{first_name}},\n\nHafta sonu için sana özel haftasonuna özel %20 indirim seni bekliyor. İyi alışverişler!",
       "findings": []
     }
   ],
@@ -252,6 +253,6 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 4.874685744,
+  "seconds": 3.311627637,
   "failures": []
 }

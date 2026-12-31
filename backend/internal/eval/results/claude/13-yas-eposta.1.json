@@ -126,7 +126,7 @@
         "unused": []
       },
       "model": "claude-opus-5-6",
-      "seconds": 5.322875456
+      "seconds": 2.152573559
     },
     {
       "what": "email",
@@ -147,10 +147,10 @@
       },
       "text": {
         "subject": "Yeni spor koleksiyonumuzla tanış",
-        "body": "Merhaba {{first_name}},\n\nYeni spor koleksiyonumuz seni bekliyor.\n\nHareket etmeyi seviyorsan ya da spora yeni bir başlangıç yapmak istiyorsan, koleksiyona göz atmanı isteriz. Tarzına uyan parçaları keşfet, sana en çok yakışanları seç ve spor dolabını dilediğin gibi yenile.\n\nKoleksiyonu incelemek için mağazamızı ziyaret edebilirsin.\n\nKeyifli keşifler dileriz!"
+        "body": "Merhaba {{first_name}},\n\nYeni spor koleksiyonumuz seni bekliyor.\n\nHareket etmeyi seviyorsan ya da spora yeni bir başlangıç yapmak istiyorsan, bu koleksiyona göz atmanı isteriz. Kendi tarzına ve temposuna uyan parçaları keşfetmek sana kalmış.\n\nMağazamızı ziyaret et, yeni koleksiyonu incele ve sana en çok yakışanı seç.\n\nSevgiler"
       },
       "model": "claude-opus-5-6",
-      "seconds": 3.305804545
+      "seconds": 3.111572826
     }
   ],
   "said": [],
@@ -193,7 +193,7 @@
     {
       "channel": "email",
       "subject": "Yeni spor koleksiyonumuzla tanış",
-      "body": "Merhaba {{first_name}},\n\nYeni spor koleksiyonumuz seni bekliyor.\n\nHareket etmeyi seviyorsan ya da spora yeni bir başlangıç yapmak istiyorsan, koleksiyona göz atmanı isteriz. Tarzına uyan parçaları keşfet, sana en çok yakışanları seç ve spor dolabını dilediğin gibi yenile.\n\nKoleksiyonu incelemek için mağazamızı ziyaret edebilirsin.\n\nKeyifli keşifler dileriz!",
+      "body": "Merhaba {{first_name}},\n\nYeni spor koleksiyonumuz seni bekliyor.\n\nHareket etmeyi seviyorsan ya da spora yeni bir başlangıç yapmak istiyorsan, bu koleksiyona göz atmanı isteriz. Kendi tarzına ve temposuna uyan parçaları keşfetmek sana kalmış.\n\nMağazamızı ziyaret et, yeni koleksiyonu incele ve sana en çok yakışanı seç.\n\nSevgiler",
       "findings": []
     }
   ],
@@ -213,6 +213,6 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 9.107871052,
+  "seconds": 5.9265135220000005,
   "failures": []
 }

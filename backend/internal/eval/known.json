@@ -1,4 +1,10 @@
 {
+  "claude/12-indirim-yok.1": [
+    {
+      "what": "recording_left_over",
+      "why": "Kayıtta e-posta için ikinci bir çağrı var: o gün eklenen bitiş kuralı \"günlük şıklığından özel davetlerine kadar\" cümlesindeki \"kadar\"ı süre sanıp metni geri çevirmişti (yanlış alarm). Kural aynı gün daraltıldı; bugünkü kod ilk metni kabul ediyor ve kayıttaki düzeltme çağrısını hiç sormuyor. Kampanyanın sonucu aynı: beklenen kişiler, bulgusuz metin."
+    }
+  ],
   "mock/10-tek-alisveris.1": [
     {
       "what": "question",

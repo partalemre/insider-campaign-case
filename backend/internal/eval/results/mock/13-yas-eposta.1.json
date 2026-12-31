@@ -125,7 +125,7 @@
         "unused": []
       },
       "model": "mock-llm",
-      "seconds": 0.309778004
+      "seconds": 0.307912068
     },
     {
       "what": "email",
@@ -149,7 +149,7 @@
         "body": "Merhaba {{first_name}},\n\nYeni spor koleksiyonu için mağazamızda seni bekleyen yenilikler var. İyi alışverişler!"
       },
       "model": "mock-llm",
-      "seconds": 1.094705765
+      "seconds": 1.109552083
     }
   ],
   "said": [],
@@ -212,6 +212,6 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 1.826192488,
+  "seconds": 1.754904186,
   "failures": []
 }
