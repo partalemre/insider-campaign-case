@@ -67,12 +67,23 @@ const (
 // only the SMS and only the e-mail, so that each channel is split in half
 // too; a person gets the same version on both. The caller holds the
 // campaign's row.
+//
+// The people are looked up in a set (IN), not joined: right after the list
+// is written the database takes it for one row, and a join over it compared
+// everybody with everybody, ten seconds for 5,000 people.
 func share(ctx context.Context, tx pgx.Tx, id int64) error {
-	_, err := tx.Exec(ctx, `UPDATE recipients r SET second = half.second FROM (
-			SELECT customer_id, EXISTS (SELECT 1 FROM texts WHERE campaign_id = $1 AND second)
-				AND row_number() OVER (ORDER BY string_agg(channel, ',' ORDER BY channel), md5($1::text || ':' || customer_id), customer_id) % 2 = 0 AS second
-			FROM recipients WHERE campaign_id = $1 GROUP BY customer_id) half
-		WHERE r.campaign_id = $1 AND r.customer_id = half.customer_id AND r.second <> half.second`, id)
+	var two bool
+	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM texts WHERE campaign_id = $1 AND second)", id).Scan(&two); err != nil {
+		return err
+	}
+	if !two {
+		_, err := tx.Exec(ctx, "UPDATE recipients SET second = false WHERE campaign_id = $1 AND second", id)
+		return err
+	}
+	_, err := tx.Exec(ctx, `UPDATE recipients SET second = customer_id IN (SELECT customer_id FROM (
+			SELECT customer_id, row_number() OVER (ORDER BY string_agg(channel, ',' ORDER BY channel), md5($1::text || ':' || customer_id), customer_id) AS place
+			FROM recipients WHERE campaign_id = $1 GROUP BY customer_id) placed WHERE place % 2 = 0)
+		WHERE campaign_id = $1`, id)
 	return err
 }
 
