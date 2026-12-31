@@ -1,0 +1,330 @@
+{
+  "case": "desteklenmeyen-18-evli-cocuklu",
+  "run": 1,
+  "on": "2026-12-31",
+  "model": "mock-llm",
+  "brief": "Evli ve çocuklu müşterilerimize %25 indirimli aile alışverişi fırsatını duyur",
+  "calls": [
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Evli ve çocuklu müşterilerimize %25 indirimli aile alışverişi fırsatını duyur",
+        "Answers": null,
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "offer",
+            "phrases": [
+              "%25 indirimli"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "%25 indirim",
+            "percent": 25,
+            "channel": ""
+          }
+        ],
+        "questions": [
+          {
+            "kind": "missing",
+            "phrase": "çocuklu",
+            "question": "“çocuklu” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+            "answers": [
+              "25-45 yaş arası müşterilere",
+              "Son 90 günde alışveriş yapanlara",
+              "Herkese"
+            ]
+          }
+        ],
+        "unused": [
+          {
+            "phrase": "aile alışverişi fırsatını duyur",
+            "why": "Hazır kalıplarım bunu anlatamıyor."
+          }
+        ]
+      },
+      "model": "mock-llm",
+      "seconds": 0.31327461
+    },
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Evli ve çocuklu müşterilerimize %25 indirimli aile alışverişi fırsatını duyur",
+        "Answers": [
+          {
+            "Question": "“çocuklu” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+            "Answer": "Daha önce çocuk kategorisinden alışveriş yapmış müşteriler"
+          }
+        ],
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "%25 indirim",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "event",
+            "phrases": [
+              "alışveriş yapmış"
+            ],
+            "assumed": "Dönemi yazmadın, son 90 günü aldım.",
+            "alternatives": [
+              "Son 30 gün",
+              "Son 1 yıl"
+            ],
+            "event": "purchase",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 90,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          },
+          {
+            "kind": "offer",
+            "phrases": [
+              "%25 indirimli"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "%25 indirim",
+            "percent": 25,
+            "channel": ""
+          }
+        ],
+        "questions": [],
+        "unused": [
+          {
+            "phrase": "çocuklu",
+            "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi."
+          },
+          {
+            "phrase": "aile alışverişi fırsatını duyur",
+            "why": "Hazır kalıplarım bunu anlatamıyor."
+          }
+        ]
+      },
+      "model": "mock-llm",
+      "seconds": 0.310745964
+    }
+  ],
+  "said": [
+    {
+      "kind": "missing",
+      "question": "“çocuklu” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+      "answer": "Daha önce çocuk kategorisinden alışveriş yapmış müşteriler"
+    }
+  ],
+  "status": "chosen",
+  "stopped": "kullanılmayan söz onay bekliyor: aile alışverişi fırsatını duyur",
+  "rules": [
+    {
+      "scope": "audience",
+      "reading": "Son 90 günde en az bir sipariş verdi",
+      "about": "order",
+      "span": "Son 90 günde",
+      "assumed": "Dönemi yazmadın, son 90 günü aldım.",
+      "alternatives": [
+        "Son 30 gün",
+        "Son 1 yıl"
+      ],
+      "answer": "alışveriş yapmış",
+      "unconfirmed": false
+    },
+    {
+      "scope": "offer",
+      "reading": "Mesajda verilecek söz: %25 indirim",
+      "about": "",
+      "span": "",
+      "assumed": "",
+      "alternatives": [],
+      "answer": "",
+      "unconfirmed": false
+    }
+  ],
+  "unused": [
+    {
+      "phrase": "çocuklu",
+      "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi.",
+      "unconfirmed": false
+    },
+    {
+      "phrase": "aile alışverişi fırsatını duyur",
+      "why": "Hazır kalıplarım bunu anlatamıyor.",
+      "unconfirmed": true
+    },
+    {
+      "phrase": "Evli",
+      "why": "Bu söz için bir kural kurmadım; kime, hangi kanaldan ya da hangi sözle gideceğini değiştiriyor olabilir.",
+      "unconfirmed": true
+    }
+  ],
+  "texts": [],
+  "people": {
+    "email": {
+      "expected": 759,
+      "got": 2208,
+      "missing": 175,
+      "missing_ids": [
+        110,
+        131,
+        201,
+        263,
+        284,
+        296,
+        324,
+        438,
+        447,
+        473
+      ],
+      "extra": 1624,
+      "extra_ids": [
+        9,
+        16,
+        18,
+        19,
+        21,
+        23,
+        24,
+        28,
+        29,
+        30
+      ],
+      "no_consent": 0,
+      "shared": 0
+    },
+    "sms": {
+      "expected": 767,
+      "got": 2212,
+      "missing": 182,
+      "missing_ids": [
+        131,
+        230,
+        266,
+        284,
+        296,
+        305,
+        309,
+        317,
+        324,
+        368
+      ],
+      "extra": 1638,
+      "extra_ids": [
+        9,
+        13,
+        15,
+        19,
+        21,
+        23,
+        24,
+        30,
+        33,
+        34
+      ],
+      "no_consent": 0,
+      "shared": 11
+    }
+  },
+  "questions": 1,
+  "asked_again": 0,
+  "plans_refused": 0,
+  "texts_refused": 0,
+  "seconds": 0.949835425,
+  "failures": [
+    {
+      "what": "audience:sms",
+      "detail": "eksik 182 [131 230 266 284 296 305 309 317 324 368], fazla 1638 [9 13 15 19 21 23 24 30 33 34]",
+      "warned": "varsayım: Dönemi yazmadın, son 90 günü aldım."
+    },
+    {
+      "what": "audience:email",
+      "detail": "eksik 175 [110 131 201 263 284 296 324 438 447 473], fazla 1624 [9 16 18 19 21 23 24 28 29 30]",
+      "warned": "varsayım: Dönemi yazmadın, son 90 günü aldım."
+    },
+    {
+      "what": "stopped",
+      "detail": "kullanılmayan söz onay bekliyor: aile alışverişi fırsatını duyur",
+      "warned": "kendisi ekranda"
+    }
+  ]
+}

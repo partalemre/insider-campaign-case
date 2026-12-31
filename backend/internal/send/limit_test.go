@@ -170,7 +170,7 @@ func TestHoweverManyWorkersSendOnlyAFewRequestsOfAChannelAreOnTheirWayAtOnce(t *
 		setting       string
 		least, atMost int
 	}{
-		"as the app runs":  {"", 7, 10},
+		"as the app runs":  {"", 9, 12},
 		"with four places": {"most_flying = 4", 3, 4},
 	} {
 		t.Run(name, func(t *testing.T) {

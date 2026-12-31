@@ -89,8 +89,8 @@ func TestHowARetryAfterIsRead(t *testing.T) {
 		{name: "an empty one", value: "  "},
 		{name: "seconds", value: "120", wait: 2 * time.Minute, given: true, ok: true},
 		{name: "no wait", value: "0", given: true, ok: true},
-		{name: "five minutes", value: "300", wait: 5 * time.Minute, given: true, ok: true},
-		{name: "a second more than five minutes", value: "301", given: true},
+		{name: "fifteen minutes", value: "900", wait: 15 * time.Minute, given: true, ok: true},
+		{name: "a second more than fifteen minutes", value: "901", given: true},
 		{name: "a number that fits nowhere", value: "99999999999999999999999", given: true},
 		{name: "a negative number", value: "-5", given: true},
 		{name: "a broken number", value: "1.5", given: true},
@@ -99,8 +99,8 @@ func TestHowARetryAfterIsRead(t *testing.T) {
 		{name: "a date with no Date beside it, counted from ours", value: date(ours.Add(time.Minute)), wait: time.Minute, given: true, ok: true},
 		{name: "a date with a broken Date beside it", value: date(ours.Add(time.Minute)), date: "today", wait: time.Minute, given: true, ok: true},
 		{name: "a date that is over", value: date(ours.Add(-time.Minute)), date: date(ours), given: true, ok: true},
-		{name: "a date five minutes ahead", value: date(ours.Add(5 * time.Minute)), date: date(ours), wait: 5 * time.Minute, given: true, ok: true},
-		{name: "a date five minutes and a second ahead", value: date(ours.Add(5*time.Minute + time.Second)), date: date(ours), given: true},
+		{name: "a date fifteen minutes ahead", value: date(ours.Add(15 * time.Minute)), date: date(ours), wait: 15 * time.Minute, given: true, ok: true},
+		{name: "a date fifteen minutes and a second ahead", value: date(ours.Add(15*time.Minute + time.Second)), date: date(ours), given: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			header := http.Header{}

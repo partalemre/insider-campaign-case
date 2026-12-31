@@ -100,7 +100,7 @@ test('one channel only, a finding that must be accepted before the approval, and
   await page.getByRole('button', { name: 'Son kontrole geç' }).click()
   await expect(send).toBeEnabled()
   await send.click()
-  // Every woman of the store gets an SMS, and a channel sends 75 a second.
+  // Every woman of the store gets an SMS, and a channel sends 70 a second.
   await expect(stage).toHaveAttribute('data-status', 'done', { timeout: 75_000 })
   const entries: { channel: string; to: string; body: string }[] = await (await request.get(`/ledger/entries.json?tag=${id}`)).json()
   expect(entries.length).toBe(view.audience.sms)

@@ -61,7 +61,7 @@
           {
             "kind": "missing",
             "phrase": "Öğrencilere",
-            "question": "Kimin öğrenci olduğunu bilmiyoruz. Mesaj kime gitsin?",
+            "question": "Kimin öğrenci olduğunu bilmiyoruz, yalnızca yaşı biliyoruz. Mesaj kime gitsin?",
             "answers": [
               "18-24 yaş arası müşterilere",
               "18-29 yaş arası müşterilere",
@@ -72,7 +72,7 @@
         "unused": []
       },
       "model": "claude-opus-5-6",
-      "seconds": 2.198323848
+      "seconds": 3.923721486
     },
     {
       "what": "plan",
@@ -80,7 +80,7 @@
         "Brief": "Öğrencilere %20 indirim yap",
         "Answers": [
           {
-            "Question": "Kimin öğrenci olduğunu bilmiyoruz. Mesaj kime gitsin?",
+            "Question": "Kimin öğrenci olduğunu bilmiyoruz, yalnızca yaşı biliyoruz. Mesaj kime gitsin?",
             "Answer": "18-24 yaş arası müşteriler"
           }
         ],
@@ -101,6 +101,7 @@
           {
             "kind": "age",
             "phrases": [
+              "Öğrencilere",
               "18-24 yaş arası müşteriler"
             ],
             "assumed": "",
@@ -164,15 +165,10 @@
           }
         ],
         "questions": [],
-        "unused": [
-          {
-            "phrase": "Öğrencilere",
-            "why": "Kimin öğrenci olduğu bilinmiyor, yerine cevabında seçtiğin 18-24 yaş arası müşteriler alındı."
-          }
-        ]
+        "unused": []
       },
       "model": "claude-opus-5-6",
-      "seconds": 2.20107008
+      "seconds": 1.860118167
     },
     {
       "what": "sms",
@@ -180,7 +176,7 @@
         "Brief": "Öğrencilere %20 indirim yap",
         "Answers": [
           {
-            "Question": "Kimin öğrenci olduğunu bilmiyoruz. Mesaj kime gitsin?",
+            "Question": "Kimin öğrenci olduğunu bilmiyoruz, yalnızca yaşı biliyoruz. Mesaj kime gitsin?",
             "Answer": "18-24 yaş arası müşteriler"
           }
         ],
@@ -198,10 +194,10 @@
       },
       "text": {
         "subject": "",
-        "body": "Merhaba {{first_name}}, öğrencilere %20 indirim var! Öğrenciysen sen de alışverişinde %20 indirimden yararlanabilirsin."
+        "body": "Merhaba {{first_name}}, öğrencilere özel %20 indirim seni bekliyor. Öğrenciysen sen de indiriminden yararlan!"
       },
       "model": "claude-opus-5-6",
-      "seconds": 1.342629817
+      "seconds": 1.38138608
     },
     {
       "what": "email",
@@ -209,7 +205,7 @@
         "Brief": "Öğrencilere %20 indirim yap",
         "Answers": [
           {
-            "Question": "Kimin öğrenci olduğunu bilmiyoruz. Mesaj kime gitsin?",
+            "Question": "Kimin öğrenci olduğunu bilmiyoruz, yalnızca yaşı biliyoruz. Mesaj kime gitsin?",
             "Answer": "18-24 yaş arası müşteriler"
           }
         ],
@@ -226,17 +222,17 @@
         }
       },
       "text": {
-        "subject": "Öğrencilere %20 indirim",
-        "body": "Merhaba {{first_name}},\n\nÖğrenciysen sana güzel bir haberimiz var: Öğrencilere özel %20 indirim seni bekliyor.\n\nDerslerin arasında kendine küçük bir mola ver, mağazamıza göz at ve beğendiklerini %20 indirimle sepetine ekle.\n\nKeyifli alışverişler dileriz sana!"
+        "subject": "%20 indirim seni bekliyor",
+        "body": "Merhaba {{first_name}},\n\nSana güzel bir haberimiz var: alışverişinde %20 indirim seni bekliyor.\n\nİster aklındaki ürünü al, ister yeni bir şeyler keşfet; seçim senin. Mağazamıza göz at, beğendiklerini sepetine ekle ve %20 indirimle alışverişinin keyfini çıkar.\n\nSeni aramızda görmekten mutluluk duyarız.\n\nSevgiler"
       },
       "model": "claude-opus-5-6",
-      "seconds": 2.732782479
+      "seconds": 4.962248745
     }
   ],
   "said": [
     {
       "kind": "missing",
-      "question": "Kimin öğrenci olduğunu bilmiyoruz. Mesaj kime gitsin?",
+      "question": "Kimin öğrenci olduğunu bilmiyoruz, yalnızca yaşı biliyoruz. Mesaj kime gitsin?",
       "answer": "18-24 yaş arası müşteriler"
     }
   ],
@@ -250,7 +246,7 @@
       "span": "",
       "assumed": "",
       "alternatives": [],
-      "answer": "18-24 yaş arası müşteriler",
+      "answer": "",
       "unconfirmed": false
     },
     {
@@ -264,24 +260,18 @@
       "unconfirmed": false
     }
   ],
-  "unused": [
-    {
-      "phrase": "Öğrencilere",
-      "why": "Kimin öğrenci olduğu bilinmiyor, yerine cevabında seçtiğin 18-24 yaş arası müşteriler alındı.",
-      "unconfirmed": false
-    }
-  ],
+  "unused": [],
   "texts": [
     {
       "channel": "sms",
       "subject": "",
-      "body": "Merhaba {{first_name}}, öğrencilere %20 indirim var! Öğrenciysen sen de alışverişinde %20 indirimden yararlanabilirsin.",
+      "body": "Merhaba {{first_name}}, öğrencilere özel %20 indirim seni bekliyor. Öğrenciysen sen de indiriminden yararlan!",
       "findings": []
     },
     {
       "channel": "email",
-      "subject": "Öğrencilere %20 indirim",
-      "body": "Merhaba {{first_name}},\n\nÖğrenciysen sana güzel bir haberimiz var: Öğrencilere özel %20 indirim seni bekliyor.\n\nDerslerin arasında kendine küçük bir mola ver, mağazamıza göz at ve beğendiklerini %20 indirimle sepetine ekle.\n\nKeyifli alışverişler dileriz sana!",
+      "subject": "%20 indirim seni bekliyor",
+      "body": "Merhaba {{first_name}},\n\nSana güzel bir haberimiz var: alışverişinde %20 indirim seni bekliyor.\n\nİster aklındaki ürünü al, ister yeni bir şeyler keşfet; seçim senin. Mağazamıza göz at, beğendiklerini sepetine ekle ve %20 indirimle alışverişinin keyfini çıkar.\n\nSeni aramızda görmekten mutluluk duyarız.\n\nSevgiler",
       "findings": []
     }
   ],
@@ -311,6 +301,6 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 9.259227914,
+  "seconds": 12.784618557,
   "failures": []
 }

@@ -18,12 +18,12 @@ import (
 // clock jumped ahead. The provider may still see a few more in one of its
 // seconds, because requests that left apart can arrive together: at most
 // what is on its way at once. That is counted in the same row (flying) and
-// kept at most_flying, 10, however many workers there are: 75 + 5 + 10 = 90
+// kept at most_flying, 12, however many workers there are: 70 + 5 + 12 = 87
 // of the 100 allowed. The places end by the clock, so that a dead worker
 // keeps none; a clock that jumps ahead more than their ten seconds forgets
 // the requests that are out, and as many again may leave. The room for
-// that is kept too: 75 + 5 + 2 x 10 = 100, and the row's own check refuses
-// settings that add up to more.
+// that is kept too: 70 + 5 + 2 x 12 = 99, and the row's own check refuses
+// settings that add up to more than 100.
 //
 // The pauses. The channel closes when the provider asks for it (429, or 503
 // with Retry-After), when it refuses the app (401, 403), or when Trip

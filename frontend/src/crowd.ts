@@ -279,7 +279,10 @@ export function factOf(person: Person, rule: Pick<Rule, 'about' | 'span'>, value
   }
 }
 
-export function stripOf(person: Person, verdict: Verdict | null, step: StepName, rules: Rule[]): Strip {
+// `known` is whether the verdict was read after the campaign's messages were
+// written. Until then the sending step claims nothing about a message: what
+// the verdict has is from before the approval.
+export function stripOf(person: Person, verdict: Verdict | null, step: StepName, rules: Rule[], known = true): Strip {
   const strip: Strip = {
     name: person.first_name || 'Adı kayıtlı değil',
     who: `${person.age} yaşında, ${genderName[person.gender]}`,
@@ -348,9 +351,16 @@ export function stripOf(person: Person, verdict: Verdict | null, step: StepName,
     return strip
   }
   strip.status = whys.includes('') ? 'Seçildi' : 'Seçildi, mesaj alamaz'
-  const [will, wont] = step === 'gonderim' ? ['gitti', 'gitmedi'] : ['alacak', 'almayacak']
+  if (step === 'gonderim') {
+    // No message of this campaign was written for them, on either channel:
+    // nothing went. "Gitti" is never said from a consent alone; before the
+    // messages are known, nothing is said at all.
+    strip.channels = names.map(([name]) => ({ swatch: 'hollow', text: known ? `${name} gitmedi` : `${name}: durumu bekleniyor` }))
+    strip.note = known ? closed(person.sms && person.email) : ''
+    return strip
+  }
   strip.channels = names.map(([name, may, , swatch]) =>
-    may ? { swatch, text: `${name} ${will}` } : { swatch: 'hollow', text: `${name} ${wont}` },
+    may ? { swatch, text: `${name} alacak` } : { swatch: 'hollow', text: `${name} almayacak` },
   )
   strip.note = closed(person.sms && person.email)
   return strip

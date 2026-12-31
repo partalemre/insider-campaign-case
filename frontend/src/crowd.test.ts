@@ -346,8 +346,8 @@ test('every rule has its line with the record, and whether the person fits it as
 })
 
 test('beside the rules the strip says what the person gets on each channel', () => {
-  const gets = (who: Person, v: Verdict, step: Showing['step']) => {
-    const strip = stripOf(who, v, step, sample.rules)
+  const gets = (who: Person, v: Verdict, step: Showing['step'], known = true) => {
+    const strip = stripOf(who, v, step, sample.rules, known)
     return [strip.status, ...strip.channels.map((channel) => `${channel.swatch} ${channel.text}`), strip.note]
   }
   const why = 'İzni ya da adresi yok.'
@@ -389,6 +389,15 @@ test('beside the rules the strip says what the person gets on each channel', () 
     'hollow E-posta gitmedi',
     why,
   ])
+  // Somebody with a consent and no message: nothing was written for them
+  // (the approval dropped them), so nothing went. "Gitti" is never said from
+  // a consent alone: a browser test read "SMS gitti" for five seconds.
+  expect(gets(ece, fails(1, []), 'gonderim')).toEqual(['Seçildi', 'hollow SMS gitmedi', 'hollow E-posta gitmedi', ''])
+  // And while what the screen has is still from before the approval, it
+  // says so instead of claiming either.
+  expect(gets(ece, fails(1, []), 'gonderim', false)).toEqual(['Seçildi', 'hollow SMS: durumu bekleniyor', 'hollow E-posta: durumu bekleniyor', ''])
+  // A message state is the server's word and is shown as it is.
+  expect(gets(ece, fails(1, [], 'sent', 'queued'), 'gonderim', false)).toEqual(['Seçildi', 'sms SMS: Gönderildi', 'email E-posta: Sırada', ''])
 })
 
 test('a screen reader hears the whole strip, and hears in words whether a rule fits', () => {

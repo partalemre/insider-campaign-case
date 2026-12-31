@@ -49,11 +49,36 @@ func TestOneAddressThatAlwaysFailsDoesNotHoldTheChannelForEverybody(t *testing.T
 	p.onceEach(39)
 }
 
+// A message the provider never takes, alone on its channel, must end. Its
+// tries of the closed channel were given back for ever, so it tried for a
+// day and kept its campaign "sending" that long. After a while (Patience)
+// such a try counts like any other.
+func TestAMessageTheProviderNeverTakesEndsAlsoWhenItIsAloneOnItsChannel(t *testing.T) {
+	pool, p := crowd(t, 1, 0), startProvider(t)
+	p.Instead(func(w http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path == "/messages" {
+			http.Error(w, "always", http.StatusInternalServerError)
+			return true
+		}
+		return false
+	})
+	w := worker(pool, p)
+	w.Patience = 300 * time.Millisecond
+	finish(t, pool, w)
+	if got := one[string](t, pool, "SELECT status || ' ' || reason FROM messages"); got != "failed tries" {
+		t.Errorf("the message is %q, want failed after its tries", got)
+	}
+	if tried := one[int](t, pool, "SELECT attempts FROM messages"); tried != w.Attempts {
+		t.Errorf("%d tries were counted, want %d", tried, w.Attempts)
+	}
+}
+
 // One answer that asks for a wait of a day must not let the whole queue run
 // out of time untried: Retry-After: 86400, once, to one message, closed the
 // channel for 24 hours, and every message ended as "failed, late". A wait
-// that long is not followed to the letter: the channel is tried at every
-// pause, and opens when the provider takes a message.
+// longer than a quarter of an hour is not followed to the letter: the
+// channel is tried at every pause, and opens when the provider takes a
+// message.
 func TestOneAnswerThatAsksForADayDoesNotFailTheQueue(t *testing.T) {
 	for name, header := range map[string]string{
 		"86400 seconds":       "86400",
