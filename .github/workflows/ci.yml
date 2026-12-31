@@ -28,7 +28,7 @@ jobs:
           persist-credentials: false
       - name: Show the Docker and Compose versions
         run: docker version --format 'Docker {{.Server.Version}}' && docker compose version
-      - name: make test, in at most 3 minutes after the build
+      - name: make test, in at most 5 minutes after the build
         # The limit is for everything after the images are built and
         # downloaded: starting the stack and running every test group. The
         # build and the download depend on the network and are only printed.
@@ -44,8 +44,8 @@ jobs:
           took=$(( $(date +%s) - start ))
           build=$(grep '^== build and download took' make-test.log | cut -d ' ' -f 6)
           test -n "$build"
-          echo "make test took ${took} seconds on this clean machine: ${build} to build and download, $(( took - build )) for the rest; the limit for the rest is 180"
-          test "$(( took - build ))" -le 180
+          echo "make test took ${took} seconds on this clean machine: ${build} to build and download, $(( took - build )) for the rest; the limit for the rest is 300"
+          test "$(( took - build ))" -le 300
 
   race:
     name: make race

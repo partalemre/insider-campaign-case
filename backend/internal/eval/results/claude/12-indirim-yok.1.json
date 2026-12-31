@@ -1,7 +1,7 @@
 {
   "case": "12-indirim-yok",
   "run": 1,
-  "on": "2026-12-30",
+  "on": "2026-12-31",
   "model": "claude-opus-5-6",
   "brief": "Ankara'daki kadın müşterilere yeni elbise koleksiyonunu tanıt, indirim yok",
   "calls": [
@@ -10,7 +10,7 @@
       "asked": {
         "Brief": "Ankara'daki kadın müşterilere yeni elbise koleksiyonunu tanıt, indirim yok",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": false,
@@ -118,7 +118,7 @@
             "min": 0,
             "max": 0,
             "when": "",
-            "text": "yeni elbise koleksiyonunun tanıtımı",
+            "text": "yeni elbise koleksiyonu tanıtımı",
             "percent": 0,
             "channel": ""
           },
@@ -159,14 +159,14 @@
         "unused": []
       },
       "model": "claude-opus-5-6",
-      "seconds": 2.439094249
+      "seconds": 2.447263466
     },
     {
       "what": "sms",
       "asked": {
         "Brief": "Ankara'daki kadın müşterilere yeni elbise koleksiyonunu tanıt, indirim yok",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": true,
@@ -180,17 +180,17 @@
       },
       "text": {
         "subject": "",
-        "body": "Merhaba {{first_name}}, yeni elbise koleksiyonumuz seni bekliyor. Tarzını yansıtan elbiseyi keşfetmeye ne dersin?"
+        "body": "Merhaba {{first_name}}, yeni elbise koleksiyonumuz seni bekliyor. Tarzına uygun elbiseyi keşfetmeye ne dersin?"
       },
       "model": "claude-opus-5-6",
-      "seconds": 1.416254784
+      "seconds": 1.278313153
     },
     {
       "what": "email",
       "asked": {
         "Brief": "Ankara'daki kadın müşterilere yeni elbise koleksiyonunu tanıt, indirim yok",
         "Answers": null,
-        "Today": "2026-12-30T00:00:00+03:00",
+        "Today": "2026-12-31T00:00:00+03:00",
         "Cities": null,
         "Offer": "",
         "NoDiscount": true,
@@ -204,10 +204,10 @@
       },
       "text": {
         "subject": "Yeni elbise koleksiyonumuzla tanış",
-        "body": "Merhaba {{first_name}},\n\nYeni elbise koleksiyonumuz seni bekliyor.\n\nGünlük şıklığından özel davetlerine kadar, tarzına eşlik edecek elbiseleri bu koleksiyonda keşfedebilirsin. Modellere göz at, sana en çok yakışanı seç ve kombinini dilediğin gibi tamamla.\n\nAnkara'nın temposunda kendi stilini yansıtmak istediğinde, yeni elbisen sana eşlik etsin.\n\nKoleksiyonu incelemek için mağazamıza göz atabilirsin.\n\nSevgilerimizle"
+        "body": "Merhaba {{first_name}},\n\nYeni elbise koleksiyonumuz seni bekliyor.\n\nBu koleksiyonu, elbise giymeyi seven ve kendi tarzını yansıtmak isteyen senin için bir araya getirdik. Ankara'nın temposuna eşlik edecek yeni elbiseni aralarından seçebilirsin.\n\nKoleksiyona göz at, sana en çok yakışanı keşfet.\n\nSevgiler"
       },
       "model": "claude-opus-5-6",
-      "seconds": 3.696232885
+      "seconds": 3.231216449
     }
   ],
   "said": [],
@@ -260,13 +260,13 @@
     {
       "channel": "sms",
       "subject": "",
-      "body": "Merhaba {{first_name}}, yeni elbise koleksiyonumuz seni bekliyor. Tarzını yansıtan elbiseyi keşfetmeye ne dersin?",
+      "body": "Merhaba {{first_name}}, yeni elbise koleksiyonumuz seni bekliyor. Tarzına uygun elbiseyi keşfetmeye ne dersin?",
       "findings": []
     },
     {
       "channel": "email",
       "subject": "Yeni elbise koleksiyonumuzla tanış",
-      "body": "Merhaba {{first_name}},\n\nYeni elbise koleksiyonumuz seni bekliyor.\n\nGünlük şıklığından özel davetlerine kadar, tarzına eşlik edecek elbiseleri bu koleksiyonda keşfedebilirsin. Modellere göz at, sana en çok yakışanı seç ve kombinini dilediğin gibi tamamla.\n\nAnkara'nın temposunda kendi stilini yansıtmak istediğinde, yeni elbisen sana eşlik etsin.\n\nKoleksiyonu incelemek için mağazamıza göz atabilirsin.\n\nSevgilerimizle",
+      "body": "Merhaba {{first_name}},\n\nYeni elbise koleksiyonumuz seni bekliyor.\n\nBu koleksiyonu, elbise giymeyi seven ve kendi tarzını yansıtmak isteyen senin için bir araya getirdik. Ankara'nın temposuna eşlik edecek yeni elbiseni aralarından seçebilirsin.\n\nKoleksiyona göz at, sana en çok yakışanı keşfet.\n\nSevgiler",
       "findings": []
     }
   ],
@@ -296,6 +296,6 @@
   "asked_again": 0,
   "plans_refused": 0,
   "texts_refused": 0,
-  "seconds": 7.91368543,
+  "seconds": 7.438541491,
   "failures": []
 }

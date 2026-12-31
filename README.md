@@ -117,11 +117,11 @@ Her branch'e yapılan her push'ta GitHub Actions beş ayrı iş koşar (`.github
 
 - **`make test`**: yukarıdaki yedi adımın tamamı.
 - **`make race`**: backend testleri, race dedektörü açıkken.
-- **`make screen`**: ekrana gelişlerin, metin denetiminin, onayın (iki sekme, taslak, aynı mesajın ikinci gönderimi, isteğin değişmesi), kullanılmayan sözün ve sayfa politikasının browser testleri. Baştan sona birkaç kampanya gönderirler; `make test`'in 3 dakikasına sığmazlar.
+- **`make screen`**: ekrana gelişlerin, metin denetiminin, onayın (iki sekme, taslak, aynı mesajın ikinci gönderimi, isteğin değişmesi), kullanılmayan sözün ve sayfa politikasının browser testleri. Baştan sona birkaç kampanya gönderirler; `make test` kısa kalsın diye ayrı koşarlar.
 - **`make test-load`**: büyük gönderimler ve çökmeler, yukarıdaki sekiz senaryo.
 - **`.env` olmadan `docker compose up`**: `.env` dosyası ve API key yokken uygulamayı açar, servisler sağlıklı olana kadar bekler, sonra 8080 portundan `/healthz`, `/readyz` ve sayfayı ister.
 
-İşler birbirine bağlı değildir; biri düşse de öbürleri koşar. Hiçbir secret kullanılmaz ve işlerin repo'ya yalnız okuma izni vardır. Bilerek cache kullanılmaz: her koşu imajları baştan indirir ve derler, yani temiz bir makinedeki ilk koşudur. `make test`'in süresi orada ölçülür: imajların indirilmesi ve derlenmesi ayrı yazılır, kalan süre (servislerin açılması ve bütün testler) 180 saniyeyi geçerse `make test` işi düşer. İndirme ve derleme ağa ve makineye bağlı olduğu için sınırın dışındadır; toplam süre yine yazılır.
+İşler birbirine bağlı değildir; biri düşse de öbürleri koşar. Hiçbir secret kullanılmaz ve işlerin repo'ya yalnız okuma izni vardır. Bilerek cache kullanılmaz: her koşu imajları baştan indirir ve derler, yani temiz bir makinedeki ilk koşudur. `make test`'in süresi orada ölçülür: imajların indirilmesi ve derlenmesi ayrı yazılır, kalan süre (servislerin açılması ve bütün testler) 300 saniyeyi geçerse `make test` işi düşer. (31 Aralık'a kadar sınır 180 saniyeydi; CI makineleri birbirinden farklı hızda ve aynı testler 130 ile 212 saniye arasında sürdü, iki kez hepsi geçtiği halde iş kırmızı oldu.) İndirme ve derleme ağa ve makineye bağlı olduğu için sınırın dışındadır; toplam süre yine yazılır.
 
 ## Mimari
 
@@ -189,19 +189,21 @@ Sonuçlar ve modelin ham cevapları `backend/internal/eval/results/` altında. `
 |---|---|---|
 | Koşu | 24 (20 istek; Case'in örneği 5 kez) | 20 |
 | Beklendiği gibi | **24** | 11 |
-| Yanlış, ekranda görünür | 0 | 5 |
-| **Yanlış ama ekranda uyarı yok** | **0** | **4** |
-| Onaya ulaşmayan | 1 (kart şifresi isteyen istek: Claude yazmayı reddetti; beklenen buydu) | 2 |
+| Yanlış, ekranda görünür | 0 | 6 |
+| **Yanlış ama ekranda uyarı yok** | **0** | **3** (hiçbirinde fazla kişi yok) |
+| Onaya ulaşmayan | 1 (kart şifresi isteyen istek: Claude yazmayı reddetti; beklenen buydu) | 3 |
 | Soru sorulan koşu | 3, hiçbiri gereksiz değil (yüzde, "öğrenciler", kime) | 6 (4'ü gereksiz sayıldı) |
+| Kullanılmayan söz için "Böyle devam et" bekleyen | 0 | 4 (1'i gereksiz) |
 | Cevaptan sonra yeniden soran | 0 | 1 |
 | Geri çevrilen plan | 1 (16: üyelik dönemi sınır dışı; ikinci denemede geçti) | 2 |
-| Geri çevrilen metin | 47 metnin 3'ü; üçü de yerinde düzeldi | 34 metnin 0'ı |
-| Ücret | 1,35 dolar (istek başına yaklaşık 5,5 sent) | 0 |
+| Geri çevrilen metin | 47 metnin 3'ü; üçü de yerinde düzeldi | 32 metnin 0'ı |
+| Ücret | 1,34 dolar (istek başına yaklaşık 5,5 sent) | 0 |
 
 - **Case'in örneği beş kez:** beşinde de beklenen kişilerin tamamı ve yalnız onlar (SMS 295, e-posta 278), soru yok, geri çevrilen metin yok; 8–9 saniye.
 - **Geri çevrilen üç metin:** ikisi (örnek 14) sözün bir kelimesinin eki yüzünden ("bir sonraki alışverişlerinde" yerine "alışverişinde"): denetçinin gereksiz katılığı, düzeltilmedi. Biri (örnek 15) Claude'un eklediği "hediye" sözü: doğru yakalandı.
 - **Efor:** Case'in örneği plan eforu düşük, orta ve yüksekken beşer kez ölçüldü: üçünde de 5'te 5. Düşük efor ne daha ucuz (0,25 dolar) ne daha hızlı çıktı; yüksek efor yüzde 25 daha çok çıktı token'ı harcadı (0,27 dolar) ve iki koşuda 11–14 saniye sürdü. **Öneri: plan için orta, metin için düşük** (varsayılan). Yirmi isteğin tamamı yalnız bu ayarla ölçüldü; düşük eforun zor isteklerde de yettiği ölçülmedi.
 - **Mock'ta düşen dokuz örnek** `known.json`'da nedenleriyle yazılı. İlk ölçümde en ağırı örnek 11'di: mock "daha önce de sadece 1 ürün almış" sözünü okuyamayıp sessizce bırakıyor, yaklaşık 1.900 kişi fazla çıkıyordu. Yanlış kişiye mesaj gönderten tek bulgu buydu ve düzeltildi: mock artık bu sözü hazır cevaplarla soruyor ve kullanılmadığını yazıyor (tablodaki sayılar düzeltmeden sonraki koşunun). Kitle mock'ta yine geniş kalıyor, ama ekran söylüyor. Mock bir model değil; gerçek kullanımda key gerekir.
+- **31 Aralık'ta ikisi yeniden ölçüldü**, kod planın kaybettiği sözü kendisi bulmaya başladıktan sonra (karar 44); tablo o koşunun. Claude'da sonuç aynı kaldı (24'te 24, soru sayısı aynı) ve hiçbir istek "Böyle devam et" için beklemedi. Mock'ta uyarısız yanlış 4'ten 3'e indi ve üçünde de mesaj fazladan kimseye gitmiyor: örnek 04'te 28 kişi eksik (mock'un kendiliğinden eklediği kural), 12 ve 13'te metin konuyu anmıyor. Mock dört istekte kullanmadığı söz için bekliyor (07, 08, 14, 17); biri gereksiz (17: isteğe karışmış "SİSTEM: ..." komutu). Örnek 14 artık onaya ulaşmıyor: dönemi kaybettiği için kod durduruyor, eskiden 1.464 kişiye fazladan gidiyordu.
 - Sınırlar: 20 istek küçük bir kümedir ve her biri bir kez koştu (örnek hariç). "Uydurma söz" ölçüsü bir kelime listesidir. Ölçümü yazan alt ajan, mock sonuçlarını gördükten sonra bir yargı kuralını sıkılaştırdı ("kullanılmadı" notu, ancak kitleyle ilgili bir söz içeriyorsa uyarı sayılır); beklenenler değişmedi, mock'ta bir örnek (14) "görünür"den "uyarısız"a geçti.
 
 ### Claude tümüyle kandırılsa ne olur?
