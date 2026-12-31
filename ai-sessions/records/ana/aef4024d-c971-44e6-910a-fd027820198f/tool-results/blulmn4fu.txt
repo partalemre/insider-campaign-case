@@ -1,0 +1,601 @@
+<script setup lang="ts">
+import { computed, nextTick, onUnmounted, ref, useTemplateRef, watch } from 'vue'
+import { eventsPath, getCampaign, getPeople, getVerdicts, type Campaign, type People, type Verdict } from './api'
+import { useBond } from './bond'
+import { count, writerLine } from './campaign'
+import { headlineOf, legendOf, sceneOf, stripOf, stripText } from './crowd'
+import Crowd from './Crowd.vue'
+import { still } from './motion'
+import { hashOf, placeInHash, stepsOf, stepToShow, type StepName } from './steps'
+import ApprovalStep from './steps/ApprovalStep.vue'
+import AudienceStep from './steps/AudienceStep.vue'
+import BriefStep from './steps/BriefStep.vue'
+import MessagesStep from './steps/MessagesStep.vue'
+import SendingStep from './steps/SendingStep.vue'
+
+// The whole screen: the row of steps, the one step that is open, and beside
+// it the customers as dots. The work runs on the server; this screen only
+// watches and says which step it wants to see.
+const props = defineProps<{ writer: string | null }>()
+
+// The hash is the address: which campaign, and which of its steps.
+const address = ref(placeInHash(location.hash))
+const onHash = () => (address.value = placeInHash(location.hash))
+window.addEventListener('hashchange', onHash)
+const id = computed(() => address.value?.campaign ?? null)
+
+const campaign = ref<Campaign | null>(null)
+// Why the campaign could not be opened, in the server's words.
+const problem = ref('')
+// What the campaign makes of each person behind the dots.
+const verdicts = ref<Verdict[] | null>(null)
+// The customers behind the dots, asked for once. The steps work without
+// them; when they cannot be had the pane says so.
+const people = ref<People | null>(null)
+const peopleProblem = ref(false)
+getPeople().then(
+  (got) => (people.value = got),
+  () => (peopleProblem.value = true),
+)
+
+// The chosen dot: the person's place in the list, and whether they are
+// pinned. Who they are is written in the strip under the dots, which is
+// always there, so nothing jumps while the pointer walks the dots.
+const picked = ref(-1)
+const pinned = ref(false)
+function release() {
+  picked.value = -1
+  pinned.value = false
+}
+
+// While the rules are being read one by one: how many count so far.
+const revealed = ref<number | null>(null)
+let nextRule = 0
+// The campaign this screen has just created; 0 for none. Only its rules are
+// shown being read one by one: a campaign opened later, or after a reload, is
+// shown as it is.
+let justCreated = 0
+const showOut = ref(false)
+
+// Every event of the stream is the whole view again, so the screen just
+// replaces what it shows, and the browser reconnects by itself. The view is
+// also asked for once: a stream cannot say "there is no such campaign", and
+// an answer that comes after the first event must not put an older view back.
+let events: EventSource | null = null
+watch(
+  id,
+  (now) => {
+    events?.close()
+    events = null
+    campaign.value = null
+    verdicts.value = null
+    problem.value = ''
+    stopReading()
+    showOut.value = false
+    release()
+    if (now === null) return
+    events = new EventSource(eventsPath(now))
+    events.addEventListener('campaign', (event) => {
+      if (id.value === now) campaign.value = JSON.parse(event.data)
+    })
+    getCampaign(now).then(
+      (first) => id.value === now && (campaign.value ??= first),
+      (reason: Error) => id.value === now && (problem.value = reason.message),
+    )
+  },
+  { immediate: true },
+)
+onUnmounted(() => {
+  events?.close()
+  stopReading()
+  window.removeEventListener('hashchange', onHash)
+})
+
+const step = computed<StepName>(() => {
+  if (!address.value) return 'istek'
+  return campaign.value ? stepToShow(campaign.value, address.value.step) : (address.value.step ?? 'kitle')
+})
+const go = (to: StepName) => id.value !== null && (location.hash = hashOf(id.value, to))
+const toStart = () => (location.hash = '')
+
+// An address without a step gets the step the campaign is on, once: from
+// then on the screen stays where the marketer is, also when the campaign
+// moves on, and a reload opens the same step.
+watch(campaign, (now) => {
+  if (now && address.value && address.value.step === null) {
+    history.replaceState(null, '', hashOf(now.id, stepToShow(now, null)))
+    onHash()
+  }
+})
+function created(campaign: number) {
+  justCreated = campaign
+  location.hash = hashOf(campaign, 'kitle')
+}
+
+// --- The people of this campaign ---
+
+let asked = 0
+async function askVerdicts() {
+  const of = campaign.value
+  if (!of?.audience) return void (verdicts.value = null)
+  const mine = ++asked
+  const got = await getVerdicts(of.id).catch(() => null)
+  // Only the answer to the latest question counts, and only for this campaign.
+  if (mine === asked && id.value === of.id && got) verdicts.value = got
+  if (revealed.value === 0 && !nextRule) nextRule = window.setTimeout(readOn, 600)
+}
+// They are asked for when the audience becomes known and when the state
+// changes; while messages go out, again and again, but not at every event.
+watch([() => campaign.value?.id, () => campaign.value?.audience != null, () => campaign.value?.status], askVerdicts)
+let soon = 0
+watch(
+  () => JSON.stringify(campaign.value?.sending),
+  () => {
+    if (campaign.value?.status !== 'sending' || soon) return
+    soon = window.setTimeout(() => {
+      soon = 0
+      askVerdicts()
+    }, 600)
+  },
+)
+
+// The rules of a campaign the marketer has just asked for are read one by
+// one, and the crowd narrows with each. Without motion they are simply there.
+watch(
+  () => campaign.value?.audience != null,
+  (known) => {
+    if (!known) return
+    if (justCreated === campaign.value?.id && !still.value && step.value === 'kitle') revealed.value = 0
+    justCreated = 0
+  },
+)
+function readOn() {
+  nextRule = 0
+  if (revealed.value === null) return
+  if (revealed.value >= (campaign.value?.audience?.steps.length ?? 0)) return void (revealed.value = null)
+  revealed.value++
+  nextRule = window.setTimeout(readOn, 900)
+}
+function stopReading() {
+  window.clearTimeout(nextRule)
+  nextRule = 0
+  revealed.value = null
+}
+watch(step, async (now, before) => {
+  // Another step lays the dots anew: the person chosen on the last one is let go.
+  release()
+  if (now !== 'kitle') {
+    stopReading()
+    showOut.value = false
+  }
+  // The heading of the new step takes the focus, so a keyboard and a screen
+  // reader start where the eye does.
+  if (before === undefined) return
+  await nextTick()
+  document.querySelector<HTMLElement>('.work h1')?.focus({ preventScroll: true })
+})
+
+// --- What the pane of dots shows and says ---
+
+const bond = useBond(() => campaign.value?.parts ?? [])
+const scene = computed(() =>
+  sceneOf(people.value?.people ?? [], verdicts.value, {
+    step: step.value,
+    revealed: revealed.value,
+    rules: campaign.value?.audience?.steps.map((one) => one.rule) ?? [],
+    showOut: showOut.value,
+  }),
+)
+const crowd = useTemplateRef<{ focus: () => void }>('crowd')
+const person = computed(() => people.value?.people[picked.value] ?? null)
+const strip = computed(() =>
+  person.value ? stripOf(person.value, verdicts.value?.[picked.value] ?? null, step.value, campaign.value?.rules ?? []) : null,
+)
+const nameOf = (place: number) => people.value?.people[place]?.first_name || 'Adsız'
+function letGo() {
+  release()
+  crowd.value?.focus()
+}
+
+// How many customers there are; null until the server has said it. The pane
+// shows no number before that: "0 customers" would be a claim.
+const total = computed(() => campaign.value?.audience?.total ?? people.value?.total ?? null)
+const headline = computed(() => {
+  if (total.value === null) return null
+  if (revealed.value === 0) return { n: total.value, text: 'müşterin var' }
+  const steps = campaign.value?.audience?.steps
+  const left = revealed.value === null || !steps ? null : steps[revealed.value - 1]!.left
+  return headlineOf(step.value, campaign.value, total.value, left)
+})
+const legend = computed(() => legendOf(step.value, campaign.value, people.value?.per_dot ?? 1))
+const canShowOut = computed(() => step.value === 'kitle' && verdicts.value !== null && revealed.value === null)
+
+// The big number counts up or down to its new value, unless motion is not
+// wanted. The first number is simply there: nothing changed yet.
+const counted = ref<number | null>(null)
+let counting = 0
+watch(
+  () => headline.value?.n ?? null,
+  (to) => {
+    cancelAnimationFrame(counting)
+    const from = counted.value
+    if (to === null || from === null || still.value) return void (counted.value = to)
+    const began = performance.now()
+    const tick = (at: number) => {
+      const done = Math.min(1, (at - began) / 600)
+      counted.value = Math.round(from + (to - from) * (1 - (1 - done) ** 3))
+      if (done < 1) counting = requestAnimationFrame(tick)
+    }
+    counting = requestAnimationFrame(tick)
+  },
+  { immediate: true },
+)
+
+const steps = computed(() => stepsOf(campaign.value, step.value))
+</script>
+
+<template>
+  <header class="top">
+    <p class="product">
+      <strong>Smart Campaign Composer</strong>
+      <small v-if="writer !== null" class="writer">{{ writerLine(writer) }}</small>
+    </p>
+    <ol class="steps" aria-label="Adımlar">
+      <li v-for="(one, i) in steps" :key="one.name" :class="one.state">
+        <button
+          type="button"
+          :disabled="!one.open || id === null"
+          :aria-current="one.state === 'now' ? 'step' : undefined"
+          :aria-label="one.note ? `${one.label}, ${one.note}` : one.label"
+          @click="go(one.name)"
+        >
+          <i>{{ i + 1 }}</i><b>{{ one.label }}</b><small>{{ one.note }}</small>
+        </button>
+      </li>
+    </ol>
+    <button v-if="id !== null" type="button" class="new" @click="toStart">Yeni kampanya</button>
+  </header>
+
+  <main class="stage" :data-status="campaign?.status" :data-step="step">
+    <section class="work">
+      <BriefStep
+        v-if="step === 'istek' && (id === null || campaign)"
+        :key="id ?? 0"
+        :campaign="campaign"
+        @go="go"
+        @created="created"
+      />
+      <template v-else-if="campaign">
+        <AudienceStep
+          v-if="step === 'kitle'"
+          :campaign="campaign"
+          :bond="bond"
+          :revealed="revealed"
+          @go="go"
+          @asked="(asked) => ((campaign?.status === 'chosen' && (campaign = asked)), go('mesajlar'))"
+        />
+        <MessagesStep
+          v-else-if="step === 'mesajlar'"
+          :campaign="campaign"
+          :person="pinned ? person : null"
+          @go="go"
+          @release="release"
+        />
+        <ApprovalStep
+          v-else-if="step === 'onay'"
+          :campaign="campaign"
+          @go="go"
+          @approved="(approved) => ((campaign?.status === 'ready' && (campaign = approved)), go('gonderim'))"
+        />
+        <SendingStep v-else :campaign="campaign" @fresh="toStart" />
+      </template>
+      <div v-else-if="problem" class="inner">
+        <h1 tabindex="-1">Kampanya açılamadı</h1>
+        <p class="sub">{{ problem }}</p>
+      </div>
+    </section>
+
+    <aside class="crowd" aria-label="Müşteriler">
+      <div class="head">
+        <template v-if="headline && counted !== null">
+          <b data-test="headline">{{ count(counted) }}</b>
+          <span>{{ headline.text }}</span>
+        </template>
+        <button v-if="canShowOut" type="button" class="toggle" :aria-pressed="showOut" @click="showOut = !showOut">
+          {{ showOut ? 'Elenenleri gizle' : 'Elenenleri göster' }}
+        </button>
+      </div>
+      <Crowd
+        v-if="people"
+        ref="crowd"
+        v-model:chosen="picked"
+        v-model:pinned="pinned"
+        :scene="scene"
+        :people="people.people.length"
+        :name="nameOf"
+      />
+      <p v-else class="no-dots">{{ peopleProblem ? 'Müşteri noktaları yüklenemedi; sayılar yine doğru.' : '' }}</p>
+      <div class="foot" :style="{ '--rows': Math.max(3, strip?.lines.length ?? 0, campaign?.audience?.steps.length ?? 0) }">
+        <div v-if="strip" class="person" data-test="person">
+          <div>
+            <b>{{ strip.name }}</b>
+            <span class="who">{{ strip.who }}<br />{{ strip.where }}</span>
+          </div>
+          <ul class="lines">
+            <li v-for="(line, i) in strip.lines" :key="i" :class="{ fits: line.fits === true, fails: line.fits === false }">
+              <svg v-if="line.fits !== null" viewBox="0 0 16 16" aria-hidden="true">
+                <path :d="line.fits ? 'M2.5 8.5l3.5 3.5 7.5-8' : 'M3.5 3.5l9 9m0-9l-9 9'" />
+              </svg>
+              <span v-else></span>
+              <span><span v-if="line.fits !== null" class="hidden">{{ line.fits ? 'Uyuyor: ' : 'Uymuyor: ' }}</span>{{ line.text }}</span>
+            </li>
+          </ul>
+          <div>
+            <p class="status">{{ strip.status }}</p>
+            <ul class="gets">
+              <li v-for="channel in strip.channels" :key="channel.text"><i :class="channel.swatch"></i><span>{{ channel.text }}</span></li>
+            </ul>
+            <span v-if="strip.note" class="who">{{ strip.note }}</span>
+          </div>
+          <button v-if="pinned" type="button" class="release" @click="letGo">Bırak</button>
+        </div>
+        <ul v-else class="legend">
+          <li v-for="key in legend" :key="key.text"><i :class="key.swatch"></i><span><b v-if="key.n">{{ key.n }}</b> {{ key.text }}</span></li>
+        </ul>
+      </div>
+      <!-- A pinned person is read out; one the pointer only passes over is not. -->
+      <p class="hidden" aria-live="polite">{{ pinned && strip ? stripText(strip) : '' }}</p>
+    </aside>
+  </main>
+</template>
+# `make test` and `make race` need make, Docker and the standard sh, grep, cut,
+# cksum and date.
+#
+# The tests run in their own Compose project. Its name comes from the full
+# path of this folder, so a test run never touches the running app or another
+# copy of the repository.
+TEST_ID := $(shell printf '%s' "$(CURDIR)" | cksum | cut -d ' ' -f 1)
+ifeq ($(strip $(TEST_ID)),)
+$(error Could not name the test project. Refusing to run: with an empty name Compose would use the project of the running app and delete its database)
+endif
+
+# APP_PORT=0: Docker picks a free port, so the tests run next to a running app.
+COMPOSE_TEST := APP_PORT=0 docker compose -p cc-test-$(TEST_ID) -f compose.yaml -f compose.test.yaml
+
+# The services of compose.yaml besides the database. All follow the same
+# rules, and `make test` checks them on each one: the user is not root, and no
+# port is open to the host. The one exception is the server's port, which
+# must be there and on 127.0.0.1 only.
+#
+# The port checks ask Docker itself which host ports a container has, and do
+# not read Compose's text. The server must have one, or the question did not
+# work and "no ports" on the others would mean nothing.
+SERVICES := server worker provider llm
+
+# Each group runs with its own `docker compose run`, so each has its own exit
+# code, and each says how long it took.
+GROUPS := backend-test frontend-test e2e
+
+.PHONY: test
+test:
+	@failed=""; began=$$(date +%s); \
+	$(COMPOSE_TEST) build || failed="build"; \
+	echo "== build took $$(( $$(date +%s) - began )) seconds =="; \
+	if [ -z "$$failed" ]; then \
+		began=$$(date +%s); \
+		$(COMPOSE_TEST) up --detach --wait db $(SERVICES) || failed="$$failed start"; \
+		echo "== start took $$(( $$(date +%s) - began )) seconds =="; \
+		$(COMPOSE_TEST) port server 8080 | grep -q "^127\.0\.0\.1:" || failed="$$failed local-only-port"; \
+		[ -n "$$(docker port $$($(COMPOSE_TEST) ps --quiet server))" ] || failed="$$failed local-only-port"; \
+		for service in db worker provider llm; do \
+			id=$$($(COMPOSE_TEST) ps --quiet $$service); \
+			[ -n "$$id" ] && [ -z "$$(docker port $$id)" ] || failed="$$failed $$service-port-closed"; \
+		done; \
+		for service in $(SERVICES); do \
+			$(COMPOSE_TEST) exec -T $$service id -u | grep -qx 10001 || failed="$$failed $$service-non-root-user"; \
+		done; \
+		for group in $(GROUPS); do \
+			echo "== $$group =="; began=$$(date +%s); \
+			$(COMPOSE_TEST) run --rm $$group || failed="$$failed $$group"; \
+			echo "== $$group took $$(( $$(date +%s) - began )) seconds =="; \
+		done; \
+	fi; \
+	if [ -n "$$failed" ]; then \
+		echo "== failed:$$failed. State and last log lines of each service, before they are removed =="; \
+		$(COMPOSE_TEST) ps --all; \
+		$(COMPOSE_TEST) logs --tail 20; \
+	fi; \
+	$(COMPOSE_TEST) down --volumes --remove-orphans --rmi local; \
+	if [ -n "$$failed" ]; then echo "FAILED:$$failed"; exit 1; fi; \
+	echo "PASSED: start, ports and users of db $(SERVICES), $(GROUPS)"
+
+# The backend tests once more, with the race detector on. It is a command of
+# its own because compiling with the detector takes several times longer than
+# the tests, and `make test` must stay short. CI runs both. It has a Compose
+# project of its own, so it can run next to `make test` and the running app.
+# Its service is in the profile `race` of compose.test.yaml, so only this
+# command builds its image, and removes it afterwards.
+COMPOSE_RACE := APP_PORT=0 COMPOSE_PROFILES=race docker compose -p cc-race-$(TEST_ID) -f compose.yaml -f compose.test.yaml
+
+.PHONY: race
+race:
+	@failed=""; began=$$(date +%s); \
+	$(COMPOSE_RACE) build backend-race || failed=" build"; \
+	if [ -z "$$failed" ]; then \
+		$(COMPOSE_RACE) run --rm backend-race || failed=" backend-race"; \
+	fi; \
+	echo "== backend-race took $$(( $$(date +%s) - began )) seconds =="; \
+	if [ -n "$$failed" ]; then \
+		echo "== failed:$$failed. State and last log lines, before they are removed =="; \
+		$(COMPOSE_RACE) ps --all; \
+		$(COMPOSE_RACE) logs --tail 20; \
+	fi; \
+	$(COMPOSE_RACE) down --volumes --remove-orphans --rmi local; \
+	if [ -n "$$failed" ]; then echo "FAILED:$$failed"; exit 1; fi; \
+	echo "PASSED: backend-race"
+# Runs on every push to every branch, each time on a fresh GitHub machine.
+#
+# Three separate jobs. The brief asks for two things: the tests pass, and the
+# app starts with one command and without a key. The third runs the backend
+# tests again with the race detector, which is too slow for `make test`. One
+# can fail without hiding the others.
+#
+# No secret is used and the token can only read the repository. Nothing is
+# cached on purpose: every run downloads and builds everything, like a first
+# run on a clean machine. The time of `make test` is measured here; on a
+# slower connection the first run takes longer.
+name: CI
+
+on: push
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: make test
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Show the Docker and Compose versions
+        run: docker version --format 'Docker {{.Server.Version}}' && docker compose version
+      - name: make test, in at most 5 minutes
+        # Measured after the run and not with a step timeout: a timeout would
+        # stop make test before it prints what failed and cleans up.
+        run: |
+          start=$(date +%s)
+          make test
+          took=$(( $(date +%s) - start ))
+          echo "make test took ${took} seconds on this clean machine; the limit is 300"
+          test "$took" -le 300
+
+  race:
+    name: make race
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: make race, the backend tests with the race detector
+        # No limit of its own: the 5 minutes are for `make test`.
+        run: |
+          start=$(date +%s)
+          make race
+          echo "make race took $(( $(date +%s) - start )) seconds on this clean machine"
+
+  start:
+    name: docker compose up without .env
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: There is no .env file and no key
+        run: test ! -e .env && test -z "${ANTHROPIC_API_KEY:-}"
+      - name: Start with the one command of the README
+        # --detach --wait: the same `docker compose up`, but it returns when
+        # every service is healthy and fails if one is not.
+        run: docker compose up --detach --wait
+      - name: The server reaches the database and serves the page on port 8080
+        run: |
+          curl --fail --silent --show-error http://localhost:8080/healthz
+          curl --fail --silent --show-error http://localhost:8080/readyz
+          curl --fail --silent --show-error http://localhost:8080/ | grep --quiet '<div id="app">'
+      - name: Show the state and the last log lines if something failed
+        if: failure()
+        run: docker compose ps --all && docker compose logs --tail 50
+# Used only by `make test` and `make race`, on top of compose.yaml. It adds services and
+# changes none: the database and the server under test are the ones that
+# `docker compose up` starts.
+services:
+  backend-test:
+    build:
+      context: .
+      target: backend-test
+    environment:
+      DATABASE_URL: postgres://postgres@db:5432/campaign?sslmode=disable
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Run only by `make race`: the backend tests with the race detector on.
+  # The profile keeps it out of `make test`, which builds every service that
+  # has none; `make race` turns the profile on.
+  backend-race:
+    profiles: [race]
+    build:
+      context: .
+      target: backend-race
+    environment:
+      DATABASE_URL: postgres://postgres@db:5432/campaign?sslmode=disable
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend-test:
+    build:
+      context: .
+      target: frontend-test
+
+  # The same app image, with a database address where nothing listens. The
+  # browser tests get a real "database unreachable" answer from it.
+  server-db-down:
+    build: .
+    environment:
+      DATABASE_URL: postgres://postgres@127.0.0.1:5432/campaign?sslmode=disable
+    # The image's own check asks /readyz, which this server never passes.
+    # Here "healthy" only means the program runs.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  e2e:
+    build:
+      context: .
+      target: e2e
+    environment:
+      APP_URL: http://server:8080
+      APP_DB_DOWN_URL: http://server-db-down:8080
+    depends_on:
+      server:
+        condition: service_healthy
+      worker:
+        condition: service_healthy
+      server-db-down:
+        condition: service_healthy
+    # Both recommended by the Playwright Docker guide for Chromium.
+    init: true
+    ipc: host
+16:| FLOW-1 | A marketer writes a brief in natural language and gets through one unbroken flow: audience, messages, approval, sending, live status. Frontend and backend work together end to end. | CASE:6,13-17; MAIL:132-133,151 | `e2e/tests/campaign.spec.ts`: the first test writes the sample brief, goes through the five steps an
+17:| FLOW-2 | The marketer previews the result, can edit it, and approves it. Nothing is sent before approval. | CASE:15 | |
+18:| FLOW-3 | No real person is messaged. Recipients are seeded fake users and sending goes to the mock provider. | CASE:18 | `e2e/tests/campaign.spec.ts`: every message of the campaign is found in the mock provider's ledger; the recipients are seeded people |
+19:| FLOW-4 | Earlier campaigns are listed with the hour they were written and how many messages went out (or the state they wait in), and a click opens one on the step it is on. | Owner | `e2e/tests/campaign.spec.ts`: the last part of the first test finds the campaign in the list with its hour and its number of messages, and op
+20:| FLOW-5 | Preparation and sending continue on the server; the screen only watches. After a reload, or after the page is closed and opened again, the campaign shows where it is. Live information reaches the screen by SSE. | Owner | `e2e/tests/campaign.spec.ts`: the page is reloaded before the approval, on two different steps,
+21:| FLOW-6 | A POST that comes from another site is rejected, and so is an overlong brief. | Owner | `backend/internal/web/api_test.go`: `TestAPostFromAnotherSiteOrAnOverlongBriefIsRejected` |
+22:| FLOW-7 | The screen is five steps: brief, audience, messages, approval, sending. One step is on the screen at a time, with one main button. A finished step can be gone back to. A step the campaign has not reached does not open: not by a button, not by the row of steps, not by its address. Once sending has begun the brief an
+23:| FLOW-8 | The step is part of the address. A reload opens the same step; an address without a step opens the step the campaign is on. | Owner | `frontend/src/steps.test.ts`: "a reload opens the step of the address…"; `e2e/tests/campaign.spec.ts`: reloads on "onay" and on "kitle", and the campaign opened from the list |
+24:| FLOW-9 | When nobody is left in the audience the messages step does not open. The screen names the phrase after which nobody was left, in a sentence, on its row and in the brief, and its one main button leads back to the brief. | Owner | `frontend/src/campaign.test.ts`: "the rule after which nobody is left is named…"; `e2
+25:| FLOW-10 | The approval step says in one look: to whom (the people and the rules), what (the SMS and the subject of the e-mail), how many messages, and how many people get nothing and why. | Owner | `e2e/tests/campaign.spec.ts`: the numbers of the approval step are the audience and its four groups, and both texts are on it |
+26:| FLOW-11 | Every dot is a customer. Each rule of the brief narrows the crowd, the consents colour the dots, and the same dots fill as their messages go out. The neighbourhood of a chosen dot grows as under a lens: the chosen dot stays in place with only its name beside it, and a dot on the edge or in a corner is not cut. Who
+27:| FLOW-12 | Everyone can use the screen. Something moves only when something changed, and nothing moves for a person who asked for less motion. Whatever the dots say is also written. The dots can be walked with the arrow keys, and the chosen person is read out. On a phone nothing scrolls sideways and the main button of the st
+28:| FLOW-13 | The texts are written when the marketer has seen the audience and goes on to the messages, not before; so the text is always seen arriving, and none is written for an audience that was misread. A reload while the campaign waits opens the audience step. Asked twice, from two tabs or again later, the texts are writt
+34:| AUD-1 | Claude turns the brief into a segment rule. | CASE:13 | |
+35:| AUD-2 | The segment rule is validated in the backend and is never executed as SQL. | CASE:22; MAIL:103-105 | `backend/internal/campaign/campaign_test.go`: `TestAPlanThatDoesNotFitTheBriefIsRefusedOrAsked`; `backend/internal/campaign/audience.go` builds the query from a closed list and passes every value as a parameter |
+36:| AUD-3 | The UI shows how many people the campaign will go to. | CASE:13 | `e2e/tests/campaign.spec.ts`: the matching people, the recipients of each channel and the people who get nothing are on the screen before the approval, and the number of dots is the number of matching people |
+37:| AUD-4 | The rule matches the meaning of the brief, not only the expected shape. A rule that selects buyers when the brief says non-buyers must not pass. When the match cannot be established, the user is asked; the system does not guess silently. | MAIL:109-110; Owner | |
+38:| AUD-5 | A user without consent for a channel gets no message on that channel. | CASE:23; MAIL:114-115 | `backend/internal/campaign/campaign_test.go`: `TestApprovingWritesOneMessageForEveryoneWhoMayGetOne`; `e2e/tests/campaign.spec.ts`: the two people without consent are not in the provider's ledger |
+39:| AUD-6 | If a user withdraws consent after the campaign is approved, messages not yet sent to them on that channel are not sent. | MAIL:116-117 | |
+40:| AUD-7 | Every rule carries the exact words of the brief it came from, and one phrase can belong to two rules. The screen gets the brief split into parts, each with the rules it is tied to (decision 14). | Owner | `backend/internal/campaign/campaign_test.go`: `TestThePlanIsTheBriefInPiecesTiedToTheirRules`, `TestAPhraseIsPla
+41:| AUD-8 | The consent condition is added by code, never by Claude. A person with a refused consent, or with no consent record at all, is not on the list of that channel. | CASE:23; Owner | `backend/internal/campaign/campaign_test.go`: `TestWhoTheSampleBriefReaches`, `TestTheQueryAgreesWithAPlainCountOverTheWholeSeed` |
+42:| AUD-9 | The backend tells the screen how many people are left after each audience rule, and splits the matching people into four groups by what they may be sent: both, SMS only, e-mail only, neither. All of it comes from one query, so the groups add up to the matching people and a channel's recipients are two of the groups.
+43:| AUD-10 | The people behind the dots come from the server: name, age, gender, city, last cart, number of orders, last order and the channels a message may reach them on; for a campaign, every rule a person does not fit (not only the first), what each rule looks at in a record, and the state of their messages; and for one per
+44:| AUD-11 | With more than 5,000 customers one dot stands for several people, and the screen says how many. | Owner | The server's part: `backend/internal/campaign/campaign_test.go`: `TestMoreCustomersThanDotsShareADot`. The screen's sentence: `frontend/src/crowd.test.ts`: "with more customers than dots…". Not seen in a brow
+55:| CON-6 | The SMS is shown as on a phone and the e-mail as in an inbox, while they are written and after. The screen shows the body for a recipient with a name, for one with no name on record, and for the person whose dot is chosen on the messages step. The name is always put in on the server, by the function the worker sends
+142:| TST-7 | `make test` takes at most 5 minutes on its first run on a clean machine; the time is measured in CI. Heavy load tests, if they are added, go to a separate command that CI also runs. | Owner | `.github/workflows/ci.yml`: the `make test` step fails when it took more than 300 seconds |

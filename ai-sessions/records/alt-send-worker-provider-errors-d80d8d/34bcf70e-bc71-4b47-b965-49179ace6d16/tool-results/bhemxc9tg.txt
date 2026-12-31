@@ -1,0 +1,529 @@
+/* The screen in five steps (decisions 13 to 17): one step at a time on the
+   left with one main button, the customers as dots on the right.
+
+   Decision 16: Source Serif 4 for the marketer's words and the texts that go
+   to customers, Public Sans for everything the system says. Only the Latin
+   and Latin-ext files are linked, by hand: the packages' own CSS would load
+   every alphabet. The unicode ranges are the packages' own for these files. */
+@font-face{font-family:"Source Serif 4";font-style:normal;font-weight:200 900;font-display:swap;src:url("@fontsource-variable/source-serif-4/files/source-serif-4-latin-wght-normal.woff2") format("woff2-variations");unicode-range:U+20-7E, U+A0-FF, U+131, U+152-153, U+1D5-1D8, U+1DB-1DC, U+2BB-2BC, U+2C6, U+2DA, U+2DC, U+300-304, U+308-309, U+323, U+329, U+1EA0-1EA1, U+1EA4-1EAD, U+1EB8-1EB9, U+1EBE-1EC7, U+1ECC-1ECD, U+1ED0-1ED9, U+2002, U+2009, U+200B, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2032-2033, U+2039-203A, U+2044, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215}
+@font-face{font-family:"Source Serif 4";font-style:normal;font-weight:200 900;font-display:swap;src:url("@fontsource-variable/source-serif-4/files/source-serif-4-latin-ext-wght-normal.woff2") format("woff2-variations");unicode-range:U+20, U+A0, U+100-12B, U+12E-130, U+134-151, U+154-165, U+168-17F, U+18F, U+192, U+1A0-1A1, U+1AF-1B0, U+1CD-1DC, U+1E6-1E7, U+1F8-1F9, U+218-21B, U+237, U+251, U+259, U+261, U+2B0, U+2B2-2B3, U+2B7-2B8, U+2BC, U+2BE-2BF, U+2C7-2CC, U+2DD, U+2E1-2E3, U+300-301, U+303-304, U+308-309, U+323, U+329, U+1D43, U+1D47-1D49, U+1D4D, U+1D4F-1D50, U+1D52, U+1D56-1D58, U+1D5B, U+1D9C, U+1DA0, U+1DBB, U+1E0C-1E0F, U+1E20-1E21, U+1E24-1E25, U+1E2A-1E2B, U+1E36-1E3B, U+1E3E-1E3F, U+1E42-1E49, U+1E5A-1E63, U+1E6C-1E6F, U+1E80-1E85, U+1E8E-1E8F, U+1E92-1E93, U+1E97, U+1E9E, U+1EF2-1EF9, U+2020, U+20A1, U+20A4, U+20A6-20A7, U+20A9, U+20AB, U+20AE, U+20B1-20B2, U+20B4-20B5, U+20B8-20BA, U+20BD, U+20BF, U+2113}
+@font-face{font-family:"Public Sans";font-style:normal;font-weight:100 900;font-display:swap;src:url("@fontsource-variable/public-sans/files/public-sans-latin-wght-normal.woff2") format("woff2-variations");unicode-range:U+0, U+D, U+20-7E, U+A0-FF, U+131, U+152-153, U+1FA-1FB, U+2BB-2BC, U+2C6, U+2DA, U+2DC, U+300-304, U+308-30A, U+323, U+1EA0-1EA1, U+1EA4-1EAD, U+1EB8-1EB9, U+1EBE-1EC7, U+1ECC-1ECD, U+1ED0-1ED9, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2039-203A, U+2044, U+20AC, U+2122, U+2212, U+2215}
+@font-face{font-family:"Public Sans";font-style:normal;font-weight:100 900;font-display:swap;src:url("@fontsource-variable/public-sans/files/public-sans-latin-ext-wght-normal.woff2") format("woff2-variations");unicode-range:U+0, U+D, U+20, U+A0, U+100-130, U+134-148, U+14A-151, U+154-17E, U+18F, U+192, U+1A0-1A1, U+1AF-1B0, U+1D4, U+1EA-1EB, U+1FA-21B, U+237, U+259, U+2BC, U+2C7, U+2DD, U+300-301, U+303-304, U+308-309, U+323, U+1E0C-1E0D, U+1E24-1E25, U+1E44-1E45, U+1E5A-1E5B, U+1E62-1E63, U+1E6C-1E6D, U+1E80-1E85, U+1E92-1E93, U+1EF2-1EF9, U+2020, U+20A1, U+20A3-20A4, U+20A6, U+20A9, U+20AB, U+20B9-20BA, U+2113}
+
+/* Decision 15. Pine is the pane of dots and the main button; mint is a
+   customer; yellow is SMS and blue is e-mail wherever they appear; the
+   orange pair is a question, or a phrase after which nobody was left. */
+:root{
+  --paper:#FFFFFF;--ground:#F1F5F2;--ink:#10201C;--soft:#4A5A53;--line:#CFDAD4;
+  --pine:#0E3B32;--pine-2:#17493F;--on-pine:#D5E8E0;
+  --mint:#A9E5CF;--sms:#FFC145;--email:#8EC5FF;--bad:#FF8A5B;--ring:#9DBDB2;
+  --read:#C6EFE6;--over:#8FDCC6;--ask:#A5410B;--ask-ground:#FAE2D1}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 "Public Sans",sans-serif}
+button,textarea,input{font:inherit;color:inherit}
+button{cursor:pointer}
+h1,h2,p,ol,ul,dl,dd{margin:0;padding:0}
+ol,ul{list-style:none}
+:focus-visible{outline:3px solid var(--ink);outline-offset:3px;border-radius:4px}
+.serif{font-family:"Source Serif 4",serif}
+.hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* The page is as tall as the window: the step scrolls inside its own pane,
+   and its button and the dots stay where they are. */
+.screen{height:100dvh;display:flex;flex-direction:column}
+
+/* The state of the server: alone on the page until the server has been ready
+   once, a strip above the page when it stops being ready later. */
+.server{margin:0;padding:32px;font-size:15px;color:var(--soft)}
+.screen > .server{padding:10px 32px;font-size:14px;font-weight:600;color:var(--ink);border-bottom:1px solid var(--ink)}
+
+.top{display:flex;align-items:stretch;gap:32px;padding:0 32px;border-bottom:1px solid var(--line)}
+.product{align-self:center;font-size:15px;line-height:1.3;max-width:230px}
+.product strong{display:block;white-space:nowrap}
+.product .writer{display:block;font-size:13px;color:var(--soft)}
+.steps{display:flex;flex:1;justify-content:center}
+.steps li{flex:0 1 172px}
+.steps button{width:100%;height:100%;display:grid;grid-template-columns:auto 1fr;gap:0 10px;text-align:left;align-items:center;background:none;border:0;border-bottom:4px solid transparent;padding:12px 12px 8px}
+.steps button:disabled{cursor:default;color:var(--soft)}
+.steps i{grid-row:1 / 3;font-style:normal;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:14px;border:1.5px solid var(--line)}
+.steps b{font-size:15px;line-height:1.25}
+.steps small{font-size:13px;line-height:1.3;color:var(--soft)}
+.steps small:empty{display:none}
+.steps b:has(+ small:empty){grid-row:1 / 3}
+.steps .done i{background:var(--read);border-color:var(--read)}
+.steps .now button{border-bottom-color:var(--pine)}
+.steps .now i{background:var(--pine);border-color:var(--pine);color:#fff}
+.new{align-self:center;background:none;border:1px solid var(--ink);border-radius:8px;padding:8px 14px;font-weight:600;font-size:14px;white-space:nowrap}
+
+.stage{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,1fr)}
+.work{display:grid;grid-template-rows:minmax(0,1fr) auto;min-height:0}
+.inner{overflow:auto;padding:44px 56px 32px}
+.inner > *{max-width:720px}
+h1{font-size:clamp(28px,2.7vw,42px);line-height:1.12;letter-spacing:-.022em;font-weight:750;text-wrap:balance}
+h1:focus{outline:0}
+h2{font-size:16px;font-weight:700;margin-top:32px}
+.sub{color:var(--soft);font-size:17px;margin-top:10px;max-width:56ch}
+.quiet-note{margin-top:14px;font-size:15px;color:var(--soft)}
+.problem{margin-top:14px;font-weight:600}
+
+/* The foot of a step: where it leads back to, and its one main button. */
+.actions{display:flex;align-items:center;gap:14px 20px;flex-wrap:wrap;padding:16px 56px;border-top:1px solid var(--line);background:var(--paper)}
+.actions p{margin-right:auto;color:var(--soft);font-size:14px;max-width:44ch}
+.main{background:var(--pine);color:#fff;border:0;border-radius:10px;padding:14px 24px;font-weight:700;font-size:16px}
+.main:hover{background:var(--pine-2)}
+.main:disabled{background:var(--ground);color:var(--soft);cursor:default}
+.second{background:none;border:0;padding:10px 0;font-weight:600;color:var(--ink);text-decoration:underline;text-underline-offset:4px}
+
+/* 1 The brief */
+.field{margin-top:28px;border:2px solid var(--pine);border-radius:14px;padding:18px 20px}
+/* The field grows with the brief where the browser can do that. */
+.field textarea{display:block;width:100%;min-height:128px;field-sizing:content;border:0;resize:none;background:none;font:24px/1.45 "Source Serif 4",serif}
+.field textarea:focus{outline:0}
+.field:focus-within{box-shadow:0 0 0 4px var(--read)}
+.examples{display:grid;gap:8px;margin-top:10px}
+.examples button{width:100%;text-align:left;background:var(--ground);border:0;border-radius:10px;padding:12px 16px;font:17px/1.4 "Source Serif 4",serif}
+.examples button:hover{background:var(--read)}
+.past{margin-top:8px}
+.past a{display:grid;grid-template-columns:104px minmax(0,1fr) auto;gap:16px;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px;align-items:baseline;color:var(--soft);text-decoration:none;font-variant-numeric:tabular-nums}
+.past .said{font-family:"Source Serif 4",serif;font-size:16px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.past a:hover .said{text-decoration:underline;text-underline-offset:3px}
+
+/* 2 The audience. The brief keeps the line breaks the marketer typed. */
+.brief{margin-top:24px;font-family:"Source Serif 4",serif;font-size:25px;line-height:1.6;white-space:pre-wrap}
+.brief mark{background:none;color:inherit;padding:2px 3px;margin:0 -1px;border-radius:7px;box-decoration-break:clone;-webkit-box-decoration-break:clone;transition:background-color .35s}
+.brief mark.read{background:var(--read)}
+.brief mark.what{text-decoration:underline dotted var(--soft);text-decoration-thickness:2px;text-underline-offset:6px}
+.brief mark.ask,.brief mark.emptied{background:var(--ask-ground)}
+.brief mark.unused{color:var(--soft);text-decoration:line-through}
+/* The phrase under the pointer or the keyboard is dark with white letters;
+   everything else in the brief fades. Nothing changes its size, so nothing
+   on the page moves. */
+.brief{transition:color .2s}
+.brief.focus{color:#9AA8A2}
+.brief.focus mark{opacity:.45}
+.brief.focus mark.over{opacity:1;background:var(--pine);color:#fff;text-decoration:none}
+.brief.focus mark.ask.over,.brief.focus mark.emptied.over{background:var(--ask)}
+.funnel{margin-top:26px;border-top:1px solid var(--line)}
+.funnel li{display:grid;grid-template-columns:minmax(0,1fr) 92px;gap:4px 24px;margin:0 -12px;padding:14px 12px;border-bottom:1px solid var(--line);transition:opacity .35s}
+/* While the brief is being read a slow light passes over it. */
+.brief.waiting{color:transparent;background:linear-gradient(100deg,var(--ink) 42%,#A9C4B9 50%,var(--ink) 58%) 0 0/260% 100%;-webkit-background-clip:text;background-clip:text;animation:light 2.6s linear infinite}
+@keyframes light{from{background-position:100% 0}to{background-position:0 0}}
+.arrive-enter-active{transition:opacity .32s}
+.arrive-enter-from{opacity:0}
+/* Its row is framed, and the other rows fade with the rest of the brief. */
+.funnel.focus li{opacity:.4}
+.funnel.focus li.over{opacity:1;background:#E1F4EC;box-shadow:0 0 0 2px var(--pine);border-radius:10px;border-color:transparent}
+/* What was chosen for the marketer, and the answers to tap. */
+.assumed{grid-column:1 / 3;display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+.assumed p{flex-basis:100%;font-size:15px;color:var(--soft)}
+.assumed button,.said button,.answers button{background:#fff;border:1.5px solid var(--line);border-radius:9px;padding:8px 14px;font-size:15px;font-weight:600;color:var(--ink)}
+.assumed button:hover:enabled,.said button:hover:enabled,.answers button:hover:enabled{border-color:var(--pine);background:var(--read)}
+.assumed button.accept,.said button[aria-pressed=true]{background:var(--pine);border-color:var(--pine);color:#fff}
+.assumed button:disabled,.said button:disabled,.answers button:disabled,.answers input:disabled{opacity:.55}
+.said{margin-top:20px;display:grid;gap:10px}
+.said li{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:16px}
+.said span{color:var(--soft)}
+.said button.back{border:0;background:none;text-decoration:underline;text-underline-offset:3px;padding:4px;font-weight:400}
+.notused{margin-top:20px;display:grid;gap:10px;font-size:15px;color:var(--soft)}
+.notused b{display:block;color:var(--ink);font-weight:600}
+.funnel b{display:block;font-weight:600}
+.funnel q{font-family:"Source Serif 4",serif;font-size:15px;color:var(--soft);quotes:"“" "”"}
+.funnel .left{text-align:right;font-weight:700;font-size:20px;font-variant-numeric:tabular-nums}
+.funnel .bar{grid-column:1 / 3;height:8px;border-radius:4px;background:var(--ground);overflow:hidden}
+.funnel .bar i{display:block;height:100%;background:var(--pine);border-radius:4px;transition:width .7s cubic-bezier(.2,.7,.2,1)}
+.funnel .why{grid-column:1 / 3;font-weight:600;color:var(--ask)}
+.funnel li.ask b{color:var(--ask)}
+.question{margin-top:26px;border-radius:14px;background:var(--ask-ground);padding:22px 24px}
+.question p{font-weight:700;font-size:20px;line-height:1.3}
+.question p + p{margin-top:10px}
+.question + .question{margin-top:12px}
+.question.over{box-shadow:0 0 0 2px var(--ask)}
+.answers{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.answers input{flex:1 1 180px;min-width:0;border:1.5px solid var(--line);border-radius:9px;padding:8px 12px;font-size:15px;background:#fff;color:var(--ink)}
+
+/* 3 The texts: the SMS on a phone, the e-mail in an inbox. */
+.texts{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:28px;margin-top:26px;align-items:start}
+.channel{display:flex;align-items:center;gap:8px;font-weight:700;margin-bottom:10px}
+.channel i,.legend i{width:14px;height:14px;border-radius:50%;flex:none}
+.channel span{margin-left:auto;font-weight:500;font-size:14px;color:var(--soft)}
+i.sms{background:var(--sms)}
+i.email{background:var(--email)}
+.phone{border:9px solid var(--ink);border-radius:34px;padding:20px 14px 26px;min-height:316px;background:var(--ground)}
+.phone .from{text-align:center;font-weight:600;font-size:14px;margin-bottom:14px}
+.bubble{font-family:"Source Serif 4",serif;background:color-mix(in srgb,var(--sms) 30%,#fff);border-radius:18px 18px 18px 5px;padding:12px 15px;font-size:17px;line-height:1.42;min-height:50px;white-space:pre-wrap}
+/* The way out that code adds to every message: part of the message, and not the writer's words. */
+.way-out{font-family:"Public Sans",system-ui,sans-serif;font-size:13px;line-height:1.4;color:var(--soft);white-space:pre-wrap;overflow-wrap:anywhere}
+.bubble .way-out{margin-top:8px;padding-top:8px;border-top:1px dashed color-mix(in srgb,var(--ink) 22%,transparent)}
+.mail .way-out{padding:0 18px 16px}
+.texts.one{grid-template-columns:minmax(0,1fr)}
+.texts.one > div{max-width:420px}
+/* What the check found in a text, and the form the marketer writes it anew in. */
+.checked h2{font-size:inherit}
+.checked h2 small{font-weight:500;font-size:14px;color:var(--soft)}
+/* Above the text they are about. */
+.findings{margin-bottom:12px;display:grid;gap:8px}
+/* A sentence that the check had corrected, for a moment after it changed. */
+.swapped{animation:swapped 2.6s ease-out}
+@keyframes swapped{from{background:var(--ask-ground)}to{background:transparent}}
+.corrected{margin-top:10px;font-size:14px;line-height:1.45;color:var(--soft)}
+.findings li{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;justify-content:space-between;border-radius:10px;padding:10px 14px;font-size:15px;background:var(--ground)}
+.findings li.stops{background:var(--ask-ground)}
+.findings li span{flex:1 1 260px}
+.findings li b{font-size:13px;font-weight:600;color:var(--soft)}
+.findings li.hard b{color:var(--ask)}
+.findings button,.rewrite button,.pen{background:#fff;border:1.5px solid var(--line);border-radius:9px;padding:8px 14px;font-size:15px;font-weight:600;color:var(--ink)}
+.findings button:hover:enabled,.rewrite button:hover:enabled,.pen:hover{border-color:var(--pine);background:var(--read)}
+.pen{margin-top:10px}
+.rewrite{margin-top:10px;display:grid;gap:8px}
+.rewrite input,.rewrite textarea{width:100%;border:1.5px solid var(--line);border-radius:10px;padding:10px 12px;font:17px/1.45 "Source Serif 4",serif;background:#fff;color:var(--ink);resize:vertical}
+.rewrite input:focus,.rewrite textarea:focus{outline:0;border-color:var(--pine);box-shadow:0 0 0 3px var(--read)}
+.rewrite div{display:flex;gap:8px}
+.rewrite .save{background:var(--pine);border-color:var(--pine);color:#fff}
+.rewrite button:disabled,.findings button:disabled{opacity:.55}
+.rewrite code{font-size:13px;background:var(--ground);border-radius:5px;padding:1px 5px}
+.rewrite .preview{display:grid;gap:10px;border-radius:10px;padding:12px 14px;background:var(--ground)}
+.rewrite .preview b{display:block;font-size:13px;font-weight:600;color:var(--soft)}
+.rewrite .preview .serif{display:block;white-space:pre-line}
+.rewrite .preview .subject{font-weight:600}
+.rewrite .preview ul{font-size:15px;color:var(--ask)}
+.rewrite .problem button{margin-top:6px}
+.repeat{display:grid;gap:8px;margin:22px 0 0;border:0;border-radius:10px;padding:14px 16px;background:var(--ask-ground)}
+.repeat legend{float:left;width:100%;margin-bottom:4px;padding:0;font-weight:600}
+.repeat label{display:flex;gap:7px;align-items:center;clear:both}
+.repeat input{accent-color:var(--pine);width:17px;height:17px;margin:0}
+.mail{border:1px solid var(--line);border-radius:12px;overflow:hidden;min-height:316px}
+.mail .subject{background:color-mix(in srgb,var(--email) 34%,#fff);padding:14px 18px;font-weight:700;min-height:52px}
+.mail .letter{font-family:"Source Serif 4",serif;padding:16px 18px;font-size:17px;line-height:1.5;white-space:pre-wrap}
+.caret{display:inline-block;width:2px;height:1.05em;vertical-align:-.16em;margin-left:2px;background:var(--ink);animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:0}}
+/* A channel that is closed to the chosen person: the text is there, faint
+   and struck through, and the reason is written under it. */
+.closed{background:repeating-linear-gradient(135deg,var(--ground) 0 10px,#fff 10px 20px)}
+.closed .bubble,.closed .subject,.closed .letter{background:none;color:var(--soft);text-decoration:line-through}
+.blocked{color:var(--ask);font-size:14px;font-weight:600;margin-top:8px}
+.whose{display:flex;flex-wrap:wrap;gap:8px 18px;margin:22px 0 0;font-size:15px;border:0;padding:0}
+.whose legend{float:left;margin-right:18px;font-weight:600;padding:0}
+.whose label{display:flex;gap:7px;align-items:center}
+.whose input{accent-color:var(--pine);width:17px;height:17px;margin:0}
+
+/* 4 The approval */
+.summary{margin-top:28px;border-top:1px solid var(--line)}
+.summary div{display:grid;grid-template-columns:150px minmax(0,1fr);gap:20px;padding:16px 0;border-bottom:1px solid var(--line)}
+.summary dt{color:var(--soft)}
+.summary dd{font-size:17px}
+.summary dd > b{display:block;font-size:20px;font-variant-numeric:tabular-nums}
+.summary .final{white-space:pre-line}
+.summary .more{display:block;margin-top:8px;font-size:15px;color:var(--soft)}
+
+/* 5 The sending */
+.lanes{margin-top:28px;display:grid;gap:26px}
+.lane .top{display:flex;align-items:baseline;gap:10px;padding:0;border:0}
+.lane .top > b{font-size:18px}
+.lane .top span{margin-left:auto;font-size:17px;font-variant-numeric:tabular-nums}
+.track{height:16px;border-radius:8px;background:var(--ground);overflow:hidden;margin-top:8px;border:1px solid var(--line)}
+.track i{display:block;height:100%;transition:width .3s}
+.lane .note{margin-top:7px;color:var(--soft);font-size:15px;min-height:1.5em}
+
+/* The customers: every dot is one of them. */
+.crowd{position:relative;background:var(--pine);color:#fff;min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;padding:32px 36px 26px;gap:18px}
+.crowd :focus-visible{outline-color:#fff}
+.crowd .head{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;min-height:clamp(49px,5.7vw,87px)}
+.crowd .head b{font-size:clamp(52px,6vw,92px);line-height:.95;letter-spacing:-.04em;font-weight:750;font-variant-numeric:tabular-nums}
+.crowd .head span{font-size:18px;max-width:30ch;min-height:2.6em;line-height:1.3;color:var(--on-pine)}
+/* How many people the phrase under the pointer put out: in the room that
+   is kept for it, so the dots below do not move. */
+.crowd .head strong{display:block;color:#fff;font-weight:650}
+.toggle{margin-left:auto;align-self:flex-start;background:none;border:0;color:#fff;padding:7px 0;font-size:14px;font-weight:600;text-decoration:underline;text-underline-offset:4px}
+/* Above the strip that follows it: a dot in the bottom row grows over the
+   strip's edge and is not cut by it. */
+.dots{position:relative;z-index:1;min-height:0;border-radius:6px}
+/* The canvas reaches past the box of the dots by the bleed, so that a dot on
+   the edge or in a corner grows under the lens without being cut. */
+.dots canvas{position:absolute;inset:calc(var(--bleed,30px) * -1);width:calc(100% + 2 * var(--bleed,30px));height:calc(100% + 2 * var(--bleed,30px));pointer-events:none}
+.no-dots{color:var(--on-pine);font-size:15px}
+/* Only the name stands by the chosen dot; who the person is, is below. */
+.tag{position:absolute;z-index:3;left:0;top:0;background:#fff;color:var(--ink);border-radius:7px;padding:3px 10px;font-size:14px;font-weight:700;line-height:1.4;white-space:nowrap;pointer-events:none}
+/* Under the dots, always as tall: the legend, or the chosen person. Nothing
+   moves when the pointer goes from one dot to the next. The height follows
+   the number of rules of the campaign, not the person: three rules or fewer
+   give the 132 pixels of the drawing. */
+.foot{--row:36px;height:calc(24px + var(--rows,3) * var(--row));display:flex;flex-direction:column;justify-content:flex-end}
+.person{height:100%;background:var(--pine-2);border-radius:12px;padding:14px 18px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr) minmax(0,1.05fr);gap:20px;font-size:14px;line-height:1.4;position:relative}
+.person > div > b{display:block;font-size:20px;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.person .who{display:block;color:#C4DCD3;margin-top:4px}
+.person li{display:grid;grid-template-columns:18px minmax(0,1fr);gap:8px;padding:2px 0}
+.person svg{width:16px;height:16px;margin-top:2px;fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;stroke:var(--mint)}
+.person .fails{color:#FFC9B3}
+.person .fails svg{stroke:#FF9C75}
+.person .status{font-weight:650;margin-bottom:3px}
+.person li i{width:12px;height:12px;border-radius:50%;margin:4px 0 0 2px}
+.release{position:absolute;right:10px;bottom:8px;background:none;border:0;color:#fff;font-size:13px;text-decoration:underline;text-underline-offset:3px;padding:4px 6px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 22px;font-size:15px;min-height:1.6em}
+.legend li{display:flex;gap:8px;align-items:center}
+.legend b{font-variant-numeric:tabular-nums}
+i.plain{background:var(--mint)}
+i.both{background:linear-gradient(90deg,var(--sms) 50%,var(--email) 50%)}
+i.bad{background:var(--bad)}
+i.hollow{border:1.5px solid var(--ring)}
+
+@media (min-width:861px) and (max-width:1400px){
+  .person{grid-template-columns:minmax(0,.85fr) minmax(0,1.4fr) minmax(0,1.05fr);gap:14px;padding:12px 14px;font-size:13px}
+  .person > div > b{font-size:18px}
+}
+/* A narrow pane: every line of the strip takes two rows of text. */
+@media (min-width:861px) and (max-width:1180px){
+  .foot{--row:52px}
+}
+@media (max-width:1180px){
+  .steps small{display:none}
+  .steps button{padding:12px 8px 8px}
+  .steps li{flex-basis:auto}
+  .steps i{grid-row:1}
+  .inner,.actions{padding-left:32px;padding-right:32px}
+  .product{max-width:200px}
+}
+/* A phone: one column. The dots come first, the step under them, and the
+   step's button stays at the bottom of the window. */
+@media (max-width:860px){
+  .screen{height:auto;min-height:100dvh;display:block}
+  .screen > .server,.top{padding-left:18px;padding-right:18px}
+  .top{flex-wrap:wrap;gap:0 14px;padding-top:10px}
+  .product{margin-right:auto;max-width:none;flex:1 1 0;min-width:0}
+  .product strong{white-space:normal}
+  .steps{order:3;flex-basis:100%;justify-content:space-between}
+  .steps b{display:none}
+  .steps .now b{display:block}
+  .steps button{padding:10px 4px 6px}
+  .stage{display:flex;flex-direction:column-reverse}
+  /* On a phone the dots keep their height and the strip takes what it needs. */
+  .crowd{padding:18px;grid-template-rows:auto 200px auto;gap:10px}
+  .foot{height:auto}
+  .person{height:auto;grid-template-columns:minmax(0,1fr);gap:10px;padding:14px 16px}
+  .release{top:8px;bottom:auto}
+  .crowd .head{min-height:44px}
+  .crowd .head b{font-size:46px}
+  .crowd .head span{font-size:15px}
+  .legend{font-size:14px;gap:2px 14px}
+  .work{display:block}
+  .inner{padding:26px 18px 120px;overflow:visible}
+  .actions{position:sticky;bottom:0;padding:12px 18px}
+  .actions p{flex-basis:100%;max-width:none}
+  .actions p:empty{display:none}
+  .actions .main{margin-left:auto}
+  .texts{grid-template-columns:minmax(0,1fr)}
+  /* Room for a whole SMS and a short e-mail, so that the boxes under a text
+     that is being typed do not move with every line. */
+  .phone{min-height:268px}
+  .mail{min-height:250px}
+  .summary div{grid-template-columns:minmax(0,1fr);gap:2px}
+  .brief{font-size:21px}
+  .field textarea{font-size:21px}
+  .past a{grid-template-columns:96px minmax(0,1fr)}
+  .past .came{grid-column:2}
+}
+/* Nothing moves for a person who asked for less motion. The dots follow the
+   same setting in Crowd.vue. */
+@media (prefers-reduced-motion:reduce){
+  *{transition:none!important;animation:none!important}
+  .brief.waiting{color:inherit;background:none}
+}
+/* On a narrow screen a row has no room to reach past the text beside it. */
+@media (max-width:860px){
+  .funnel li{margin:0;padding:14px 10px}
+}
+/* How far the canvas of the dots reaches past its box: crowd.ts has the same
+   two sizes (bleedFor). */
+.dots{--bleed:30px}
+@media (max-width:479px){
+  .dots{--bleed:16px}
+}
+// The five steps of the screen, as plain functions (decision 11): which step
+// a campaign may be opened on, which one a reload shows, and what the row of
+// steps at the top says.
+import type { Campaign } from './api'
+import { count } from './campaign'
+
+// In the order the marketer goes through them. The names are also the last
+// part of the screen's address.
+export const STEPS = ['istek', 'kitle', 'mesajlar', 'onay', 'gonderim'] as const
+export type StepName = (typeof STEPS)[number]
+
+export const stepLabel: Record<StepName, string> = {
+  istek: 'İstek',
+  kitle: 'Kitle',
+  mesajlar: 'Mesajlar',
+  onay: 'Onay',
+  gonderim: 'Gönderim',
+}
+
+// The hash is the address of the screen, so a reload shows the same thing
+// again: empty for a new brief, #/kampanya/12/kitle for a step of campaign 12.
+// Without a step the campaign opens where it is.
+export const hashOf = (id: number, step?: StepName) => `#/kampanya/${id}${step ? `/${step}` : ''}`
+
+export interface Address {
+  campaign: number
+  step: StepName | null
+}
+
+export function placeInHash(hash: string): Address | null {
+  const found = /^#\/kampanya\/(\d+)(?:\/([a-z]+))?$/.exec(hash)
+  if (!found) return null
+  const step = STEPS.find((name) => name === found[2]) ?? null
+  // A step that does not exist is no address at all.
+  if (found[2] !== undefined && step === null) return null
+  return { campaign: Number(found[1]), step }
+}
+
+type Where = Pick<Campaign, 'status' | 'audience'> & { texts?: Pick<Campaign['texts'][number], 'channel'>[] }
+
+// The last step a campaign can be opened on. Nobody goes past "Kitle" while
+// the audience is unknown or empty: there is nobody to write to.
+export function furthest(campaign: Where): StepName {
+  if (campaign.status === 'sending' || campaign.status === 'done') return 'gonderim'
+  if (!campaign.audience || campaign.audience.matching === 0) return 'kitle'
+  if (campaign.status === 'ready') return 'onay'
+  return campaign.status === 'writing' ? 'mesajlar' : 'kitle'
+}
+
+// The step the screen shows: the one the address asks for when the campaign
+// has got that far, otherwise the furthest one it has reached.
+export function stepToShow(campaign: Where, asked: StepName | null): StepName {
+  const last = furthest(campaign)
+  return asked !== null && STEPS.indexOf(asked) <= STEPS.indexOf(last) ? asked : last
+}
+
+export interface StepView {
+  name: StepName
+  label: string
+  // A few words under the label: what the step came to, or "şimdi".
+  note: string
+  state: 'done' | 'now' | 'ahead'
+  // Whether the marketer can go there.
+  open: boolean
+}
+
+// The row of steps. Without a campaign only the first step exists yet.
+export function stepsOf(campaign: Where | null, current: StepName): StepView[] {
+  const last = campaign ? STEPS.indexOf(furthest(campaign)) : 0
+  const sent = campaign?.status === 'sending' || campaign?.status === 'done'
+  const came: Record<StepName, string> = {
+    istek: 'yazıldı',
+    kitle: campaign?.audience ? `${count(campaign.audience.matching)} kişi` : '',
+    // A campaign on one channel has one text.
+    mesajlar: campaign?.texts?.length === 1 ? (campaign.texts[0]!.channel === 'sms' ? 'yalnız SMS' : 'yalnız e-posta') : 'SMS ve e-posta',
+    onay: sent ? 'verildi' : '',
+    gonderim: campaign?.status === 'done' ? 'bitti' : 'sürüyor',
+  }
+  return STEPS.map((name, i) => {
+    const now = name === current
+    const done = !now && (i < last || campaign?.status === 'done')
+    return {
+      name,
+      label: stepLabel[name],
+      note: now ? 'şimdi' : i < last || (i === last && sent) ? came[name] : '',
+      state: now ? 'now' : done ? 'done' : 'ahead',
+      open: i <= last,
+    }
+  })
+}
+
+// The heading of a step: what the marketer is looking at, or is asked.
+// `reading` says that the rules are being read one by one right now.
+export function titleOf(step: StepName, campaign: Pick<Campaign, 'status' | 'audience' | 'texts'>, reading: boolean): string {
+  const { status, audience } = campaign
+  const sent = status === 'sending' || status === 'done'
+  switch (step) {
+    case 'istek':
+      return sent ? 'İsteğin' : 'Kime, ne göndermek istiyorsun?'
+    case 'kitle':
+      if (status === 'understanding' || reading) return 'İsteğin okunuyor'
+      if (status === 'asking') return 'Devam etmeden bir soru'
+      // Also when the audience is known: the texts could not be written.
+      if (status === 'failed') return 'Hazırlanamadı'
+      if (audience?.matching === 0) return 'Bu isteğe uyan kimse yok'
+      return sent ? 'Bu kişilere gönderildi' : 'Bu kişileri mi kastettin?'
+    case 'mesajlar':
+      if (sent) return 'Giden mesajlar'
+      // While a text is still being typed on the screen it is not there to be read.
+      return !reading && campaign.texts.length > 0 && campaign.texts.every((text) => text.status === 'ready')
+        ? 'Mesajları oku'
+        : 'Mesajlar yazılıyor'
+    case 'onay':
+      if (sent) return 'Onay verildi'
+      return audience && audience.sms + audience.email === 0 ? 'Onaylanamıyor' : 'Son kontrol sende'
+    case 'gonderim':
+      return status === 'done' ? 'Gönderim bitti' : 'Mesajlar gidiyor'
+  }
+}
+commit 39a0ca7696a6cfbe2a72c17c5b8705e3992f10a0
+Author: [MASKED:REAL_NAME] <53183432+partalemre@users.noreply.github.com>
+Date:   Thu Dec 31 04:51:46 2026 +0300
+
+    Stop a sending, the proof from the provider's ledger, a purchase on trial: the server and the worker
+    
+    Work in progress on its own branch. A stop marks the campaign, ends at
+    once every message that was never handed over, and leaves those that
+    may have reached the provider to the worker, which asks the provider to
+    cancel their keys. The gate lets no request of a stopped campaign leave.
+    GET /proof sets the provider's ledger beside the app's record. The
+    eighth message state is "stopped". The screen is not written yet.
+    
+    Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+
+ backend/cmd/load/main.go                     |  19 +--
+ backend/internal/campaign/api.go             |  53 +++++++-
+ backend/internal/campaign/contract_test.go   |   1 +
+ backend/internal/campaign/stop.go            | 161 +++++++++++++++++++++++
+ backend/internal/campaign/stop_test.go       | 119 +++++++++++++++++
+ backend/internal/campaign/store.go           |  13 +-
+ backend/internal/db/migrations/0013_stop.sql |  28 ++++
+ backend/internal/db/seed_test.go             |   3 +
+ backend/internal/send/channel.go             |  22 +++-
+ backend/internal/send/send.go                |  39 ++++--
+ backend/internal/send/stop_test.go           | 189 +++++++++++++++++++++++++++
+ backend/internal/web/metrics.go              |   2 +-
+ backend/internal/web/web.go                  |  93 +++++++++++++
+ contract/api.json                            |  10 +-
+ frontend/src/api.test.ts                     |  15 ++-
+ frontend/src/api.ts                          |  33 +++++
+ frontend/src/campaign.test.ts                |   2 +
+ frontend/src/campaign.ts                     |   1 +
+ frontend/src/crowd.ts                        |   4 +-
+ frontend/src/fresh.test.ts                   |   1 +
+ frontend/src/fresh.ts                        |   2 +-
+ frontend/src/live.test.ts                    |  10 +-
+ frontend/src/live.ts                         |   2 +
+ 23 files changed, 782 insertions(+), 40 deletions(-)
+#!/bin/sh
+# Runs chosen browser test files against a stack of their own, then closes the stack (its volumes stay).
+# Usage: sh mockups/browser-some.sh screen/accessible.spec.ts ...
+#   DIR=./alone ... alone/stop.spec.ts   the folder the files are in (E2E_DIR); default ./screen
+#   SRC=/path/to/another/worktree        whose code is built and tested; default this one
+# Put mockups/mylock.sh in front: one Docker build or test at a time.
+cd "${SRC:-$(dirname "$0")/..}" || exit 1
+id=$(printf '%s' "$PWD" | cksum | cut -d ' ' -f 1)
+compose="docker compose -p cc-browser-$id -f compose.yaml -f compose.test.yaml"
+export ANTHROPIC_API_KEY= LLM_MOCK=1 PROVIDER_FAULTS=off ALLOWED_HOSTS=server APP_PORT=0 COMPOSE_PROFILES=screen
+$compose build db server worker provider llm e2e-screen >/dev/null 2>&1 || echo "BUILD FAILED"
+$compose run --no-TTY -e E2E_DIR="${DIR:-./screen}" e2e-screen npx playwright test "$@"; a=$?
+$compose down --remove-orphans >/dev/null 2>&1
+echo "exit $a"
+#!/bin/sh
+# One Docker test at a time among this worktree's session and its own agents:
+#   sh <this file> make test
+# A lock of its own: it has nothing to do with mockups/dlock.sh of the main folder.
+lock=/tmp/cc-send-worker-tests.lock
+while ! mkdir "$lock" 2>/dev/null; do
+	pid=$(cat "$lock/pid" 2>/dev/null)
+	if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
+		rm -rf "$lock"
+		continue
+	fi
+	sleep 3
+done
+echo $$ >"$lock/pid"
+trap 'rm -rf "$lock"' EXIT
+trap 'exit 130' INT TERM
+"$@"

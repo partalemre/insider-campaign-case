@@ -1,0 +1,962 @@
+// The map: the same dots as in crowd.ts, each standing in its person's
+// province. These plain functions give the outline of the country, a place
+// for every dot, the names of the provinces, the dot under the pointer and
+// the dot a key goes to. The component only draws what they return
+// (decision 11).
+//
+// A dot says which province a person is in, not where they live: the record
+// has no address finer than that. So the people of a province stand packed
+// around its centre, and how far they reach only says how many they are.
+import type { Person } from './api'
+import { count } from './campaign'
+import type { Spot } from './crowd'
+import { BORDER, type Place } from './map-border'
+
+// --- The provinces ---
+
+// Where each province of the store's customers has its centre: the
+// provincial capital, not the middle of the area. In the order of the seed
+// (backend/internal/db/seed.go), spelled as there.
+//
+// Source: Natural Earth, "Populated Places", 1:10 million, dataset
+// ne_10m_populated_places_simple, public domain, read on 2026-12-31 from
+// github.com/nvkelso/natural-earth-vector at the commit map-border.ts names,
+// sha256 fd3fa867a320cbd5c5b6bb5bc550afeec2939fb2cef688e508007282a55ac42f.
+//   https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-populated-places/
+// Rounded to two decimals. Its point for Kocaeli is called İzmit, and the
+// one for Mersin has the older name of the province, Icel.
+// The points of İstanbul and Çanakkale fall in the water of the coarser
+// border, before any simplification; their dots begin at the nearest land.
+export const PROVINCES: ReadonlyMap<string, Place> = new Map<string, Place>([
+  ['İstanbul', [28.97, 41.02]],
+  ['Ankara', [32.86, 39.93]],
+  ['İzmir', [27.15, 38.44]],
+  ['Bursa', [29.07, 40.2]],
+  ['Antalya', [30.7, 36.89]],
+  ['Adana', [35.32, 37.0]],
+  ['Konya', [32.47, 37.88]],
+  ['Gaziantep', [37.38, 37.08]],
+  ['Şanlıurfa', [38.79, 37.17]],
+  ['Kocaeli', [29.93, 40.78]],
+  ['Mersin', [34.62, 36.8]],
+  ['Diyarbakır', [40.23, 37.92]],
+  ['Kayseri', [35.49, 38.73]],
+  ['Eskişehir', [30.53, 39.79]],
+  ['Samsun', [36.34, 41.28]],
+  ['Trabzon', [39.72, 40.98]],
+  ['Çanakkale', [26.41, 40.15]],
+  ['Muğla', [28.36, 37.22]],
+])
+
+// People of a city that is not in the list above are not dropped and not put
+// on a province that is not theirs. They stand together off the land, in the
+// lower left corner, under this name.
+export const NOWHERE = 'Haritada yeri yok'
+
+// --- The projection ---
+
+// Equirectangular, true to scale at 39 degrees north, the middle of the
+// country: a degree of longitude is drawn cos 39 times as long as one of
+// latitude. Turkey spans six degrees of latitude, so widths are off by at
+// most 4 per cent at its edges, and the border stays a matter of one
+// multiplication.
+const SQUEEZE = Math.cos((39 * Math.PI) / 180)
+const flat = ([lon, lat]: Place) => ({ x: lon * SQUEEZE, y: -lat })
+
+const RINGS = BORDER.map((ring) => ring.map(flat))
+const POINTS = RINGS.flat()
+const WEST = Math.min(...POINTS.map((p) => p.x))
+const EAST = Math.max(...POINTS.map((p) => p.x))
+const NORTH = Math.min(...POINTS.map((p) => p.y))
+const SOUTH = Math.max(...POINTS.map((p) => p.y))
+// The land inside the rings, in the same units (the shoelace formula).
+const LAND = RINGS.reduce(
+  (sum, ring) => sum + Math.abs(ring.reduce((s, b, i) => ((a) => s + a.x * b.y - b.x * a.y)(ring.at(i - 1)!), 0)) / 2,
+  0,
+)
+// Room for the line itself around the land.
+const MARGIN = 6
+
+// How the flat country lies in a pane: as large as fits, in the middle.
+function fitting(width: number, height: number) {
+  const scale = Math.max(0, Math.min((width - 2 * MARGIN) / (EAST - WEST), (height - 2 * MARGIN) / (SOUTH - NORTH)))
+  return {
+    scale,
+    at: (p: { x: number; y: number }) => ({
+      x: width / 2 + (p.x - (EAST + WEST) / 2) * scale,
+      y: height / 2 + (p.y - (SOUTH + NORTH) / 2) * scale,
+    }),
+  }
+}
+
+// --- Where the dots stand ---
+
+// The people of one province on the map.
+export interface Town {
+  name: string
+  // Places in the list that was laid out, the one nearest the centre first.
+  list: number[]
+  // The dot nearest the centre, and the box around all dots of the province.
+  x: number
+  y: number
+  left: number
+  right: number
+  top: number
+  bottom: number
+}
+
+export interface MapView {
+  // The border as an SVG path, for `new Path2D(outline)` or a <path>.
+  outline: string
+  // One for every person, in the order they were given.
+  spots: Spot[]
+  // Only provinces that have somebody.
+  towns: Town[]
+}
+
+// How much of the land the dots may cover: the people of the largest
+// province, and everybody. With more, İstanbul spreads over half the west;
+// with less, the dots of 5,000 people are too small to see.
+const LARGEST = 0.06
+const EVERYBODY = 0.25
+// Few dots do not grow without limit, as in crowd.ts, but a map has to stay
+// readable under them.
+const WIDEST = 11
+
+const SEA = 0
+const GROUND = 1
+const TAKEN = 2
+
+// Lays people out on a map that fills a pane. Which province they are in is
+// all that is asked, so the same list in the same pane always gives the same
+// map: nothing here is random.
+//
+// The pane is cut into square cells, as in crowd.ts, and a dot takes a whole
+// cell of land. So no two dots overlap, whatever their provinces, and nobody
+// from a known province stands in the sea or abroad.
+export function mapOf(people: Pick<Person, 'city'>[], width: number, height: number): MapView {
+  const { scale, at } = fitting(width, height)
+  if (scale <= 0) return { outline: '', spots: people.map(() => ({ x: 0, y: 0, r: 0 })), towns: [] }
+
+  // Rounded once, for the line and for the dots: a dot is inside the line
+  // that is drawn.
+  const tenth = (n: number) => Math.round(n * 10) / 10
+  const rings = RINGS.map((ring) => ring.map(at).map(({ x, y }) => ({ x: tenth(x), y: tenth(y) })))
+  const outline = rings.map((ring) => `M${ring.map((p) => `${p.x} ${p.y}`).join('L')}Z`).join('')
+
+  const lists = new Map([...PROVINCES.keys(), NOWHERE].map((name) => [name, [] as number[]]))
+  people.forEach(({ city }, i) => lists.get(PROVINCES.has(city) ? city : NOWHERE)!.push(i))
+  // The smallest first: Kocaeli keeps the cells around its own centre, and
+  // İstanbul, ten times as many, goes around it.
+  const groups = [...lists]
+    .filter(([, list]) => list.length > 0)
+    .sort((a, b) => a[1].length - b[1].length)
+    .map(([name, list]) => ({ name, list, home: PROVINCES.has(name) ? at(flat(PROVINCES.get(name)!)) : { x: 0, y: height } }))
+  if (groups.length === 0) return { outline, spots: [], towns: [] }
+
+  const land = LAND * scale * scale
+  let cell = Math.min(WIDEST, Math.sqrt((land * LARGEST) / groups.at(-1)!.list.length), Math.sqrt((land * EVERYBODY) / people.length))
+  let cells = share(groups, rings, cell, width, height)
+  // Only in a very small pane do the cells not suffice at once.
+  while (!cells) cells = share(groups, rings, (cell *= 0.9), width, height)
+
+  const spots: Spot[] = new Array(people.length)
+  const towns = groups.map(({ name, list }, g): Town => {
+    const own = cells[g]!
+    list.forEach((person, i) => (spots[person] = { ...own[i]!, r: cell * 0.34 }))
+    const xs = own.map((c) => c.x)
+    const ys = own.map((c) => c.y)
+    const half = cell / 2
+    return {
+      name,
+      list,
+      ...own[0]!,
+      left: Math.min(...xs) - half,
+      right: Math.max(...xs) + half,
+      top: Math.min(...ys) - half,
+      bottom: Math.max(...ys) + half,
+    }
+  })
+  return { outline, spots, towns }
+}
+
+type Point = { x: number; y: number }
+
+// Gives every group as many cells as it has people: the free ones nearest
+// its home, the nearest first. Null when there are not enough cells.
+function share(groups: { name: string; list: number[]; home: Point }[], rings: Point[][], cell: number, width: number, height: number) {
+  const cols = Math.floor(width / cell)
+  const rows = Math.floor(height / cell)
+  const state = new Uint8Array(cols * rows)
+  for (let row = 0; row < rows; row++) {
+    // Along the middle of the row every crossing of the border goes from
+    // the sea to the land or back.
+    const y = (row + 0.5) * cell
+    const crossings = rings.flatMap((ring) => crossingsOf(ring, y)).sort((a, b) => a - b)
+    for (let i = 0; i + 1 < crossings.length; i += 2)
+      for (let col = Math.ceil(crossings[i]! / cell - 0.5); (col + 0.5) * cell < crossings[i + 1]!; col++) state[row * cols + col] = GROUND
+  }
+
+  const given: Point[][] = []
+  for (const { name, list, home } of groups) {
+    const own = nearestCells(state, cols, rows, home.x / cell - 0.5, home.y / cell - 0.5, name === NOWHERE ? SEA : GROUND, list.length)
+    if (!own) return null
+    // The cells around the group stay empty, so two provinces that touch are
+    // still seen as two.
+    for (const at of own)
+      for (let row = Math.max(0, Math.floor(at / cols) - 1); row <= Math.min(rows - 1, Math.floor(at / cols) + 1); row++)
+        for (let col = Math.max(0, (at % cols) - 1); col <= Math.min(cols - 1, (at % cols) + 1); col++) state[row * cols + col] = TAKEN
+    given.push(own.map((at) => ({ x: ((at % cols) + 0.5) * cell, y: (Math.floor(at / cols) + 0.5) * cell })))
+  }
+  return given
+}
+
+// Where a level line meets a ring.
+function crossingsOf(ring: Point[], y: number): number[] {
+  return ring.flatMap((b, i) => {
+    const a = ring.at(i - 1)!
+    return a.y > y === b.y > y ? [] : [a.x + ((y - a.y) / (b.y - a.y)) * (b.x - a.x)]
+  })
+}
+
+// The n cells of a kind nearest a point, looked for in a circle that is
+// widened until it holds enough of them.
+function nearestCells(state: Uint8Array, cols: number, rows: number, x: number, y: number, kind: number, n: number): number[] | null {
+  for (let reach = Math.sqrt(n) + 2; ; reach *= 1.5) {
+    const found: { at: number; far: number }[] = []
+    for (let row = Math.max(0, Math.ceil(y - reach)); row <= Math.min(rows - 1, y + reach); row++)
+      for (let col = Math.max(0, Math.ceil(x - reach)); col <= Math.min(cols - 1, x + reach); col++) {
+        const far = Math.hypot(col - x, row - y)
+        if (far <= reach && state[row * cols + col] === kind) found.push({ at: row * cols + col, far })
+      }
+    if (found.length >= n)
+      return found
+        .sort((a, b) => a.far - b.far || a.at - b.at)
+        .slice(0, n)
+        .map((c) => c.at)
+    if (reach > cols + rows) return null
+  }
+}
+
+// --- The names of the provinces ---
+
+// A province and the number of its people. `left` is for when fewer of them
+// still count than have a dot, while the rules are being read.
+export const nameOf = (town: Town, left = town.list.length) => `${town.name} ${count(left)}`
+
+export interface Name {
+  town: Town
+  // The upper left corner of the text.
+  x: number
+  y: number
+}
+
+// Where the names stand: under the dots of the province, above or beside
+// them, wherever the name covers the fewest dots, inside the pane and never
+// over another name or the middle of another province: there it would read
+// as the name of that one. The province with the most people chooses first; a name
+// with no room is left out, and the strip still says it for each person.
+// `widthOf` measures a name in the font it is drawn in, and `line` is the
+// height of that font's line.
+export function namesOf({ towns, spots }: MapView, widthOf: (town: Town) => number, line: number, width: number, height: number): Name[] {
+  const placed: (Name & { wide: number })[] = []
+  for (const town of [...towns].sort((a, b) => b.list.length - a.list.length)) {
+    const wide = widthOf(town)
+    const middle = Math.max(0, Math.min(width - wide, town.x - wide / 2))
+    const covers = (x: number, y: number) =>
+      spots.reduce((n, spot) => n + Number(spot.x > x && spot.x < x + wide && spot.y > y && spot.y < y + line), 0)
+    const [best] = [
+      { x: middle, y: town.bottom + 1 },
+      { x: middle, y: town.top - line - 1 },
+      { x: town.right + 3, y: town.y - line / 2 },
+      { x: town.left - wide - 3, y: town.y - line / 2 },
+    ]
+      .filter(
+        ({ x, y }) =>
+          x >= 0 &&
+          x + wide <= width &&
+          y >= 0 &&
+          y + line <= height &&
+          !towns.some((other) => other !== town && other.x > x && other.x < x + wide && other.y > y && other.y < y + line) &&
+          placed.every((other) => x >= other.x + other.wide || x + wide <= other.x || y >= other.y + line || y + line <= other.y),
+      )
+      .map((place) => ({ ...place, over: covers(place.x, place.y) }))
+      // Of two that cover as many, the one named first.
+      .sort((a, b) => a.over - b.over)
+    if (best) placed.push({ town, x: best.x, y: best.y, wide })
+  }
+  return placed.map(({ town, x, y }) => ({ town, x, y }))
+}
+
+// --- Finding a dot ---
+
+// How far from a dot the pointer still means it: on a map the dots are
+// smaller than a pointer, and there is empty land between them.
+const NEAR = 18
+
+// The dot nearest a point; -1 when there is none near it. In place of dotAt.
+export function spotAt(x: number, y: number, spots: Spot[]): number {
+  let best = -1
+  let least = NEAR
+  spots.forEach((spot, nth) => {
+    const far = Math.hypot(spot.x - x, spot.y - y)
+    if (far < least) [best, least] = [nth, far]
+  })
+  return best
+}
+
+// Where a key takes the selection, in place of moveTo: an arrow goes to the
+// nearest dot that lies more in its direction than to the side, and over the
+// empty land to the next province. Null for a key that does not move it.
+export function walkTo(key: string, at: number, spots: Spot[]): number | null {
+  if (spots.length === 0) return null
+  if (key === 'Home') return 0
+  if (key === 'End') return spots.length - 1
+  const way = ({ ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] } as Record<string, [number, number]>)[key]
+  if (!way) return null
+  const from = spots[at]
+  if (!from) return 0
+  let best = at
+  let least = Infinity
+  spots.forEach((spot, nth) => {
+    const dx = spot.x - from.x
+    const dy = spot.y - from.y
+    const ahead = dx * way[0] + dy * way[1]
+    const aside = Math.abs(dx * way[1] + dy * way[0])
+    const far = Math.hypot(dx, dy)
+    if (ahead > 0 && aside <= ahead && far < least) [best, least] = [nth, far]
+  })
+  return best
+}
+import { expect, test } from 'vitest'
+import { mapOf, nameOf, namesOf, NOWHERE, PROVINCES, spotAt, walkTo, type MapView } from './map'
+
+// The cities of the seed and how many of a hundred people live in each
+// (backend/internal/db/seed.go).
+const SEED: [string, number][] = [
+  ['İstanbul', 30],
+  ['Ankara', 12],
+  ['İzmir', 10],
+  ['Bursa', 6],
+  ['Antalya', 5],
+  ['Adana', 4],
+  ['Konya', 4],
+  ['Gaziantep', 4],
+  ['Şanlıurfa', 3],
+  ['Kocaeli', 3],
+  ['Mersin', 3],
+  ['Diyarbakır', 3],
+  ['Kayseri', 3],
+  ['Eskişehir', 2],
+  ['Samsun', 2],
+  ['Trabzon', 2],
+  ['Çanakkale', 2],
+  ['Muğla', 2],
+]
+const from = (city: string, n: number) => Array.from({ length: n }, () => ({ city }))
+const hundred = SEED.flatMap(([city, n]) => from(city, n))
+const everybody = Array.from({ length: 50 }, () => hundred).flat()
+
+// A wide screen, a phone, and a pane taller than the country.
+const PANES = [
+  [640, 420],
+  [339, 200],
+  [500, 900],
+] as const
+
+// The rings back out of the path, so what is tested is what is drawn.
+const ringsOf = (outline: string) =>
+  outline
+    .split('M')
+    .slice(1)
+    .map((ring) =>
+      ring
+        .replace('Z', '')
+        .split('L')
+        .map((point) => point.split(' ').map(Number) as [number, number]),
+    )
+
+// Whether a point is on land, asked with a line straight down. The map
+// itself asks along its rows.
+const onLand = (outline: string, { x, y }: { x: number; y: number }) =>
+  ringsOf(outline)
+    .flatMap((ring) => ring.map((b, i) => [ring.at(i - 1)!, b] as const))
+    .filter(([a, b]) => a[0] > x !== b[0] > x && a[1] + ((x - a[0]) / (b[0] - a[0])) * (b[1] - a[1]) > y).length %
+    2 ===
+  1
+
+// The shortest way between two dots, looked for among near columns only.
+function closest({ spots }: MapView) {
+  const sorted = [...spots].sort((a, b) => a.x - b.x)
+  let least = Infinity
+  sorted.forEach((a, i) => {
+    for (let j = i + 1; j < sorted.length && sorted[j]!.x - a.x < least; j++) least = Math.min(least, Math.hypot(sorted[j]!.x - a.x, sorted[j]!.y - a.y))
+  })
+  return least
+}
+
+test.each(PANES)('the outline is closed, inside a pane of %i by %i, and as large as fits', (width, height) => {
+  const { outline } = mapOf([], width, height)
+  expect(outline).toMatch(/^(M[\d. L]+Z){3}$/)
+  const points = ringsOf(outline).flat()
+  const xs = points.map(([x]) => x)
+  const ys = points.map(([, y]) => y)
+  expect(Math.min(...xs, ...ys)).toBeGreaterThanOrEqual(0)
+  expect(Math.max(...xs)).toBeLessThanOrEqual(width)
+  expect(Math.max(...ys)).toBeLessThanOrEqual(height)
+  // Six pixels of room on both sides, in one direction at least.
+  expect(Math.min(width - (Math.max(...xs) - Math.min(...xs)), height - (Math.max(...ys) - Math.min(...ys)))).toBeCloseTo(12, 0)
+})
+
+test('every city of the seed has a place, inside the outline and on its own side of the country', () => {
+  expect([...PROVINCES.keys()]).toEqual(SEED.map(([city]) => city))
+  const { outline, towns } = mapOf(hundred, 640, 420)
+  expect(towns.map((town) => town.name).sort()).toEqual(SEED.map(([city]) => city).sort())
+  for (const town of towns) expect(onLand(outline, town), town.name).toBe(true)
+  const at = (name: string) => towns.find((town) => town.name === name)!
+  expect(at('İzmir').x).toBeLessThan(at('Ankara').x)
+  expect(at('Ankara').x).toBeLessThan(at('Diyarbakır').x)
+  expect(at('Samsun').y).toBeLessThan(at('Kayseri').y)
+  expect(at('Kayseri').y).toBeLessThan(at('Mersin').y)
+})
+
+test.each(PANES)('5,000 people in %i by %i: a dot for each, on land, none over another', (width, height) => {
+  const map = mapOf(everybody, width, height)
+  expect(map.spots).toHaveLength(5000)
+  // Every person is in exactly one province, their own.
+  expect(map.towns.flatMap((town) => town.list).sort((a, b) => a - b)).toEqual(everybody.map((_person, i) => i))
+  for (const town of map.towns) for (const i of town.list) expect(everybody[i]!.city).toBe(town.name)
+  expect(map.spots.filter((spot) => !onLand(map.outline, spot))).toEqual([])
+  // The dots of crowd.ts have a radius of 0.34 of the way between two.
+  expect(closest(map)).toBeGreaterThanOrEqual(map.spots[0]!.r / 0.34 - 1e-6)
+})
+
+test('the same people in the same pane stand where they stood', () => {
+  expect(mapOf(everybody, 640, 420)).toEqual(mapOf(everybody, 640, 420))
+})
+
+test('a province with many people spreads around its centre, and no further than it must', () => {
+  const reach = (n: number) => {
+    const { spots, towns } = mapOf([...from('Ankara', n), ...from('İzmir', 1000)], 640, 420)
+    const { x, y } = towns.find((town) => town.name === 'Ankara')!
+    return { far: Math.max(...spots.slice(0, n).map((spot) => Math.hypot(spot.x - x, spot.y - y))), cell: spots[0]!.r / 0.34 }
+  }
+  const [few, many] = [reach(50), reach(800)]
+  expect(many.far).toBeGreaterThan(few.far * 3)
+  // A full circle of 800 cells has this radius; a cell and a half for its ragged edge.
+  expect(many.far).toBeLessThan((Math.sqrt(800 / Math.PI) + 1.5) * many.cell)
+})
+
+test('few people do not become large dots', () => {
+  const { spots } = mapOf(from('Konya', 1), 640, 420)
+  expect(spots).toHaveLength(1)
+  expect(spots[0]!.r).toBeCloseTo(11 * 0.34)
+})
+
+test('people of a city the map does not know stand together off the land, under a name that says so', () => {
+  const { outline, spots, towns } = mapOf([...hundred, ...from('Paris', 5), ...from('', 5)], 640, 420)
+  const nowhere = towns.find((town) => town.name === NOWHERE)!
+  expect(nowhere.list).toEqual([100, 101, 102, 103, 104, 105, 106, 107, 108, 109])
+  for (const i of nowhere.list) {
+    expect(onLand(outline, spots[i]!)).toBe(false)
+    expect(spots[i]!.x).toBeLessThan(100)
+    expect(spots[i]!.y).toBeGreaterThan(320)
+  }
+})
+
+test('a pane with no room, a very small one and an empty list are no trouble', () => {
+  expect(mapOf(hundred, 0, 0)).toEqual({ outline: '', spots: hundred.map(() => ({ x: 0, y: 0, r: 0 })), towns: [] })
+  expect(new Set(mapOf(hundred, 40, 30).spots.map((spot) => `${spot.x} ${spot.y}`)).size).toBe(100)
+  expect(mapOf([], 640, 420)).toMatchObject({ spots: [], towns: [] })
+})
+
+test.each(PANES)('the names in %i by %i stay in the pane and off one another', (width, height) => {
+  const map = mapOf(everybody, width, height)
+  const wide = (town: MapView['towns'][number]) => nameOf(town).length * 6
+  const names = namesOf(map, wide, 14, width, height)
+  expect(names.map((name) => name.town.name)).toContain('İstanbul')
+  names.forEach((a, i) => {
+    // Not over the middle of a province it does not name.
+    const under = map.towns.filter((town) => town.x > a.x && town.x < a.x + wide(a.town) && town.y > a.y && town.y < a.y + 14)
+    expect(under.filter((town) => town !== a.town)).toEqual([])
+    expect(a.x >= 0 && a.y >= 0 && a.x + wide(a.town) <= width && a.y + 14 <= height).toBe(true)
+    for (const b of names.slice(i + 1))
+      expect(a.x + wide(a.town) <= b.x || b.x + wide(b.town) <= a.x || a.y + 14 <= b.y || b.y + 14 <= a.y, `${a.town.name}, ${b.town.name}`).toBe(true)
+  })
+})
+
+test('a name says how many people the province has, or how many are still in', () => {
+  const town = mapOf(from('İstanbul', 1500), 640, 420).towns[0]!
+  expect(nameOf(town)).toBe('İstanbul 1.500')
+  expect(nameOf(town, 426)).toBe('İstanbul 426')
+})
+
+test('the dot nearest the pointer is found, and none far out at sea', () => {
+  const { spots } = mapOf(everybody, 640, 420)
+  for (const nth of [0, 77, 4999]) expect(spotAt(spots[nth]!.x + 0.2, spots[nth]!.y - 0.2, spots)).toBe(nth)
+  expect(spotAt(320, 5, spots)).toBe(-1)
+})
+
+test('the arrow keys go to the next dot and over the empty land, and reach everybody', () => {
+  const { spots } = mapOf(hundred, 640, 420)
+  expect(walkTo('ArrowRight', -1, spots)).toBe(0)
+  expect(walkTo('Home', 5, spots)).toBe(0)
+  expect(walkTo('End', 5, spots)).toBe(99)
+  expect(walkTo('a', 5, spots)).toBeNull()
+  expect(walkTo('ArrowLeft', 0, [])).toBeNull()
+  const east = spots.reduce((best, spot, i) => (spot.x > spots[best]!.x ? i : best), 0)
+  expect(walkTo('ArrowRight', east, spots)).toBe(east)
+
+  const met = new Set([0])
+  for (const at of met) for (const key of ['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp']) met.add(walkTo(key, at, spots)!)
+  expect(met.size).toBe(100)
+})
+// The outline of Turkey, as numbers.
+//
+// Source: Natural Earth, "Admin 0 - Countries", scale 1:50 million, dataset
+// ne_50m_admin_0_countries, the three polygons of the country with ADM0_A3 =
+// TUR. Natural Earth draws the borders as they are held on the ground.
+//   https://www.naturalearthdata.com/downloads/50m-cultural-vectors/50m-admin-0-countries-2/
+// Taken from Natural Earth's own repository, github.com/nvkelso/natural-earth-vector,
+// geojson/ne_50m_admin_0_countries.geojson at commit
+// ca96624a56bd078437bca8184e78163e5039ad19 (its VERSION says 5.2.0-pre),
+// sha256 3e458fc036ad0a66411f2c1e6cac49c5d7bfb81cb1123bc513b22511a2b7fdeb.
+// Licence: public domain. "All versions of Natural Earth raster + vector map
+// data found on this website are in the public domain."
+//   https://www.naturalearthdata.com/about/terms-of-use/
+// Both pages and the repository's LICENSE.md were read on 2026-12-31.
+//
+// Simplified with Douglas-Peucker, each ring by itself, at a tolerance of
+// 0.02 degrees (about 2 km, under a pixel in a pane 600 wide) with longitude
+// scaled as map.ts scales it, then rounded to two decimals: 559 points became
+// 275. A ring does not repeat its first point at the end.
+
+// Longitude and latitude, in degrees.
+export type Place = readonly [number, number]
+
+// Anatolia, Thrace, and the island of Gökçeada.
+export const BORDER: readonly (readonly Place[])[] = [
+  [
+    [41.51, 41.52], [41.82, 41.43], [41.93, 41.5], [42.21, 41.49], [42.47, 41.44], [42.61, 4// The dots: every dot is a customer. These plain functions decide which dots
+// a step shows, in what order and how each is painted, where a dot stands,
+// which dot is under the pointer, how the lens over the chosen dot bends its
+// neighbourhood, and what the screen says about one person.
+// The component only draws what they return (decision 11).
+import type { Campaign, MessageState, Person, Rule, Verdict } from './api'
+import { count, sendingStateLabel } from './campaign'
+import type { StepName } from './steps'
+
+// --- Which dots, and how they look ---
+
+// How a channel's half of a dot is filled: the message went out, it waits,
+// or it did not go (or nobody knows whether it did).
+export type Fill = 'full' | 'dim' | 'bad'
+
+export type Paint =
+  // A customer nothing is known about yet, or one the rules put out (faint).
+  | { kind: 'plain'; alpha: number }
+  // Fits the rules but may be sent nothing.
+  | { kind: 'hollow' }
+  // One colour per channel; null where no message goes on that channel.
+  | { kind: 'channels'; sms: Fill | null; email: Fill | null }
+
+export interface Scene {
+  // Places in `people`, in the order the dots stand. Who is not here is not drawn.
+  list: number[]
+  // By place in `people`.
+  paint: Paint[]
+}
+
+// How visible a person the rules put out is, when they are shown at all.
+export const OUT = 0.2
+
+// 0 both channels, 1 SMS only, 2 e-mail only, 3 neither: the order the
+// groups stand in, and the order of the legend.
+export const groupOf = (sms: boolean, email: boolean) => (sms ? (email ? 0 : 1) : email ? 2 : 3)
+
+const fillOf = (state: MessageState): Fill | null =>
+  state === '' ? null : state === 'sent' ? 'full' : state === 'queued' || state === 'retrying' ? 'dim' : 'bad'
+
+export interface Showing {
+  step: StepName
+  // While the rules are being read one by one: how many of them count so
+  // far. Null when nothing is being read.
+  revealed: number | null
+  // The numbers of the audience rules, in order.
+  rules: number[]
+  // Whether the people the rules put out are shown too (step "kitle").
+  showOut: boolean
+}
+
+// What the dots of a step are. Without verdicts nobody has been chosen yet:
+// every customer is there, all alike.
+export function sceneOf(people: Person[], verdicts: Verdict[] | null, showing: Showing): Scene {
+  const everyone = people.map((_person, i) => i)
+  if (!verdicts || verdicts.length !== people.length || showing.step === 'istek')
+    return { list: everyone, paint: people.map(() => ({ kind: 'plain', alpha: 1 })) }
+
+  const { step, revealed, rules, showOut } = showing
+  if (step === 'kitle' && revealed !== null) {
+    // A person is still in while none of the rules read so far put them out.
+    const read = rules.slice(0, revealed)
+    return {
+      list: everyone,
+      paint: verdicts.map((v) => ({ kind: 'plain', alpha: v.failed.some((rule) => read.includes(rule)) ? OUT : 1 })),
+    }
+  }
+
+  const fits = everyone.filter((i) => verdicts[i]!.failed.length === 0)
+  if (step === 'kitle') {
+    // The people put out follow those who fit, in the order of their numbers.
+    const out = showOut ? everyone.filter((i) => verdicts[i]!.failed.length > 0) : []
+    return {
+      list: [...fits, ...out],
+      paint: verdicts.map((v) => ({ kind: 'plain', alpha: v.failed.length === 0 ? 1 : OUT })),
+    }
+  }
+
+  // From here on a dot says what its person gets. Before the approval that
+  // is what they may be sent; after it, the messages that were written.
+  const sending = step === 'gonderim'
+  const channels = (i: number): [Fill | null, Fill | null] =>
+    sending
+      ? [fillOf(verdicts[i]!.sms), fillOf(verdicts[i]!.email)]
+      : [verdicts[i]!.why_sms === '' ? 'full' : null, verdicts[i]!.why_email === '' ? 'full' : null]
+  const shown = sending ? everyone.filter((i) => verdicts[i]!.failed.length === 0 || verdicts[i]!.sms || verdicts[i]!.email) : fits
+  const group = (i: number) => groupOf(channels(i)[0] !== null, channels(i)[1] !== null)
+  shown.sort((a, b) => group(a) - group(b) || a - b)
+  return {
+    list: shown,
+    paint: people.map((_person, i) => {
+      const [sms, email] = channels(i)
+      return sms || email ? { kind: 'channels', sms, email } : { kind: 'hollow' }
+    }),
+  }
+}
+
+// --- Where a dot stands ---
+
+// A grid of square cells that holds n dots in a box. Few dots do not grow
+// without limit: a cell is at most 30 wide.
+export interface Grid {
+  cell: number
+  cols: number
+}
+
+export function gridOf(n: number, width: number, height: number): Grid {
+  if (n <= 0 || width <= 0 || height <= 0) return { cell: 0, cols: 1 }
+  let cell = Math.sqrt((width * height) / n)
+  while (Math.floor(width / cell) * Math.floor(height / cell) < n) cell *= 0.995
+  cell = Math.min(cell, 30)
+  return { cell, cols: Math.max(1, Math.floor(width / cell)) }
+}
+
+// The centre and the radius of the nth dot of a grid.
+export const spotOf = (nth: number, grid: Grid) => ({
+  x: ((nth % grid.cols) + 0.5) * grid.cell,
+  y: (Math.floor(nth / grid.cols) + 0.5) * grid.cell,
+  r: grid.cell * 0.34,
+})
+
+// The dot whose cell holds a point; -1 when there is none there.
+export function dotAt(x: number, y: number, n: number, grid: Grid): number {
+  if (grid.cell <= 0 || x < 0 || y < 0) return -1
+  const col = Math.floor(x / grid.cell)
+  const nth = Math.floor(y / grid.cell) * grid.cols + col
+  return col < grid.cols && nth < n ? nth : -1
+}
+
+// Where a key takes the selection, among n dots in rows of `cols`: the arrow
+// keys move one dot, Home and End go to the first and the last. Null for a
+// key that does not move it. The first key lands on the first dot.
+export function moveTo(key: string, at: number, n: number, cols: number): number | null {
+  if (n === 0) return null
+  if (key === 'Home') return 0
+  if (key === 'End') return n - 1
+  const by = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols }[key]
+  if (by === undefined) return null
+  if (at < 0) return 0
+  return at + by >= 0 && at + by < n ? at + by : at
+}
+
+// --- The lens: the neighbourhood of the chosen dot, enlarged ---
+
+// A lens over the dots. `power` 0 is no lens; with power p the dot at its
+// centre is drawn p + 1 times as large.
+export interface Lens {
+  x: number
+  y: number
+  power: number
+  radius: number
+}
+
+export interface Spot {
+  x: number
+  y: number
+  r: number
+}
+
+export const LENS_RADIUS = 66
+// How large the chosen dot is drawn, and the ring around it.
+export const CHOSEN_RADIUS = 11
+export const RING = 4
+// How far the canvas reaches past the box of the dots on each side, so that
+// a dot on the edge or in a corner can grow without being cut. A phone has
+// less room beside the dots.
+export const bleedFor = (width: number) => (width < 480 ? 16 : 30)
+
+// The power a lens needs over a dot of radius r: the chosen dot becomes
+// CHOSEN_RADIUS large, and grows by a quarter at least.
+export const powerFor = (r: number) => Math.max(0.25, CHOSEN_RADIUS / r - 1)
+
+// Where a dot is drawn under the lens. The dot at the centre stays where it
+// is and grows; its neighbours move outwards and grow less the further they
+// are; at the rim nothing changes, so the dots outside do not jump.
+export function throughLens(dot: Spot, lens: Lens): Spot {
+  const dx = dot.x - lens.x
+  const dy = dot.y - lens.y
+  const far = Math.hypot(dx, dy)
+  if (lens.power <= 0 || far >= lens.radius) return dot
+  const squeeze = (lens.power * far) / lens.radius + 1
+  const push = (lens.power + 1) / squeeze
+  return { x: lens.x + dx * push, y: lens.y + dy * push, r: dot.r * Math.max(1, push / squeeze) }
+}
+
+// Whether a dot lies wholly inside the canvas. A neighbour that the lens
+// pushed half out of it is not drawn at all.
+export const inCanvas = (dot: Spot, width: number, height: number, bleed: number) =>
+  dot.x - dot.r >= -bleed && dot.x + dot.r <= width + bleed && dot.y - dot.r >= -bleed && dot.y + dot.r <= height + bleed
+
+// Where the name of the chosen dot stands: centred above it, below when
+// there is no room above, and never outside the canvas.
+export function tagSpot(dot: Spot, tagWidth: number, width: number, bleed: number): { x: number; y: number } {
+  const clear = Math.max(dot.r * 1.25, CHOSEN_RADIUS) + 9
+  const above = dot.y - clear - 28
+  return {
+    x: Math.max(4 - bleed, Math.min(width + bleed - 4 - tagWidth, dot.x - tagWidth / 2)),
+    y: above < -bleed - 4 ? dot.y + clear : above,
+  }
+}
+
+// --- What the screen says about one person ---
+
+// The strip under the dots. It always has the same three parts, so nothing
+// jumps while the pointer walks from dot to dot.
+export interface Strip {
+  name: string
+  who: string
+  where: string
+  // How much they shop: their orders, and what they spent in a year.
+  shop: string
+  // One line for every rule that decides who: the person's own record, and
+  // whether it fits the rule. `fits` is null before there are rules: then
+  // the lines are just their record.
+  lines: { fits: boolean | null; text: string }[]
+  // Chosen or not, in two words.
+  status: string
+  // What goes to them on each channel, or went.
+  channels: { swatch: Key['swatch']; text: string }[]
+  note: string
+}
+
+const ago = (days: number) => (days < 0 ? 'kaydı yok' : days === 0 ? 'bugün' : `${days} gün önce`)
+const genderName: Record<Person['gender'], string> = {
+  female: 'kadın',
+  male: 'erkek',
+  unspecified: 'cinsiyeti kayıtlı değil',
+}
+// A channel counts only with a consent and an address, so "none" is said so.
+export const NO_WAY = 'izni ya da adresi yok'
+// One address gets one message, and none when somebody at it said no. The strip has room for a few words; the whole reason stands beside the
+// texts of the person and on the approval.
+export const SHARES = 'Numarası ya da adresi ortak.'
+export const GETS_NOTHING = `Mesaj almayacak: ${NO_WAY}`
+
+const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık']
+
+// What a rule looks at, as this person's record has it. The server says what
+// the rule is about, the number it counted for this person and whether they
+// fit; this only writes the record into a sentence.
+export function factOf(person: Person, rule: Pick<Rule, 'about' | 'span'>, value: number): string {
+  switch (rule.about) {
+    case 'everyone':
+      return 'Müşterin'
+    case 'cart':
+      return value > 0 ? `${rule.span} sepetine ${count(value)} kez ürün ekledi` : `${rule.span} sepetine ürün eklemedi`
+    case 'order':
+    case 'top_orders':
+      return value > 0 ? `${rule.span} ${count(value)} sipariş verdi` : `${rule.span} sipariş vermedi`
+    case 'spend':
+    case 'top_spend':
+      return value > 0 ? `${rule.span} ${count(value)} TL harcadı` : `${rule.span} harcaması yok`
+    case 'joined':
+      return person.joined_days < 0 ? 'Üyelik günü kayıtlı değil' : `${count(person.joined_days)} gün önce üye oldu`
+    case 'city':
+      return `Şehri ${person.city}`
+    case 'gender':
+      return { female: 'Kadın', male: 'Erkek', unspecified: 'Cinsiyeti kayıtlı değil' }[person.gender]
+    case 'age':
+      return `${person.age} yaşında`
+    case 'birthday':
+      return `Doğum günü ${Number(person.birthday.slice(3))} ${MONTHS[Number(person.birthday.slice(0, 2)) - 1]}`
+    default:
+      return ''
+  }
+}
+
+export function stripOf(person: Person, verdict: Verdict | null, step: StepName, rules: Rule[]): Strip {
+  const strip: Strip = {
+    name: person.first_name || 'Adı kayıtlı değil',
+    who: `${person.age} yaşında, ${genderName[person.gender]}`,
+    where: person.city,
+    shop: `${count(person.orders)} sipariş, son 1 yılda ${count(person.spent_year)} TL`,
+    lines: [],
+    status: '',
+    channels: [],
+    note: '',
+  }
+  // Whether a message of this campaign goes to them is the server's word
+  // (why_sms, why_email); without a campaign, their own consent and address.
+  const whys = [verdict?.why_sms ?? (person.sms ? '' : 'no_consent'), verdict?.why_email ?? (person.email ? '' : 'no_consent')]
+  const names = [
+    ['SMS', whys[0] === '', verdict?.sms ?? '', 'sms'],
+    ['E-posta', whys[1] === '', verdict?.email ?? '', 'email'],
+  ] as const
+
+  // A channel counts only with a consent and an address of their own. The
+  // lines stay short, one to a channel; why a channel is closed is said
+  // once, under them. A channel the campaign does not use needs no reason.
+  const closed = (_open?: boolean) => {
+    const reasons = whys.filter((why) => why !== '' && why !== 'off')
+    if (reasons.length === 0) return ''
+    return reasons.some((why) => why.startsWith('shared')) ? SHARES : `${NO_WAY[0]!.toLocaleUpperCase('tr-TR')}${NO_WAY.slice(1)}.`
+  }
+
+  // Nobody has been chosen yet: their record, and what may reach them.
+  if (!verdict || step === 'istek') {
+    strip.lines = [
+      `Sepetine son ekleme: ${ago(person.cart_days)}`,
+      `Sipariş sayısı: ${count(person.orders)}`,
+      `Son 1 yılda harcadığı: ${count(person.spent_year)} TL`,
+    ].map((text) => ({ fits: null, text }))
+    strip.status = 'Mesaj izni'
+    strip.channels = names.map(([name, may, , swatch]) =>
+      may ? { swatch, text: `${name}: var` } : { swatch: 'hollow', text: `${name}: yok` },
+    )
+    strip.note = closed(person.sms && person.email)
+    return strip
+  }
+
+  // The numbers come in the order of the rules that decide who.
+  let nth = 0
+  strip.lines = rules.flatMap((rule, i) =>
+    rule.scope === 'audience' ? [{ fits: !verdict.failed.includes(i + 1), text: factOf(person, rule, verdict.values[nth++] ?? 0) }] : [],
+  )
+  // After the approval the messages that were written speak for themselves,
+  // each in its fixed name (decision 17).
+  if (step === 'gonderim' && (verdict.sms || verdict.email)) {
+    strip.status = 'Seçildi'
+    strip.channels = names.map(([name, , state, swatch]) =>
+      state === ''
+        ? { swatch: 'hollow', text: `${name} gitmedi` }
+        : {
+            swatch: state === 'unknown' || state === 'failed' || state === 'consent_withdrawn' ? 'bad' : swatch,
+            text: `${name}: ${sendingStateLabel[state]}`,
+          },
+    )
+    strip.note = closed(verdict.sms !== '' && verdict.email !== '')
+    return strip
+  }
+  if (verdict.failed.length > 0) {
+    strip.status = 'Seçilmedi'
+    strip.note = 'Mesaj almayacak.'
+    return strip
+  }
+  strip.status = whys.includes('') ? 'Seçildi' : 'Seçildi, mesaj alamaz'
+  const [will, wont] = step === 'gonderim' ? ['gitti', 'gitmedi'] : ['alacak', 'almayacak']
+  strip.channels = names.map(([name, may, , swatch]) =>
+    may ? { swatch, text: `${name} ${will}` } : { swatch: 'hollow', text: `${name} ${wont}` },
+  )
+  strip.note = closed(person.sms && person.email)
+  return strip
+}
+
+// The strip as one sentence, for a screen reader: whether a rule fits is
+// said in words there, not by a tick.
+export const stripText = (strip: Strip) =>
+  [
+    strip.name,
+    strip.who,
+    strip.where,
+    strip.shop,
+    ...strip.lines.map((line) => (line.fits === null ? line.text : `${line.fits ? 'Uyuyor' : 'Uymuyor'}: ${line.text}`)),
+    strip.status,
+    ...strip.channels.map((channel) => channel.text),
+    strip.note,
+  ]
+    .filter(Boolean)
+    .join(', ')
+
+// --- What the pane says in words: the dots tell nothing that is not written ---
+
+export interface Headline {
+  n: number
+  text: string
+}
+
+// The big number and its line. `left` is the number of people still in
+// while the rules are being read one by one; null otherwise.
+export function headlineOf(step: StepName, campaign: Campaign | null, total: number, left: number | null): Headline {
+  const audience = campaign?.audience
+  if (!campaign || step === 'istek') return { n: total, text: 'müşterin var' }
+  if (step === 'kitle' || !audience) {
+    if (left !== null) return { n: left, text: 'kişi kaldı' }
+    if (audience) return { n: audience.matching, text: 'kişi isteğine uyuyor' }
+    return {
+      n: total,
+      text: campaign.status === 'asking' ? 'müşterin var; soru açıkken kitle belli olmaz' : 'müşterin var, henüz kimse seçilmedi',
+    }
+  }
+  if (step === 'mesajlar') return { n: audience.matching, text: 'kişiden kime ne gidecek' }
+  if (step === 'onay' || !campaign.sending) return { n: audience.sms + audience.email, text: 'mesaj gidecek' }
+  const { sms, email } = campaign.sending
+  return { n: sms.sent + email.sent, text: `/ ${count(sms.total + email.total)} mesaj gönderildi` }
+}
+
+export interface Key {
+  swatch: 'plain' | 'both' | 'sms' | 'email' | 'hollow' | 'bad'
+  // Empty when the line is not about a number.
+  n: string
+  text: string
+}
+
+// The lines under the dots. With more customers than dots the first line
+// says how many people one dot stands for.
+export function legendOf(step: StepName, campaign: Campaign | null, perDot: number): Key[] {
+  const dot: Key =
+    perDot > 1
+      ? { swatch: 'plain', n: '', text: `Her nokta yaklaşık ${count(perDot)} müşteri. Üzerine gel ya da seç, o noktadaki kişilerden birini gör.` }
+      : { swatch: 'plain', n: '', text: 'Her nokta bir müşteri. Üzerine gel ya da seç, kim olduğunu gör.' }
+  const audience = campaign?.audience
+  if (!campaign || !audience || step === 'istek' || step === 'kitle') return [dot]
+  const { both, sms_only, email_only, neither } = audience.groups
+  const many = perDot > 1 ? [dot] : []
+  if (step === 'gonderim' && campaign.sending) {
+    const { sms, email } = campaign.sending
+    const bad = [sms, email].reduce((n, c) => n + c.unknown + c.failed + c.consent_withdrawn, 0)
+    return [
+      ...many,
+      { swatch: 'sms', n: count(sms.sent), text: 'SMS gönderildi' },
+      { swatch: 'email', n: count(email.sent), text: 'e-posta gönderildi' },
+      ...(bad > 0 ? [{ swatch: 'bad', n: count(bad), text: 'gönderilmedi ya da sonucu bilinmiyor' } as Key] : []),
+      { swatch: 'hollow', n: count(neither), text: 'kişi mesaj almadı: izin, adres ya da ortak adres' },
+    ]
+  }
+  return [
+    ...many,
+    { swatch: 'both', n: count(both), text: 'kişi ikisini de alacak' },
+    { swatch: 'sms', n: count(sms_only), text: 'yalnız SMS' },
+    { swatch: 'email', n: count(email_only), text: 'yalnız e-posta' },
+    { swatch: 'hollow', n: count(neither), text: 'mesaj almayacak: izin, adres ya da ortak adres' },
+  ]
+}

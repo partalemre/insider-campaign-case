@@ -1,0 +1,698 @@
+// What the screens say and show, as plain functions: the components only
+// place these on the page, so a test can read every sentence without a
+// browser (decision 11).
+import type { Answer, Audience, Campaign, CampaignStatus, Channel, ChannelText, Counts, MessageText, Part, Rule, Summary, Unused } from './api'
+
+// One label per status. A status without a label does not compile, and
+// api.test.ts compares the keys with the contract.
+export const statusLabel: Record<CampaignStatus, string> = {
+  understanding: 'İstek okunuyor',
+  asking: 'Bir soru var',
+  chosen: 'Kitle hazır, seni bekliyor',
+  writing: 'Mesajlar yazılıyor',
+  ready: 'Onayını bekliyor',
+  sending: 'Gönderiliyor',
+  done: 'Tamamlandı',
+  failed: 'Hazırlanamadı',
+}
+
+export const channelName: Record<Channel, string> = { sms: 'SMS', email: 'E-posta' }
+export const CHANNELS: Channel[] = ['sms', 'email']
+
+// The rows of the sending table, in the order they are shown. The names are
+// a fixed list (decision 17); there is no "delivered".
+export const sendingStateLabel: Record<keyof Counts, string> = {
+  sent: 'Gönderildi',
+  queued: 'Sırada',
+  retrying: 'Yeniden denenecek',
+  unknown: 'Sonucu bilinmiyor',
+  failed: 'Gönderilemedi',
+  consent_withdrawn: 'İzni geri çekildi, gönderilmedi',
+  total: 'Toplam',
+}
+export const SENDING_STATES = Object.keys(sendingStateLabel) as (keyof Counts)[]
+
+const numbers = new Intl.NumberFormat('tr-TR')
+export const count = (n: number) => numbers.format(n)
+
+// When a campaign was written: the hour, and the day too when it was not today.
+const hours = new Intl.DateTimeFormat('tr-TR', { hour: '2-digit', minute: '2-digit' })
+const days = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'short' })
+export function timeOf(iso: string, now: Date): string {
+  const then = new Date(iso)
+  return then.toDateString() === now.toDateString() ? hours.format(then) : `${days.format(then)} ${hours.format(then)}`
+}
+
+// What the list says about an earlier campaign: how many messages went out
+// once sending has begun, its state before that. Two campaigns that open
+// with the same sentence differ by this and by their time.
+export function summaryLine(summary: Pick<Summary, 'status' | 'sent'>): string {
+  if (summary.status === 'done') return `${count(summary.sent)} mesaj gönderildi`
+  if (summary.status === 'sending') return `gönderiliyor, ${count(summary.sent)} mesaj gönderildi`
+  return statusLabel[summary.status].toLocaleLowerCase('tr-TR')
+}
+
+// Who writes the texts. Without a key it must not look like Claude's work.
+export const writerLine = (writer: string) =>
+  writer.startsWith('claude')
+    ? `Metinleri Claude yazıyor (${writer}).`
+    : 'Claude bağlı değil. Metinler hazır kalıplardan yazılıyor.'
+
+// --- The bond between a phrase of the brief and its rule (decision 14) ---
+
+// What the screen needs to draw the bond. A campaign has it; so does the
+// example on the start screen.
+export type Plan = Pick<Campaign, 'parts' | 'rules' | 'questions'>
+
+// The underlines: a phrase that decides who, one that shapes what, one that
+// was asked about, and one that was not used.
+export type Kind = 'who' | 'what' | 'ask' | 'unused'
+
+// The underline of a part; null for plain text. Words that were not used are
+// struck through also when the model put them into the topic: they chose nobody.
+export function kindOf(part: Part, rules: Rule[]): Kind | null {
+  if (part.question > 0) return 'ask'
+  if (part.rules.some((n) => rules[n - 1]?.scope === 'audience')) return 'who'
+  if (part.unused > 0) return 'unused'
+  return part.rules.length > 0 ? 'what' : null
+}
+
+// Something the pointer or the keyboard can be on: a part of the brief, the
+// row of a rule or the row of a question. Numbers count as the API counts
+// them: parts from 0, rules and questions from 1.
+export type Place = { part: number } | { rule: number } | { question: number }
+
+export interface Row {
+  place: Place
+  kind: Kind
+  // The words this row came from: of the brief, or of an answer.
+  words: string
+  reading: string
+  // What was chosen because the brief did not say, and what may be chosen
+  // instead; "" and none for a row the marketer's own words gave.
+  assumed: string
+  alternatives: string[]
+  // The model's own idea, which the marketer has to accept first.
+  unconfirmed: boolean
+}
+
+// The rows under the brief: the rules that decide who gets the message, and
+// what the message promises. A question has no row: it has no rule yet, and
+// its box, with the answers to tap, stands under the rows and lights up with
+// its words in the brief.
+export function rowsOf(plan: Plan): Row[] {
+  // The pieces of one rule, with "…" where the brief has other words between
+  // them. Two neighbours are one phrase, cut because another rule shares
+  // some of its words; they are joined as they stand in the brief.
+  const words = (tied: (part: Part) => boolean) => {
+    let said = ''
+    plan.parts.forEach((part, i) => {
+      if (!tied(part)) return
+      const before = plan.parts[i - 1]
+      said += (said && !(before && tied(before)) ? ' … ' : '') + part.text
+    })
+    return said
+  }
+  const rows: Row[] = []
+  plan.rules.forEach((rule, i) => {
+    if (rule.scope === 'message') return
+    rows.push({
+      place: { rule: i + 1 },
+      kind: rule.scope === 'audience' ? 'who' : 'what',
+      words: words((part) => part.rules.includes(i + 1)) || rule.answer,
+      reading: rule.reading,
+      assumed: rule.assumed,
+      alternatives: rule.alternatives,
+      unconfirmed: rule.unconfirmed,
+    })
+  })
+  return rows
+}
+
+// Whether being on `at` lights `place`. A place lights itself, a part lights
+// the rows it is tied to, and a row lights the parts tied to it.
+export function lights(parts: Part[], at: Place | null, place: Place): boolean {
+  if (!at) return false
+  if ('part' in at && 'part' in place) return at.part === place.part
+  if ('part' in place) return lights(parts, place, at)
+  if ('part' in at) {
+    const part = parts[at.part]
+    if (!part) return false
+    return 'rule' in place ? part.rules.includes(place.rule) : part.question === place.question
+  }
+  if ('rule' in at) return 'rule' in place && at.rule === place.rule
+  return 'question' in place && at.question === place.question
+}
+
+// The rule the pointer or the keyboard is on: a row's own, or the first one
+// that decides who among those a phrase is tied to. 0 for none.
+export function ruleAt(plan: Plan, at: Place | null): number {
+  if (!at || 'question' in at) return 0
+  if ('rule' in at) return at.rule
+  return plan.parts[at.part]?.rules.find((n) => plan.rules[n - 1]?.scope === 'audience') ?? 0
+}
+
+// --- The audience and the texts ---
+
+// How many people a rule put out: those left before it less those left after
+// it. Null for a rule that decides nothing about who.
+export function putOutBy(audience: Pick<Audience, 'total' | 'steps'> | null, rule: number): number | null {
+  const nth = audience?.steps.findIndex((step) => step.rule === rule) ?? -1
+  if (!audience || nth < 0) return null
+  return (nth === 0 ? audience.total : audience.steps[nth - 1]!.left) - audience.steps[nth]!.left
+}
+
+// What stands between the marketer and the messages, in a sentence: a
+// proposal of the model they have not accepted, or words of the brief that
+// nothing used and that they have not let go. "" when nothing does.
+export function waitsForYou(rules: Rule[], unused: Unused[]): string {
+  const open = rules.filter((rule) => rule.unconfirmed).length
+  if (open === 1) return 'İstekte yazmayan bir öneri var: kabul et ya da değiştir.'
+  if (open > 1) return `İstekte yazmayan ${open} öneri var: kabul et ya da değiştir.`
+  const lost = unused.filter((one) => one.unconfirmed).length
+  if (lost === 0) return ''
+  return lost === 1 ? 'Kullanmadığım bir söz var: böyle devam et ya da isteği düzelt.' : `Kullanmadığım ${lost} söz var: böyle devam et ya da isteği düzelt.`
+}
+
+// How a note about unused words begins. The words that code found itself wait
+// for the marketer, and it says so in the first person.
+export function unusedTitle(one: Unused): string {
+  const title = one.unconfirmed ? 'Bunu kullanmadım' : 'Kullanılmadı'
+  return one.phrase ? `${title}: “${one.phrase}”` : title
+}
+
+// What an answer in the list was about, in front of the answer itself.
+export function saidAbout(one: Answer): string {
+  if (one.kind === 'choice') return 'Senin seçimin:'
+  if (one.kind === 'question') return one.question
+  return one.about === 'unused' ? `“${one.question}”:` : 'Kabul ettin:'
+}
+
+// The words on the button that accepts a proposal.
+export const acceptLabel = (rule: Pick<Rule, 'scope'>) => (rule.scope === 'audience' ? 'Herkese gönder' : 'Bu sözü ver')
+
+// The number of the rule after which nobody is left; 0 when somebody is, or
+// when there is no rule. The funnel follows the order of the rules, so this
+// says "nobody was left after this phrase", not "this phrase alone is wrong".
+export const emptiedBy = (audience: Pick<Audience, 'steps'>) => audience.steps.find((step) => step.left === 0)?.rule ?? 0
+
+// A row of the funnel: a rule, how many people are left after it and how
+// wide its bar is. `left` is null for a question, which narrows nothing yet.
+export interface FunnelRow extends Row {
+  left: number | null
+  share: number
+  emptied: boolean
+}
+
+export function funnelOf(campaign: Pick<Campaign, 'parts' | 'rules' | 'questions' | 'audience'>): FunnelRow[] {
+  const audience = campaign.audience
+  return rowsOf(campaign).map((row) => {
+    const step = 'rule' in row.place ? audience?.steps.find((s) => 'rule' in row.place && s.rule === row.place.rule) : undefined
+    return {
+      ...row,
+      left: step ? step.left : null,
+      share: step && audience && audience.total > 0 ? (100 * step.left) / audience.total : 0,
+      emptied: step !== undefined && audience !== null && step.rule === emptiedBy(audience),
+    }
+  })
+}
+
+// Why the campaign cannot be approved; empty when it can. A campaign that
+// would reach nobody has nothing to send, and the server refuses it too.
+export function nobodyReason(audience: Pick<Audience, 'matching' | 'sms' | 'email'>): string {
+  if (audience.sms + audience.email > 0) return ''
+  return audience.matching === 0
+    ? 'Kurallara uyan kimse yok. Gönderilecek mesaj olmadığı için bu kampanya onaylanamaz.'
+    : `Kurallara uyan ${count(audience.matching)} kişiden hiçbirinin SMS ya da e-posta izni yok. Gönderilecek mesaj olmadığı için bu kampanya onaylanamaz.`
+}
+
+// Why no text can be written for an audience that has people in it; empty
+// when one can. Nobody of them can be sent a message on a channel the
+// campaign uses, and the server refuses to write for nobody.
+export function unreachableReason(audience: Pick<Audience, 'matching' | 'sms' | 'email'> | null): string {
+  if (!audience || audience.matching === 0 || audience.sms + audience.email > 0) return ''
+  return `Kurallara uyan ${count(audience.matching)} kişi var, ama hiçbirine mesaj gidemiyor: izinleri ya da adresleri yok, ya da adreslerini kullanan biri istemiyor. Yazılacak mesaj olmadığı için devam edilemez.`
+}
+
+// How many people get no message of their own because they share a number
+// or an address, in a sentence for the approval; empty when nobody does.
+export function sharedNote(audience: Pick<Audience, 'shared'>): string {
+  const { sms, email } = audience.shared
+  const parts = [sms > 0 ? `${count(sms)} kişiye SMS` : '', email > 0 ? `${count(email)} kişiye e-posta` : ''].filter(Boolean)
+  if (parts.length === 0) return ''
+  return `${parts.join(', ')} ayrıca gitmeyecek: numarasını ya da adresini başka bir müşteriyle paylaşıyor. Bir adrese tek mesaj gider; adresi kullananlardan biri istemiyorsa hiç gitmez.`
+}
+
+// What the check found in the texts that still stands in the way of the
+// approval, in a sentence; empty when nothing does. Whether a finding stops
+// is the server's word.
+export function stopsNote(texts: Pick<MessageText, 'findings'>[]): string {
+  const open = texts.flatMap((text) => text.findings.filter((finding) => finding.stops))
+  if (open.length === 0) return ''
+  const hard = open.filter((finding) => finding.hard).length
+  // Short: it stands beside the button of the step.
+  if (hard > 0) return `${count(hard)} bulgu düzeltilmeli; böyle gönderilemez.`
+  return `${count(open.length)} bulgu bekliyor: kabul et ya da düzelt.`
+}
+
+// The text whose finding stands in the way first; null when none does. The
+// button of the messages step leads there instead of on.
+export const stopsIn = (texts: Pick<MessageText, 'channel' | 'findings'>[]): Channel | null =>
+  texts.find((text) => text.findings.some((finding) => finding.stops))?.channel ?? null
+
+// What the check changed in a text before the marketer saw it, and why, in
+// one line; empty when the first text passed.
+export const correctedLine = (text: Pick<MessageText, 'corrected'>): string =>
+  text.corrected.length > 0 ? `İlk yazılan metin kontrolde düzeltildi. ${text.corrected.join(' ')}` : ''
+
+// --- Sending ---
+
+// How much of a channel has been sent, in whole per cent, for the thin bar.
+// Rounded down: the bar is full only when everything was sent.
+export const sentShare = (counts: Counts) => (counts.total > 0 ? Math.floor((100 * counts.sent) / counts.total) : 0)
+
+// What a channel's line says under its bar. Every message is in one state,
+// and every state that is not empty is named with the fixed names, so the
+// numbers of a channel add up to its total.
+export function laneNote(counts: Counts): string {
+  if (counts.total === 0) return 'Bu kanaldan mesaj gitmiyor.'
+  if (counts.sent === counts.total) return 'Hepsi gönderildi.'
+  const rest = SENDING_STATES.filter((state) => state !== 'sent' && state !== 'total' && counts[state] > 0)
+  return rest.map((state) => `${sendingStateLabel[state]}: ${count(counts[state])}`).join(' · ')
+}
+
+// --- The texts as one person gets them ---
+
+// Why a person gets nothing on a channel, in a sentence; empty when they do.
+// The reason is the server's; this only words it.
+export function blockedLine(firstName: string, channel: Channel, blocked: ChannelText['blocked']): string {
+  if (blocked === '') return ''
+  const what = channel === 'sms' ? 'SMS' : 'e-posta'
+  const shares = channel === 'sms' ? 'numarayı' : 'adresi'
+  const why = {
+    refused: 'izin vermemiş',
+    no_consent: 'izin kaydı yok',
+    no_address: channel === 'sms' ? 'telefon numarası kayıtlı değil' : 'e-posta adresi kayıtlı değil',
+    // One address gets one message, and none when somebody at it said no.
+    shared_refused: `aynı ${shares} kullanan biri istemiyor`,
+    shared: `aynı ${shares} kullanan başka bir müşteriye gidiyor, bir adrese tek mesaj gider`,
+    off: 'bu kampanya bu kanaldan gitmiyor',
+  }[blocked]
+  return `${firstName || 'Bu kişi'} ${what} almayacak: ${why}.`
+}
+<script setup lang="ts">
+import { computed } from 'vue'
+import type { Campaign } from '../api'
+import { droppedLines, droppedNote } from '../approval'
+import { CHANNELS, channelName, count, laneNote, sentShare } from '../campaign'
+import { titleOf } from '../steps'
+
+// Step 5: the sending. One lane per channel: how many messages the sending
+// service has accepted, and under it every other state that is not empty,
+// by its fixed name (decision 17). The numbers of a lane add up to its total.
+const props = defineProps<{ campaign: Campaign }>()
+const emit = defineEmits<{ fresh: [] }>()
+
+const done = computed(() => props.campaign.status === 'done')
+const unknown = computed(() => CHANNELS.some((channel) => (props.campaign.sending?.[channel].unknown ?? 0) > 0))
+</script>
+
+<template>
+  <div class="inner">
+    <h1 tabindex="-1">{{ titleOf('gonderim', campaign, false) }}</h1>
+    <p class="sub">
+      {{
+        done
+          ? '“Gönderildi”, gönderim servisi mesajı kabul etti demek. Telefona ya da gelen kutusuna ulaşıp ulaşmadığını bilemeyiz.'
+          : 'Sayfayı kapatsan da sürer.'
+      }}
+    </p>
+
+    <div v-if="campaign.sending" class="lanes">
+      <div v-for="channel in CHANNELS" :key="channel" class="lane">
+        <p class="top">
+          <b>{{ channelName[channel] }}</b>
+          <span>
+            <b :data-test="`count-sent-${channel}`">{{ count(campaign.sending[channel].sent) }}</b> /
+            <span :data-test="`count-total-${channel}`">{{ count(campaign.sending[channel].total) }}</span> gönderildi
+          </span>
+        </p>
+        <div class="track"><i :class="channel" :style="{ width: `${sentShare(campaign.sending[channel])}%` }"></i></div>
+        <p class="note" :data-test="`lane-note-${channel}`">{{ laneNote(campaign.sending[channel]) }}</p>
+      </div>
+    </div>
+    <!-- The people of the approved list who got no message after all, and why. -->
+    <div v-if="campaign.list && campaign.list.dropped.length > 0" class="quiet-note" data-test="dropped">
+      <p>{{ droppedNote(campaign) }}</p>
+      <ul>
+        <li v-for="line in droppedLines(campaign.list.dropped)" :key="line">{{ line }}</li>
+      </ul>
+    </div>
+    <p v-if="unknown" class="quiet-note">
+      Sonucu bilinmeyen mesaj yeniden gönderilmez: aynı kişiye iki kez gitmesin.
+    </p>
+  </div>
+
+  <div class="actions">
+    <p></p>
+    <a class="second" href="/ledger" target="_blank" rel="noopener">Gönderim servisinin kayıt defteri</a>
+    <button type="button" class="main" @click="emit('fresh')">Yeni kampanya</button>
+  </div>
+</template>
+import { expect, test } from 'vitest'
+import contract from '../../contract/api.json'
+import type { Campaign, Counts, Part, Rule } from './api'
+import {
+  acceptLabel,
+  blockedLine,
+  count,
+  emptiedBy,
+  funnelOf,
+  kindOf,
+  putOutBy,
+  ruleAt,
+  laneNote,
+  lights,
+  nobodyReason,
+  sharedNote,
+  stopsIn,
+  stopsNote,
+  correctedLine,
+  unreachableReason,
+  rowsOf,
+  SENDING_STATES,
+  sendingStateLabel,
+  sentShare,
+  statusLabel,
+  summaryLine,
+  timeOf,
+  saidAbout,
+  unusedTitle,
+  waitsForYou,
+  writerLine,
+  type Plan,
+} from './campaign'
+
+// The plan of the contract's example: "Son 30 günde" is tied to rules 1 and 2.
+const sample = contract.campaign as Campaign
+const plan: Plan = sample
+
+const part = (text: string, rules: number[] = [], question = 0, unused = 0): Part => ({ text, rules, question, unused })
+const rule = (scope: Rule['scope'], reading = '', about: Rule['about'] = '', some: Partial<Rule> = {}): Rule => ({
+  scope,
+  reading,
+  about,
+  span: '',
+  assumed: '',
+  alternatives: [],
+  answer: '',
+  unconfirmed: false,
+  ...some,
+})
+const question = (text: string, phrase = ''): Campaign['questions'][number] => ({ kind: 'missing', phrase, text, answers: [] })
+// The contract's second example: an assumption, a proposal, a question, unused words.
+const proposal = contract.proposal as Campaign
+const asked: Plan = {
+  parts: [part('Eski müşterilerimize', [], 1), part(' '), part('yeni sezonu haber ver.', [1])],
+  rules: [rule('message', 'Mesajın konusu', '')],
+  questions: [question('“Eski müşteri” kim?', 'Eski müşterilerimize')],
+}
+
+test('numbers are written the Turkish way', () => {
+  expect(count(4212)).toBe('4.212')
+  expect(count(371)).toBe('371')
+  expect(count(0)).toBe('0')
+  expect(count(1234567)).toBe('1.234.567')
+})
+
+test('a campaign of today shows its hour, an older one its day too', () => {
+  const now = new Date(2026, 11, 30, 15, 0)
+  expect(timeOf(new Date(2026, 11, 30, 7, 58).toISOString(), now)).toBe('07:58')
+  expect(timeOf(new Date(2026, 11, 28, 21, 5).toISOString(), now)).toBe('28 Ara 21:05')
+})
+
+test('the list says how many messages went out, or where the campaign waits', () => {
+  expect(summaryLine({ status: 'done', sent: 2086 })).toBe('2.086 mesaj gönderildi')
+  expect(summaryLine({ status: 'sending', sent: 419 })).toBe('gönderiliyor, 419 mesaj gönderildi')
+  expect(summaryLine({ status: 'ready', sent: 0 })).toBe('onayını bekliyor')
+  expect(summaryLine({ status: 'asking', sent: 0 })).toBe('bir soru var')
+  expect(summaryLine({ status: 'chosen', sent: 0 })).toBe('kitle hazır, seni bekliyor')
+  expect(summaryLine({ status: 'failed', sent: 0 })).toBe('hazırlanamadı')
+})
+
+test('every status has a label of its own', () => {
+  expect(statusLabel.ready).toBe('Onayını bekliyor')
+  expect(statusLabel.sending).toBe('Gönderiliyor')
+  expect(new Set(Object.values(statusLabel)).size).toBe(Object.keys(statusLabel).length)
+})
+
+test('the sending states have the fixed names in the fixed order, and no "delivered"', () => {
+  expect(SENDING_STATES.map((state) => sendingStateLabel[state])).toEqual([
+    'Gönderildi',
+    'Sırada',
+    'Yeniden denenecek',
+    'Sonucu bilinmiyor',
+    'Gönderilemedi',
+    'İzni geri çekildi, gönderilmedi',
+    'Toplam',
+  ])
+})
+
+test('the bar names Claude only when Claude writes', () => {
+  expect(writerLine('claude-fable-5')).toBe('Metinleri Claude yazıyor (claude-fable-5).')
+  expect(writerLine('mock-llm')).toBe('Claude bağlı değil. Metinler hazır kalıplardan yazılıyor.')
+})
+
+test('the underline says what kind of phrase it is', () => {
+  const rules: Rule[] = [
+    rule('audience', '', 'city'),
+    rule('message', '', ''),
+  ]
+  expect(kindOf(part('a', [1]), rules)).toBe('who')
+  expect(kindOf(part('a', [2]), rules)).toBe('what')
+  expect(kindOf(part('a', [2, 1]), rules)).toBe('who')
+  expect(kindOf(part('a', [], 1), rules)).toBe('ask')
+  expect(kindOf(part('a', [], 0, 1), rules)).toBe('unused')
+  // The model put the words into the topic, and code found that they chose nobody.
+  expect(kindOf(part('a', [2], 0, 1), rules)).toBe('unused')
+  expect(kindOf(part('a', [1], 0, 1), rules)).toBe('who')
+  expect(kindOf(part('a'), rules)).toBeNull()
+})
+
+test('a row shows every part of the brief tied to its rule, and only rules that decide who', () => {
+  expect(rowsOf(plan).map((row) => [row.place, row.kind, row.words, row.reading])).toEqual([
+    [{ rule: 1 }, 'who', 'Son 30 günde … sepetine ürün ekleyip', 'Son 30 günde sepetine en az bir ürün ekledi'],
+    [{ rule: 2 }, 'who', 'Son 30 günde … alışveriş yapmayan', 'Son 30 günde hiç sipariş vermedi'],
+    [{ rule: 3 }, 'who', "İstanbul'daki kullanıcılara", 'Şehri İstanbul'],
+  ])
+})
+
+test('a phrase that shares words with another is whole again in its row', () => {
+  const shared: Plan = {
+    parts: [part('özel bir ', [1]), part('indirim', [1, 2]), part(' bir şey', [2]), part(' '), part('yapalım', [2])],
+    rules: [
+      rule('audience', 'bir', 'cart'),
+      rule('audience', 'iki', 'order'),
+    ],
+    questions: [],
+  }
+  expect(rowsOf(shared).map((row) => row.words)).toEqual(['özel bir indirim', 'indirim bir şey … yapalım'])
+})
+
+test('a question has no row: its box stands under the rows, and lights up with its words', () => {
+  expect(rowsOf(asked)).toEqual([])
+  expect(lights(asked.parts, { part: 0 }, { question: 1 })).toBe(true)
+  expect(lights(asked.parts, { question: 1 }, { part: 0 })).toBe(true)
+  expect(lights(asked.parts, { question: 1 }, { part: 2 })).toBe(false)
+})
+
+test('the funnel has the number left after each rule and a bar as wide as its share', () => {
+  expect(funnelOf(sample).map((row) => [row.reading, row.left, Math.round(row.share), row.emptied])).toEqual([
+    ['Son 30 günde sepetine en az bir ürün ekledi', 1927, 39, false],
+    ['Son 30 günde hiç sipariş vermedi', 1333, 27, false],
+    ['Şehri İstanbul', 371, 7, false],
+  ])
+  // A question narrows nothing, and before the audience is known no row has a number.
+  expect(funnelOf({ ...sample, audience: null }).every((row) => row.left === null)).toBe(true)
+})
+
+test('the rule after which nobody is left is named, and only the first such rule', () => {
+  const steps = [
+    { rule: 1, left: 40 },
+    { rule: 2, left: 0 },
+    { rule: 3, left: 0 },
+  ]
+  expect(emptiedBy({ steps })).toBe(2)
+  expect(emptiedBy(sample.audience!)).toBe(0)
+  expect(emptiedBy({ steps: [] })).toBe(0)
+  const empty = funnelOf({ ...sample, audience: { ...sample.audience!, steps, matching: 0 } })
+  expect(empty.map((row) => row.emptied)).toEqual([false, true, false])
+})
+
+test('a part lights itself and every row it is tied to, and nothing else', () => {
+  const at = { part: 0 } // "Son 30 günde", rules 1 and 2
+  expect(lights(plan.parts, at, { part: 0 })).toBe(true)
+  expect(lights(plan.parts, at, { rule: 1 })).toBe(true)
+  expect(lights(plan.parts, at, { rule: 2 })).toBe(true)
+  expect(lights(plan.parts, at, { rule: 3 })).toBe(false)
+  expect(lights(plan.parts, at, { part: 2 })).toBe(false)
+})
+
+test('a row lights itself and every part tied to it', () => {
+  const lit = plan.parts.flatMap((_part, i) => (lights(plan.parts, { rule: 1 }, { part: i }) ? [i] : []))
+  expect(lit).toEqual([0, 2])
+  expect(lights(plan.parts, { rule: 1 }, { rule: 1 })).toBe(true)
+  expect(lights(plan.parts, { rule: 1 }, { rule: 2 })).toBe(false)
+})
+
+test('an asked part and the row of its question light each other', () => {
+  expect(lights(asked.parts, { part: 0 }, { question: 1 })).toBe(true)
+  expect(lights(asked.parts, { question: 1 }, { part: 0 })).toBe(true)
+  expect(lights(asked.parts, { question: 1 }, { part: 2 })).toBe(false)
+  // Rule 1 and question 1 share a number and nothing else.
+  expect(lights(asked.parts, { question: 1 }, { rule: 1 })).toBe(false)
+  expect(lights(asked.parts, { rule: 1 }, { question: 1 })).toBe(false)
+})
+
+test('nothing is lit when the pointer is nowhere', () => {
+  expect(lights(plan.parts, null, { part: 0 })).toBe(false)
+})
+
+const counts = (some: Partial<Counts>): Counts => ({
+  queued: 0,
+  retrying: 0,
+  unknown: 0,
+  sent: 0,
+  failed: 0,
+  consent_withdrawn: 0,
+  total: 0,
+  ...some,
+})
+
+test("a channel's line names every state that is not empty, so the numbers add up to the total", () => {
+  expect(laneNote(sample.sending!.sms)).toBe('Sırada: 100 · Sonucu bilinmiyor: 1 · Gönderilemedi: 1')
+  expect(laneNote(sample.sending!.email)).toBe('Hepsi gönderildi.')
+  expect(laneNote(counts({ queued: 3, retrying: 2, consent_withdrawn: 1, total: 6 }))).toBe(
+    'Sırada: 3 · Yeniden denenecek: 2 · İzni geri çekildi, gönderilmedi: 1',
+  )
+  expect(laneNote(counts({}))).toBe('Bu kanaldan mesaj gitmiyor.')
+})
+
+test('a campaign that would reach nobody says why it cannot be approved', () => {
+  expect(nobodyReason({ matching: 426, sms: 299, email: 278 })).toBe('')
+  expect(nobodyReason({ matching: 3, sms: 0, email: 1 })).toBe('')
+  expect(nobodyReason({ matching: 0, sms: 0, email: 0 })).toBe(
+    'Kurallara uyan kimse yok. Gönderilecek mesaj olmadığı için bu kampanya onaylanamaz.',
+  )
+  expect(nobodyReason({ matching: 1200, sms: 0, email: 0 })).toBe(
+    'Kurallara uyan 1.200 kişiden hiçbirinin SMS ya da e-posta izni yok. Gönderilecek mesaj olmadığı için bu kampanya onaylanamaz.',
+  )
+})
+
+test('the bar is full only when everything was sent', () => {
+  expect(sentShare(counts({ sent: 160, total: 262 }))).toBe(61)
+  expect(sentShare(counts({ sent: 999, total: 1000 }))).toBe(99)
+  expect(sentShare(counts({ sent: 259, total: 259 }))).toBe(100)
+  expect(sentShare(counts({}))).toBe(0)
+})
+
+test('a channel that is closed to a person says why, with the name when there is one', () => {
+  expect(blockedLine('Mert', 'sms', '')).toBe('')
+  expect(blockedLine('Mert', 'sms', 'refused')).toBe('Mert SMS almayacak: izin vermemiş.')
+  expect(blockedLine('Zeynep', 'email', 'no_consent')).toBe('Zeynep e-posta almayacak: izin kaydı yok.')
+  expect(blockedLine('Ali', 'sms', 'no_address')).toBe('Ali SMS almayacak: telefon numarası kayıtlı değil.')
+  expect(blockedLine('', 'email', 'no_address')).toBe('Bu kişi e-posta almayacak: e-posta adresi kayıtlı değil.')
+  // One address gets one message, and none when somebody at it said no.
+  expect(blockedLine('Ece', 'sms', 'shared_refused')).toBe('Ece SMS almayacak: aynı numarayı kullanan biri istemiyor.')
+  expect(blockedLine('Ece', 'email', 'shared')).toBe(
+    'Ece e-posta almayacak: aynı adresi kullanan başka bir müşteriye gidiyor, bir adrese tek mesaj gider.',
+  )
+  expect(blockedLine('Ece', 'email', 'off')).toBe('Ece e-posta almayacak: bu kampanya bu kanaldan gitmiyor.')
+})
+
+// --- What was proposed, and what the pointer is on ---
+
+test('a row carries what was chosen for the marketer, and a promise has a row too', () => {
+  expect(rowsOf(proposal).map((row) => [row.kind, row.words, row.assumed, row.alternatives, row.unconfirmed])).toEqual([
+    // No word of the brief gave the period: the row shows the answer it came from.
+    ['who', 'Sepetinde ürün bekleyenlere', '', [], false],
+    ['who', 'Sepetinde ürün bekleyenlere', 'Sepeti bekleyen, almamış demektir; alanları çıkardım.', ['Alanlar da kalsın'], false],
+    ['what', '', 'İstekte yazmıyordu, bunu ben ekledim.', [], true],
+  ])
+  const fromAnAnswer: Plan = { parts: [part('Hafta sonu indirimi')], rules: [rule('audience', 'Bütün müşteriler', 'everyone', { answer: 'Herkese' })], questions: [] }
+  expect(rowsOf(fromAnAnswer)[0]!.words).toBe('Herkese')
+  // A promise narrows nobody: its row has no number.
+  expect(funnelOf({ ...proposal, audience: { ...sample.audience!, steps: sample.audience!.steps.slice(0, 2) } }).map((row) => row.left)).toEqual([
+    1927,
+    1333,
+    null,
+  ])
+})
+
+test('a proposal that is not accepted stands in the way, and is said so', () => {
+  expect(waitsForYou(sample.rules, [])).toBe('')
+  expect(waitsForYou(proposal.rules, [])).toBe('İstekte yazmayan bir öneri var: kabul et ya da değiştir.')
+  expect(waitsForYou([...proposal.rules, rule('audience', 'Bütün müşteriler', 'everyone', { unconfirmed: true })], [])).toBe(
+    'İstekte yazmayan 2 öneri var: kabul et ya da değiştir.',
+  )
+  expect([acceptLabel(rule('audience')), acceptLabel(rule('offer'))]).toEqual(['Herkese gönder', 'Bu sözü ver'])
+})
+
+test('words that nothing used stand in the way until the marketer goes on without them', () => {
+  const lost = { phrase: 'sadece 1 ürün almış', why: 'Neden.', unconfirmed: true }
+  const known = { phrase: 'Yarın', why: 'Neden.', unconfirmed: false }
+  expect(waitsForYou(sample.rules, [known])).toBe('')
+  expect(waitsForYou(sample.rules, [known, lost])).toBe('Kullanmadığım bir söz var: böyle devam et ya da isteği düzelt.')
+  expect(waitsForYou(sample.rules, [lost, lost])).toBe('Kullanmadığım 2 söz var: böyle devam et ya da isteği düzelt.')
+  // A proposal comes first: it is the longer way to a wrong message.
+  expect(waitsForYou(proposal.rules, [lost])).toContain('öneri var')
+  expect([lost, known, { ...known, phrase: '' }].map(unusedTitle)).toEqual(['Bunu kullanmadım: “sadece 1 ürün almış”', 'Kullanılmadı: “Yarın”', 'Kullanılmadı'])
+  const answer = { kind: 'accept' as const, about: 'unused', question: 'Yarın', options: [], answer: 'Bu söz olmadan devam et' }
+  expect([answer, { ...answer, about: '' }, { ...answer, kind: 'choice' as const }, { ...answer, kind: 'question' as const }].map(saidAbout)).toEqual([
+    '“Yarın”:', 'Kabul ettin:', 'Senin seçimin:', 'Yarın',
+  ])
+})
+
+test('the pane says how many people the phrase under the pointer put out', () => {
+  // "Son 30 günde" belongs to two rules: the first one that decides who counts.
+  expect([ruleAt(sample, { part: 0 }), ruleAt(sample, { part: 4 }), ruleAt(sample, { rule: 3 })]).toEqual([1, 2, 3])
+  // Plain words, words that shape the message, a question and nothing: no rule.
+  expect([ruleAt(sample, { part: 1 }), ruleAt(sample, { part: 8 }), ruleAt(sample, { question: 1 }), ruleAt(sample, null)]).toEqual([0, 0, 0, 0])
+  const audience = sample.audience!
+  expect([1, 2, 3].map((n) => putOutBy(audience, n))).toEqual([5000 - 1927, 1927 - 1333, 1333 - 371])
+  expect([putOutBy(audience, 4), putOutBy(audience, 0), putOutBy(null, 1)]).toEqual([null, null, null])
+})
+
+test('an audience none of whom can be sent a message is said so, with the reason', () => {
+  expect(unreachableReason(null)).toBe('')
+  expect(unreachableReason({ matching: 0, sms: 0, email: 0 })).toBe('')
+  expect(unreachableReason({ matching: 426, sms: 0, email: 3 })).toBe('')
+  expect(unreachableReason({ matching: 1200, sms: 0, email: 0 })).toBe(
+    'Kurallara uyan 1.200 kişi var, ama hiçbirine mesaj gidemiyor: izinleri ya da adresleri yok, ya da adreslerini kullanan biri istemiyor. Yazılacak mesaj olmadığı için devam edilemez.',
+  )
+})
+
+test('who gets no message of their own because they share an address is counted in a sentence', () => {
+  expect(sharedNote({ shared: { sms: 0, email: 0 } })).toBe('')
+  expect(sharedNote({ shared: { sms: 4, email: 0 } })).toBe(
+    '4 kişiye SMS ayrıca gitmeyecek: numarasını ya da adresini başka bir müşteriyle paylaşıyor. Bir adrese tek mesaj gider; adresi kullananlardan biri istemiyorsa hiç gitmez.',
+  )
+  expect(sharedNote({ shared: { sms: 1200, email: 2 } })).toMatch(/^1\.200 kişiye SMS, 2 kişiye e-posta ayrıca gitmeyecek/)
+})
+
+test('what the check found stands in the way only while the server says it stops', () => {
+  const finding = (stops: boolean, hard = false) => ({ code: 'time', phrase: 'son gün', text: '', hard, accepted: !stops, stops })
+  expect(stopsNote([{ findings: [] }, { findings: [finding(false)] }])).toBe('')
+  expect(stopsNote([{ findings: [finding(true), finding(false)] }, { findings: [finding(true)] }])).toBe(
+    '2 bulgu bekliyor: kabul et ya da düzelt.',
+  )
+  expect(stopsNote([{ findings: [finding(true), finding(true, true)] }])).toBe('1 bulgu düzeltilmeli; böyle gönderilemez.')
+  // The button of the step leads to the first text that has one.
+  expect(stopsIn([{ channel: 'sms', findings: [finding(false)] }, { channel: 'email', findings: [finding(true)] }])).toBe('email')
+  expect(stopsIn([{ channel: 'sms', findings: [] }])).toBeNull()
+  // What the check changed before the marketer saw the text.
+  expect(correctedLine({ corrected: [] })).toBe('')
+  expect(correctedLine({ corrected: ['SMS, ad ve ret satırıyla 221 karakter; sınır 160.'] })).toBe(
+    'İlk yazılan metin kontrolde düzeltildi. SMS, ad ve ret satırıyla 221 karakter; sınır 160.',
+  )
+})

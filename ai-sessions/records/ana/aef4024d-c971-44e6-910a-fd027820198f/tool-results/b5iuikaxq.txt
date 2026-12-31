@@ -1,0 +1,604 @@
+import { expect, test, type Page } from '@playwright/test'
+
+// The sample brief of the case.
+const BRIEF =
+  "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun."
+
+// The screen writes numbers the Turkish way: 4.212.
+async function numberIn(page: Page, hook: string): Promise<number> {
+  return Number((await page.locator(`[data-test="${hook}"]`).innerText()).replace(/\./g, ''))
+}
+
+// Nothing here is faked: the page talks to the real server, which asks the
+// mock LLM, and the messages go through the real worker to the mock provider.
+test('a brief goes all the way to "done", and the provider got exactly what the screen says', async ({ page, request }) => {
+  // Two waits of up to 20 seconds each: preparing, then sending.
+  test.setTimeout(60_000)
+  await page.goto('/')
+  // Who writes the texts is said before anything is written.
+  await expect(page.getByText('Claude bağlı değil.')).toBeVisible()
+  await page.getByLabel('İsteğin').fill(BRIEF)
+  await page.getByRole('button', { name: 'Kitleyi ve mesajları hazırla' }).click()
+
+  // Prepared on the server: who it goes to, and the two texts.
+  const campaign = page.locator('[data-status]')
+  await expect(campaign).toHaveAttribute('data-status', 'ready', { timeout: 20_000 })
+  const sms = await numberIn(page, 'recipients-sms')
+  const email = await numberIn(page, 'recipients-email')
+  expect(await numberIn(page, 'matching')).toBeGreaterThanOrEqual(Math.max(sms, email))
+  expect(sms).toBeGreaterThan(0)
+  expect(email).toBeGreaterThan(0)
+  await expect(page.getByText('Alışverişini tamamlarsan %30 indirim senin.')).toBeVisible()
+  await expect(page.getByText('Sepetindeki ürünler için %30 indirim')).toBeVisible()
+  // Each rule shows the words of the brief it came from.
+  await expect(page.getByText('Son 30 günde hiç sipariş vermedi')).toBeVisible()
+
+  // The campaign lives on the server: a reload shows it where it is.
+  const id = page.url().match(/kampanya\/(\d+)/)![1]
+  await page.reload()
+  await expect(campaign).toHaveAttribute('data-status', 'ready')
+  expect(await numberIn(page, 'recipients-sms')).toBe(sms)
+
+  await page.getByRole('button', { name: 'Onayla ve gönder' }).click()
+  await expect(campaign).toHaveAttribute('data-status', 'done', { timeout: 20_000 })
+  await expect(page.getByText('Gönderim tamamlandı.')).toBeVisible()
+  expect(await numberIn(page, 'count-sent-sms')).toBe(sms)
+  expect(await numberIn(page, 'count-total-sms')).toBe(sms)
+  expect(await numberIn(page, 'count-sent-email')).toBe(email)
+  expect(await numberIn(page, 'count-total-email')).toBe(email)
+
+  // The provider's own ledger, read through the server's port, agrees.
+  const ledger = await (await request.get(`/ledger.json?tag=${id}`)).json()
+  expect(ledger).toEqual({ accepted: sms + email, sms, email, keys: sms + email, repeated_keys: 0 })
+
+  // Nobody without consent got a message. The first people of the seed are
+  // written by hand for this: all four match the brief.
+  const entries: { channel: string; to: string; body: string }[] = await (
+    await request.get(`/ledger/entries.json?tag=${id}`)
+  ).json()
+  const got = (channel: string, to: string) => entries.find((e) => e.channel === channel && e.to === to)
+  expect(got('sms', '+905550000001')!.body).toContain('Merhaba Ece,') // consented to both
+  expect(got('email', 'musteri1@example.com')).toBeTruthy()
+  expect(got('sms', '+905550000002')).toBeUndefined() // refused SMS
+  expect(got('email', 'musteri2@example.com')).toBeTruthy() // but said yes to e-mail
+  expect(got('sms', '+905550000003')).toBeUndefined() // no consent record at all
+  expect(got('email', 'musteri3@example.com')).toBeUndefined()
+  expect(got('sms', '+905550000004')!.body).toMatch(/^Merhaba,/) // no name on record
+
+  // It is in the list of earlier campaigns, and opens from there.
+  await page.getByRole('button', { name: 'Yeni kampanya' }).click()
+  await page.getByRole('link', { name: /Son 30 günde sepetine/ }).first().click()
+  await expect(campaign).toHaveAttribute('data-status', 'done')
+})
+
+test('words that are not understood are shown and asked about, and nothing can be approved', async ({ page }) => {
+  await page.goto('/')
+  await page
+    .getByLabel('İsteğin')
+    .fill("Son 30 günde sepetine ürün ekleyip alışveriş yapmayan sadık kullanıcılara %30 indirim hatırlatması gönder.")
+  await page.getByRole('button', { name: 'Kitleyi ve mesajları hazırla' }).click()
+
+  await expect(page.locator('[data-status]')).toHaveAttribute('data-status', 'asking', { timeout: 20_000 })
+  await expect(page.getByText(/sözünü anlamadım/).first()).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Onayla ve gönder' })).toHaveCount(0)
+  await expect(page.locator('[data-test="recipients-sms"]')).toHaveCount(0)
+})
+
+// In the seed nobody in Eskişehir did this in the last day, on any day.
+test('a campaign that would reach nobody cannot be approved, on the screen or past it', async ({ page, request }) => {
+  await page.goto('/')
+  await page
+    .getByLabel('İsteğin')
+    .fill("Son 1 günde sepetine ürün ekleyip alışveriş yapmayan Eskişehir'deki kullanıcılara %30 indirim hatırlatması gönder.")
+  await page.getByRole('button', { name: 'Kitleyi ve mesajları hazırla' }).click()
+
+  const campaign = page.locator('[data-status]')
+  await expect(campaign).toHaveAttribute('data-status', 'ready', { timeout: 20_000 })
+  expect(await numberIn(page, 'recipients-sms')).toBe(0)
+  expect(await numberIn(page, 'recipients-email')).toBe(0)
+  await expect(page.locator('[data-test="nobody"]')).toContainText('onaylanamaz')
+  await expect(page.getByRole('button', { name: 'Onayla ve gönder' })).toBeDisabled()
+
+  // The same approval sent without the button: the server refuses it, and
+  // the campaign is not "done" with nothing sent.
+  const id = Number(page.url().split('/').pop())
+  const refused = await request.post(`/api/campaigns/${id}/approve`, { data: { version: 1, sms: 0, email: 0 } })
+  expect(refused.status()).toBe(422)
+  await page.reload()
+  await expect(campaign).toHaveAttribute('data-status', 'ready')
+})
+
+test('the built page has its icon, and its folders are not listed', async ({ request }) => {
+  expect((await request.get('/favicon.ico')).status()).toBe(200)
+  expect((await request.get('/assets/')).status()).toBe(404)
+})
+import { expect, test } from '@playwright/test'
+
+// The texts a person reads on the page (frontend/src/readiness.ts).
+const CHECKING = 'Sunucu kontrol ediliyor…'
+const DATABASE_UNREACHABLE = 'Sunucu çalışıyor ama database’e ulaşamıyor.'
+const NO_ANSWER = 'Sunucudan cevap alınamıyor.'
+
+test('shows the app only after the server and the database really answered', async ({ page }) => {
+  // Hold the answer back for a moment. It is still the server's own answer.
+  await page.route('**/readyz', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1500))
+    await route.continue()
+  })
+  await page.goto('/')
+
+  // Until the answer is there the page shows no screen, only that it is asking.
+  const status = page.getByRole('status')
+  await expect(status).toHaveText(CHECKING)
+  await expect(page.getByLabel('İsteğin')).toHaveCount(0)
+
+  await expect(page.getByLabel('İsteğin')).toBeVisible()
+  await expect(status).toHaveCount(0)
+})
+
+test('says so when the database is really unreachable', async ({ page }) => {
+  // This server's database address has nothing behind it, so the 503 is its
+  // own answer, not a faked one.
+  const answer = page.waitForResponse('**/readyz')
+  await page.goto(process.env.APP_DB_DOWN_URL!)
+
+  expect((await answer).status()).toBe(503)
+  await expect(page.getByRole('status')).toHaveText(DATABASE_UNREACHABLE)
+})
+
+test('keeps asking, and says so above the app when answers stop coming', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByLabel('İsteğin')).toBeVisible()
+
+  // From now on the requests fail, as if the server were gone. No reload.
+  await page.route('**/readyz', (route) => route.abort())
+  await expect(page.getByRole('status')).toHaveText(NO_ANSWER, { timeout: 10_000 })
+  // What the marketer was looking at stays.
+  await expect(page.getByLabel('İsteğin')).toBeVisible()
+})
+import { defineConfig, devices } from '@playwright/test'
+
+// Both addresses come from compose.test.yaml. Without them the run fails
+// right here: a browser test is never skipped.
+for (const name of ['APP_URL', 'APP_DB_DOWN_URL']) {
+  if (!process.env[name]) throw new Error(`${name} is not set`)
+}
+
+export default defineConfig({
+  testDir: './tests',
+  forbidOnly: true,
+  retries: 0,
+  reporter: 'list',
+  use: { baseURL: process.env.APP_URL },
+  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+})
+/* The approved drawing's stylesheet (decisions 13 to 17), with the rules of
+   what is not built yet (the answer choices of a question) left out.
+
+   Decision 16: Source Serif 4 for the marketer's words and the texts that go
+   to customers, Public Sans for everything the system says. Only the Latin
+   and Latin-ext files are linked, by hand: the packages' own CSS would load
+   every alphabet. The unicode ranges are the packages' own for these files. */
+@font-face{font-family:"Source Serif 4";font-style:normal;font-weight:200 900;font-display:swap;src:url("@fontsource-variable/source-serif-4/files/source-serif-4-latin-wght-normal.woff2") format("woff2-variations");unicode-range:U+20-7E, U+A0-FF, U+131, U+152-153, U+1D5-1D8, U+1DB-1DC, U+2BB-2BC, U+2C6, U+2DA, U+2DC, U+300-304, U+308-309, U+323, U+329, U+1EA0-1EA1, U+1EA4-1EAD, U+1EB8-1EB9, U+1EBE-1EC7, U+1ECC-1ECD, U+1ED0-1ED9, U+2002, U+2009, U+200B, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2032-2033, U+2039-203A, U+2044, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215}
+@font-face{font-family:"Source Serif 4";font-style:normal;font-weight:200 900;font-display:swap;src:url("@fontsource-variable/source-serif-4/files/source-serif-4-latin-ext-wght-normal.woff2") format("woff2-variations");unicode-range:U+20, U+A0, U+100-12B, U+12E-130, U+134-151, U+154-165, U+168-17F, U+18F, U+192, U+1A0-1A1, U+1AF-1B0, U+1CD-1DC, U+1E6-1E7, U+1F8-1F9, U+218-21B, U+237, U+251, U+259, U+261, U+2B0, U+2B2-2B3, U+2B7-2B8, U+2BC, U+2BE-2BF, U+2C7-2CC, U+2DD, U+2E1-2E3, U+300-301, U+303-304, U+308-309, U+323, U+329, U+1D43, U+1D47-1D49, U+1D4D, U+1D4F-1D50, U+1D52, U+1D56-1D58, U+1D5B, U+1D9C, U+1DA0, U+1DBB, U+1E0C-1E0F, U+1E20-1E21, U+1E24-1E25, U+1E2A-1E2B, U+1E36-1E3B, U+1E3E-1E3F, U+1E42-1E49, U+1E5A-1E63, U+1E6C-1E6F, U+1E80-1E85, U+1E8E-1E8F, U+1E92-1E93, U+1E97, U+1E9E, U+1EF2-1EF9, U+2020, U+20A1, U+20A4, U+20A6-20A7, U+20A9, U+20AB, U+20AE, U+20B1-20B2, U+20B4-20B5, U+20B8-20BA, U+20BD, U+20BF, U+2113}
+@font-face{font-family:"Public Sans";font-style:normal;font-weight:100 900;font-display:swap;src:url("@fontsource-variable/public-sans/files/public-sans-latin-wght-normal.woff2") format("woff2-variations");unicode-range:U+0, U+D, U+20-7E, U+A0-FF, U+131, U+152-153, U+1FA-1FB, U+2BB-2BC, U+2C6, U+2DA, U+2DC, U+300-304, U+308-30A, U+323, U+1EA0-1EA1, U+1EA4-1EAD, U+1EB8-1EB9, U+1EBE-1EC7, U+1ECC-1ECD, U+1ED0-1ED9, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2039-203A, U+2044, U+20AC, U+2122, U+2212, U+2215}
+@font-face{font-family:"Public Sans";font-style:normal;font-weight:100 900;font-display:swap;src:url("@fontsource-variable/public-sans/files/public-sans-latin-ext-wght-normal.woff2") format("woff2-variations");unicode-range:U+0, U+D, U+20, U+A0, U+100-130, U+134-148, U+14A-151, U+154-17E, U+18F, U+192, U+1A0-1A1, U+1AF-1B0, U+1D4, U+1EA-1EB, U+1FA-21B, U+237, U+259, U+2BC, U+2C7, U+2DD, U+300-301, U+303-304, U+308-309, U+323, U+1E0C-1E0D, U+1E24-1E25, U+1E44-1E45, U+1E5A-1E5B, U+1E62-1E63, U+1E6C-1E6D, U+1E80-1E85, U+1E92-1E93, U+1EF2-1EF9, U+2020, U+20A1, U+20A3-20A4, U+20A6, U+20A9, U+20AB, U+20B9-20BA, U+2113}
+
+:root{
+  --paper:#FFFFFF;--ground:#E7EEEA;--ink:#10201C;--soft:#44534C;--line:#CBD6D0;
+  --bond:#08705F;--grey:#5C6B64;--ask:#A5410B;
+  --lit-left:#9CE2D4;--lit-right:#C6EFE6;
+  --lit-ask-left:#F6CDB1;--lit-ask-right:#FAE2D1;
+  --on-ink-soft:#B4C4BC;--ink-line:#30423C;
+  /* The left pane grows with the screen. Past 1920 the page stops growing and is centred. */
+  --pane:clamp(400px,31vw,600px);--side:max(0px,50% - 960px)}
+*{box-sizing:border-box}
+html{font-size:16px;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:"Public Sans",sans-serif;line-height:1.5}
+button,textarea{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--ink);outline-offset:3px;border-radius:3px}
+.screen{--pad:clamp(32px,3vw,44px);background:linear-gradient(to right,var(--ground) calc(var(--side) + var(--pane)),var(--paper) calc(var(--side) + var(--pane)))}
+
+.bar{position:sticky;top:0;z-index:2;min-height:58px;display:flex;align-items:center;gap:8px 24px;flex-wrap:wrap;padding:10px calc(var(--side) + var(--pad));background:var(--ground);border-bottom:1px solid var(--line);font-size:14px}
+.bar .product{font-size:inherit;font-weight:600;margin:0 auto 0 0}
+.bar .writer{color:var(--soft)}
+.quiet{background:transparent;border:1px solid var(--ink);border-radius:6px;padding:7px 14px;font-weight:600;font-size:14px;cursor:pointer}
+
+.cols{display:grid;grid-template-columns:var(--pane) minmax(0,1fr);min-height:calc(100vh - 58px);max-width:1920px;margin:0 auto}
+.left{padding:32px var(--pad);position:sticky;top:58px;align-self:start;height:calc(100vh - 58px);overflow:auto;display:flex;flex-direction:column;gap:26px}
+
+/* The marketer's own words: serif. Each understood phrase is underlined and numbered. */
+/* pre-wrap: the line breaks the marketer typed stay. */
+.brief{font-family:"Source Serif 4",serif;font-size:clamp(22px,1.75vw,28px);line-height:1.46;margin:0;white-space:pre-wrap}
+.brief a,.row q{text-decoration:underline;text-decoration-color:var(--bond);text-decoration-thickness:2px;text-underline-offset:6px}
+.brief a{color:inherit}
+.brief a sup,.row .num{font-family:"Public Sans",sans-serif;font-size:12px;font-weight:700;color:var(--bond)}
+.brief a sup{line-height:0;margin-left:2px}
+.brief a.what,.row.what q{text-decoration-color:var(--grey);text-decoration-style:dotted}
+.brief a.what sup,.row.what .num{color:var(--grey)}
+.brief a.ask,.row.ask q{text-decoration-style:wavy;text-decoration-color:var(--ask);text-decoration-thickness:1.5px}
+.brief a.ask sup,.row.ask .num{color:var(--ask)}
+/* A phrase and its rule light up together, in the same green for an audience
+   phrase and a message phrase: both say "this phrase belongs to this row".
+   What kind of phrase it is stays in the underline. The fills differ per side
+   so that each stands out from its own background by the same ratio (1.25). */
+.left .brief a.lit{background:var(--lit-left)}
+.right .brief a.lit,.row.lit{background:var(--lit-right)}
+.left .brief a.ask.lit{background:var(--lit-ask-left)}
+.right .brief a.ask.lit,.row.ask.lit{background:var(--lit-ask-right)}
+.brief a.lit,.row.lit q{text-decoration-thickness:3px}
+.brief a.lit sup,.row.lit .num{color:var(--ink)}
+.under-brief{margin:12px 0 0;font-size:14px;color:var(--soft)}
+.link{color:var(--ink);text-decoration:underline;text-underline-offset:3px;background:none;border:0;padding:0;cursor:pointer}
+
+.compose label{display:block;font-size:14px;font-weight:600;margin:0 0 14px}
+.compose textarea{display:block;width:100%;min-height:340px;font-family:"Source Serif 4",serif;font-size:clamp(22px,1.75vw,28px);line-height:1.46;border:0;border-bottom:2px solid var(--ink);background:transparent;padding:0 0 14px;resize:vertical}
+.compose textarea::placeholder{color:#5C6B64}
+.compose textarea:focus-visible{outline:0;box-shadow:0 3px 0 var(--ink)}
+.compose .acts{margin-top:22px}
+.primary{background:var(--ink);color:#fff;border:0;border-radius:6px;padding:12px 20px;font-weight:600;cursor:pointer}
+.primary[disabled]{background:transparent;color:var(--soft);box-shadow:inset 0 0 0 1px var(--grey);cursor:not-allowed}
+.problem{margin:14px 0 0;font-size:14px;font-weight:600}
+.promise{margin:auto 0 0;font-size:14px;color:var(--soft)}
+
+/* The one dark block: what the marketer must do or know right now. */
+.now{background:var(--ink);color:#fff;border-radius:10px;padding:26px 28px 28px}
+.now h2{font-size:14px;font-weight:600;margin:0 0 10px;color:var(--on-ink-soft)}
+.now p{margin:0 0 18px;font-size:15px;color:var(--on-ink-soft)}
+.now p:last-child{margin-bottom:0}
+.now p.lead{font-size:25px;line-height:1.26;font-weight:500;color:#fff;margin:0 0 12px}
+.now :focus-visible{outline-color:#fff}
+.nb{white-space:nowrap}
+.go{background:#fff;color:var(--ink);border:0;border-radius:6px;padding:12px 20px;font-weight:600;cursor:pointer}
+.go[disabled]{background:transparent;color:var(--on-ink-soft);box-shadow:inset 0 0 0 1px var(--ink-line);cursor:not-allowed}
+.go + p{margin-top:14px}
+.now a{color:#fff;text-underline-offset:3px}
+.lane{margin:0 0 20px}
+.lane .top{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.lane .name{font-weight:600;white-space:nowrap}
+.lane .sent{font-size:25px;font-weight:500}
+.lane .sent small{font-size:15px;font-weight:400;color:var(--on-ink-soft)}
+.bar-line{height:3px;background:var(--ink-line);margin-top:8px}
+.bar-line i{display:block;height:100%;background:#fff}
+.now .warn{color:#fff;font-weight:600}
+
+.steps{margin:0;padding:0;list-style:none;border-top:1px solid var(--line)}
+.steps-wrap{margin-top:auto}
+.steps li{display:flex;justify-content:space-between;gap:16px;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px;color:var(--soft)}
+.steps li[aria-current]{color:var(--ink);font-weight:600}
+.steps li span{font-weight:400;text-align:right}
+
+/* Two columns of at most 520px: lines stay readable, and what is left over on
+   a very wide screen is shared between the two sides. */
+.right{padding:32px clamp(40px,4vw,80px) 88px;display:grid;grid-template-columns:repeat(2,minmax(0,520px));column-gap:clamp(40px,4vw,72px);justify-content:center;align-content:start}
+/* While sending: the status table and the rules share the first column, the messages take the second. */
+.right > section:nth-child(3){grid-column:2;grid-row:1 / span 2}
+.right section{margin:0 0 60px}
+.right h2{font-size:20px;font-weight:600;margin:0 0 6px}
+.right .sub{margin:0 0 16px;font-size:15px;color:var(--soft);max-width:36em}
+.rows{margin:0 0 22px;padding:0;list-style:none;border-top:1px solid var(--line)}
+.row{display:grid;grid-template-columns:18px minmax(0,1fr);gap:2px 14px;padding:12px 10px 14px 0;border-bottom:1px solid var(--line);align-items:baseline}
+.row .reading{grid-column:2}
+.row q{font-family:"Source Serif 4",serif;font-size:17px;line-height:1.6;quotes:none}
+.row .waits{color:var(--ask);font-weight:600}
+.total{font-size:20px;font-weight:500;margin:0 0 4px}
+.note{margin:0;font-size:15px;color:var(--soft);max-width:36em}
+.msg{margin:22px 0 0}
+.msg h3{font-size:14px;font-weight:600;margin:0 0 8px;display:flex;justify-content:space-between;gap:16px;max-width:520px}
+.msg h3 span{font-weight:400;color:var(--soft);text-align:right}
+.msg h3 .writing{color:var(--ink);font-weight:600}
+.sms{font-family:"Source Serif 4",serif;font-size:18px;line-height:1.48;background:var(--ground);padding:14px 18px;border-radius:16px 16px 16px 4px;max-width:400px;margin:0;white-space:pre-wrap}
+.mail{border:1px solid var(--line);border-radius:8px;max-width:520px}
+.mail .subj{font-weight:600;padding:12px 18px;border-bottom:1px solid var(--line);margin:0}
+.mail .body{font-family:"Source Serif 4",serif;font-size:18px;line-height:1.5;padding:14px 18px 8px}
+.mail .body p{margin:0 0 10px;white-space:pre-wrap}
+.msg .acts{display:flex;gap:6px 20px;margin-top:8px;font-size:14px;color:var(--soft);flex-wrap:wrap}
+.caret{display:inline-block;width:2px;height:1.05em;background:var(--ink);vertical-align:text-bottom;margin-left:2px}
+table{border-collapse:collapse;width:100%;max-width:520px;margin:0 0 14px}
+table,.steps,.lane .sent,.msg h3 span,.past{font-variant-numeric:tabular-nums}
+th{font-size:14px;font-weight:600;white-space:nowrap;text-align:right;padding:8px 0 8px 16px;border-bottom:1px solid var(--ink)}
+td{text-align:right;padding:10px 0 10px 16px;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left;padding-left:0}
+tr.sum td{font-weight:600;border-bottom:0;border-top:1px solid var(--ink)}
+
+.example{margin:0 0 18px}
+.example .brief{font-size:20px;margin:0 0 18px;max-width:30em}
+.past{margin:0;padding:0;list-style:none;border-top:1px solid var(--line)}
+.past a{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:12px 0;border-bottom:1px solid var(--line);color:var(--ink);text-decoration:none;align-items:baseline;font-size:15px}
+.past a:hover .said{text-decoration:underline;text-underline-offset:3px}
+.past .said{grid-column:1 / -1;font-family:"Source Serif 4",serif;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.past .when,.past .state{color:var(--soft)}
+
+/* The state of the server: alone on the page until the server has been ready
+   once, a strip above the page when it stops being ready later. No colour:
+   a warning is in the text colour (decision 15). */
+.server{margin:0;padding:32px;font-size:15px;color:var(--soft)}
+.screen > .server{padding:10px calc(var(--side) + var(--pad));font-size:14px;font-weight:600;color:var(--ink);background:var(--paper);border-bottom:1px solid var(--ink)}
+
+/* Narrower left pane: the dark block gets tighter. */
+@media (max-width:1439px){
+  .left{gap:20px}
+  .now{padding:22px 22px 24px}
+  .now p.lead,.lane .sent{font-size:21px}
+  .lane .sent small{font-size:14px}
+}
+/* Too narrow for two columns side by side: one column, still "who" before "what". */
+@media (max-width:1239px){
+  .screen{--pane:400px;--pad:32px}
+  .right{display:block;padding:28px 44px 72px}
+}
+@media (min-width:861px) and (max-width:1239px){
+  .row{grid-template-columns:18px minmax(0,5fr) minmax(0,6fr);gap:14px}
+  .row .reading{grid-column:auto}
+  .past a{grid-template-columns:minmax(0,1fr) 84px 170px;gap:16px}
+  .past .said{grid-column:auto}
+}
+@media (max-width:860px){
+  .bar{position:static;padding:12px 20px}
+  .screen{background:var(--paper)}
+  .bar .writer{order:3;width:100%}
+  /* One column. The pieces of the left pane become separate blocks so that the
+     dark block can move: on the approval screen it comes after the messages. */
+  .cols{display:flex;flex-direction:column;min-height:0}
+  .left{display:contents}
+  .asked,.now-wrap,.steps-wrap,.compose,.promise{background:var(--ground);padding:0 20px}
+  .asked{order:1;padding-top:20px;padding-bottom:20px}
+  .compose{order:1;padding-top:20px}
+  .promise{order:2;padding-top:18px;padding-bottom:24px;margin:0}
+  .now-wrap{order:2;padding-bottom:20px}
+  .steps-wrap{order:3;padding-bottom:24px;margin-top:0}
+  .right{order:4;padding:32px 20px 48px}
+  .approve-last .now-wrap{order:5;background:var(--paper);padding-bottom:56px}
+  .brief,.compose textarea{font-size:21px}
+  .compose textarea{min-height:170px}
+  .now{padding:22px 20px 24px}
+  .now p.lead,.lane .sent{font-size:21px}
+  .right section{margin-bottom:48px}
+  .right section:last-child{margin-bottom:0}
+  .row{gap:8px 12px}
+}
+---
+name: verify
+description: Start the Smart Campaign Composer and try the whole flow by hand, from the brief to "done", and compare the screen with the provider's ledger. Use after a change to the flow, before saying it works.
+---
+
+# Try the whole flow by hand
+
+Every command here was run as written on 30 December 2026. If one stops
+working, fix this file in the commit that broke it.
+
+If port 8080 is taken (on the owner's machine it is), use 8090 as below, and
+a project name of your own so that no other running copy is touched.
+
+## 1. Start
+
+```
+APP_PORT=8090 docker compose -p cc-dev up --build --detach --wait
+```
+
+It returns when all five services are healthy. Then:
+
+```
+curl -s http://localhost:8090/readyz
+curl -s http://localhost:8090/api/app
+```
+
+Expect `{"status":"ready"}` and `{"writer":"mock-llm"}`.
+
+## 2. The flow, in a real browser
+
+Open http://localhost:8090/ and:
+
+1. The bar says who writes the texts: "Claude bağlı değil. Metinler hazır
+   kalıplardan yazılıyor."
+2. Click "Bu örneği isteğe yaz", then "Kitleyi ve mesajları hazırla".
+3. The address becomes `#/kampanya/N`. The dark block goes through "Mesajlar
+   yazılıyor" to "Onayını bekliyor"; the SMS and then the e-mail grow word by
+   word. With the seed of the repository the sample brief gives 426 people,
+   299 SMS and 278 e-mails, on the day of the installation only (see below).
+4. Reload the page: the same campaign, the same numbers.
+5. Click "Onayla ve gönder". The block ends on "Gönderim tamamlandı." with
+   299 / 299 and 278 / 278.
+
+## 3. The provider's own count
+
+N is the number in the address of the campaign:
+
+```
+curl -s "http://localhost:8090/ledger.json?tag=N"
+```
+
+Expect `accepted` 577, `sms` 299, `email` 278, `keys` 577, `repeated_keys` 0:
+the numbers of the screen, and no key twice. http://localhost:8090/ledger is
+the same as a page.
+
+426, 299, 278 and 577 are true only on the day the database was first
+installed (the day its volume was created, by the calendar of Istanbul). The
+seed writes every event a fixed number of days before that day, and "the
+last 30 days" is counted from today, so on a later day other people match.
+What must hold on any day: the ledger's numbers are the numbers the screen
+showed at the approval, and `repeated_keys` is 0.
+
+## 4. Without the worker
+
+```
+docker compose -p cc-dev stop worker
+```
+
+Approve a new campaign: it stays on "Gönderiliyor" with everything "Sırada".
+
+```
+docker compose -p cc-dev start worker
+```
+
+Within seconds the campaign is done and the ledger has grown by the number
+of its messages (577 on the day of the installation).
+
+## 5. The tests
+
+```
+make test
+```
+
+It runs in a Compose project of its own on a free port and leaves the app
+started above alone. The last line starts with `PASSED:` or `FAILED:`.
+
+After a change to code that runs concurrently, also:
+
+```
+make race
+```
+
+The backend tests again, with the race detector on. It has its own Compose
+project too, and ends with `PASSED: backend-race` or `FAILED:`.
+
+## Not in this file
+
+Stopping and removing the `cc-dev` project was not run, so it is not written
+here. Removing its volumes deletes data: ask the owner first.
+# Smart Campaign Composer
+
+Insider One'ın AI Software Engineer case'i için hazırlanan uygulama. Pazarlamacı kampanya isteğini doğal dille yazar; sistem kime gideceğini ve SMS ile e-posta metnini çıkarır, onaya sunar, onaydan sonra gönderir ve durumu canlı gösterir. Case metni ve mail `case/` klasöründe, gereksinimlerin tamamı kaynak satırlarıyla `docs/requirements.md` dosyasında.
+
+Şu an ilk uçtan uca dilim çalışıyor: Case'in örnek isteği, baştan sona, en basit haliyle. Henüz olmayanlar aşağıda "Bilinen eksikler", "Bilerek basit bırakılanlar" ve "Sınırlamalar" bölümlerinde.
+
+## Kurulum
+
+Yalnız Docker gerekir. `.env` dosyası ve API key gerekmez.
+
+```bash
+docker compose up
+```
+
+Sayfa http://localhost:8080 adresinde açılır ve yalnız bu bilgisayardan erişilebilir. İlk açılışta 5.000 uydurma müşteri yüklenir; her kurulumda aynı kişiler gelir.
+
+Denemek için:
+
+1. "Bir örnek" bölümündeki "Bu örneği isteğe yaz" düğmesine, sonra "Kitleyi ve mesajları hazırla"ya basın.
+2. Sistem isteği okur: hangi sözden hangi kuralı çıkardığını, kaç kişinin kurala uyduğunu ve kaç kişiye SMS, kaç kişiye e-posta gideceğini gösterir. İki metin yazılırken ekrana akar.
+3. "Onayla ve gönder"e basın. Gönderim sunucuda sürer; sayfayı yenileseniz de kapatıp açsanız da kampanya kaldığı yerden görünür.
+4. Bitince http://localhost:8080/ledger sayfasına bakın: gönderim servisinin kendi kayıt defteri. Kaç mesajı kabul ettiğini ve aynı mesajın iki kez gelip gelmediğini orada görürsünüz. Sayı ekrandakiyle aynı olmalı.
+
+Metinleri şu an Claude değil, ayrı çalışan bir mock LLM yazıyor; ekranın üstünde de böyle yazar. Mock, örnek isteği ve onun şehir, gün ve indirim değişikliklerini anlar. Anlamadığı sözü uydurmaz, gösterip sorar.
+
+Port doluysa başka bir portla açın:
+
+```bash
+APP_PORT=8090 docker compose up
+```
+
+Kalıcı olsun isterseniz `.env.example` dosyasını `.env` adıyla kopyalayıp içindeki değeri değiştirin.
+
+Sunucunun durumu için iki adres var:
+
+- `http://localhost:8080/healthz`: program çalışıyor mu.
+- `http://localhost:8080/readyz`: program database'e ulaşabiliyor mu ve database hazır mı (tablolar ve müşteriler yüklü). En çok 2 saniyede cevap verir; hazır değilse 503 döner.
+
+## Testler
+
+```bash
+make test
+```
+
+Yalnız make ve Docker gerekir; bilgisayarda Go, Node ya da başka bir araç kurulu olması gerekmez, API key de gerekmez. `Makefile` ayrıca macOS ve Linux'ta hazır gelen `sh`, `grep`, `cut`, `cksum` ve `date` komutlarını kullanır. Testler kendi Compose projesinde ve rastgele bir portta çalışır; açık duran uygulamaya ve database'ine dokunmaz.
+
+`make test` sırasıyla şunları yapar ve her test grubunun süresini yazar:
+
+1. İmajı derler.
+2. `docker compose up` ile açılan aynı `compose.yaml`'ı açar ve beş servisin sağlıklı olmasını bekler.
+3. Her serviste kontrol eder: yalnız sunucunun portu açık ve yalnız `127.0.0.1`'e bağlı, öbür servislerin hiçbir portu açık değil, programlar root olmayan kullanıcıyla çalışıyor.
+4. Backend testlerini gerçek database'e karşı koşar (`gofmt`, `go vet`, `go test`). Her test kendi boş database'inde çalışır.
+5. Frontend'in type kontrolünü ve testlerini koşar (`vue-tsc`, `vitest`).
+6. Browser testlerini gerçek bir Chromium ile, açtığı uygulamaya karşı koşar (Playwright). Test isteği yazar, onaylar, "tamamlandı"yı bekler ve gönderim servisinin kayıt defterindeki sayıyı ekrandakiyle karşılaştırır. Hiçbir cevap taklit edilmez.
+7. Açtığı her şeyi kapatır ve siler. Bir adım düşerse `make test` de düşer; silmeden önce her servisin durumunu ve son 20 log satırını yazar, böylece neden düştüğü kaybolmaz.
+
+İkinci bir komut daha var:
+
+```bash
+make race
+```
+
+`make race`, 4. adımdaki backend testlerinin aynısını Go'nun race dedektörü açıkken koşar. Dedektör, iki işin aynı veriye aynı anda dokunduğu hataları (data race) yakalar; birden çok worker aynı anda çalıştığı için bu kontrol gerekli. İki komutun farkı şu:
+
+| | `make test` | `make race` |
+|---|---|---|
+| Ne koşar | Açılış, port ve kullanıcı kontrolleri; backend, frontend ve browser testleri | Yalnız backend testleri |
+| Race dedektörü | Kapalı | Açık |
+| Neden ayrı | Çalıştıran kişi beklemesin diye kısa tutulur | Dedektörle derleme, testlerin kendisinden birkaç kat uzun sürer |
+
+Yalnız `make test` çalıştırırsanız race dedektörü koşmamış olur. CI her push'ta ikisini de koşar. `make race` de yalnız make ve Docker ister, kendi Compose projesinde çalışır ve açtığını siler.
+
+## CI
+
+Her branch'e yapılan her push'ta GitHub Actions üç ayrı iş koşar (`.github/workflows/ci.yml`), her seferinde temiz bir makinede:
+
+- **`make test`**: yukarıdaki yedi adımın tamamı.
+- **`make race`**: backend testleri, race dedektörü açıkken.
+- **`.env` olmadan `docker compose up`**: `.env` dosyası ve API key yokken uygulamayı açar, servisler sağlıklı olana kadar bekler, sonra 8080 portundan `/healthz`, `/readyz` ve sayfayı ister.
+
+İşler birbirine bağlı değildir; biri düşse de öbürleri koşar. Hiçbir secret kullanılmaz ve işlerin repo'ya yalnız okuma izni vardır. Bilerek cache kullanılmaz: her koşu imajları baştan indirir ve derler, yani temiz bir makinedeki ilk koşudur. `make test`'in süresi orada ölçülür ve 5 dakikayı geçerse `make test` işi düşer. Bu, GitHub'ın makinesindeki ve ağındaki süredir; daha yavaş bir bağlantıda ilk koşu daha uzun sürer.
+
+## Mimari
+
+`compose.yaml`'da beş servis var. Dört program tek imajdan çalışır; yalnız sunucunun portu dışarı açıktır.
+
+| Servis | İşi |
+|---|---|
+| `db` | PostgreSQL 18. Kuyruk da burada bir tablodur. |
+| `server` | Sayfayı, API'yi ve canlı görünümü (SSE) sunar. Açılışta tabloları kurar ve müşterileri yükler. Kampanyayı hazırlar: modelden planı ve iki metni ister. |
+| `worker` | Sıradaki mesajları alır, gönderim servisine yollar, sonucu yazar. |
+| `provider` | Mock gönderim servisi. Kabul ettiği her mesajı kendi dosyasındaki kayıt defterine yazar; uygulamanın database'ine dokunmaz. |
+| `llm` | Mock LLM. Claude'un Messages API'siyle aynı adresi, aynı streaming olaylarını ve aynı hata biçimini kullanır. Uygulama ona resmî SDK ile konuşur ve mock olduğunu bilmez. |
+
+Bir istek şöyle ilerler:
+
+1. Sayfa isteği `server`'a yollar; `server` kaydeder ve hemen cevap verir.
+2. `server` arkada modelden planı ister. Plan, API'nin JSON şemasıyla gelir. Backend her kuralın dayandığı sözü istekte harfi harfine arar; bulamazsa planı reddeder. İki kuralın sözleri üst üste binebilir; ortak kelimeler iki kurala birden bağlanır. Sorguyu kapalı bir kural listesinden kod kurar; modelin yazdığı hiçbir şey SQL olarak çalışmaz. İzin koşulunu da kod ekler.
+3. `server` iki metni ister. Metinler yazılırken database'e yazılır; ekran her şeyi oradan okur. Bitince JSON sıkıca denetlenir.
+4. Onay tek bir transaction'dır: kampanya onaylandı diye işaretlenir ve her alıcı için bir mesaj kuyruğa yazılır; ya ikisi de olur ya hiçbiri. Onay, ekranda görülen sürümü ve iki sayıyı taşır; biri değiştiyse hiçbir şey yazılmaz. Mesaj alacak kimse yoksa kampanya onaylanamaz: ekran nedenini yazar, sunucu da reddeder.
+5. `worker` mesajları alır ve yollar. Her mesajın değişmeyen kimliği gönderim servisine idempotency key olarak gider.
+6. Sayfa canlı bilgiyi SSE ile alır; her olay kampanyanın tam görünümüdür.
+
+Klasörler:
+
+- `backend/`: Go. `cmd/` altında dört program; `internal/` altında `db` (migration'lar ve seed), `llm` (modele üç çağrı), `campaign` (plan, kitle, hazırlama, onay), `web` (HTTP), `send` (worker), `provider` ve `mockllm` (iki mock).
+- `frontend/`: Vue ve TypeScript ile yazılmış sayfa.
+- `contract/api.json`: API'nin her cevabından bir örnek. Go ve TypeScript tipleri elle yazılır; iki tarafın testi de kendi tipini bu dosyayla karşılaştırır.
+- `e2e/`: browser testleri.
+- `compose.test.yaml`: yalnız `make test` ve `make race` kullanır; `compose.yaml`'ın üstüne test servislerini ekler, hiçbir şeyi değiştirmez.
+- `.github/workflows/ci.yml`: CI'ın üç işi.
+- `Dockerfile`: tek dosya; uygulamanın ve test gruplarının imajlarını aşama aşama üretir.
+- `.gitattributes`: metin dosyaları her bilgisayara aynı satır sonuyla (LF) iner; Windows'ta indirilen kopyada da script'ler container içinde çalışır. `ai-sessions/` altındaki dosyalara dokunulmaz.
+
+Kararlar ve nedenleri `DECISIONS.md` dosyasında.
+
+## Bilinen eksikler
+
+- **Kendi cümlesini yazan kişi takılıyor.** Mock LLM yalnız örnek isteğin kalıplarını tanır. Başka bir cümlede, örneğin "Toplamda sadece 1 kere alışveriş yapmış kişilere özel bir indirim olsun" yazınca, yalnız "sözünü anlamadım" der; ne yazılırsa anlayacağını söylemez ve soruya ekrandan cevap verilemez. Bu bilerek bırakılmış bir sadelik değil, sonraki adımlarda çözülecek bir eksik.
+
+## Bilerek basit bırakılanlar
+
+Bu dilim bütün yolu en basit haliyle baştan sona kurar. Aşağıdakiler bilerek sonraki adımlara bırakıldı:
+
+- **Gerçek Claude yok.** `.env`'e key yazsanız da metinleri mock LLM yazar. Mock'un Messages API'ye uygunluğu resmî SDK ile ve dokümanla sınandı, gerçek API ile karşılaştırılmadı.
+- **Karakter sınırı yok.** SMS'in 160, e-posta konusunun 80 karakteri ve ada ayrılan 18 karakter henüz denetlenmiyor.
+- **Metinde istekte olmayan vaat denetimi yok.**
+- **Soru cevaplanamıyor.** Sistem anlamadığı sözü gösterip sorar, ama cevap ekrandan verilemez; isteği yeniden yazmak gerekir.
+- **İstek ve metinler düzenlenemiyor.**
+- **Retry yok.** Gönderim servisi "hayır" derse mesaj "Gönderilemedi" olur ve yeniden denenmez.
+- **Hız sınırı yok.** Kanal başına saniyede 100 mesaj sınırı henüz uygulanmıyor.
+- **Gönderim servisi hata üretmiyor.** Mock servis her geçerli isteği kabul eder; hata, gecikme ve 429 henüz yok.
+- **Aynı telefonu paylaşan iki kişiye iki SMS gider.**
+- **Onaydan sonra çekilen izin dikkate alınmıyor.** İzin yalnız onay anında okunur.
+- **Sonucu bilinmeyen mesaj öylece kalır.** Cevabı gelmeyen ya da worker'ı duran mesaj "Sonucu bilinmiyor" olur ve yeniden gönderilmez; gönderim servisine sonradan sorulmaz.
+- **Adsız kişide tek kural var:** "Merhaba {{first_name}}," yerine "Merhaba," yazılır.
+- **Ekran yalnız 1440 piksel genişlikte çizimle karşılaştırıldı.** Telefon ve öbür genişlikler denenmedi.
+- **Zamanlanmış gönderim, alıcının diline göre içerik ve A/B henüz yok.** Tablolarda yerleri hazır.
+- **Metrics adresi yok.**
+
+## Sınırlamalar
+
+- Çöken servis kendiliğinden geri gelir, ama donup kalan (çıkmayan) bir program yeniden başlatılmaz.
+- Gönderim servisinin kayıt defteri tek bir dosyadır ve servis onu açılışta belleğe okur; çok büyük hacim için tasarlanmadı.
+- Aynı klasörde aynı anda iki `make test` çalıştırılırsa ikisi aynı test projesini kullanır ve birbirini bozar. Bir koşu bitmeden aynı klasörde ikincisini başlatmayın. Farklı klasörlerdeki koşular birbirini etkilemez.
+- Aynı adlı iki klasörden (farklı üst klasörlerde) `docker compose up` çalıştırılırsa ikisi aynı Compose projesini paylaşır. Ayırmak için birinde `COMPOSE_PROJECT_NAME=baska-ad docker compose up` kullanın. Farklı adlı klasörlerde ve `make test`'te bu sorun yoktur.

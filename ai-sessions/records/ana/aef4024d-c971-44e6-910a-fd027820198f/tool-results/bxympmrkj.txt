@@ -1,0 +1,517 @@
+8a75033 Mock: read "30 gündür", keep the condition of a discount, three faults to try
+94e52d1 Give the browser tests of the screen their own command, make screen
+9131bdf Type for the whole time since the last frame, however late it came
+7ac0502 Measure the typing by what does not depend on the machine; run tests abreast
+7501ef9 Say in fewer words what waits beside the button of the messages step
+94e52d1fef23f3dfaefcf1023c8c4b9eb2ce6135
+[MASKED:HOME]/Projects/insider-campaign-case                                           8a75033 [main]
+[MASKED:HOME]/Projects/insider-campaign-case/.claude/worktrees/agent-a8b739c8c5e3ad4fd 94e52d1 [worktree-agent-a8b739c8c5e3ad4fd] locked
+[MASKED:HOME]/Projects/insider-campaign-case/.claude/worktrees/agent-ab146a4fb1cd86719 94e52d1 [worktree-agent-ab146a4fb1cd86719] locked
+## 32. Sistem önerir ve neyi varsaydığını gösterir; yalnız üç durumda sorar
+
+- **Vazgeçilen:** "Tahmin etme, sor." İlk kural buydu: model emin olmadığı sözü kurala çevirmez, sorar; soruya ekrandan cevap verilemez, istek yeniden yazılırdı.
+  - Sahibi, gerçek Claude'a bağlı kopyada 11 istek yazdı; 11'i de soruda kaldı. "En çok alışveriş yapan ilk 100 müşterimize..." isteği altı kez yeniden yazıldı, her seferinde yeni bir soru çıktı. "Herkese" yazan istekte "kime gideceği yazmıyor" dendi.
+  - Hazırlık oturumunda ölçüldü (gerçek Claude, Opus 5.6, efor orta): 40 sıradan mağaza cümlesinin 35'i eski talimatla soruda kaldı; yeni talimat ve kural listesiyle 8'i sordu, hepsi hazır cevaplı. Cevaptan sonra 16 denemede yeniden soru çıkmadı.
+  - Case "pazarlamacının yalnızca ne istediğini yazdığı, gerisini Claude'un önerdiği ve son kararı insanın verdiği bir araç" diyor. Eski kural bunun tersiydi: gerisini pazarlamacıya yazdırıyordu.
+- **Seçilen:**
+  - Belirsiz ama sıradan sözde ("sadık", "uzun zamandır", "sepetinde bekleyen") model, deneyimli bir pazarlamacının seçeceğini seçer ve söyler: "Dönemi yazmadın, son 7 günü aldım." Yanında en çok üç hazır seçenek durur; dokununca kitle yeniden hesaplanır. Varsayım yalnız kitle ve vaat için yazılır; konu ve üslup için yazılanı `Build` siler.
+  - Model yalnız üç durumda sorar: kime gideceği hiç yazmıyorsa; indirim istenip oranı yazılmamış ve modele bırakılmamışsa; mağazanın tutmadığı bir bilgi isteniyorsa (ilçe, hamilelik). En çok iki soru; her birinde hazır cevaplar ve bir yazı kutusu.
+  - İndirimin ne kadar olduğu kitleyle ilgili değildir: o soru açıkken kişiler sayılır ve gösterilir. Kime gideceği ya da mağazada olmayan bir bilgi sorulurken kitle belli değildir, kimse seçilmez.
+  - Cevap aynı ekrandan, aynı kampanyaya verilir. Soruya cevap, başka bir seçeneğe dokunmak, öneriyi kabul etmek ve bir cevabı değiştirmek ya da geri almak tek şeydir: kampanyanın cevap listesi değişir, plan istek ve liste ile yeniden kurulur (`campaign.Say`). İstek olduğu gibi kalır.
+  - **Koda bırakılanlar, talimata değil:**
+    - "Herkese" ve vaat, ya istekte ya bir cevapta yazmalı. `Build` kuralın kendi sözlerinde ve cevaplarda "herkes", "tüm müşteriler" gibi sözü ya da yüzdeyi ("%15", "yüzde on beş") arar; bulamazsa kuralı "kabul edilmedi" diye işaretler. Tek başına bir sayı yüzde sayılmaz ("Son 30 gün" %30 demek değildir); yalnız "indirim ne kadar" sorusunun cevabında sayılır. Yüzdeli vaadin ekrandaki ve metin yazarına giden yazısı, o yüzdeyi söylüyorsa ve pazarlamacının yazmadığı bir sayı içermiyorsa modelin yazısıdır ("%40'a varan indirim" düz "%40 indirim"den az bir sözdür, öyle kalır); değilse kod yazar ("%15 indirim"): sayı 15 iken yazı "%50" olamaz. Yüzdesiz bir vaadin yazısındaki her sayı da pazarlamacının sözlerinde geçmelidir. `StartWriting` böyle bir kuralı olan kampanyanın metnini yazmaz; ekran ne yaparsa yapsın sunucu 409 döner. Kabul de bir cevaptır.
+    - Cevaplanmış bir soru yeniden sorulmaz: model sorsa da `Build` geçirmez.
+    - En çok üç seçenek, en çok iki soru.
+    - Kayıtlarda müşterisi olmayan şehir sayılmaz ve bu yazılır.
+    - Bir dokunuş, pazarlamacının gördüğü sürüme yazılır (`version`); iki kez gelen ya da eski bir sekmeden gelen dokunuş hiçbir şeyi değiştirmez.
+  - Kullanılmayan söz kaybolmaz: istekte üstü çizilir, altında nedeni yazar ("İzinleri sistem yönetir: izni olmayana mesaj gitmez.").
+  - Modele müşteri bilgisi gitmez. Giden: istek, cevaplar, bugünün tarihi ve müşterimiz olan illerin adları (model "Ege" için yalnız bu illerden seçsin diye).
+  - Mock aynı biçimde davranır: varsayar, seçenek verir, yalnız "kime" ve "indirim ne kadar" diye sorar, kullanmadığını söyler.
+- **Elenen:**
+  - Sessizce tahmin etmek. Yanlış kitleye mesaj gider ve kimse neyin varsayıldığını görmez.
+  - Soruyu yeni kampanya olarak cevaplatmak (eski hal). İstek kayboluyor, her tur yeni bir soru çıkarıyordu.
+  - Seçeneği tarayıcıda uygulayıp planı yerinde değiştirmek. Kuralı ikinci bir yerde yorumlamak olurdu; her dokunuş modele gider ve cevabı yine `Build` denetler.
+  - "Herkes" ve vaat denetimini talimata bırakmak. Ölçümde model "Müşterilerin yarısına..." isteğinde kendiliğinden "herkes" dedi ve gerçek sözleri kaynak gösterdi; "sen öner" denince kendiliğinden %10 yazdı.
+  - Metinler yazıldıktan sonra cevabı değiştirmek. Yazılan metinleri silmek ve süren bir yazımı durdurmak gerekirdi; bugün seçimler "Mesajlara geç" ile kesinleşir, sonrası için istek düzeltilir.
+- **Bedeli:**
+  - Her dokunuş bir model çağrısıdır (mock'ta anında, gerçek Claude'da birkaç saniye).
+  - "Herkes" ve yüzde, sözcük aranarak tanınır: "tüm ürünlerde" herkes sayılmaz, ama listede olmayan bir söyleyiş ("istisnasız her müşteriye") kabul düğmesine düşer. Yanlış yöne hata yapmaz: fazladan bir dokunuş ister.
+  - Kanal seçimi ("sadece SMS") henüz bir kural değil; "kullanılmadı" diye yazılır, mesaj iki kanaldan da gider.
+  - Kategori, harcama ve üyelik kurallarını mock üretmez; anahtar olmadan ekranda görülemezler. Sorguları ve okunuşları testlerde sınanır.
+  - Bir dokunuştan sonra modelin yeni cevabı `Build`'den geçmezse kampanya "hazırlanamadı" olur; cevaplar saklı kalır ama ekrandan yeniden denenemez, istek yeniden hazırlanır.
+  - **Gerçek Claude ile ölçüldü, son hali ölçülmedi.** Sahibi `5f607f0` sürümünü hazırlık oturumunda gerçek Claude ile (Opus 5.6, orta efor) ölçtü: 75 istekte 17 soru, 0 hata. Sahibinin yazdığı 11 cümlenin 3'ü tek soru sordu, 8'i doğrudan öneri verdi; 40 mağaza cümlesinin 8'i, talimat yazılırken kullanılmayan 24 cümlenin 6'sı sordu. Cevaplar gözle okundu; bu bir eval değil. Bu oturumda ücretli API çağrılmadı. O ölçümden sonra gelenler ölçülmedi: plandaki `no_offer` türü, metin talimatındaki "ad konuda geçmez", `<forbidden>` ve `<refused>` kuralları.
+  - Yüzdesiz bir vaat (ücretsiz kargo), pazarlamacının sözleri vaadin içinde ya da vaat onların içinde geçiyorsa onundur ve kabul istemez; modelin yanına eklediği ("tüm siparişlerde") varsayım olarak gösterilir, model varsayım yazmadıysa kod yazar. Model aynı vaadi başka sözlerle yazarsa ("Kargo bedava" yerine "Ücretsiz kargo") bir dokunuş ister: kod eşanlamlı bilmez, yanlış tarafa düşmektense sorar.
+  - "İndirim yok" bir vaat değil yasaktır (`no_offer`); model onu vaat diye verse de kod yasağa çevirir, yazara söyler, metinde "indirim" ya da yüzde geçerse metni bir kez geri gönderir.
+- **Ne olursa değiştiririz:** Gerçek Claude'da soru oranı ölçümdekinden (40'ta 8) belirgin kötü çıkarsa talimat düzeltilir; kod denetimleri aynı kalır.
+- **Koruyan:**
+  - `backend/internal/campaign/propose_test.go`: `TestWhatTheModelAddedByItselfIsMarked` (hangi söz "herkes" ve hangi sayı sayılır; varsayım, seçenek ve soru sınırları), `TestAProposalOfTheModelDoesNotPassUntilItIsAccepted` (kabul edilmeden metin yazılmaz), `TestAnAnswerMakesThePlanAgainAndIsNotAskedTwice` (cevap, değiştirme, geri alma; aynı anda gelen sekiz dokunuştan biri sayılır; metinlerden sonra değişmez).
+  - `backend/internal/web/api_test.go`: `TestAProposalIsAcceptedThroughTheAPIBeforeTheTextsAreWritten`.
+  - `backend/internal/mockllm/mockllm_test.go`: `TestTheMockProposesAndAsksOnlyWhoAndHowMuch`.
+  - `e2e/tests/campaign.spec.ts`: ikinci test (hazır cevap, yazılan cevap, cevabı değiştirme, kabul edilmeden geçilememesi ve sunucunun reddi).
+
+### Hangi müşteri bilgisini neden kullanıyoruz, neyi neden tutmuyoruz
+
+| Bilgi | Ne için | Nereye gider |
+|---|---|---|
+| Şehir (yalnız il) | Kitle kuralı | Tarayıcıya gider. Modele yalnız illerin adları gider, kimin nerede olduğu gitmez |
+| Cinsiyet | Kitle kuralı (kadın, erkek). Kaydı "belirtilmemiş" olan ikisine de girmez | Tarayıcıya gider |
+| Doğum tarihi | Yaş ve doğum günü kuralı | Tarayıcıya yaş ile gün ve ay gider, yıl gitmez |
+| Ad | Yalnız mesajın selamı | Tarayıcıya gider, modele gitmez: metinde yer tutucu durur, adı gönderirken kod koyar |
+| Telefon, e-posta adresi | Yalnız gönderim | Tarayıcıya ve modele gitmez; yalnız gönderim servisine gider |
+| İzin (kanal başına) | Kime gönderilebileceği | Koşulu kod ekler; model izin hakkında karar vermez, istekte yazsa da kullanılmaz |
+| Sepete ekleme ve sipariş, tarihiyle | "Son N günde aldı / almadı", "hiç", "kaç kez" kuralları | Tarayıcıya kişinin sayıları gider |
+| Ürün kategorisi (sepet ve sipariş) | "Ayakkabı alanlar" gibi kurallar | Modele kategori adları gider; tarayıcıya kişinin o kuraldaki sayısı gider |
+| Sipariş tutarı ve indirimli mi | Toplam harcama, "indirimli alanlar", "en çok harcayan ilk N" | Tarayıcıya kişinin son 1 yıldaki harcaması ve kuraldaki tutarı gider |
+| Üyelik günü | "Yeni üye", "üyeliğinin 1. yılı" | Tarayıcıya kaç gün önce üye olduğu gider |
+
+Tutmadıklarımız: **sağlık, hamilelik, din, siyasi görüş, etnik köken, gelir.** Bunlar özel nitelikli ya da mağazanın bilmesi gerekmeyen bilgiler; kayıtlarda yok ve alışverişten tahmin de edilmez (talimat bunu söyler; istenirse soru türü `missing` olur ve en yakın, daha geniş grup önerilir). **İlçe ve açık adres** de tutulmaz: kitle için il yeter.
+
+## 33. Seed'in ikinci sürümü: bir giyim mağazasının iki yıllık geçmişi; eski kurulum açılışta güncellenir
+## 35. Yanlış metin kimseye gidemez: Claude önerir, son sözü kod ve pazarlamacı söyler
+
+- **Seçilen:**
+  - Bir metni tek bir fonksiyon denetler (`campaign.Check`) ve dört yerde çalışır: model metni yazınca, görünüm hazırlanırken, onayda ve worker'da her mesaj çıkmadan hemen önce. Kurallar az ve açıktır; hepsi düzenli ifade ve söz karşılaştırmasıdır, ikinci bir model yoktur.
+  - **Hiç geçmeyenler:** bağlantı (`24.co/k` gibisi de), telefon, HTML, görünmez karakter, bilinmeyen değişken, adın mesajın başı dışında bir yerde ya da iki kez geçmesi, kart bilgisi, şifre ya da kod isteyen söz, sınırı aşan metin, istekte olmayan indirim ya da vaat. İndirim yalnız plandaki ya da pazarlamacının yazdığı yüzde olabilir, nasıl yazılırsa yazılsın ("%50", "50%", "yüzde elli"); pazarlamacının yazmadığı bir para tutarı ("100 TL") ve "2 al 1 öde" de verilmemiş bir sözdür; koşullu söz ("%40'a varan") koşuluyla yazılır; "yarı fiyatına", "bedava", "hediye", "ücretsiz" pazarlamacının sözlerinde yoksa verilmemiş bir sözdür. İstek "indirim yok" diyorsa plan ne derse desin metinde indirim geçemez.
+  - **Pazarlamacının bilebilecekleri:** istekte ve cevaplarda olmayan tarih, süre, adet ya da aciliyet ("bugüne özel", "son gün", "stoklar tükenmeden", "3 gün", "31 Aralık"); müşteriye izlendiğini ya da neden seçildiğini söyleyen söz ("45 gündür alışveriş yapmadın", "en çok alışveriş yapan"); yanlış hitap. Bunların hiçbirine girmeyen ama pazarlamacının yazmadığı her sayı da ("7 mağazamızda") sorulur. Söz olarak karşılaştırılır: istek "Bugün kadınlar günü" diyorsa "bugüne özel" yine bulgudur, çünkü indirimin bir gün süreceğini kimse yazmadı.
+  - Model yazdıysa: bulgusu olan metin nedeniyle birlikte bir kez geri gider. Yine çıkarsa metin ekranda bulgusuyla durur; hiç geçmeyen bir bulgu düzeltilene, öbürü pazarlamacı o metin için kabul edene kadar kampanya onaylanamaz. Pazarlamacı yazdıysa: hiç geçmeyen bulgu metni kaydettirmez, öbürü yalnız hatırlatılır, çünkü bildiği bir şeyi ekliyor olabilir.
+  - Pazarlamacı metni Mesajlar adımında kendisi yazabilir (`FLOW-2`). Kabul ve düzenleme database'dedir; metin değişince eski kabuller gider.
+  - **Çıkış yolunu kod ekler, model yazmaz:** SMS'in sonuna "Ret için RET yaz 0000'a gönder.", e-postanın sonuna "Bu mesajları almak istemiyorum" satırı. Önizlemede görünür, sınıra sayılır, saklanan metnin parçası değildir; bağlantı ve telefon yasağı ona uygulanmaz. Numara ve adres uydurmadır.
+  - **Sınır son metni sayar:** SMS 160, konu 80, e-posta gövdesi 1.500 karakter; ad için 18 karakter ayrılır ve ret satırı dahildir. Ad sığmazsa sondaki adlar atılır, ad ortasından kesilmez; tek sözcük sığmıyorsa ya da ad 40 karakterden uzunsa ad yazılmaz (`Fit`).
+  - **Hitabı kod seçer:** pazarlamacının sözlerinde "resmi" geçiyorsa "siz", yoksa "sen". Yazara söylenir ve iki metin aynı kurala bakar; "samimi" "sen"dir.
+  - Telefon, on ve daha çok rakamdır; tarih ("31.12.2026") ve fiyat aralığı telefon sayılmaz.
+  - Plandaki vaadin kendisi de aynı listeye bakar: pazarlamacının sözünün yanına ikinci bir vaat ("ücretsiz kargo ve hediye çeki") eklenmişse kabul ister. Kanal kuralının gösterdiği söz kanalın adını ("SMS", "e-posta") içermelidir.
+  - Plan için de aynı düşünce (`AUD-18`): isteğin tersini seçen ya da yarısını unutan plan bir kez geri gider, sonra kampanya nedenini söyler.
+- **Elenen:**
+  - Metni ikinci bir modele denetletmek. Denetçinin de denetlenmesi gerekirdi; neyi geçirdiği test edilemezdi.
+  - Her bulguda kampanyayı "hazırlanamadı" yapmak. Pazarlamacının tek dokunuşla çözeceği bir şey için bütün isteği yeniden yazdırırdı.
+  - Tarih ve süreyi hiç geçirmemek. Pazarlamacı kampanyanın ne zaman biteceğini isteğe yazmamış ama biliyor olabilir.
+  - Ret satırını modele yazdırmak. Kanunun istediği satır bir modelin unutabileceği bir şey olamaz.
+- **Bedeli:**
+  - Kurallar söz listesidir; kaçırdıkları ve boşuna durdurabilecekleri README'de yazılı.
+  - SMS'e 18 karakter ad ve 32 karakter ret satırı ayrıldığı için yazılan metne 110 karakter kalır.
+  - Gerçek Claude ile denenmedi: metin talimatına hitap, sınırlar ve yasaklar eklendi; "on doğru istek" testindeki metinler onun üslubunda elle yazıldı, çünkü sahibinin ölçümü planları saklamış, metinleri değil.
+  - Düzenleme düz bir kutudur: `{{first_name}}` elle yazılır.
+- **Ne olursa değiştiririz:** Gerçek metinlerde boşuna durdurma sık çıkarsa o kural listeden çıkar ya da daralır; kural eklemek `check.go`'da bir satır ve `check_test.go`'da bir satırdır.
+- **Koruyan:** `campaign/check_test.go` (her kural için satır, demodaki "yarı fiyatına", sahibinin "bugüne özel"i, on doğru istek, ad kuralları), `campaign/texts_test.go` (geri gönderme, kabul, onayın durması, pazarlamacının metni), `send/send_test.go`: `TestTheWorkerChecksTheTextOnceMoreBeforeItSends`, `e2e/screen/checked.spec.ts`.
+
+## 36. Bir adrese tek mesaj; tek kanal; kimseye gidemeyen kitleye metin yazılmaz
+
+- **Seçilen:**
+  - Kime mesaj gidebileceğine tek yerde karar verilir (`from`, `campaign/audience.go`) ve sayım, noktalar, kişinin metinleri ve kuyruk aynı sütunları okur. Neden gitmediği de oradan çıkar: izin vermemiş, izin kaydı yok, adresi yok, **aynı numarayı ya da adresi kullanan biri istemiyor**, **aynı adrese başka bir müşteri için gidiyor**, kampanya bu kanaldan gitmiyor.
+  - Aynı telefon ya da e-posta iki kişide varsa: biri "hayır" demişse o adrese hiç gitmez (o kişi kitlede olmasa da); ikisi de "evet" demişse tek mesaj, müşteri numarası küçük olana gider.
+  - **Örnek istekte SMS 299'dan 295'e indi.** Seed'de her 60 kişiden biri telefonunu bir önceki müşteriyle paylaşır. 426 kişilik kitlede "evet" demiş dört kişi böyle: numaralarını kullanan öbür kişi ya SMS istemiyor ya da aynı mesajı zaten alıyor. E-posta 278 kaldı (seed'de ortak e-posta yok); gruplar 193, 102, 85 ve 46 oldu, toplam mesaj 577'den 573'e indi. Onay adımı bunu yazar: "4 kişiye SMS ayrıca gitmeyecek".
+  - "Sadece SMS" ve "sadece e-posta" bir kuraldır: öbür kanalın metni yazılmaz, sayılmaz, kuyruğa girmez. Modelin kendiliğinden seçtiği kanal kural olmaz.
+  - Kurallara uyan var ama hiçbirine mesaj gidemiyorsa metin yazılmaz; Kitle adımı nedenini söyler, sunucu da reddeder.
+  - Bugünden sonraya tarihli bir kayıt hiçbir dönemde sayılmaz (`AUD-19`).
+- **"Alışveriş yapmayan" iki türlü okunabilir.** Örnek istek "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan" diyor. Seçilen okuma: aynı 30 günde hiç sipariş vermemiş olan, çünkü süre cümlede bir kez geçiyor ve ikisine de bağlanıyor. Öbür okuma: son sepetinden sonra sipariş vermemiş olan; 25 gün önce alışveriş yapıp 3 gün önce sepetine yeni ürün ekleyen biri ilk okumada kitlenin dışında, ikincisinde içindedir. İkincisi "terk edilmiş sepet"e daha yakın, ama isteğin sözü değil; kural olarak eklenirse ayrı bir kural türü olur ve pazarlamacıya seçenek diye sunulur.
+- **Elenen:**
+  - Ortak adreste rastgele birine göndermek. Aynı kampanya iki kez sayılınca başka kişi çıkabilirdi; onaydaki sayı ile kuyruk ayrışırdı.
+  - Kuyruğa adres için tekil index koymak. Eski kurulumlarda iki sahibin mesajı aynı kampanyada duruyor olabilir; migration orada düşerdi. Kural sorguda.
+  - Tek kanalı ekranda bir düğme yapmak. İstekte yazan bir şeyin ikinci bir yeri olurdu.
+- **Bedeli:**
+  - Worker gönderim anında izni yeniden sormuyor: onaydan sonra gelen bir "hayır" bu kampanyada sayılmaz.
+  - Aynı adresi paylaşan iki kişiden hangisinin mesajı aldığı numaraya bağlı; adı farklıysa mesaj birinin adıyla gider.
+  - Her sayım bütün müşteriler için izin ve ortak adres sorgusunu da çalıştırıyor. 5.000 kişide ölçülen: görünüm 21–25 ms, bir kampanyanın kişileri 31–35 ms (önce 14–21 ms; neden alanlarıyla 300 KB'den 480 KB'ye çıktı), bir kişinin metinleri 21–32 ms.
+- **Ne olursa değiştiririz:** Gönderim saatlere yayılırsa (hız sınırı, zamanlama) izin ve ortak adres worker'da da sorulur.
+- **Koruyan:** `campaign/reach_test.go` (sekiz komşu: ortak telefon, ortak e-posta, kitle dışındaki ret; tek kanal; ulaşılamayan kitle; ileri tarihli sipariş), `campaign/campaign_test.go` (5.000 kişide, kuralın düz bir ikinci yazımıyla kişi kişi), `e2e/tests/campaign.spec.ts` (provider'ın defterinde hiçbir adres iki kez yok).
+package db
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// PeopleCount is how many made-up customers the seed holds.
+const PeopleCount = 5000
+
+// The two event kinds and the two channels, as the database stores them.
+const (
+	CartAdd  = "cart_add"
+	Purchase = "purchase"
+	SMS      = "sms"
+	Email    = "email"
+)
+
+// Person is one made-up customer. Nothing in it depends on the day of the
+// installation: an event says how many days before that day it happened.
+type Person struct {
+	ID        int64
+	FirstName string // "" means no name on record
+	City      string
+	BirthDate time.Time
+	Gender    string
+	Phone     string // "" means none
+	Email     string
+	// A channel that is missing here has no consent record at all.
+	Consents map[string]string
+	Events   []Event
+	// How many days before the installation they became a member: before
+	// their first event. 0 for a person a test made up without one.
+	JoinedDaysAgo int
+}
+
+type Event struct {
+	Kind    string
+	DaysAgo int // at least 1: no event on the day of the installation, so none is in the future
+	Minute  int // minute of that day in Istanbul
+	// What was put in the cart or bought. For an order also what it cost,
+	// in TL, and whether it was bought at a discount.
+	Category   string
+	Amount     int
+	Discounted bool
+}
+
+// SeedVersion is the version of the seed this program loads. Version 2 added
+// the joining day, two years of older orders, and a category, an amount and
+// a discount to every event. The people and their events of the last 90
+// days are those of version 1, untouched.
+const SeedVersion = 2
+
+// Categories are what the shop sells, with the usual price of a piece in TL.
+var Categories = []struct {
+	Name  string
+	Price int
+}{
+	{"elbise", 1400}, {"üst giyim", 600}, {"alt giyim", 850}, {"dış giyim", 2600}, {"ayakkabı", 1900},
+	{"çanta", 1500}, {"aksesuar", 350}, {"spor", 1100}, {"çocuk", 550},
+}
+
+// Each field of a person comes from the person's number and the field's own
+// number, never from the fields before it. Adding a field later (a language,
+// say) therefore changes nobody.
+const (
+	fGender = iota + 1
+	fName
+	fNameless
+	fCity
+	fBirth
+	fNoPhone
+	fNoEmail
+	fSharedPhone
+	fConsentSMS
+	fConsentEmail
+	fCartCount
+	fPurchaseCount
+	fCartDay      = 100 // +0, +1, +2
+	fCartMinute   = 110
+	fPurchaseDay  = 120
+	fPurchaseTime = 130
+	// Version 2 of the seed. New numbers only, so nothing above changes.
+	fJoined       = 200
+	fNewMember    = 201
+	fShopper      = 202
+	fOlderOrders  = 203
+	fOlderCarts   = 204
+	fFavourite    = 205 // +0, +1
+	fThrift       = 207
+	fOlderDay     = 300 // + the order's number, up to 28
+	fOlderMinute  = 330
+	fOlderCartDay = 360 // +0, +1, +2
+	fCategory     = 400 // + the event's number, up to 40
+	fPrice        = 450
+	fDiscounted   = 500
+)
+
+// pick is a fixed mixing function (splitmix64): the same person and field
+// give the same number on every machine.
+func pick(id int64, field uint64) uint64 {
+	x := uint64(id)*0x9E3779B97F4A7C15 + field*0xD1B54A32D192ED03
+	x ^= x >> 30
+	x *= 0xBF58476D1CE4E5B9
+	x ^= x >> 27
+	x *= 0x94D049BB133111EB
+	x ^= x >> 31
+	return x
+}
+
+var (
+	womenNames = []string{"Ece", "Zeynep", "Ayşe", "Elif", "Fatma", "Selin", "Defne", "İpek", "Gül", "Şule", "Nur Banu", "Özge", "Çağla", "Büşra", "Ilgın"}
+	menNames   = []string{"Mert", "Ali", "Can", "Emre", "Burak", "Oğuz", "Ümit", "İsmail", "Çınar", "Şahin", "Muhammed Abdurrahman", "Kerem", "Yiğit", "Ömer", "Işık"}
+	// A city appears as often as its weight.
+	cities = []struct {
+		name   string
+		weight uint64
+	}{
+		{"İstanbul", 30}, {"Ankara", 12}, {"İzmir", 10}, {"Bursa", 6}, {"Antalya", 5}, {"Adana", 4},
+		{"Konya", 4}, {"Gaziantep", 4}, {"Şanlıurfa", 3}, {"Kocaeli", 3}, {"Mersin", 3}, {"Diyarbakır", 3},
+		{"Kayseri", 3}, {"Eskişehir", 2}, {"Samsun", 2}, {"Trabzon", 2}, {"Çanakkale", 2}, {"Muğla", 2},
+	}
+)
+
+// People returns every customer of the seed. It is the same list on every
+// call; the first ones are written by hand so that tests can name them.
+func People() []Person {
+	people := witnesses()
+	for id := int64(len(people) + 1); id <= PeopleCount; id++ {
+		people = append(people, generated(id))
+	}
+	for i := range people {
+		history(&people[i])
+	}
+	return people
+}
+
+// history gives a person what version 2 of the seed added: the day they
+// joined, their older orders and carts, and what every event was about.
+// Most people bought little and a few bought a lot, as in a real shop.
+// Every event it adds is older than 90 days, so whoever a rule about the
+// last 90 days chose before is chosen now.
+func history(p *Person) {
+	id := p.ID
+	p.Events = slices.Clone(p.Events) // some witnesses share one list
+	oldest := 0
+	for _, e := range p.Events {
+		oldest = max(oldest, e.DaysAgo)
+	}
+	// The ten witnesses joined on one day and have no older history: tests
+	// name them, and what they did is written out where they are made.
+	witness := id <= 10
+	switch {
+	case witness:
+		p.JoinedDaysAgo = 400
+	case len(p.Events) == 0 && pick(id, fNewMember)%100 < 35:
+		p.JoinedDaysAgo = 1 + int(pick(id, fJoined)%75) // a new member, who has done nothing yet
+	default:
+		earliest := max(95, oldest+1)
+		p.JoinedDaysAgo = earliest + int(pick(id, fJoined)%uint64(1500-earliest+1))
+	}
+	if !witness && p.JoinedDaysAgo > 120 {
+		orders := 0
+		switch kind := pick(id, fShopper) % 100; {
+		case kind < 30:
+		case kind < 65:
+			orders = 1 + int(pick(id, fOlderOrders)%2)
+		case kind < 88:
+			orders = 3 + int(pick(id, fOlderOrders)%4)
+		case kind < 98:
+			orders = 7 + int(pick(id, fOlderOrders)%8)
+		default:
+			orders = 15 + int(pick(id, fOlderOrders)%14)
+		}
+		// Between 91 days ago and two years ago, and after the day they joined.
+		span := uint64(min(730, p.JoinedDaysAgo-1) - 90)
+		for i := range uint64(orders) {
+			p.Events = append(p.Events, Event{Kind: Purchase, DaysAgo: 91 + int(pick(id, fOlderDay+i)%span), Minute: int(pick(id, fOlderMinute+i) % (24 * 60))})
+		}
+		for i := range pick(id, fOlderCarts) % 4 {
+			p.Events = append(p.Events, Event{Kind: CartAdd, DaysAgo: 91 + int(pick(id, fOlderCartDay+i)%span), Minute: int(pick(id, fOlderMinute+28+i) % (24 * 60))})
+		}
+	}
+	// A person has two favourite categories, and a habit of buying at a discount.
+	favourites := [2]uint64{pick(id, fFavourite) % uint64(len(Categories)), pick(id, fFavourite+1) % uint64(len(Categories))}
+	thrift := []uint64{5, 20, 35, 60, 95}[pick(id, fThrift)%5]
+	factors := []int{50, 65, 80, 90, 100, 100, 110, 125, 150, 200}
+	for i := range p.Events {
+		e, n := &p.Events[i], uint64(i)
+		which := pick(id, fCategory+n)
+		category := Categories[which/16%uint64(len(Categories))]
+		if which%10 < 7 {
+			category = Categories[favourites[which/16%2]]
+		}
+		e.Category = category.Name
+		if e.Kind != Purchase {
+			continue
+		}
+		e.Discounted = pick(id, fDiscounted+n)%100 < thrift
+		amount := category.Price * factors[pick(id, fPrice+n)%10] / 100
+		if e.Discounted {
+			amount = amount * 3 / 4
+		}
+		e.Amount = (amount + 5) / 10 * 10
+	}
+}
+
+func generated(id int64) Person {
+	p := Person{ID: id, Consents: map[string]string{}}
+
+	switch g := pick(id, fGender) % 100; {
+	case g < 48:
+		p.Gender = "female"
+	case g < 96:
+		p.Gender = "male"
+	default:
+		p.Gender = "unspecified"
+	}
+	names := womenNames
+	if p.Gender == "male" || (p.Gender == "unspecified" && pick(id, fName)%2 == 0) {
+		names = menNames
+	}
+	if pick(id, fNameless)%50 != 0 {
+		p.FirstName = names[pick(id, fName)%uint64(len(names))]
+	}
+
+	var total uint64
+	for _, c := range cities {
+		total += c.weight
+	}
+	at := pick(id, fCity) % total
+	for _, c := range cities {
+		if at < c.weight {
+			p.City = c.name
+			break
+		}
+		at -= c.weight
+	}
+
+	// Born between 1956 and 2007.
+	p.BirthDate = time.Date(1956, 1, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, int(pick(id, fBirth)%(52*365)))
+
+	if pick(id, fNoPhone)%33 != 0 {
+		owner := id
+		if pick(id, fSharedPhone)%60 == 0 {
+			owner = id - 1 // shares the phone of the person before
+		}
+		p.Phone = fmt.Sprintf("+90555%07d", owner)
+	}
+	if pick(id, fNoEmail)%25 != 0 {
+		p.Email = fmt.Sprintf("musteri%d@example.com", id)
+	}
+
+	for channel, field := range map[string]uint64{SMS: fConsentSMS, Email: fConsentEmail} {
+		switch c := pick(id, field) % 100; {
+		case c < 70:
+			p.Consents[channel] = "granted"
+		case c < 85:
+			p.Consents[channel] = "refused"
+		}
+	}
+
+	for i := uint64(0); i < pick(id, fCartCount)%4; i++ {
+		p.Events = append(p.Events, Event{Kind: CartAdd, DaysAgo: 1 + int(pick(id, fCartDay+i)%90), Minute: int(pick(id, fCartMinute+i) % (24 * 60))})
+	}
+	for i := uint64(0); i < pick(id, fPurchaseCount)%3; i++ {
+		p.Events = append(p.Events, Event{Kind: Purchase, DaysAgo: 1 + int(pick(id, fPurchaseDay+i)%90), Minute: int(pick(id, fPurchaseTime+i) % (24 * 60))})
+	}
+	return p
+}
+
+// witnesses are the people tests point at by number. The first six match the
+// sample brief of the case: a cart in the last 30 days, no purchase in the
+// last 30 days, in İstanbul.
+func witnesses() []Person {
+	born := time.Date(1990, 5, 17, 0, 0, 0, 0, time.UTC)
+	both := map[string]string{SMS: "granted", Email: "granted"}
+	cart := []Event{{Kind: CartAdd, DaysAgo: 3, Minute: 10 * 60}}
+	return []Person{
+		{ID: 1, FirstName: "Ece", City: "İstanbul", BirthDate: born, Gender: "female", Phone: "+905550000001", Email: "musteri1@example.com", Consents: both, Events: cart},
+		// Refused SMS: gets the e-mail only.
+		{ID: 2, FirstName: "Mert", City: "İstanbul", BirthDate: born, Gender: "male", Phone: "+905550000002", Email: "musteri2@example.com", Consents: map[string]string{SMS: "refused", Email: "granted"}, Events: cart},
+		// No consent record on either channel: gets nothing.
+		{ID: 3, FirstName: "Zeynep", City: "İstanbul", BirthDate: born, Gender: "female", Phone: "+905550000003", Email: "musteri3@example.com", Consents: map[string]string{}, Events: cart},
+		// No name on record.
+		{ID: 4, City: "İstanbul", BirthDate: born, Gender: "unspecified", Phone: "+905550000004", Email: "musteri4@example.com", Consents: both, Events: cart},
+		// Two people who share one phone.
+		{ID: 5, FirstName: "Ali", City: "İstanbul", BirthDate: born, Gender: "male", Phone: "+905550000005", Email: "musteri5@example.com", Consents: both, Events: cart},
+		{ID: 6, FirstName: "Ayşe", City: "İstanbul", BirthDate: born, Gender: "female", Phone: "+905550000005", Email: "musteri6@example.com", Consents: both, Events: cart},
+		// The edges of "the last 30 days": a cart exactly 30 days ago counts, one 31 days ago does not.
+		{ID: 7, FirstName: "Selin", City: "İstanbul", BirthDate: born, Gender: "female", Phone: "+905550000007", Email: "musteri7@example.com", Consents: both, Events: []Event{{Kind: CartAdd, DaysAgo: 30, Minute: 1}}},
+		{ID: 8, FirstName: "Emre", City: "İstanbul", BirthDate: born, Gender: "male", Phone: "+905550000008", Email: "musteri8@example.com", Consents: both, Events: []Event{{Kind: CartAdd, DaysAgo: 31, Minute: 23*60 + 59}}},
+		// Bought after adding to the cart: does not match.
+		{ID: 9, FirstName: "Deniz", City: "İstanbul", BirthDate: born, Gender: "unspecified", Phone: "+905550000009", Email: "musteri9@example.com", Consents: both, Events: []Event{{Kind: CartAdd, DaysAgo: 3, Minute: 600}, {Kind: Purchase, DaysAgo: 2, Minute: 600}}},
+		// Another city: does not match.
+		{ID: 10, FirstName: "Can", City: "Ankara", BirthDate: born, Gender: "male", Phone: "+905550000010", Email: "musteri10@example.com", Consents: both, Events: cart},
+	}
+}
+
+// Seed loads the people on the first start, brings an older seed up to date
+// on a later one, and otherwise does nothing. The day of the first start is
+// stored, and every event is dated from it.
+func Seed(ctx context.Context, pool *pgxpool.Pool, now time.Time) error {
+	return SeedPeople(ctx, pool, now, People())
+}
+
+// SeedPeople is Seed with a chosen list of people. Tests use it with a few.
+//
+// An installation that has an older version of the seed is brought up to
+// date: the customers get their joining day and the events are written
+// again, all of them, dated from the day of the installation as before.
+// Nothing else is touched: campaigns, texts and messages stay.
+func SeedPeople(ctx context.Context, pool *pgxpool.Pool, now time.Time, people []Person) error {
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", startLock); err != nil {
+			return err
+		}
+		var version int
+		var installed time.Time
+		err := tx.QueryRow(ctx, "SELECT seed_version, installed_on FROM installation").Scan(&version, &installed)
+		fresh := errors.Is(err, pgx.ErrNoRows)
+		switch {
+		case err != nil && !fresh:
+			return err
+		case !fresh && version >= SeedVersion:
+			return nil
+		case fresh:
+			// Noon, so that the day is the same day in Istanbul whatever the zone of the value.
+			installed = DayStart(now, 0).Add(12 * time.Hour)
+			if _, err := tx.Exec(ctx, "INSERT INTO installation (installed_on, seed_version) VALUES ($1, $2)", installed.Format(time.DateOnly), SeedVersion); err != nil {
+				return err
+			}
+		default:
+			installed = time.Date(installed.Year(), installed.Month(), installed.Day(), 12, 0, 0, 0, Istanbul)
+			if _, err := tx.Exec(ctx, "UPDATE installation SET seed_version = $1", SeedVersion); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, "DELETE FROM customer_events"); err != nil {
+				return err
+			}
+		}
+		day := func(daysAgo int) any {
+			if daysAgo == 0 {
+				return nil
+			}
+			return DayStart(installed, daysAgo).Format(time.DateOnly)
+		}
+
+		var customers, consents, events, joined [][]any
+		for _, p := range people {
+			customers = append(customers, []any{p.ID, orNull(p.FirstName), p.City, p.BirthDate, p.Gender, orNull(p.Phone), orNull(p.Email), day(p.JoinedDaysAgo)})
+			joined = append(joined, []any{p.ID, day(p.JoinedDaysAgo)})
+			for channel, status := range p.Consents {
+				consents = append(consents, []any{p.ID, channel, status, DayStart(installed, 0).AddDate(0, 0, -100)})
+			}
+			for _, e := range p.Events {
+				events = append(events, []any{p.ID, e.Kind, DayStart(installed, e.DaysAgo).Add(time.Duration(e.Minute) * time.Minute), e.Category, e.Amount, e.Discounted})
+			}
+		}
+		type load struct {
+			table   string
+			columns []string
+			rows    [][]any
+		}
+		loads := []load{
+			{"customers", []string{"id", "first_name", "city", "birth_date", "gender", "phone", "email", "joined_on"}, customers},
+			{"consents", []string{"customer_id", "channel", "status", "changed_at"}, consents},
+		}
+		if !fresh {
+			// The customers are there already: only their joining day is new.
+			if _, err := tx.Exec(ctx, "CREATE TEMPORARY TABLE joined (id bigint, joined_on date) ON COMMIT DROP"); err != nil {
+				return err
+			}
+			loads = []load{{"joined", []string{"id", "joined_on"}, joined}}
+		}
+		loads = append(loads, load{"customer_events", []string{"customer_id", "kind", "occurred_at", "category", "amount", "discounted"}, events})
+		for _, load := range loads {
+			if _, err := tx.CopyFrom(ctx, pgx.Identifier{load.table}, load.columns, pgx.CopyFromRows(load.rows)); err != nil {
+				return fmt.Errorf("seed %s: %w", load.table, err)
+			}
+		}
+		if !fresh {
+			_, err = tx.Exec(ctx, "UPDATE customers c SET joined_on = j.joined_on FROM joined j WHERE j.id = c.id")
+			return err
+		}
+		return nil
+	})
+}
+
+func orNull(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}

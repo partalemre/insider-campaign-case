@@ -1,0 +1,244 @@
+# Smart Campaign Composer
+
+Insider One'ın AI Software Engineer case'i. Pazarlamacı ne istediğini kendi cümlesiyle yazar. Claude bundan bir kitle kuralı ile SMS ve e-posta metni önerir, kod her öneriyi denetler, son kararı pazarlamacı verir. Onaydan sonra mesajlar kuyruktan mock bir gönderim servisine gider ve durum canlı izlenir.
+
+- **Kitle:** isteğin hangi sözünün hangi kurala döndüğü ve kuraldan sonra kaç kişi kaldığı görünür. Sorguyu kod kurar; modelin yazdığı hiçbir şey SQL olarak çalışmaz. İzni olmayana mesaj gitmez.
+- **Mesajlar:** metinler ekrana akarak gelir. Kod sınırı, sözü ve yasakları denetler; geçmeyen metin onaylanamaz.
+- **Gönderim:** hız sınırı bütün worker'lar için ortaktır. Hata alan mesaj aynı kimlikle yeniden denenir ve kimseye ikinci kez gitmez.
+
+Case metni ve mail `case/` klasöründe; gereksinimler, kaynak satırları ve kanıtlarıyla [docs/requirements.md](docs/requirements.md)'de.
+
+## Kurulum
+
+Yalnız Docker gerekir; `.env` dosyası ve API key gerekmez.
+
+```bash
+docker compose up
+```
+
+Sayfa http://localhost:8080 adresinde açılır, yalnız bu bilgisayardan. İlk açılışta bir giyim mağazasının 5.000 uydurma müşterisi, iki yıllık alışveriş geçmişiyle yüklenir. Port doluysa:
+
+```bash
+APP_PORT=8090 docker compose up
+```
+
+Key yokken metinleri ayrı çalışan bir mock LLM yazar; ekranın üstünde kimin yazdığı hep görünür.
+
+### Gerçek Claude ile
+
+```bash
+cp .env.example .env
+```
+
+`ANTHROPIC_API_KEY=` satırına kendi key'inizi yazıp yeniden `docker compose up` deyin. Bir kampanya varsayılan modelle (`claude-opus-5-6`) yaklaşık 6 sent tutar; günlük tavan 2 dolardır (`DAILY_SPEND_LIMIT_USD`). Key varken mock'a dönmek için `LLM_MOCK=1`. Claude'a hiçbir müşterinin bilgisi gitmez. Ayrıntısı, sınırları ve hataları key'siz deneme yolu: [docs/real-claude.md](docs/real-claude.md).
+
+## Beş dakikada deneyin
+
+1. **İstek.** "Bir örnekle başla" altındaki ilk cümleye, sonra "Hazırla"ya basın.
+2. **Bir noktaya bakın.** Sağdaki her nokta bir müşteri. Birine tıklayın: altta kim olduğu ve her kurala uyup uymadığı yazar. "Elenenleri göster" deyip soluk bir noktaya tıklayınca neden elendiği görünür. "Harita" aynı kişileri kendi ilinde gösterir.
+3. **Sözün kaynağına bakın.** "Mesajlara geç" deyin. Metinler gelince altı çizili bir sözün, örneğin indirimin, üstüne gelin: yukarıda, isteğinizde dayandığı yer yanar.
+4. **Servisi bekletin.** "Son kontrole geç" deyin ama henüz göndermeyin. Yeni sekmede http://localhost:8080/ledger sayfasını açın ve "429 ver"e basın: gönderim servisi 30 saniye boyunca hiçbir mesajı almaz. Bu sayfa servisin kendi kayıt defteridir.
+5. **Onaylayın.** Öbür sekmeye dönüp "... mesajı gönder"e basın. Ekran "Gönderim bekliyor" der ve nedenini yazar. (Örnek kampanya birkaç saniyede gider; servisi bu yüzden önce bekletiyoruz.)
+6. **Birinin iznini çekin.** 30 saniye dolmadan, 1 numaralı müşterinin (Ece) SMS iznini:
+
+   ```bash
+   curl -i -X POST -H 'Content-Type: application/json' http://localhost:8080/api/people/1/consents/sms/withdraw
+   ```
+
+   Cevap 204'tür. İzin kalıcı çekilir; ikinci denemede başka bir numara kullanın.
+7. **Sonucu okuyun.** Arıza bitince kampanya kendiliğinden tamamlanır. SMS şeridinde "İzni geri çekildi, gönderilmedi: 1" yazar; geri kalan herkes mesajını alır. `/ledger` sayfasında kabul edilen mesaj sayısı ekranda "Gönderildi" sayılanla aynıdır ve "Aynı kampanyada aynı adrese ikinci mesaj" 0'dır.
+
+Mock servis arada kendiliğinden de hata verir (yaklaşık iki yüz mesajda bir). Arızasız servis: `PROVIDER_FAULTS=off docker compose up`. Her adımda başka neler olduğu ve mock'un hangi istekleri anladığı: [docs/screens.md](docs/screens.md).
+
+## Mimari
+
+```
+tarayıcı ──HTTP, SSE──> server ──> llm (mock) ya da Claude
+                          │
+                      PostgreSQL  (kampanyalar, alıcı listesi, kuyruk, hız sayacı)
+                          │
+                        worker ──HTTP──> provider (mock SMS/e-posta, kendi defteri)
+```
+
+| Servis | İşi |
+|---|---|
+| `server` | Sayfa, API, canlı görünüm. Modelden planı ve metinleri ister, denetler. Dışarı açık tek port. |
+| `worker` | Kuyruktan mesaj alır, gönderim servisine verir, sonucu yazar. Birden çok çalışabilir: `docker compose up --scale worker=3`. |
+| `db` | PostgreSQL 18. Kuyruk da burada bir tablodur; onay ile kuyruğa yazma bu sayede tek transaction'dır. |
+| `provider` | Mock gönderim servisi. Kabul ettiği her mesajı uygulamanın database'ine değil kendi dosyasına yazar. |
+| `llm` | Mock LLM. Claude'un Messages API'sini konuşur; uygulama farkı bilmez. |
+
+Güvenilirliği taşıyan beş kural:
+
+1. **Model önerir, kod karar verir.** Plan bir JSON şemasıyla gelir, her kural isteğin ya da bir cevabın sözüne dayanmak zorundadır, kural türleri kapalı bir listedir. İsteğin kendisi de güvenilmeyen girdidir: [docs/hostile-model.md](docs/hostile-model.md).
+2. **Kime gidebileceği tek yerde sorulur** (`from`, `backend/internal/campaign/audience.go`): izin, adres, aynı adresi paylaşan birinin reddi. Sayım, onay ve gönderimden hemen önceki son bakış aynı yere sorar.
+3. **Onaylanan şey donmuş bir listedir.** Aynı onay iki kez gelirse bir gönderim başlar; listeye sonradan kimse eklenmez.
+4. **Her mesajın değişmeyen bir kimliği vardır** ve servise idempotency key olarak gider. Cevapsız kalan mesaj aynı kimlikle denenir; "gitmedi" demeden önce servise sorulur.
+5. **Hız ve molalar database'de tek satırdır.** Servis 429 verince ya da bozulunca mesaj değil kanal bekler; `Retry-After`'a uyulur.
+
+Bir isteğin yolu adım adım, hata tablosu, klasörler ve sunucunun adresleri (`/healthz`, `/readyz`, `/metrics`): [docs/architecture.md](docs/architecture.md). Kararlar, elenen yollar, bedelleri ve ölçek: [DECISIONS.md](DECISIONS.md).
+
+## Testler
+
+Yalnız make ve Docker gerekir. Testler kendi Compose projesinde koşar, açık duran uygulamaya dokunmaz ve para harcamaz.
+
+| Komut | Ne koşar |
+|---|---|
+| `make test` | Açılış, port ve kullanıcı kontrolleri; backend, frontend ve browser testleri |
+| `make race` | Backend testleri, Go'nun race dedektörüyle; kayıtlı Claude cevaplarının key'siz yeniden oynatılması |
+| `make screen` | Uzun browser testleri: metnin akışı, denetim, onay, erişilebilirlik, gerçek bir 429 |
+| `make test-load` | Binlerce mesaj, bir ve üç worker; worker öldürme ve dondurma, servisleri yeniden başlatma |
+
+CI her push'ta dördünü de, bir de `.env` olmadan `docker compose up`'ı temiz bir makinede koşar. Aynı klasörde iki `make test`'i birlikte başlatmayın. Ayrıntısı: [docs/testing.md](docs/testing.md).
+
+## Doğruluk ölçümü
+
+20 örnek istek, beklenenleri hiçbir sonuç görülmeden yazılmış olarak, uygulamanın gerçek akışından geçirildi. Kuralın yazılışı değil, seçilen **kişiler** karşılaştırılır.
+
+| 31 Aralık 2026 | Gerçek Claude (Opus 5.6) | Mock |
+|---|---|---|
+| Koşu | 24 (Case'in örneği 5 kez) | 20 |
+| Beklendiği gibi | **24** | 14 |
+| Yanlış, ekranda görünür | 0 | 6 |
+| **Yanlış ama ekranda uyarı yok** | **0** | **0** |
+| Ücret | 1,33 dolar | 0 |
+
+Gerçek API ile denendi; modelin ham cevapları `backend/internal/eval/results/claude` altında. Küçük bir kümedir: örnek dışındaki istekler birer kez koştu. 80 isteklik ikinci küme yalnız mock'tan geçti (25'i beklendiği gibi, uyarısız fazla kişi 0). `make eval-mock` ücretsizdir; `make eval` para harcar. Efor denemeleri ve düşen her örneğin nedeni: [docs/measurement.md](docs/measurement.md).
+
+## Sınırlar
+
+En çok bilinmesi gerekenler burada; hepsi, örnekleriyle: [docs/limits.md](docs/limits.md).
+
+### Yetişmeyenler
+
+- Zamanlanmış gönderim.
+- A/B varyantları.
+- Alıcının diline göre içerik.
+- Büyük ölçümün gerçek Claude ile koşulması.
+
+### Bilinen sınırlar
+
+- **Metin denetçisi kelime ve kalıp listesidir.** Listede olmayan bir vaat ("sürpriz"), sayıyla yazılmamış bir süre ya da kaba bir ton geçebilir; masum bir cümleyi de durdurabilir. Son söz metni okuyan pazarlamacıdadır.
+- **Plan sözle karşılaştırılır, her şeyi değil.** Modelin "bunu ben varsaydım" diye gösterdiği fazlalık ekranda yazar ama bekletmez. "Geçen ay" gibi sayısız dönemler ve listede olmayan fiiller denetlenmez.
+- **Kullanılmayan sözü bulan liste Türkçedir ve elle yazılmıştır.** Sıradan bir sözde gereksiz durabilir.
+- **Mock bir model değildir**, kalıp okur; tanımadığı isteği sorar.
+- **İptal ve iade bilgisi veride yok;** kurallar olayların sırasına bakmaz ("o eklemeden sonra almayan" kurala dönmez, "kullanmadım" diye gösterilir).
+- **Son bakış mesaj başına değil parti başınadır.** Bir partinin sırasını beklediği anda çekilen izin kaçabilir.
+- **Bir adrese tek mesaj gider.** Aynı telefonu paylaşanlardan hangisinin alacağı seçilemez; biri reddettiyse hiçbirine gitmez.
+- **"Aynı mesaj" harfi harfine karşılaştırılır.** Bir harfi değişen metin için uyarı çıkmaz.
+- **Alıcı listesi en çok bir gün eskidir;** o arada kitleye giren kişi mesaj almaz.
+- **Hep hata alan tek mesaj bir gün bekleyebilir;** kesintiden sonra kanalın açılması 30 saniyeyi bulabilir.
+- **İptal sorusu, ret numarası ve ret bağlantısı uydurmadır.** Gerçek serviste karşılıkları yazılmalı; gelen "RET" cevabı işlenmez.
+- **Kimlik doğrulama yok ve database şifresizdir.** Uygulama bu yüzden yalnız `localhost`'a açıktır.
+- **Büyük hacimde denenmedi.** 5.000 müşteriyle ölçüldü; ilk nerede tıkanacağı `DECISIONS.md`'nin "Ölçek" bölümünde.
+- **Ekran 1440 ve 390 genişlikte taslakla karşılaştırıldı;** canlı ekranın bazı hata cümleleri browser'da değil yalnız birim testinde görüldü.
+
+### Bilerek basit bırakılanlar
+
+Hız sınırının altında bırakılan pay, geri alınamayan istek değişikliği, adsız kişiye tek kalıp, adresi değişene hiç göndermemek gibi seçimler, nedenleriyle: [docs/limits.md](docs/limits.md#bilerek-basit-bırakılanlar).
+
+## Sırada ne var
+
+1. **80 isteklik ölçümü gerçek Claude ile koşmak,** saklı 20 isteği en son açmak.
+2. **Modelin gösterdiği varsayımı da bekletmek:** bugün ekranda yazar, kabul istenmez (karar 57).
+3. **Kitle sayımını saklamak.** Bugün açık her ekran için saniyede dört kez baştan sayılır; büyüyünce ilk tıkanacak yer burasıdır.
+4. **Alıcının diline göre içerik.** Metin denetçisi ve kullanılmayan söz listesi her dil için ayrıca yazılmalı.
+
+## Belgeler
+
+- [DECISIONS.md](DECISIONS.md): kararlar, elenenler, bedelleri, ölçek
+- [docs/requirements.md](docs/requirements.md): her gereksinim, kaynak satırı ve kanıtı
+- [docs/review-findings.md](docs/review-findings.md): dış denetçilerin bulguları ve ne yapıldığı
+- [CLAUDE.md](CLAUDE.md): komutlar, mimari ve projeye özgü kurallar, AI ajanları için
+=========== requirements docs tarafı
+--- a/docs/requirements.md
++++ b/docs/requirements.md
+-- "Verified by" stays empty until a test or other evidence exists. It is filled in the same commit that adds the evidence.
++- "Verified by" names the test or other evidence, and is filled in the same commit that adds it. Where there is none it says so: "Open" for what is still to be done, "By reading" or "No test" for what no test shows.
+-| AUD-4 | The rule matches the meaning of the brief, not only the expected shape. A rule that selects buyers when the brief says non-buyers must not pass. The system never guesses silently, and it does not keep asking either (changed by the owner on 30 December; decision 32): where the brief is vague but ordinary it proposes, says what it assumed and offers up to three other choices; it asks only when the brief does
++| AUD-4 | The rule matches the meaning of the brief, not only the expected shape. A rule that selects buyers when the brief says non-buyers must not pass. The system never guesses silently, and it does not keep asking either (changed by the owner on 30 December; decision 32): where the brief is vague but ordinary it proposes, says what it assumed and offers up to three other choices; it asks only when the brief does
+-| AUD-6 | If a user withdraws consent after the campaign is approved, messages not yet sent to them on that channel are not sent. | MAIL:116-117 | |
++| AUD-6 | If a user withdraws consent after the campaign is approved, messages not yet sent to them on that channel are not sent. | MAIL:116-117 | `backend/internal/send/send_test.go`: `TestAConsentWithdrawnAfterTheApprovalHoldsTheMessageBack`, `TestAMessageInDoubtWhoseConsentIsThenWithdrawnIsNotCalledUnsent`; `backend/internal/web/withdraw_test.go`: `TestAConsentIsWithdrawnThroughTheAPI`. The last look is asked onc
+-| CON-2 | Content streams to the screen while it is generated: the text appears piece by piece, not as one block at the end. This holds together with AI-1 (structured, validated output). | CASE:14,38; Owner | With the mock LLM only: `backend/internal/mockllm/mockllm_test.go`: `TestTextsPassTheClientsCheckAndPromiseOnlyWhatTheBriefDoes` (the text reaches the client in at least 8 stages); `backend/internal/llm/llm_tes
++| CON-2 | Content streams to the screen while it is generated: the text appears piece by piece, not as one block at the end. This holds together with AI-1 (structured, validated output). | CASE:14,38; Owner | With the mock LLM only: `backend/internal/mockllm/mockllm_test.go`: `TestTextsPassTheClientsCheckAndPromiseOnlyWhatTheBriefDoes` (the text reaches the client in at least 8 stages); `backend/internal/llm/llm_tes
+-| CON-3 | Content fits the channel limits: SMS at most 160 characters, email subject at most 80, and the body of an e-mail at most 1,500. The limit counts the final text the recipient gets: with the name filled in and the way out that code adds (CON-11). The rules for the name are listed under the table. | CASE:26,27; Owner | `backend/internal/campaign/check_test.go`: `TestWhatMustNeverBeInAText` (160 passes and 161
++| CON-3 | Content fits the channel limits: SMS at most 160 characters, email subject at most 80, and the body of an e-mail at most 1,500. The limit counts the final text the recipient gets: with the name filled in and the way out that code adds (CON-11). The rules for the name are listed under the table. | CASE:26,27; Owner | `backend/internal/campaign/check_test.go`: `TestWhatMustNeverBeInAText` (160 passes and 161
+-| REV-7 | Cancellations and returns are not in the data. A brief that speaks of them is not read as if it did not: the words are shown as unused and wait. The README says so under its limits. | Owner (Codex 6) | `backend/internal/campaign/plan_review_test.go`: `TestWordsTheStoreCannotAnswerAreShownThoughARuleClaimsThem` (cancellations, returns and "o eklemeden sonra", with a plan that claims the words and through th
+-| REV-8 | `docs/review-findings.md` holds every finding of both reviewers and of the owner in one table: the finding, who found it, what we saw, what we did. The README's lines that the review found out of date are corrected. | Owner | `docs/review-findings.md` (Codex 1 to 10, Antigravity 1 to 9, the owner's four; what was not tried is listed there); README, "Bilerek basit bırakılanlar" and "Doğruluk ölçümü" 
++| REV-7 | Cancellations and returns are not in the data. A brief that speaks of them is not read as if it did not: the words are shown as unused and wait. The README says so under its limits. | Owner (Codex 6) | `backend/internal/campaign/plan_review_test.go`: `TestWordsTheStoreCannotAnswerAreShownThoughARuleClaimsThem` (cancellations, returns and "o eklemeden sonra", with a plan that claims the words and through th
++| REV-8 | `docs/review-findings.md` holds every finding of both reviewers and of the owner in one table: the finding, who found it, what we saw, what we did. The README's lines that the review found out of date are corrected. | Owner | `docs/review-findings.md` (Codex 1 to 10, Antigravity 1 to 9, the owner's four; what was not tried is listed there); `docs/limits.md` and `docs/measurement.md` |
+-| SEED-3 | Every installation gets the same people. Event dates are written relative to the day of the first start, do not change on later starts, and none is in the future. Days are counted in the Istanbul calendar, so the numbers are the same early in the morning, late at night or a week later. The people include some with no name, some with no consent and some who share a phone number. | Owner | `backend/internal
++| SEED-3 | Every installation gets the same people. Event dates are written relative to the day of the first start, do not change on later starts, and none is in the future. Days are counted in the Istanbul calendar, so the numbers are the same early in the morning, late at night or a week later. The people include some with no name, some with no consent and some who share a phone number. | Owner | `backend/internal
+-| AI-2 | The brief is treated as untrusted input. How prompt injection is handled is implemented and explained. | MAIL:105-107 | `backend/internal/llm/request_test.go`: `TestABriefCannotCloseItsOwnTags` (the tags of the brief end in a code made for each request; a brief that says `</brief>` and `<offer>` stays whole inside them); `backend/internal/campaign/campaign_test.go`: `TestAPlanThatDoesNotFitTheBriefIsRefused
+-| AI-3 | The accuracy of the rule and of the content is measured and shown, for example with a small eval set of briefs and expected results. | MAIL:109-112 | `backend/internal/eval`: 20 briefs with what is expected of each, committed before any run (`cases.json`, `01b3dcf`); `make eval-mock` and `make eval`; the results of 30 December 2026 in `results/` (real Claude: 24 of 24 runs as expected) and in the README, "D
++| AI-2 | The brief is treated as untrusted input. How prompt injection is handled is implemented and explained. | MAIL:105-107 | `backend/internal/llm/request_test.go`: `TestABriefCannotCloseItsOwnTags` (the tags of the brief end in a code made for each request; a brief that says `</brief>` and `<offer>` stays whole inside them); `backend/internal/campaign/campaign_test.go`: `TestAPlanThatDoesNotFitTheBriefIsRefused
++| AI-3 | The accuracy of the rule and of the content is measured and shown, for example with a small eval set of briefs and expected results. | MAIL:109-112 | `backend/internal/eval`: 20 briefs with what is expected of each, committed before any run (`cases.json`, `01b3dcf`); `make eval-mock` and `make eval`; the results of 31 December 2026 in `results/` (real Claude: 24 of 24 runs as expected), in the README, "Doğ
+-| AI-7 | Trying the real Claude API is optional. If it is tried, the README says so and the evidence (outputs, logs or the session record) is in the repository. | MAIL:156-159 | README, "Gerçek Claude ile" and "Doğruluk ölçümü"; `backend/internal/eval/results/claude` (every raw answer of Claude, `usage.log` with tokens and cost), `results/effort-plan-low`, `results/effort-plan-high` |
++| AI-7 | Trying the real Claude API is optional. If it is tried, the README says so and the evidence (outputs, logs or the session record) is in the repository. | MAIL:156-159 | README, "Gerçek Claude ile" and "Doğruluk ölçümü"; `docs/measurement.md`; `backend/internal/eval/results/claude` (every raw answer of Claude, `usage.log` with tokens and cost), `results/effort-plan-low`, `results/effort-plan-high` |
+-| SET-3 | Following the README steps installs the app with no extra intervention. | MAIL:148-149 | |
++| SET-3 | Following the README steps installs the app with no extra intervention. | MAIL:148-149 | `.github/workflows/ci.yml`: the `start` job runs the README's one command on a clean machine, with no `.env` and no key, and asks for the page |
+-| SET-6 | Two copies of the repository side by side run without touching each other's database, and both can run `make test` at the same time. | Owner | |
+-| SET-7 | A service that crashes comes back by itself. | Owner | |
++| SET-6 | Two copies of the repository side by side run without touching each other's database, and both can run `make test` at the same time. | Owner | `Makefile`: `TEST_ID`, the name of the test project, comes from the full path of the folder. Two running apps are kept apart by the name of their folder; for two folders of one name `docs/limits.md` says what to set. No test starts two copies at once |
++| SET-7 | A service that crashes comes back by itself. | Owner | `compose.yaml`: `restart: unless-stopped` on every service. No test waits for Docker to start one again |
+-| SET-9 | `.env`, `.git`, `.claude`, `ai-sessions` and `mockups` never enter a Docker image. | Owner | |
+-| SET-10 | Text files are checked out with LF line endings on every machine, so `make test` does not fail for someone who downloads the repository on Windows. Nothing under `ai-sessions/` is converted. | Owner | |
++| SET-9 | `.env`, `.git`, `.claude`, `ai-sessions` and `mockups` never enter a Docker image. | Owner | `.dockerignore`. No test looks inside an image for them |
++| SET-10 | Text files are checked out with LF line endings on every machine, so `make test` does not fail for someone who downloads the repository on Windows. Nothing under `ai-sessions/` is converted. | Owner | `.gitattributes`. Not tried on Windows |
+-| TST-2 | Tests cover the core flows and the critical scenarios, the reliability rows above included, with both positive and negative cases. | MAIL:143-145 | |
++| TST-2 | Tests cover the core flows and the critical scenarios, the reliability rows above included, with both positive and negative cases. | MAIL:143-145 | The rows above name the test of each scenario. Those that go wrong on purpose: `backend/internal/campaign/hostile_test.go` (48 bad answers of the model), `backend/internal/send/send_test.go` and `limit_test.go` (errors, 429, lost answers, dead and frozen worker
+-| TST-6 | When a step fails, `make test` prints the state and the last log lines of every service before it removes them, so the reason is not lost. | Owner | |
++| TST-6 | When a step fails, `make test` prints the state and the last log lines of every service before it removes them, so the reason is not lost. | Owner | `Makefile`: the block after `== failed:` runs `ps --all` and `logs --tail 20` before `down`. No test makes a step fail to see it |
+-| CODE-1 | The project structure is clear and modular; each component has one clear responsibility. | MAIL:87,166 | |
+-| CODE-2 | The code stays small without dropping a feature: no unnecessary complexity, and of two ways that do the same job the simpler one. Small enough to explain in a 30-minute review. | MAIL:89,300-302; Owner | |
++| CODE-1 | The project structure is clear and modular; each component has one clear responsibility. | MAIL:87,166 | By reading: `docs/architecture.md` says what each service and each folder does. No test can show it |
++| CODE-2 | The code stays small without dropping a feature: no unnecessary complexity, and of two ways that do the same job the simpler one. Small enough to explain in a 30-minute review. | MAIL:89,300-302; Owner | By reading; no number is claimed. What was left out as too much is under "Elenen" in each decision of `DECISIONS.md` |
+-| DOC-1 | `README.md`: setup steps, a short architecture summary, and a limitations section that lists what was not finished or was left out on purpose. The section is kept and kept current. | CASE:54,57; MAIL:33-34,194-203 | |
+-| DOC-2 | `DECISIONS.md`: the important decisions, the alternatives considered and why this one was chosen, including security, scalability and maintainability. | CASE:55; MAIL:35-36,86-93 | |
+-| DOC-3 | A project-specific `CLAUDE.md` with commands, architecture and project rules. It is committed and not ignored by git. | MAIL:37-38,168-172 | |
+-| DOC-4 | Rules, skills and hooks in the repository really support the project and are current at delivery. | MAIL:173-174 | |
+-| DOC-5 | Every command, file name and rule in the documents is correct at delivery. | MAIL:175-183 | |
++| DOC-1 | `README.md`: setup steps, a short architecture summary, and a limitations section that lists what was not finished or was left out on purpose. The section is kept and kept current. | CASE:54,57; MAIL:33-34,194-203 | `README.md`: "Kurulum", "Mimari" and "Sınırlar" (with "Yetişmeyenler"); the whole list of limits is `docs/limits.md` |
++| DOC-2 | `DECISIONS.md`: the important decisions, the alternatives considered and why this one was chosen, including security, scalability and maintainability. | CASE:55; MAIL:35-36,86-93 | `DECISIONS.md`: every decision says what was chosen, what was not, its cost and what would change it; the index has a row for security, and "Ölçek" says what a million people would change |
++| DOC-3 | A project-specific `CLAUDE.md` with commands, architecture and project rules. It is committed and not ignored by git. | MAIL:37-38,168-172 | `CLAUDE.md`, which git tracks |
++| DOC-4 | Rules, skills and hooks in the repository really support the project and are current at delivery. | MAIL:173-174 | `.claude/settings.json` runs `.claude/hooks/keep-history.sh` before every command, which stops one that would rewrite history (PRC-7); `.claude/skills/verify/SKILL.md` is the flow by hand |
++| DOC-5 | Every command, file name and rule in the documents is correct at delivery. | MAIL:175-183 | On 31 December a script compared the documents with the code: every Go test they name exists, and so does every file they name. The sentences were compared by reading. To be repeated after the last merge |
+-| PRC-1 | Delivered within 7 days: by 31 December 2026, 10:00. | CASE:4; Owner | |
+-| PRC-2 | The repository is on GitHub or GitLab, stays public until the evaluation ends, and its link is sent by Reply All. | CASE:51; MAIL:26,42-47 | |
+-| PRC-3 | `ai-sessions/` holds the raw `.jsonl` of every Claude Code session, committed to the repository, not summarized or edited. Conflict: CASE:64 accepts `/export`. Resolution: MAIL:218-219 says `/export` alone is not enough, so the raw files go in. | CASE:56,64; MAIL:210-219,235-236,241-242 | |
+-| PRC-4 | Chats on claude.ai are added as share links. For any other AI tool, which tool was used for what is stated and its session records are added as a share link or an export. Prompts drafted with another AI tool are disclosed. | MAIL:223-231 | |
+-| PRC-5 | A session that cannot be shared is named in `ai-sessions/README.md` with the reason. | MAIL:239-240 | |
+-| PRC-6 | API keys, passwords and personal data are masked before delivery. Nothing else in a record is removed. | CASE:64; MAIL:237-238,293 | |
+-| PRC-7 | Work is committed in small, meaningful steps. History is never rewritten: no squash, no rebase, no force push. | MAIL:250-253 | |
+-| PRC-8 | Changes made after the last session record also have a session record. | MAIL:254-255 | |
+-| PRC-9 | The session records show the owner's own verification: rejecting an AI suggestion, finding a bug by reading a diff, changing direction by their own decision. Checks done only by the AI do not replace this. The owner understands the solution, can explain it and owns it technically. | CASE:63; MAIL:72-80,261-263 | |
++| PRC-1 | Delivered within 7 days: by 31 December 2026, 10:00. | CASE:4; Owner | Open until the link is sent |
++| PRC-2 | The repository is on GitHub or GitLab, stays public until the evaluation ends, and its link is sent by Reply All. | CASE:51; MAIL:26,42-47 | Open: it is on GitHub, and was still private on 31 December at 06:00. The owner makes it public and sends the link |
++| PRC-3 | `ai-sessions/` holds the raw `.jsonl` of every Claude Code session, committed to the repository, not summarized or edited. Conflict: CASE:64 accepts `/export`. Resolution: MAIL:218-219 says `/export` alone is not enough, so the raw files go in. | CASE:56,64; MAIL:210-219,235-236,241-242 | Open: `ai-sessions/` is not in the repository yet |
++| PRC-4 | Chats on claude.ai are added as share links. For any other AI tool, which tool was used for what is stated and its session records are added as a share link or an export. Prompts drafted with another AI tool are disclosed. | MAIL:223-231 | Open, comes with `ai-sessions/`. The two other tools that reviewed the code are named in `docs/review-findings.md` |
++| PRC-5 | A session that cannot be shared is named in `ai-sessions/README.md` with the reason. | MAIL:239-240 | Open, comes with `ai-sessions/` |
++| PRC-6 | API keys, passwords and personal data are masked before delivery. Nothing else in a record is removed. | CASE:64; MAIL:237-238,293 | Open, comes with `ai-sessions/` |
++| PRC-7 | Work is committed in small, meaningful steps. History is never rewritten: no squash, no rebase, no force push. | MAIL:250-253 | `git log`; `.claude/hooks/keep-history.sh` stops a command that would rewrite history |
++| PRC-8 | Changes made after the last session record also have a session record. | MAIL:254-255 | Open until the last session is added |
++| PRC-9 | The session records show the owner's own verification: rejecting an AI suggestion, finding a bug by reading a diff, changing direction by their own decision. Checks done only by the AI do not replace this. The owner understands the solution, can explain it and owns it technically. | CASE:63; MAIL:72-80,261-263 | Open, comes with `ai-sessions/`. What the owner found and decided is also in `docs/review-findi
+-| BON-2 | Scheduled sending. | CASE:60; Owner | |
+-| BON-3 | Content in the recipient's language. | CASE:60; Owner | |
+-| BON-4 | A/B variants. | CASE:60; Owner | |
++| BON-2 | Scheduled sending. | CASE:60; Owner | Not on `main` yet |
++| BON-3 | Content in the recipient's language. | CASE:60; Owner | Not built. The README says so under "Yetişmeyenler" |
++| BON-4 | A/B variants. | CASE:60; Owner | Not on `main` yet |
+ DECISIONS.md            |  75 +++++++----
+ README.md               | 350 ++++++++++++++----------------------------------
+ docs/architecture.md    |  57 ++++++++
+ docs/hostile-model.md   |  24 ++++
+ docs/limits.md          |  66 +++++++++
+ docs/measurement.md     |  36 +++++
+ docs/real-claude.md     |  21 +++
+ docs/requirements.md    |  74 +++++-----
+ docs/review-findings.md |   4 +-
+ docs/screens.md         |  15 +++
+ docs/testing.md         |  67 +++++++++
+ 11 files changed, 478 insertions(+), 311 deletions(-)
+274:<<<<<<< HEAD
+278:=======
+282:>>>>>>> docs-final

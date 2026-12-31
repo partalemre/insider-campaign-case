@@ -1,0 +1,326 @@
+166:6.2.1        GSM 7 bit Default Alphabet ....................................................................................................................... 20
+167:6.2.1.1          GSM 7 bit default alphabet extension table .......................................................................................... 21
+175:6.2.3        UCS2 .......................................................................................................................................................... 25
+403:                        1       0      UCS2 (16bit) [10]
+475:                           included in the user data is coded in the uncompressed UCS2 character set.
+499:UCS2 character set indicates that the TP-UD has a UCS2 [10] coded message, and the message can consist of up to
+500:140 octets, i.e. up to 70 UCS2 characters. The General notes specified in clause 6.1.1 override any contrary
+509:specification in UCS2, so for example even in UCS2 a <CR> character will cause the MS to return to the beginning of
+512:When a message is compressed, the TP-UD consists of the GSM 7 bit default alphabet or UCS2 character set
+597:                         0001       UCS2; message preceded by language indication
+6.2.1        GSM 7 bit Default Alphabet ....................................................................................................................... 20
+6.2.1.1          GSM 7 bit default alphabet extension table .......................................................................................... 21
+6.2.1.2          National Language Identifier ................................................................................................................ 23
+6.2.1.2.1            Introduction ..................................................................................................................................... 23
+6.2.1.2.2            Single shift mechanism.................................................................................................................... 23
+6.2.1.2.3            Locking shift mechanism................................................................................................................. 23
+6.2.1.2.4            National Language Identifier ........................................................................................................... 23
+6.2.1.2.5            Processing of national language characters ..................................................................................... 24
+6.2.2        8 bit data ..................................................................................................................................................... 25
+6.2.3        UCS2 .......................................................................................................................................................... 25
+Annex A (normative):                              National Language Tables.............................................................................26
+A.1       Introduction ............................................................................................................................................26
+A.2       National Language Single Shift Tables ..................................................................................................27
+A.2.1          Turkish National Language Single Shift Table ................................................................................................ 27
+A.2.2          Spanish National Language Single Shift Table ................................................................................................ 28
+A.2.3          Portuguese National Language Single Shift Table ........................................................................................... 29
+A.2.4          Bengali National Language Single Shift Table ................................................................................................ 29
+A.2.5          Gujarati National Language Single Shift Table................................................................................................ 31
+A.2.6          Hindi National Language Single Shift Table ................................................................................................... 32
+A.2.7          Kannada National Language Single Shift Table .............................................................................................. 33
+A.2.8          Malayalam National Language Single Shift Table ........................................................................................... 34
+A.2.9          Oriya National Language Single Shift Table ................................................................................................... 35
+A.2.10         Punjabi National Language Single Shift Table ................................................................................................ 36
+A.2.11         Tamil National Language Single Shift Table ................................................................................................... 37
+A.2.12         Telugu National Language Single Shift Table ................................................................................................. 38
+A.2.13         Urdu National Language Single Shift Table .................................................................................................... 39
+A.3       National Language Locking Shift Tables ...............................................................................................40
+A.3.1          Turkish National Language Locking Shift Table ............................................................................................. 40
+A.3.2          Void .................................................................................................................................................................. 41
+A.3.3          Portuguese National Language Locking Shift Table ........................................................................................ 41
+                                                                                       ETSI
+3GPP TS 23.038 version 18.0.0 Release 18                                           4                                 ETSI TS 123 038 V18.0.0 (2024-05)
+A.3.4         Bengali National Language Locking Shift Table ............................................................................................. 41
+A.3.5         Gujarati National Language Locking Shift Table ............................................................................................ 43
+A.3.6         Hindi National Language Locking Shift Table ................................................................................................ 44
+A.3.7         Kannada National Language Locking Shift Table ........................................................................................... 45
+A.3.8         Malayalam National Language Locking Shift Table........................................................................................ 46
+A.3.9         Oriya National Language Locking Shift Table ................................................................................................ 47
+A.3.10        Punjabi National Language Locking Shift Table ............................................................................................. 48
+A.3.11        Tamil National Language Locking Shift Table ................................................................................................ 49
+A.3.12        Telugu National Language Locking Shift Table .............................................................................................. 50
+A.3.13        Urdu National Language Locking Shift Table ................................................................................................. 51
+Annex B (informative):                        Guidelines for creating language tables .......................................................52
+B.1      Introduction ............................................................................................................................................52
+B.2      Template for Single Shift Language Tables ...........................................................................................52
+B.3      Template for Locking Shift Language Tables ........................................................................................54
+Annex C (Informative):                        Example for locking shift and single shift mechanisms ..............................55
+C.1      Introduction ............................................................................................................................................55
+C.2      Example of single shift ...........................................................................................................................55
+C.3      Example of locking shift ........................................................................................................................55
+Annex D (informative):                        Document change history ..............................................................................57
+History ..............................................................................................................................................................58
+                                                                                ETSI
+3GPP TS 23.038 version 18.0.0 Release 18                  5                        ETSI TS 123 038 V18.0.0 (2024-05)
+Foreword
+This Technical Specification has been produced by the 3rd Generation Partnership Project (3GPP).
+The contents of the present document are subject to continuing work within the TSG and may change following formal
+TSG approval. Should the TSG modify the contents of the present document, it will be re-released by the TSG with an
+identifying change of release date and an increase in version number as follows:
+   Version x.y.z
+   where:
+      x the first digit:
+            1 presented to TSG for information;
+            2 presented to TSG for approval;
+            3 Indicates TSG approved document under change control.
+      y the second digit is incremented for all changes of substance, i.e. technical enhancements, corrections,
+        updates, etc.
+      z the third digit is incremented when editorial only changes have been incorporated in the specification;
+                                                        ETSI
+3GPP TS 23.038 version 18.0.0 Release 18                       6                         ETSI TS 123 038 V18.0.0 (2024-05)
+1                Scope
+The present document defines the character sets, languages and message handling requirements for SMS, CBS and
+USSD and may additionally be used for Man Machine Interface (MMI) (3GPP TS 22.030 [2]).
+The specification for the Data Circuit terminating Equipment/Data Terminal Equipment (DCE/DTE) interface
+(3GPP TS 27.005 [8]) will also use the codes specified herein for the transfer of SMS data to an external terminal.
+2                References
+The following documents contain provisions which, through reference in this text, constitute provisions of the present
+document.
+    -     References are either specific (identified by date of publication, edition number, version number, etc.) or
+          non-specific.
+    -     For a specific reference, subsequent revisions do not apply.
+    -     For a non-specific reference, the latest version applies. In the case of a reference to a 3GPP document (including
+          a GSM document), a non-specific reference implicitly refers to the latest version of that document in the same
+          Release as the present document.
+    [1]                 void
+    [2]                 3GPP TS 22.030: "Man-Machine Interface (MMI) of the User Equipment (UE)".
+    [3]                 3GPP TS 23.090: "Unstructured Supplementary Service Data (USSD) - Stage 2".
+    [4]                 3GPP TS 23.040: "Technical realization of the Short Message Service (SMS) ".
+    [5]                 3GPP TS 23.041: "Technical realization of Cell Broadcast Service (CBS)".
+    [6]                 3GPP TS 24.011: "Point-to-Point (PP) Short Message Service (SMS) support on mobile radio
+                        interface".
+    [7]                 Void.
+    [8]                 3GPP TS 27.005: "Use of Data Terminal Equipment - Data Circuit terminating Equipment (DTE -
+                        DCE) interface for Short Message Service (SMS) and Cell Broadcast Service (CBS)".
+    [10]                ISO/IEC 10646: "Information technology; Universal Multiple-Octet Coded Character Set (UCS)".
+    [11]                3GPP TS 24.090: "Unstructured Supplementary Service Data (USSD); Stage 3".
+    [12]                ISO 639: "Code for the representation of names of languages".
+    [13]                3GPP TS 23.042: "Compression algorithm for text messaging services".
+    [14]                3GPP TR 21.905: "Vocabulary for 3GPP Specifications".
+    [15]                "Wireless Datagram Protocol Specification", Wireless Application Protocol Forum Ltd.
+    [16]                ISO 1073-1 and ISO 1073-2 Alphanumeric character sets for optical recognition – Parts 1 and 2:
+                        Character sets OCR-A and OCR-B, respectively - Shapes and dimensions of the printed image.
+    [17]                3GPP TS 31.102: "Characteristics of the USIM application"
+    [18]                3GPP TS 51.011 Release 4 (version 4.x.x): “Specification of the Subscriber Identity Module -
+                        Mobile Equipment (SIM - ME) interface”
+    [19]                3GPP TS 24.294: "IMS Centralized Services (ICS) Protocol via I1 Interface".
+    [20]                3GPP TS 24.008: "Mobile radio interface Layer 3 specification; Core network protocols; Stage 3".
+                                                             ETSI
+3GPP TS 23.038 version 18.0.0 Release 18                   7                       ETSI TS 123 038 V18.0.0 (2024-05)
+    [21]             3GPP TS 24.301: " Non-Access-Stratum (NAS) protocol for Evolved Packet System (EPS); Stage
+                     3".
+                                                          ETSI
+3GPP TS 23.038 version 18.0.0 Release 18                  27                        ETSI TS 123 038 V18.0.0 (2024-05)
+A.2          National Language Single Shift Tables
+A.2.1        Turkish National Language Single Shift Table
+                                        b7           0      0        0        0         1       1        1         1
+                                        b6           0      0        1        1         0       0        1         1
+                                        b5         0       1        0        1          0      1         0        1
+    b4       b3       b2       B1                  0       1        2        3          4      5         6        7
+     0        0        0        0        0                                              |
+     0        0        0        1        1
+     0        0        1        0        2
+     0        0        1        1        3                                                     Ş         ç        ş
+     0        1        0        0        4                 ^
+     0        1        0        1        5                                                               €
+     0        1        1        0        6
+     0        1        1        1        7                                          Ğ                    ğ
+     1        0        0        0        8                          {
+     1        0        0        1        9                          }                   İ                ı
+     1        0        1        0       10       3)
+     1        0        1        1       11                1)
+     1        1        0        0       12                                   [
+     1        1        0        1       13      4)                           ~
+     1        1        1        0       14                                   ]
+     1        1        1        1       15                          \
+   NOTE 1): This code is reserved for the extension to another extension table. On receipt of this code, a receiving
+            entity shall display a space until another extension table is defined. NOTE 2): Void
+   NOTE 3): This code is defined as a Page Break character and may be used for example in compressed CBS
+            messages. Any mobile station which does not understand the GSM 7 bit default alphabet table
+            extension mechanism will treat this character as Line Feed.
+   NOTE 4): This code represents a control character and therefore must not be used for language specific
+            characters.
+                                                         ETSI
+3GPP TS 23.038 version 18.0.0 Release 18                   28                       ETSI TS 123 038 V18.0.0 (2024-05)
+A.2.2        Spanish National Language Single Shift Table
+   NOTE:     This table also includes the character "ç" used in Catalan.
+                                        b7            0      0       0        0        1        1        1         1
+                                        b6            0      0       1        1        0        0        1         1
+                                        b5         0        1       0        1        0        1         0        1
+    b4       b3       b2       b1                  0        1       2        3        4        5         6        7
+     0        0        0        0        0                                            |
+     0        0        0        1        1                                            Á                  á
+     0        0        1        0        2
+     0        0        1        1        3
+     0        1        0        0        4                  ^
+     0        1        0        1        5                                                     Ú         €        ú
+     0        1        1        0        6
+     0        1        1        1        7
+     1        0        0        0        8                          {
+     1        0        0        1        9        ç                 }                 Í                  í
+     1        0        1        0       10       3)
+A.3          National Language Locking Shift Tables
+A.3.1        Turkish National Language Locking Shift Table
+                                        b7            0     0       0        0        1         1        1        1
+                                        b6            0     0       1        1        0         0        1        1
+                                        b5         0       1        0       1        0         1        0        1
+    b4       b3       b2       b1                  0       1        2       3        4         5        6        7
+     0        0        0        0        0        @        Δ       SP       0        İ         P        ç        p
+     0        0        0        1        1        £        _        !       1        A         Q        a        q
+     0        0        1        0        2        $        Φ        "       2        B         R        b        r
+     0        0        1        1        3        ¥        Γ        #       3        C         S        c        s
+     0        1        0        0        4        €        Λ        ¤       4        D         T        d        t
+     0        1        0        1        5        é        Ω        %       5        E         U        e        u
+     0        1        1        0        6        ù        Π        &       6        F         V        f        v
+     0        1        1        1        7        ı        Ψ        '       7        G         W        g        w
+     1        0        0        0        8        ò        Σ        (       8        H         X        h        x
+     1        0        0        1        9        Ç        Θ        )       9        I         Y        i        y
+     1        0        1        0       10       LF        Ξ        *       :        J         Z        j        z
+     1        0        1        1       11        Ğ        1)       +       ;        K         Ä        k        ä
+     1        1        0        0       12        ğ        Ş        ,       <        L         Ö        l        ö
+     1        1        0        1       13       CR        ş        -       =        M         Ñ        m        ñ
+     1        1        1        0       14        Å        ß        .       >        N         Ü        n        ü
+     1        1        1        1       15        å         É       /       ?        O         §        o        à
+   NOTE 1): This code is an escape to an extension of this table (either to the GSM 7 bit default alphabet extension
+            table, see subclause 6.2.1.1, or a National Language Single Shift Table, see subclause 6.2.1.2.2). A
+            receiving entity which does not understand the meaning of this escape mechanism shall display it as a
+            space character.
+                                                          ETSI
+3GPP TS 23.038 version 18.0.0 Release 18                   41                       ETSI TS 123 038 V18.0.0 (2024-05)
+A.3.2        Void
+A.3.3        Portuguese National Language Locking Shift Table
+                                        b7            0     0       0        0        1         1        1        1
+                                        b6            0     0       1        1        0         0        1        1
+                                        b5         0       1        0       1        0         1        0        1
+    b4       b3       b2       b1                  0       1        2       3        4         5        6        7
+     0        0        0        0        0        @        Δ       SP       0        Í         P        ~        p
+     0        0        0        1        1        £        _        !       1        A         Q        a        q
+     0        0        1        0        2        $        ª        "       2        B         R        b        r
+     0        0        1        1        3        ¥        Ç        #       3        C         S        c        s
+     0        1        0        0        4        ê        À        º       4        D         T        d        t
+     0        1        0        1        5        é        ∞        %       5        E         U        e        u
+     0        1        1        0        6        ú        ^        &       6        F         V        f        v
+     0        1        1        1        7        í        \        '       7        G         W        g        w
+     1        0        0        0        8        ó        €        (       8        H         X        h        x
+     1        0        0        1        9        ç        Ó        )       9        I         Y        i        y
+     1        0        1        0       10       LF        |        *       :        J         Z        j        z
+     1        0        1        1       11        Ô        1)       +       ;        K         Ã        k        ã
+     1        1        0        0       12        ô        Â        ,       <        L         Õ        l        õ
+     1        1        0        1       13      CR         â        -       =        M         Ú        m        `
+     1        1        1        0       14        Á        Ê        .       >        N         Ü        n        ü
+     1        1        1        1       15        á        É        /       ?        O         §        o        à
+   NOTE 1): This code is an escape to an extension of this table (either to the GSM 7 bit default alphabet extension
+            table, see subclause 6.2.1.1, or a National Language Single Shift Table, see subclause 6.2.1.2.2). A
+            receiving entity which does not understand the meaning of this escape mechanism shall display it as a
+            space character.
+A.3.4        Bengali National Language Locking Shift Table
+   NOTE:     In the table below, the Bengali characters are represented using Unicode.
+If the next character is <escape> then the Turkish language specific table is used for the decode of the one character that
+follows the <escape>. This process will be repeated until the end of the received message, or until the end of the current
+segment of a concatenated message.
+
+The Language selection at the start of a message takes 4 octets which correspond to five 7 bit characters which reduces
+the maximum number of characters per single message to 155.
+
+Thereafter, the number of characters within that single message will be dependent upon the number of times a character
+is used that is within the National Language Single Shift Table.
+
+Every character used from the National Language Single Shift Table will need an additional character to identify the
+escape to the National Language Single Shift Table. The available 155 character capacity of a single message will
+therefore be reduced accordingly. This reduction of overall message length also applies when using characters from the
+GSM 7 bit default alphabet extension table (see subclause 6.2.1.1) when the National Language Single Shift IE is not
+used.
+
+
+
+C.3           Example of locking shift
+This example outlines the behaviour of both supporting and non-supporting receiving entities where the Turkish
+National Language Locking Shift Table is indicated in the received message.
+
+A non-supporting receiving entity will ignore the National Language Locking Shift IE, and decode the message
+contents using the GSM 7 bit default alphabet defined in subclause 6.2.1, including possible escape characters to the
+GSM 7 bit default alphabet extensions specified in subclause 6.2.1.1.
+
+A receiving entity that supports the scheme will detect a National Language Locking Shift IE in a TP User Data Header.
+This IE tells the receiving entity that the locking shift mechanism is used. If no National Language Single Shift IE is
+indicated additionally to the National Language Locking Shift IE, then the whole message is decoded using the National
+Language Locking Shift Table defined for Turkish language in subclause 6.2.1.2.4.1.
+
+
+
+                                                           ETSI
+3GPP TS 23.038 version 18.0.0 Release 18                    56                       ETSI TS 123 038 V18.0.0 (2024-05)
+
+
+If, in addition to the National Language Locking Shift IE (which may be for Turkish or another language), a National
+Language Single Shift IE for the Turkish language is indicated, then <escape> makes an exception to the use of the
+National Language Locking Shift Table for the Turkish or another language. In that case a character following
+<escape> is decoded using the National Language Single Shift Table for the Turkish language, after which the use of
+the National Language Locking Shift Table for the Turkish or another language is resumed until the next <escape> or
+the end of the message is met.
+
+The Language selection at the start of a message takes 4 octets which corresponds to five 7 bit characters which reduces
+the maximum number of characters per single message to 155, unless the National Language Single Shift IE has also
+been included, in which case there is a further reduction of 3 octets making 7 octets in total, which corresponds to eight
+7 bit characters, which reduces the maximum number of characters per single message to 152.
+
+Thereafter, if the single shift mechanism is used additionally to the locking shift mechanism, the number of characters
+within that single message will be dependent upon the number of times a character is used that is within the National
+Language Single Shift Table.
+
+Every character in the National Language Single Shift Table will use an additional character. The available 152
+character single message length will therefore be reduced accordingly. This reduction of overall message length also
+applies when using characters from the GSM 7 bit default alphabet extension table (see subclause 6.2.1.1) when the
+National Language Single Shift IE is not used.
+
+
+275:9.2.3.12          TP-Validity-Period (TP-VP) ................................................................................................................. 67
+276:9.2.3.12.1           TP-VP (Relative format) ................................................................................................................. 67
+277:9.2.3.12.2           TP-VP (Absolute format) ................................................................................................................ 67
+278:9.2.3.12.3           TP-VP (Enhanced format) ............................................................................................................... 67
+330:Annex A (informative):                           Protocol stacks for interconnecting SCs and MSCs .................................146
+3028:      the Address-Value field is organized according to the network dialling plan, e.g. prefix or escape digits might be
+3034:   3) Prefix or escape digits shall not be included.
+3779:   NOTE:      The maximum guaranteed length of TP-CD is 146 octets. In order to achieve the maximum stated above
+4090:3GPP TS 23.040 version 18.0.0 Release 18                      67                         ETSI TS 123 040 V18.0.0 (2024-05)
+4502:                                      Total number of Octets                                   Septet Boundary
+4677:If 7 bit data is used and the TP-UD-Header does not finish on a septet boundary then fill bits are inserted after the last
+4678:Information Element Data octet up to the next septet boundary so that there is an integral number of septets for the
+4679:entire TP-UD header. This is to ensure that the SM itself starts on an septet boundary so that an earlier Phase mobile
+4708:TP-UD field is 153 (160-7) characters. A character represented by an escape-sequence shall not be split in the middle.
+4710:In the case of 16 bit uncompressed USC2 data, the maximum length of the short message within the TP-UD field is 67
+4711:((140-6)/2) characters. A UCS2 character shall not be split in the middle; if the length of the User Data Header is odd,
+4718:The maximum length of an uncompressed concatenated short message is 39015 (255*153) default alphabet characters,
+4719:34170 (255*134) octets or 17085 (255*67) UCS2 characters.
+4975:   49153 – 65535             Reserved for future allocation by 3GPP. For a port number in this range an application must
+5121:TP-UD field is 152 (160-8) characters. A character represented by an escape-sequence shall not be split in the middle.
+5124:((140-7)/2) characters. A UCS2 character shall not be split in the middle; if the length of the User Data Header is odd,
+5751:of Extended Objects is then compressed into a single buffer and this is split into several SM TPDUs as illustrated.
+5923:in the literal buffer, then it is split into multiple blocks).
+6119:conveyed in one segment shall be split in as many segments as necessary. In that case, the IE relating to the formatting
+8567:3GPP TS 23.040 version 18.0.0 Release 18                146                     ETSI TS 123 040 V18.0.0 (2024-05)
+8667:3GPP TS 23.040 version 18.0.0 Release 18                                             149                                                  ETSI TS 123 040 V18.0.0 (2024-05)
+8847:3GPP TS 23.040 version 18.0.0 Release 18                                  153                                        ETSI TS 123 040 V18.0.0 (2024-05)
+11703:  { 255, 255, 255 }, { 255, 204, 255 }, { 255, 153, 255 }, { 255, 102, 255 },
+11705:  { 255, 153, 204 }, { 255, 102, 204 }, { 255, 51, 204 }, { 255, 0, 204 },
+11706:  { 255, 255, 153 }, { 255, 204, 153 }, { 255, 153, 153 }, { 255, 102, 153 },
+11714: { 255, 51, 153 }, { 255, 0, 153 }, { 204, 255, 255 }, { 204, 204, 255 },
+11715: { 204, 153, 255 }, { 204, 102, 255 }, { 204, 51, 255 }, { 204, 0, 255 },
+11716: { 204, 255, 204 }, { 204, 204, 204 }, { 204, 153, 204 }, { 204, 102, 204 },
+11717: { 204, 51, 204 }, { 204, 0, 204 }, { 204, 255, 153 }, { 204, 204, 153 },
+11718: { 204, 153, 153 }, { 204, 102, 153 }, { 204, 51, 153 }, { 204, 0, 153 },
+11719: { 153, 255, 255 }, { 153, 204, 255 }, { 153, 153, 255 }, { 153, 102, 255 },
+11720: { 153, 51, 255 }, { 153, 0, 255 }, { 153, 255, 204 }, { 153, 204, 204 },
+11721: { 153, 153, 204 }, { 153, 102, 204 }, { 153, 51, 204 }, { 153, 0, 204 },
+11722: { 153, 255, 153 }, { 153, 204, 153 }, { 153, 153, 153 }, { 153, 102, 153 },
+11723: { 153, 51, 153 }, { 153, 0, 153 }, { 102, 255, 255 }, { 102, 204, 255 },

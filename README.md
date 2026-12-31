@@ -146,3 +146,4 @@ Hız sınırının altında bırakılan pay, geri alınamayan istek değişikli�
 - [docs/requirements.md](docs/requirements.md): her gereksinim, kaynak satırı ve kanıtı
 - [docs/review-findings.md](docs/review-findings.md): dış denetçilerin bulguları ve ne yapıldığı
 - [CLAUDE.md](CLAUDE.md): komutlar, mimari ve projeye özgü kurallar, AI ajanları için
+- [ai-sessions/README.md](ai-sessions/README.md): AI oturumlarının ham kayıtları, hangi araç ne için kullanıldı

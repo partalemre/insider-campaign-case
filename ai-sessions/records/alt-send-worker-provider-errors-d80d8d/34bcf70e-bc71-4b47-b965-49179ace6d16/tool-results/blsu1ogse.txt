@@ -1,0 +1,448 @@
+package campaign
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"campaign/internal/db"
+)
+
+// What is read is what goes out. When the texts are ready the people who
+// would get a message are written down (freeze): that list, with the version
+// of the campaign it was made for, is what the marketer reads and approves.
+// An approval sends to the people of the list who may still be sent a
+// message, and to nobody else.
+
+// ListAge is how old a list may be when it is approved.
+const ListAge = 24 * time.Hour
+
+var (
+	// ErrStale means that the campaign has no list for the version it has
+	// now, or one older than ListAge: nothing is sent, a new list is made
+	// (Refresh) and the marketer looks at that one.
+	ErrStale = errors.New("the list of recipients is too old, or of another version")
+	// ErrChoose means that people of the list were already sent the same
+	// message by another campaign and the approval does not say what to do
+	// about them.
+	ErrChoose = errors.New("people of the list were already sent this message: skip them or send again")
+	// ErrAllHadIt means that the marketer chose not to send to those who
+	// already had the message, and that is everybody.
+	ErrAllHadIt = errors.New("everybody on the list was already sent this message")
+)
+
+// The choices of Approval.Repeat.
+const (
+	RepeatSkip = "skip"
+	RepeatSend = "send"
+)
+
+// Why somebody on the list got no message at the approval after all, besides
+// the reasons of from (ChannelText.Blocked).
+const (
+	DroppedLeft   = "left"   // they no longer fit the rules
+	DroppedRepeat = "repeat" // another campaign sent them the same message, and the marketer chose not to send it again
+)
+
+// One approval at a time, whatever the campaign: two campaigns with the same
+// text, approved in the same moment, must not both find that nobody had it.
+const approvalLock = 7305001
+
+// earlier is, for a row r of recipients, the messages with the same text
+// that other campaigns wrote for the same person on the same channel. This
+// is the one place that says what "the same message" is (decision 40): the
+// same channel, the same subject and body letter for letter as they are
+// stored (the name is not yet in them), to the same customer, in a state in
+// which it reached them or still may: not one that failed for good, and not
+// one that was held back because the consent was withdrawn.
+const earlier = `FROM texts mine
+	JOIN texts other ON other.channel = mine.channel AND other.subject = mine.subject AND other.body = mine.body AND other.campaign_id <> mine.campaign_id
+	JOIN messages m ON m.campaign_id = other.campaign_id AND m.channel = other.channel AND m.customer_id = r.customer_id
+		AND m.status IN ('queued', 'retrying', 'sent', 'unknown')
+	WHERE mine.campaign_id = r.campaign_id AND mine.channel = r.channel`
+
+// freeze writes the list of the campaign anew: everybody who would get a
+// message now, on each channel, as from says it. The caller holds the
+// campaign's row.
+func freeze(ctx context.Context, tx pgx.Tx, id int64, now time.Time) error {
+	var plan Plan
+	if err := tx.QueryRow(ctx, "SELECT plan FROM campaigns WHERE id = $1", id).Scan(&plan); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, "DELETE FROM recipients WHERE campaign_id = $1", id); err != nil {
+		return err
+	}
+	for _, channel := range []string{db.SMS, db.Email} {
+		q := query{args: []any{id, channel}}
+		q.conditions(plan.Rules, now)
+		if _, err := tx.Exec(ctx, fmt.Sprintf(`INSERT INTO recipients (campaign_id, customer_id, channel)
+			SELECT $1::bigint, c.id, $2::text FROM %s WHERE c.fits AND c.why_%s = ''`, q.from("customers c"), channel), q.args...); err != nil {
+			return err
+		}
+	}
+	_, err := tx.Exec(ctx, "UPDATE campaigns SET listed_at = $2, listed_version = version WHERE id = $1", id, now)
+	return err
+}
+
+// fresh says whether a list may be approved: it was made for this version
+// and is not older than ListAge.
+func fresh(version int, listedVersion *int, listedAt *time.Time, now time.Time) bool {
+	return listedVersion != nil && *listedVersion == version && listedAt != nil && now.Sub(*listedAt) <= ListAge
+}
+
+// Refresh makes the list anew when the campaign waits for approval and its
+// list may not be approved (fresh). When there was a list before, the
+// version goes up with the new one: a screen that still shows the old list
+// cannot approve the new one unseen. It says whether it made a list.
+func Refresh(ctx context.Context, pool *pgxpool.Pool, id int64, now time.Time) (made bool, err error) {
+	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		var status string
+		var version int
+		var listedVersion *int
+		var listedAt *time.Time
+		err := tx.QueryRow(ctx, "SELECT status, version, listed_version, listed_at FROM campaigns WHERE id = $1 FOR UPDATE", id).
+			Scan(&status, &version, &listedVersion, &listedAt)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			return ErrNotFound
+		case err != nil:
+			return err
+		case status != Ready || fresh(version, listedVersion, listedAt, now):
+			return nil
+		}
+		if listedAt != nil {
+			if _, err := tx.Exec(ctx, "UPDATE campaigns SET version = version + 1 WHERE id = $1", id); err != nil {
+				return err
+			}
+		}
+		made = true
+		return freeze(ctx, tx, id, now)
+	})
+	return made, err
+}
+
+// Approve starts the sending. Marking the campaign approved and writing its
+// messages to the queue are one transaction: both happen or neither.
+//
+// seen is what the marketer was looking at. Nothing is written when the
+// campaign has another version by now, when the list they saw is not the
+// list (its numbers differ), or when the list is too old (ErrStale). The
+// messages are written for the people of the list only, and only for those
+// who may be sent one at this moment, as from says it: somebody who
+// withdrew a consent since, lost the address or no longer fits the rules is
+// marked on the list with the reason and gets nothing, and everybody else
+// gets their message. Nobody who is not on the list gets one, whoever fits
+// the rules by now.
+//
+// When people of the list already had the same message from another
+// campaign, the approval has to say what to do about them (ErrChoose). A
+// campaign that would reach nobody is not approved: with no message to send
+// it would be "done" at once, having done nothing. The same approval
+// arriving again changes nothing and is not an error.
+func Approve(ctx context.Context, pool *pgxpool.Pool, id int64, seen Approval, now time.Time) error {
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", int64(approvalLock)); err != nil {
+			return err
+		}
+		var status string
+		var version int
+		var approved, listedVersion *int
+		var listedAt *time.Time
+		err := tx.QueryRow(ctx, "SELECT status, version, approved_version, listed_version, listed_at FROM campaigns WHERE id = $1 FOR UPDATE", id).
+			Scan(&status, &version, &approved, &listedVersion, &listedAt)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			return ErrNotFound
+		case err != nil:
+			return err
+		case approved != nil && *approved == seen.Version:
+			return nil // already approved, by this same click arriving again
+		case status != Ready || version != seen.Version:
+			return ErrChanged
+		case seen.Repeat != "" && seen.Repeat != RepeatSkip && seen.Repeat != RepeatSend:
+			return ErrNoSuch
+		case listedAt == nil:
+			// A campaign that was ready before there were lists: its list is
+			// made now, and the numbers the marketer saw must be the numbers
+			// of this list, as the rule was until then.
+			if err := freeze(ctx, tx, id, now); err != nil {
+				return err
+			}
+		case !fresh(version, listedVersion, listedAt, now):
+			return ErrStale
+		}
+		// The texts are checked once more, in the transaction that queues them.
+		if err := checked(ctx, tx, id); err != nil {
+			return err
+		}
+		// The list they saw is this list.
+		var sms, email, had int
+		if err := tx.QueryRow(ctx, fmt.Sprintf(`SELECT count(*) FILTER (WHERE r.channel = 'sms'), count(*) FILTER (WHERE r.channel = 'email'),
+			count(*) FILTER (WHERE EXISTS (SELECT 1 %s)) FROM recipients r WHERE r.campaign_id = $1`, earlier), id).Scan(&sms, &email, &had); err != nil {
+			return err
+		}
+		if sms != seen.SMS || email != seen.Email {
+			return ErrChanged
+		}
+		if had > 0 && seen.Repeat == "" {
+			return ErrChoose
+		}
+		if seen.Repeat == RepeatSkip {
+			if _, err := tx.Exec(ctx, fmt.Sprintf(`UPDATE recipients r SET dropped = '%s' WHERE r.campaign_id = $1 AND EXISTS (SELECT 1 %s)`,
+				DroppedRepeat, earlier), id); err != nil {
+				return err
+			}
+		}
+		written, err := enqueue(ctx, tx, id, version, now)
+		if err != nil {
+			return err
+		}
+		if written == 0 {
+			if seen.Repeat == RepeatSkip && had > 0 {
+				return ErrAllHadIt // rolls everything back
+			}
+			return ErrNobody
+		}
+		_, err = tx.Exec(ctx, "UPDATE campaigns SET status = 'sending', approved_at = $2, approved_version = version, repeat = $3 WHERE id = $1",
+			id, now, seen.Repeat)
+		return err
+	})
+}
+
+// enqueue writes the messages of a campaign to the queue: one for everybody
+// on its list who may be sent a message on that channel at this moment, with
+// the text, the name and the address as they are now. Who may be sent one is
+// asked of from once more, with today's records; whoever is on the list and
+// may not is marked with the reason. It returns how many messages it wrote.
+//
+// The approval calls it today. Scheduled sending will call the same function
+// later, at the scheduled moment.
+func enqueue(ctx context.Context, tx pgx.Tx, id int64, version int, now time.Time) (int, error) {
+	var plan Plan
+	if err := tx.QueryRow(ctx, "SELECT plan FROM campaigns WHERE id = $1", id).Scan(&plan); err != nil {
+		return 0, err
+	}
+	written := 0
+	for _, channel := range []string{db.SMS, db.Email} {
+		address := "c.phone"
+		if channel == db.Email {
+			address = "c.email"
+		}
+		q := query{args: []any{id, channel}}
+		q.conditions(plan.Rules, now)
+		people := q.from("customers c")
+		if _, err := tx.Exec(ctx, fmt.Sprintf(`UPDATE recipients r SET dropped = CASE WHEN NOT c.fits THEN '%[3]s' ELSE c.why_%[2]s END
+			FROM %[1]s WHERE r.campaign_id = $1 AND r.channel = $2 AND r.customer_id = c.id AND r.dropped = ''
+				AND (NOT c.fits OR c.why_%[2]s <> '')`, people, channel, DroppedLeft), q.args...); err != nil {
+			return 0, err
+		}
+		tag, err := tx.Exec(ctx, fmt.Sprintf(`INSERT INTO messages (campaign_id, campaign_version, customer_id, channel, text_id, first_name, address)
+			SELECT $1::bigint, $3::int, c.id, $2::text, t.id, c.first_name, %s
+			FROM recipients r JOIN customers c ON c.id = r.customer_id JOIN texts t ON t.campaign_id = $1 AND t.channel = $2
+			WHERE r.campaign_id = $1 AND r.channel = $2 AND r.dropped = ''`, address), id, channel, version)
+		if err != nil {
+			return 0, err
+		}
+		written += int(tag.RowsAffected())
+	}
+	return written, nil
+}
+
+// listOf is the list of a campaign as the screen shows it; nil while there
+// is none. While the campaign waits for approval it also says how many of
+// the list already had the same message, counted at this moment.
+func listOf(ctx context.Context, pool querier, id int64, status string) (*Recipients, error) {
+	var at *time.Time
+	list := Recipients{Dropped: []Drop{}}
+	if err := pool.QueryRow(ctx, "SELECT listed_at, repeat FROM campaigns WHERE id = $1", id).Scan(&at, &list.Choice); err != nil || at == nil {
+		return nil, err
+	}
+	list.At = at.UTC()
+	rows, err := pool.Query(ctx, "SELECT channel, dropped, count(*) FROM recipients WHERE campaign_id = $1 GROUP BY channel, dropped ORDER BY channel DESC, dropped", id)
+	if err != nil {
+		return nil, err
+	}
+	var channel, dropped string
+	var n int
+	if _, err := pgx.ForEachRow(rows, []any{&channel, &dropped, &n}, func() error {
+		if channel == db.SMS {
+			list.SMS += n
+		} else {
+			list.Email += n
+		}
+		if dropped != "" {
+			list.Dropped = append(list.Dropped, Drop{Channel: channel, Why: dropped, N: n})
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	list.Fresh = Channels{SMS: list.SMS, Email: list.Email}
+	if status != Ready {
+		return &list, nil
+	}
+	rows, err = pool.Query(ctx, fmt.Sprintf(`SELECT r.channel, count(*), max(h.at) FROM recipients r
+		CROSS JOIN LATERAL (SELECT max(COALESCE(m.sent_at, m.created_at)) AS at %s) h
+		WHERE r.campaign_id = $1 AND h.at IS NOT NULL GROUP BY r.channel`, earlier), id)
+	if err != nil {
+		return nil, err
+	}
+	var last time.Time
+	_, err = pgx.ForEachRow(rows, []any{&channel, &n, &last}, func() error {
+		if channel == db.SMS {
+			list.Repeat.SMS, list.Fresh.SMS = n, list.SMS-n
+		} else {
+			list.Repeat.Email, list.Fresh.Email = n, list.Email-n
+		}
+		if at := last.UTC(); list.RepeatAt == nil || at.After(*list.RepeatAt) {
+			list.RepeatAt = &at
+		}
+		return nil
+	})
+	return &list, err
+}
+## 45. Cevapsız kalan mesaj aynı key ile yeniden denenir; "gitmedi" demeden önce gönderim servisine sorulur
+
+- **Seçilen:**
+  - Bir mesajın en çok 5 denemesi var. Her deneme aynı idempotency key'i taşır; servis bir key'i bir kez alır. Aralık her seferinde iki katına çıkar (1, 2, 4, 8 saniye) ve rastgele dörtte bir kısalır ya da uzar, birlikte düşen mesajlar birlikte dönmesin diye.
+  - Deneme, istekten hemen önce database'de sayılır ("kapı", `send/channel.go`): kanal açık mı, bu isteğe sıra var mı, mesaj hâlâ bu worker'da mı. Üçü de tutarsa deneme sayılır ve mesaj "gitmiş olabilir" diye işaretlenir (`doubt`). Worker tam o anda ölse de yarım deneme sayılmış, şüphe yazılmış kalır.
+  - Go'nun HTTP kütüphanesi `Idempotency-Key` taşıyan isteği, kullanılmış bir bağlantı koparsa bize sormadan yeniden yollar. İsteğin gövdesi ikinci kez okunamaz yapıldı (`GetBody = nil`); artık her istek sayılmış bir denemedir. Redirect izlenmez.
+  - Cevabın durumu yeter: 2xx "aldım" demektir, gövdesi boş, bozuk ya da çok uzun olsa da. Gövde 4 KB'a kadar okunur.
+  - Bağlantı hiç kurulamadıysa mesaj yola çıkmamıştır: şüphe eski haline döner, deneme geri verilir. Yalnız bu durumda; zaman aşımı tek başına bir şey kanıtlamaz, 5xx de "almadım" demek değildir.
+  - Denemeleri biten ya da 24 saati dolan mesaj şüpheliyse kendi sözümüzle "Gönderilemedi" olmaz. Servise iptal isteğiyle sorulur (`POST /messages/{key}/cancel`): ya "aldım" der (Gönderildi), ya key'i kalıcı kapatır (Gönderilemedi, artık kesin). Cevap gelmezse soru, mesajın günü dolana kadar yinelenir; gün dolunca "Sonucu bilinmiyor" yazılır ve bu kesindir, mesaj bir daha gönderilmez.
+- **Elenen:**
+  - Düz soru (`GET /messages/{key}`): "almadım" cevabından sonra yoldaki bir istek ulaşabilir; donup çözülen bir worker bunu gerçekten yapabilir. İptal, cevabı sonradan yanlış çıkamaz hale getirir.
+  - Soruya cevap gelmeyince hemen "bilinmiyor" yazmak. Servis yarım dakika sonra dönse cevap alınabilirdi.
+  - Her hatada hakkı yakmak. Bağlantı yokken, 429'da, `Retry-After`'lı 503'te, 401/403'te ve kapalı kanalın yoklamasında suç mesajın değil servisindir (karar 47).
+- **Neden:** Gitmiş mesaja "gitmedi" dersek pazarlamacı yanlış karar verir, aynı kişiye ikinci kez gönderir (ilke 1 ve 2).
+- **Bedeli:** Servis uzun süre cevap vermezse kampanya bir güne kadar "gönderiliyor" kalır. 5xx almış bir mesaj da "Gönderilemedi" olmadan önce bir soru bekler.
+- **Ne olursa değiştiririz:** Gerçek serviste iptal yoksa: düz soru ve "almadım" cevabında "Sonucu bilinmiyor".
+- **Koruyan:** `send_test.go`: `TestAConnectionThatBreaksAfterTheProviderTookTheMessageIsATryAndNotASecondMessage` (database'deki deneme sayısı, servise gelen istek sayısına eşit), `TestWhileTheProviderCannotBeReachedNothingIsFailedOrUnknownAndNoTryIsUsed`, `TestAnErrorOfTheProviderIsTriedAgainAndFiveTriesAreTheMost`, `TestTheWaitBeforeTheNextTryDoublesAndIsALittleRandom`, `TestAnAnswerThatComesTooLateIsTriedAgainWithTheSameKey`, `TestWhenTheTriesAreSpentTheProviderIsAskedWhetherItTookTheMessage`, `TestAnAcceptanceWithABrokenBodyIsSentAndNotSentAgain`, `TestAMessageThatCouldNotGoWithinADayIsClosedWithTheReason`.
+
+## 46. Hız sınırı database'de tek satır: saniyede 80, birikmiş hak yok
+
+- **Seçilen:**
+  - Her kanalın `channels` tablosunda bir satırı var; hız (`per_second`, 80) ve bir sonraki isteğin çıkabileceği an (`next_slot`) orada durur. Her worker, her istekten hemen önce, deneme de retry da olsa bu satıra sorar. Hız böylece kaç worker çalışırsa çalışsın tektir.
+  - Sıra database'in saatinden yalnız ileri yürür, her istekte bir adım. Sessiz geçen süre biriktirilmez; saat ileri atlasa da patlama olmaz. Bir istek sırasından en çok 4 adım erken çıkabilir, yoksa sormaya giden süre her iki istek arasında kaybolurdu.
+  - Servisin sınırı 100; 80 ile arasındaki pay, ayrı çıkıp birlikte varan istekler içindir. Aynı anda yolda olan istekler de aynı satırda sayılır (`flying`) ve en çok 12 olabilir (`most_flying`); kapı, yer yoksa isteği bırakmaz. Hesap: 80 + 5 (erken çıkanlar) + 12 (yoldakiler) = 97, kaç worker çalışırsa çalışsın. Toplamın 100'ü geçmesini database'in kendi kontrolü reddeder. (İlk halinde yoldaki istek worker başına 4 ile sınırlıydı; 3 worker'da 97, 4 worker'da 101 ederdi.)
+  - En yoğun saniyeyi servis kendi defterinden ölçer; yük testi o sayıya bakar.
+- **Elenen:**
+  - Worker'ın belleğinde sayaç: üç worker üç katı gönderirdi.
+  - Token bucket: sessiz geçen süre hak biriktirir; Docker'ın saati uyandıktan sonra ileri atlayınca hepsi birden çıkar.
+  - Bir partiye topluca sıra vermek: alınıp bekleyen mesajlar saat atlayınca birlikte çıkardı.
+- **Neden:** Sınırı aşan gönderim servisten 429 getirir; sınır gerçek serviste sözleşmedir.
+- **Bedeli:** Her istek database'e bir soru daha. Servis 100 alabilirken 80 hızla gönderilir. Yolda en çok 12 istek olabildiği için, bir isteğe 150 milisaniyeden geç cevap veren bir servise saniyede 80'den az gider (12 / 0,15). Saat geri alınırsa kanal, saat yetişene kadar nedensiz bekler (fazla ya da çift gönderim olmaz).
+- **Ne olursa değiştiririz:** Ölçümde pay gereksiz çıkarsa (en yoğun saniye hep 86'nın altında kalırsa) hız 85'e çıkarılabilir; toplam 100'ü geçemez.
+- **Koruyan:** `limit_test.go`: `TestThreeWorkersTogetherKeepToTheOneRateOfAChannel` (hız worker başına sayılınca 60 görür, sınır 38), `TestTheRateTheAppRunsWithStaysBelowAHundredASecond` (toplamı 100'ü geçen ayarı database almaz), `TestHoweverManyWorkersSendOnlyAFewRequestsOfAChannelAreOnTheirWayAtOnce` (altı worker, en çok 12 istek yolda; satırdaki sayı 30 yapılınca 24), `TestTriesThatAreRepeatedKeepToTheSameRate`, `TestAClockThatJumpsAheadGivesNoBurst`. `make test-load`: bir ve üç worker ile binlerce mesaj, servisin ölçtüğü en yoğun saniye en çok 100.
+
+## 47. Servis bozulunca mesaj değil kanal bekler; kapalı kanalı tek mesaj yoklar ve hakkı yanmaz
+
+- **Seçilen:**
+  - 429 ve `Retry-After`'lı 503 o kanalı istenen süre kadar kapatır; öbür kanal sürer. Başlık saniye ya da tarih olabilir; tarih, cevabın kendi `Date` başlığından sayılır. Başlık yalnız 429 ve 503'te dinlenir.
+  - Okunamayan ya da 24 saatten uzun `Retry-After`, 401 ve 403 kanalı nedeniyle durdurur. Art arda 3 hata (5xx, cevapsızlık, bağlantı yok) da kapatır. Neden `channels.reason`'da yazılıdır, ekran oradan okur.
+  - Kapalı kanal her moladan sonra tek mesajla yoklanır; aralık 1 saniyeden 30 saniyeye kadar ikiye katlanır. İlk iyi cevap kanalı açar. Yoklayan mesajın hakkı yanmaz.
+  - Mola başlamadan önce yola çıkmış bir isteğin cevabı molayı değiştirmez; yalnız servisin istediği bekleme her zaman tutulur.
+- **Elenen:**
+  - Her mesajın kendi başına beklemesi: servis kapalıyken yüzlerce mesaj beşer hakkını yakıp "Gönderilemedi" olurdu.
+  - Yoklamanın hak yakması: kanalında tek kalan mesaj, 30 saniyelik bir kesintide beş hakkını bitirirdi. Mola eşiği (3) bu yüzden deneme sayısından (5) küçük.
+- **Neden:** Kalabalık ya da bozuk olan servistir, mesajın suçu yok.
+- **Bedeli:** Hep hata alan tek bir mesaj kanalında yalnız kalırsa 24 saat bekler. Kesinti bittikten sonra kanalın açılması 30 saniyeyi bulabilir. Donup çözülen bir worker'ın eski hataları sağlıklı kanala bir kısa mola verdirebilir.
+- **Ne olursa değiştiririz:** Pazarlamacı kesintide beklemek yerine iptal etmek isterse: kampanyayı durdurma düğmesi.
+- **Koruyan:** `limit_test.go`: `TestAChannelThatIsAskedToWaitWaitsThatLongAndTheOtherGoesOn`, `TestARetryAfterOnAnotherErrorIsNotFollowed`, `TestAChannelThatIsStoppedSaysWhyAndCostsNobodyATry`, `TestAnOutageLongerThanFiveTriesFailsNobody`, `TestOneMessageAtATimeTriesAClosedChannelHoweverManyWorkersThereAre`, `TestAnAnswerToARequestFromBeforeThePauseDoesNotChangeThePause`, `TestAChannelThatAnOldAnswerClosesAgainSaysWhy`, `TestAWaitThatWasAskedForIsKeptWhenAMessageIsAlreadyTryingTheChannel`. `channel_internal_test.go`: `TestWhatAResultMakesOfAChannel`, `TestHowARetryAfterIsRead`.
+
+## 48. Ölen worker'ın mesajı devralınır; durdurulan worker yoldakini bitirir; bir günde gidemeyen kapanır
+
+- **Seçilen:**
+  - Worker aldığı mesajı 15 saniye tutar; süre kapıda yenilenir. Ölürse süre dolunca başkası devralır ve aynı key ile gönderir; başlanmış deneme sayılır.
+  - Donup çözülen worker kapıda "mesaj hâlâ bende mi" diye sorar; devralınmışsa göndermez. Geç gelen sonucu da yazamaz.
+  - `docker compose stop` (SIGTERM): yeni mesaj alınmaz, yoldaki istek biter ve sonucu yazılır, alınıp yollanmayan bırakılır. Bir istek en çok 5 saniye, Compose 10 saniye bekler.
+  - Onaydan sonra 24 saatte gidemeyen mesaj nedeniyle kapanır. Kampanya, ilk ya da yeni denemesini bekleyen mesaj varken "bitti" olmaz.
+  - Worker iki saniyede bir "buradayım" yazar (`workers` tablosu); ekran bekleyen mesaj varken bu iz eskiyse kimsenin göndermediğini söyler.
+- **Elenen:** Süresi dolan mesajı "bilinmiyor" yapıp bırakmak (karar 26'nın ilk hali): worker her öldüğünde elindeki mesajlar kaybolurdu.
+- **Neden:** Worker'ın ölmesi olağan bir şeydir; gönderim onunla birlikte ölmemeli.
+- **Bedeli:** Ölen worker'ın mesajları 15 saniye bekler. Dondurma tam kapı ile istek arasına denk gelirse (mikrosaniyeler) aynı key ikinci kez gidebilir; servis onu ikinci mesaj saymaz.
+- **Ne olursa değiştiririz:** 15 saniye uzun gelirse: worker'ın izi eskidiğinde mesajları hemen bırakılır.
+- **Koruyan:** `send_test.go`: `TestTheMessagesOfAWorkerThatDiedAreTakenOverAndItsHalfTryCounts`, `TestAWorkerThatWasFrozenSendsNothingThatWasTakenOverMeanwhile`, `TestAResultThatComesAfterTheMessageWasTakenOverChangesNothing`, `TestAWorkerThatIsStoppedFinishesWhatIsOnItsWay`, `TestACampaignIsNotDoneWhileAMessageWaitsForAnotherTry`, `TestAnOlderCopyWithACampaignInItIsOpenedAndItsQueueIsSent`. `make test-load`: worker öldürme ve dondurma, database, servis ve `server` yeniden başlatma.
+
+## 49. Son andaki kontrol: izin, adres ve "bu arada satın aldı"; listeye kimse eklenmez
+
+- **Seçilen:**
+  - Worker, aldığı her parti için gönderimden hemen önce kişilerin kaydına yeniden bakar (`campaign.LastLook`). Soru, onayın da sorduğu tek yere sorulur (`from`); aynı telefonu ya da e-postayı taşıyan öbür kişilerin reddi de sayılır.
+  - İzin gitmişse mesaj "İzni geri çekildi, gönderilmedi" olur. Numara ya da adres onaylanandan başkaysa ya da yoksa "Gönderilemedi" olur; yenisine de gönderilmez, onu kimse onaylamadı.
+  - İstekte "satın almayan" kuralı varsa yalnız o kural yeniden sorulur. Onaydan sonra alışveriş yapan kişiye mesaj gitmez ve ayrı sayılır: "Bu arada satın aldı, gönderilmedi" (yedinci durum). Aldığı ürünü ona yeniden hatırlatmak markayı kötü gösterir.
+  - Başka hiçbir kural yeniden sorulmaz (geçmiş bir doğum günü, başkasının aldığı "ilk 100" sırası): liste onaylandığı gibi kalır. Kimse eklenmez, yalnız çıkarılır.
+  - Cevapsız kalmış (gitmiş olabilecek) bir mesajın izni sonradan çekilirse yeniden denenmez; servise sorulur: aldıysa "Gönderildi", almadıysa "İzni geri çekildi, gönderilmedi", cevap yoksa hemen "Sonucu bilinmiyor".
+  - İzni geri çeken adres: `POST /api/people/{kişi}/consents/{kanal}/withdraw`.
+- **Elenen:**
+  - Bakışı mesaj başına yapmak: saniyede 160 kez bütün kitle sorgusu. Parti başına bir kez sorulur; bir parti (8 mesaj) kanalın hızında bir an içinde yola çıkar, beklemesi gereken parti bırakılıp yeniden bakılır.
+  - Bütün kuralları yeniden sormak: onaylanan listeden, pazarlamacının haberi olmadan başka nedenlerle de kişi düşerdi.
+  - Adresi değişen kişiye yeni adresinden göndermek.
+- **Neden:** Onay ile gönderim arasında saatler geçebilir (kesinti, retry). İzin o arada çekilebilir (ilke 1).
+- **Bedeli:** Her parti için bir sorgu daha. Bakış ile istek arasında (bir partinin sırasını beklediği an) çekilen izin kaçar. "Sepete eklemeyen" gibi öbür "yapmadı" kuralları yeniden sorulmuyor: yalnız satın alma.
+- **Ne olursa değiştiririz:** Hız 80'in çok üstüne çıkarsa ve sorgu darboğaz olursa: bakış kişi başına tek satırlık bir sorguya iner.
+- **Koruyan:** `send_test.go`: `TestAConsentWithdrawnAfterTheApprovalHoldsTheMessageBack`, `TestSomebodyWhoBoughtAfterTheApprovalIsNotRemindedOfIt`, `TestAPurchaseHoldsNothingBackWhenTheBriefDidNotAskForPeopleWhoDidNotBuy`, `TestAnAddressThatIsNoLongerTheApprovedOneGetsNoMessage`, `TestAMessageInDoubtWhoseConsentIsThenWithdrawnIsNotCalledUnsent`. `web/withdraw_test.go`: `TestAConsentIsWithdrawnThroughTheAPI`.
+
+## 50. Gönderim görülür ve bilerek bozulabilir: arızalar açık, defterde arıza paneli, canlı ekran ve `/metrics`
+
+### Gönderim servisinin kendi arızaları ve arıza paneli
+
+- **Seçilen:**
+  - `docker compose up` ile açılan mock servis, gerçek bir servis gibi ara sıra hata, 429, geç cevap ve cevapsızlık üretir (yaklaşık iki yüz mesajda bir, kısa bir dizi). Worker bunlarla baş eder; gönderim adımı o sırada ne yaptığını gösterir. `PROVIDER_FAULTS=off` arızasız servis verir.
+  - İstekleri sayıp defterle karşılaştıran testler (`make test`, `make race`, `make screen`) arızasız servisle koşar; arızalar `make test-load`'da açıktır ve orada her mesajın yine "Gönderildi" bitmesi beklenir.
+  - Defter sayfasında (`/ledger`) bir panel var: "30 saniye cevap verme", "429 ver", "Mesajı al ama cevap verme", "Normale dön". Her arıza 30 saniye sürer. Panel uygulamanın kendi adresinden çalışır: form sunucuya gider (`POST /ledger/faults`), sunucu servise iletir. Yalnız o sayfa form gönderebilir ve yalnız bu sunucuya (`form-action 'self'`); öbür bütün sayfalarda `'none'` kalır. İstek, değiştiren her istek gibi `Host` ve `Origin` kontrolünden geçer.
+- **Elenen:** Arızaları varsayılan kapalı bırakmak: Case "ara sıra hata dönen" bir mock ister ve retry'ı gören olmazdı. Paneli uygulamanın ekranına koymak: gönderim servisi başka bir programdır, düğmeleri de onun sayfasında durur.
+- **Neden:** Retry, mola ve "bekliyor, çünkü" cümleleri ancak servis bozulunca görülür; elle bozmanın bir yolu olmalı.
+- **Bedeli:** Elle denemede kayıt defterinde "aynı key yeniden geldi" sayısı sıfır olmayabilir; bu ikinci mesaj değildir. Sayıların tam tutması gereken denemede `PROVIDER_FAULTS=off` kullanılır.
+- **Ne olursa değiştiririz:** Arızalar tanıtımı bozacak kadar sık gelirse sıklık düşürülür.
+- **Koruyan:** `provider/faults_test.go`, `provider/panel_test.go`; `web/ledger_test.go`: `TestAButtonOfTheFaultPanelIsPressedThroughTheServerAndOnlyFromItsOwnPage`; `web/guard_test.go`: `TestEveryAnswerCarriesTheSecurityHeaders`, `TestAChangingRequestComesFromTheAppsOwnPage`. Elle, 31 Aralık: panelde "429 ver" ve "Mesajı al ama cevap verme" açıkken birer kampanya (573 mesaj) onaylandı; ikisinde de 573 kabul, 573 key, aynı adrese ikinci mesaj 0.
+
+### Canlı gönderim ekranı üç soruya cevap verir: ne gitti, ne bekliyor, neden bekliyor
+
+- **Seçilen:**
+  - Kanal başına: boş olmayan her durum sabit adıyla (karar 17), son 30 saniyenin her saniyesinde giden mesaj 100 sınırının altında çizili, son saniyenin hızı ve "Yaklaşık N saniye kaldı". Kalan süre gerçekten tutulan hızdan hesaplanır, molalar dahil; bilinemiyorsa bunu söyleyen bir cümle yazar.
+  - Bekleyen kanal nedenini ve biliniyorsa ne zamana kadar beklediğini söyler. Öbür kanal sürer.
+  - Worker 10 saniyedir iz vermediyse başlık "Gönderim durdu" olur ve bekleyen mesajların saklandığı yazar. Başlık, hiçbir şey gitmezken "Mesajlar gidiyor" demez.
+  - Gönderilmeyen mesajlar nedeniyle yazılır: her kanal, durum ve neden için bir satır; kampanya bittikten sonra da. Nedenler kapalı bir kelime listesidir (`campaign/api.go`, `Reason`); cümlesi olmayan kelime derlenmez.
+  - 5 saniyedir yeni görünüm gelmediyse sayılar soluk kalır, "eski olabilir" yazar ve kalan süre kalkar.
+  - Görünümdeki her an database'in saatidir; ekran onları kendi saatiyle değil görünümün anıyla (`flow.at`) karşılaştırır.
+  - Sesli okuyucuya yalnız durum değişince söylenir, her saniye değil. Çubuklar koyu zeminde durur: sarı ve mavi beyazda fazla soluk.
+  - `/metrics` aynı sayıları Prometheus biçiminde verir ve içinde kişi bilgisi yoktur.
+- **Elenen:** Kalan süreyi sunucunun hesaplayıp göndermesi (her saniye değişen bir alan her sekmeye her çeyrek saniyede olay olurdu; ekran anlardan hesaplar). Ekranın kendi saatine güvenmek (Docker'ın saati ile bilgisayarınki ayrışabiliyor).
+- **Neden:** Pazarlamacı beklerken tek sorusu "bir şey mi bozuldu" olur; ekran onu sormadan cevaplamalı.
+- **Bedeli:** `down`, `refused` ve `retry_after` cümleleri yalnız birim testlerinde görüldü, browser'da görülmedi. "Kimse göndermiyor" hali browser'da elle görüldü (worker durduruldu: "Gönderim durdu"; yeniden başlayınca kampanya bitti), browser testi yok. Çizimin yerleşimine gözle bakılmadı. Sunucu yeniden başlarken 503 alan canlı bağlantı kendiliğinden yeniden kurulmaz (kodda okundu, denenmedi); "eski olabilir" notu sayfayı yenilemeyi söyler.
+- **Ne olursa değiştiririz:** Kampanyalar saatler sürerse çizim son 30 saniye yerine daha uzun bir aralık gösterir.
+- **Koruyan:** `frontend/src/live.test.ts`; `backend/internal/web/metrics_test.go`; `e2e/alone/fault.spec.ts` (gerçek bir 429 ile bekleme cümlesi, hız hiçbir an 100'ü geçmiyor, şeridin sayıları her görünümde toplamı tutuyor); `e2e/screen/live.spec.ts` (akış kesilince eski sayılar, geri gelince olağan hal; bütün akış klavyeyle); `e2e/screen/accessible.spec.ts` (her adımda axe, 375 pikselde yana kayma yok, adım başına tek ana düğme, yasak sözler).
+inceleme-metin-worker-1 Up 20 seconds (healthy)
+inceleme-metin-server-1 Up 23 seconds (healthy)
+inceleme-metin-db-1 Up 26 seconds (healthy)
+inceleme-metin-provider-1 Up 26 seconds (healthy)
+inceleme-metin-llm-1 Up 26 seconds (healthy)
+cc-text-worker-1 Up 10 minutes (healthy)
+cc-text-server-1 Up 10 minutes (healthy)
+cc-text-provider-1 Up 10 minutes (healthy)
+cc-text-llm-1 Up 10 minutes (healthy)
+cc-text-dev-db2 Up 13 minutes
+cc-text-db-1 Up 56 minutes (healthy)
+cc-send-dev-db Up 57 minutes
+cc-text-dev-go Up About an hour
+cc-text-dev-db Up About an hour
+cc-work-worker-1 Up 4 hours (healthy)
+cc-work-server-1 Up 4 hours (healthy)
+cc-work-provider-1 Up 4 hours (healthy)
+cc-work-llm-1 Up 4 hours (healthy)
+cc-real-worker-1 Up 5 hours (healthy)
+cc-real-server-1 Up 5 hours (healthy)
+cc-real-provider-1 Up 5 hours (healthy)
+cc-real-llm-1 Up 5 hours (healthy)
+cc-real-db-1 Up 5 hours (healthy)
+cc-evalagent-db Up 6 hours
+cc-work-db-1 Up 18 hours (healthy)
+demo-api-1 Up 5 days (healthy)
+demo-worker-1 Up 5 days
+demo-mock-provider-1 Up 5 days (healthy)
+demo-mock-llm-1 Up 5 days (healthy)
+demo-db-1 Up 5 days (healthy)

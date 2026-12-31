@@ -1,0 +1,991 @@
+package mockllm
+
+import (
+	"regexp"
+	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+// plan, rule and question are llm.Plan as JSON. They are repeated here so
+// that the mock needs nothing but the standard library.
+type plan struct {
+	Rules     []rule     `json:"rules"`
+	Questions []question `json:"questions"`
+}
+
+type rule struct {
+	Kind    string   `json:"kind"`
+	Event   string   `json:"event"`
+	Negated bool     `json:"negated"`
+	Days    int      `json:"days"`
+	City    string   `json:"city"`
+	Phrases []string `json:"phrases"`
+}
+
+type question struct {
+	Phrase   string `json:"phrase"`
+	Question string `json:"question"`
+}
+
+// known is every wording the mock understands. The two event groups carry
+// the names of the events themselves. "gönder" is known and asks for nothing.
+var known = regexp.MustCompile(`(?P<period>Son (?P<days>\d{1,4}) günde)` +
+	`|(?P<cart_add>sepetine ürün ekleyip)` +
+	`|(?P<purchase>alışveriş yapmayan)` +
+	`|(?P<city>(?P<name>\p{L}+)['’][dt][ae]ki kullanıcılara)` +
+	`|(?P<topic>%(?P<percent>\d{1,3}) indirim hatırlatması)` +
+	`|gönder\.?`)
+
+var patterns = []string{"period", "cart_add", "purchase", "city", "topic"}
+
+// tone is a last sentence that ends in "olsun.".
+var tone = regexp.MustCompile(`(?:^|[.!?])\s*([^.!?]*[^.!?\s]\s+olsun\.)\s*$`)
+
+// understand reads a brief by its wording alone. It is not a model and does
+// not guess: words that no pattern takes become a question, never a rule.
+// It also returns the discount the brief names, "" for none, because the
+// texts may promise that much and no more.
+func understand(brief string) (p plan, discount string) {
+	p = plan{Rules: []rule{}, Questions: []question{}}
+	ask := func(phrase, text string) {
+		p.Questions = append(p.Questions, question{Phrase: phrase, Question: text})
+	}
+	leftover := func(words string) {
+		words = strings.Trim(words, " \t\r\n.,;:!?")
+		if strings.ContainsFunc(words, isWord) {
+			ask(words, "“"+words+"” sözünü anlamadım. Ne demek istediğini başka sözlerle yazar mısın?")
+		}
+	}
+	part := func(match []int, group string) string {
+		i := 2 * known.SubexpIndex(group)
+		if match[i] < 0 {
+			return ""
+		}
+		return brief[match[i]:match[i+1]]
+	}
+	patternOf := func(match []int) string {
+		for _, name := range patterns {
+			if part(match, name) != "" {
+				return name
+			}
+		}
+		return ""
+	}
+
+	// A pattern counts once and only as whole words. A second "Son N günde"
+	// would leave open which period is meant, and "gönderme" is not "gönder";
+	// both stay among the words that are asked about.
+	var found [][]int
+	seen := map[string]bool{}
+	period, days := "", 0
+	for _, match := range known.FindAllStringSubmatchIndex(brief, -1) {
+		name := patternOf(match)
+		if seen[name] || midWord(brief, match[0]) || midWord(brief, match[1]) {
+			continue
+		}
+		seen[name] = name != ""
+		found = append(found, match)
+		if name == "period" {
+			period = part(match, "period")
+			days, _ = strconv.Atoi(part(match, "days"))
+		}
+	}
+
+	at := 0
+	for _, match := range found {
+		leftover(brief[at:match[0]])
+		at = match[1]
+		phrase := brief[match[0]:match[1]]
+		switch name := patternOf(match); name {
+		case "period":
+			// The period belongs to the events. With no event it says nothing.
+			if !seen["cart_add"] && !seen["purchase"] {
+				leftover(phrase)
+			}
+		case "cart_add", "purchase":
+			if period == "" {
+				ask(phrase, "Hangi süre içinde? İstekte gün sayısı yazmıyor.")
+				continue
+			}
+			p.Rules = append(p.Rules, rule{Kind: "event", Event: name, Negated: name == "purchase", Days: days, Phrases: []string{period, phrase}})
+		case "city":
+			p.Rules = append(p.Rules, rule{Kind: "city", City: part(match, "name"), Phrases: []string{phrase}})
+		case "topic":
+			discount = part(match, "percent")
+			p.Rules = append(p.Rules, rule{Kind: "topic", Phrases: []string{phrase}})
+		}
+	}
+
+	rest := brief[at:]
+	if match := tone.FindStringSubmatchIndex(rest); match != nil {
+		leftover(rest[:match[2]])
+		p.Rules = append(p.Rules, rule{Kind: "tone", Phrases: []string{rest[match[2]:match[3]]}})
+	} else {
+		leftover(rest)
+	}
+	return p, discount
+}
+
+func isWord(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
+
+// midWord says whether the place is inside a word. Go's \b knows only ASCII
+// letters, so it cannot be asked about "ş" or "İ".
+func midWord(text string, at int) bool {
+	before, _ := utf8.DecodeLastRuneInString(text[:at])
+	after, _ := utf8.DecodeRuneInString(text[at:])
+	return isWord(before) && isWord(after)
+}
+
+type smsText struct {
+	Body string `json:"body"`
+}
+
+type emailText struct {
+	Subject string `json:"subject"`
+	Body    string `json:"body"`
+}
+
+// write returns the SMS or the e-mail. The texts are fixed; a discount is
+// named only when the brief names one.
+func write(channel, discount string) any {
+	const look = "Alışverişini tamamlamak için sepetine göz at."
+	subject, smsEnd, emailEnd := "Sepetindeki ürünler seni bekliyor", look, look
+	if discount != "" {
+		subject = "Sepetindeki ürünler için %" + discount + " indirim"
+		smsEnd = "Alışverişini tamamlarsan %" + discount + " indirim senin."
+		emailEnd = "Alışverişini tamamlarsan %" + discount + " indirim uygulanacak."
+	}
+	if channel == "sms" {
+		return smsText{Body: "Merhaba {{first_name}}, sepetindeki ürünler seni bekliyor. " + smsEnd}
+	}
+	return emailText{Subject: subject, Body: "Merhaba {{first_name}},\n\nSepetine eklediğin ürünler seni bekliyor. " + emailEnd}
+}
+// Package mockllm answers the Messages API without a model, so that the app
+// can run and be tested with no key and no network. The app reaches it
+// through the same client and the same requests as the real API; only the
+// address differs.
+package mockllm
+
+import (
+	"crypto/rand"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// Handler is the mock's HTTP surface.
+type Handler struct {
+	// Delay is the wait before each piece of a streamed answer.
+	Delay time.Duration
+}
+
+var methods = map[string]string{
+	"/healthz":     http.MethodGet,
+	"/readyz":      http.MethodGet,
+	"/v1/messages": http.MethodPost,
+}
+
+func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	requestID := "req_" + rand.Text()
+	w.Header().Set("request-id", requestID)
+	fail := func(status int, kind, message string) {
+		writeJSON(w, status, map[string]any{
+			"type":       "error",
+			"error":      map[string]string{"type": kind, "message": message},
+			"request_id": requestID,
+		})
+	}
+
+	method, found := methods[r.URL.Path]
+	switch {
+	case !found:
+		fail(http.StatusNotFound, "not_found_error", "Not found: "+r.URL.Path)
+	case r.Method != method && !(method == http.MethodGet && r.Method == http.MethodHead):
+		fail(http.StatusMethodNotAllowed, "invalid_request_error", r.Method+" is not allowed on "+r.URL.Path)
+	case method == http.MethodGet:
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
+	default:
+		if problem := h.messages(w, r); problem != "" {
+			fail(http.StatusBadRequest, "invalid_request_error", problem)
+		}
+	}
+}
+
+// request is the part of a Messages API request the mock reads. Every other
+// field is ignored.
+type request struct {
+	Model     string `json:"model"`
+	MaxTokens int    `json:"max_tokens"`
+	Stream    bool   `json:"stream"`
+	System    words  `json:"system"`
+	Messages  []struct {
+		Role    string `json:"role"`
+		Content words  `json:"content"`
+	} `json:"messages"`
+	OutputConfig struct {
+		// Nil when the request has no format, or null for one.
+		Format map[string]any `json:"format"`
+	} `json:"output_config"`
+}
+
+// words is a system prompt or the content of a message: the API takes a
+// string, or a list of blocks of which the text ones are read here.
+type words string
+
+func (w *words) UnmarshalJSON(data []byte) error {
+	var whole string
+	if json.Unmarshal(data, &whole) == nil {
+		*w = words(whole)
+		return nil
+	}
+	var blocks []struct {
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal(data, &blocks); err != nil {
+		return err
+	}
+	for _, block := range blocks {
+		*w += words(block.Text)
+	}
+	return nil
+}
+
+var channelLine = regexp.MustCompile(`(?m)^Channel: (sms|email)$`)
+
+// messages answers one request. It returns what is wrong with the request,
+// or "" when it has answered.
+func (h Handler) messages(w http.ResponseWriter, r *http.Request) (problem string) {
+	var req request
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
+		return "The request body is not the JSON of a Messages API request."
+	}
+	switch {
+	case req.Model == "":
+		return "model: Field required"
+	case req.MaxTokens < 1:
+		return "max_tokens: Field required, and at least 1"
+	case len(req.Messages) == 0:
+		return "messages: at least one message is required"
+	}
+	asked := ""
+	for _, message := range req.Messages {
+		if message.Role == "user" {
+			asked = string(message.Content)
+		}
+	}
+	_, after, opened := strings.Cut(asked, "<brief>\n")
+	// The last closing tag: the brief itself may contain one.
+	end := strings.LastIndex(after, "\n</brief>")
+	if !opened || end < 0 {
+		return "The mock reads a brief between <brief> tags in the last user message, and found none."
+	}
+	understood, discount := understand(after[:end])
+
+	// Which of the app's three calls this is decides the answer and into how
+	// many pieces it is cut: a plan comes in a handful, a text word by word.
+	var answer any = understood
+	most := 5
+	if req.OutputConfig.Format == nil {
+		channel := channelLine.FindStringSubmatch(string(req.System))
+		if channel == nil {
+			return `The mock answers a request with output_config.format, or one whose system prompt has the line "Channel: sms" or "Channel: email".`
+		}
+		answer, most = write(channel[1], discount), 12
+		if channel[1] == "email" {
+			most = 1000
+		}
+	}
+	text, _ := json.Marshal(answer)
+	parts := pieces(string(text), most)
+
+	textBlock := func(text string) map[string]string {
+		return map[string]string{"type": "text", "text": text}
+	}
+	message := func(content []any, stopReason any, outputTokens int) map[string]any {
+		return map[string]any{
+			"id":            "msg_" + rand.Text(),
+			"type":          "message",
+			"role":          "assistant",
+			"model":         req.Model,
+			"content":       content,
+			"stop_reason":   stopReason,
+			"stop_sequence": nil,
+			// Words stand in for tokens; nothing is billed here.
+			"usage": map[string]int{
+				"input_tokens":  len(strings.Fields(string(req.System) + " " + asked)),
+				"output_tokens": outputTokens,
+			},
+		}
+	}
+	if !req.Stream {
+		writeJSON(w, http.StatusOK, message([]any{textBlock(string(text))}, "end_turn", len(parts)))
+		return ""
+	}
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	flusher := http.NewResponseController(w)
+	send := func(event string, fields map[string]any) {
+		fields["type"] = event
+		data, _ := json.Marshal(fields)
+		fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, data)
+		flusher.Flush()
+	}
+	send("message_start", map[string]any{"message": message([]any{}, nil, 1)})
+	send("content_block_start", map[string]any{"index": 0, "content_block": textBlock("")})
+	send("ping", map[string]any{})
+	for _, part := range parts {
+		select {
+		case <-r.Context().Done():
+			return ""
+		case <-time.After(h.Delay):
+		}
+		send("content_block_delta", map[string]any{"index": 0, "delta": map[string]string{"type": "text_delta", "text": part}})
+	}
+	send("content_block_stop", map[string]any{"index": 0})
+	send("message_delta", map[string]any{
+		"delta": map[string]any{"stop_reason": "end_turn", "stop_sequence": nil},
+		"usage": map[string]int{"output_tokens": len(parts)},
+	})
+	send("message_stop", map[string]any{})
+	return ""
+}
+
+// pieces cuts a text before every space, as a model's tokens mostly are, and
+// joins neighbours until no more than most are left. A cut is never inside a
+// character or inside an escape of the JSON.
+func pieces(text string, most int) []string {
+	parts := strings.Split(text, " ")
+	for i := 1; i < len(parts); i++ {
+		parts[i] = " " + parts[i]
+	}
+	if len(parts) <= most {
+		return parts
+	}
+	joined := make([]string, most)
+	for i, part := range parts {
+		joined[i*most/len(parts)] += part
+	}
+	return joined
+}
+
+func writeJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(value)
+}
+package db
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// PeopleCount is how many made-up customers the seed holds.
+const PeopleCount = 5000
+
+// The two event kinds and the two channels, as the database stores them.
+const (
+	CartAdd  = "cart_add"
+	Purchase = "purchase"
+	SMS      = "sms"
+	Email    = "email"
+)
+
+// Person is one made-up customer. Nothing in it depends on the day of the
+// installation: an event says how many days before that day it happened.
+type Person struct {
+	ID        int64
+	FirstName string // "" means no name on record
+	City      string
+	BirthDate time.Time
+	Gender    string
+	Phone     string // "" means none
+	Email     string
+	// A channel that is missing here has no consent record at all.
+	Consents map[string]string
+	Events   []Event
+}
+
+type Event struct {
+	Kind    string
+	DaysAgo int // at least 1: no event on the day of the installation, so none is in the future
+	Minute  int // minute of that day in Istanbul
+}
+
+// Each field of a person comes from the person's number and the field's own
+// number, never from the fields before it. Adding a field later (a language,
+// say) therefore changes nobody.
+const (
+	fGender = iota + 1
+	fName
+	fNameless
+	fCity
+	fBirth
+	fNoPhone
+	fNoEmail
+	fSharedPhone
+	fConsentSMS
+	fConsentEmail
+	fCartCount
+	fPurchaseCount
+	fCartDay      = 100 // +0, +1, +2
+	fCartMinute   = 110
+	fPurchaseDay  = 120
+	fPurchaseTime = 130
+)
+
+// pick is a fixed mixing function (splitmix64): the same person and field
+// give the same number on every machine.
+func pick(id int64, field uint64) uint64 {
+	x := uint64(id)*0x9E3779B97F4A7C15 + field*0xD1B54A32D192ED03
+	x ^= x >> 30
+	x *= 0xBF58476D1CE4E5B9
+	x ^= x >> 27
+	x *= 0x94D049BB133111EB
+	x ^= x >> 31
+	return x
+}
+
+var (
+	womenNames = []string{"Ece", "Zeynep", "Ayşe", "Elif", "Fatma", "Selin", "Defne", "İpek", "Gül", "Şule", "Nur Banu", "Özge", "Çağla", "Büşra", "Ilgın"}
+	menNames   = []string{"Mert", "Ali", "Can", "Emre", "Burak", "Oğuz", "Ümit", "İsmail", "Çınar", "Şahin", "Muhammed Abdurrahman", "Kerem", "Yiğit", "Ömer", "Işık"}
+	// A city appears as often as its weight.
+	cities = []struct {
+		name   string
+		weight uint64
+	}{
+		{"İstanbul", 30}, {"Ankara", 12}, {"İzmir", 10}, {"Bursa", 6}, {"Antalya", 5}, {"Adana", 4},
+		{"Konya", 4}, {"Gaziantep", 4}, {"Şanlıurfa", 3}, {"Kocaeli", 3}, {"Mersin", 3}, {"Diyarbakır", 3},
+		{"Kayseri", 3}, {"Eskişehir", 2}, {"Samsun", 2}, {"Trabzon", 2}, {"Çanakkale", 2}, {"Muğla", 2},
+	}
+)
+
+// People returns every customer of the seed. It is the same list on every
+// call; the first ones are written by hand so that tests can name them.
+func People() []Person {
+	people := witnesses()
+	for id := int64(len(people) + 1); id <= PeopleCount; id++ {
+		people = append(people, generated(id))
+	}
+	return people
+}
+
+func generated(id int64) Person {
+	p := Person{ID: id, Consents: map[string]string{}}
+
+	switch g := pick(id, fGender) % 100; {
+	case g < 48:
+		p.Gender = "female"
+	case g < 96:
+		p.Gender = "male"
+	default:
+		p.Gender = "unspecified"
+	}
+	names := womenNames
+	if p.Gender == "male" || (p.Gender == "unspecified" && pick(id, fName)%2 == 0) {
+		names = menNames
+	}
+	if pick(id, fNameless)%50 != 0 {
+		p.FirstName = names[pick(id, fName)%uint64(len(names))]
+	}
+
+	var total uint64
+	for _, c := range cities {
+		total += c.weight
+	}
+	at := pick(id, fCity) % total
+	for _, c := range cities {
+		if at < c.weight {
+			p.City = c.name
+			break
+		}
+		at -= c.weight
+	}
+
+	// Born between 1956 and 2007.
+	p.BirthDate = time.Date(1956, 1, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, int(pick(id, fBirth)%(52*365)))
+
+	if pick(id, fNoPhone)%33 != 0 {
+		owner := id
+		if pick(id, fSharedPhone)%60 == 0 {
+			owner = id - 1 // shares the phone of the person before
+		}
+		p.Phone = fmt.Sprintf("+90555%07d", owner)
+	}
+	if pick(id, fNoEmail)%25 != 0 {
+		p.Email = fmt.Sprintf("musteri%d@example.com", id)
+	}
+
+	for channel, field := range map[string]uint64{SMS: fConsentSMS, Email: fConsentEmail} {
+		switch c := pick(id, field) % 100; {
+		case c < 70:
+			p.Consents[channel] = "granted"
+		case c < 85:
+			p.Consents[channel] = "refused"
+		}
+	}
+
+	for i := uint64(0); i < pick(id, fCartCount)%4; i++ {
+		p.Events = append(p.Events, Event{CartAdd, 1 + int(pick(id, fCartDay+i)%90), int(pick(id, fCartMinute+i) % (24 * 60))})
+	}
+	for i := uint64(0); i < pick(id, fPurchaseCount)%3; i++ {
+		p.Events = append(p.Events, Event{Purchase, 1 + int(pick(id, fPurchaseDay+i)%90), int(pick(id, fPurchaseTime+i) % (24 * 60))})
+	}
+	return p
+}
+
+// witnesses are the people tests point at by number. The first six match the
+// sample brief of the case: a cart in the last 30 days, no purchase in the
+// last 30 days, in İstanbul.
+func witnesses() []Person {
+	born := time.Date(1990, 5, 17, 0, 0, 0, 0, time.UTC)
+	both := map[string]string{SMS: "granted", Email: "granted"}
+	cart := []Event{{CartAdd, 3, 10 * 60}}
+	return []Person{
+		{ID: 1, FirstName: "Ece", City: "İstanbul", BirthDate: born, Gender: "female", Phone: "+905550000001", Email: "musteri1@example.com", Consents: both, Events: cart},
+		// Refused SMS: gets the e-mail only.
+		{ID: 2, FirstName: "Mert", City: "İstanbul", BirthDate: born, Gender: "male", Phone: "+905550000002", Email: "musteri2@example.com", Consents: map[string]string{SMS: "refused", Email: "granted"}, Events: cart},
+		// No consent record on either channel: gets nothing.
+		{ID: 3, FirstName: "Zeynep", City: "İstanbul", BirthDate: born, Gender: "female", Phone: "+905550000003", Email: "musteri3@example.com", Consents: map[string]string{}, Events: cart},
+		// No name on record.
+		{ID: 4, City: "İstanbul", BirthDate: born, Gender: "unspecified", Phone: "+905550000004", Email: "musteri4@example.com", Consents: both, Events: cart},
+		// Two people who share one phone.
+		{ID: 5, FirstName: "Ali", City: "İstanbul", BirthDate: born, Gender: "male", Phone: "+905550000005", Email: "musteri5@example.com", Consents: both, Events: cart},
+		{ID: 6, FirstName: "Ayşe", City: "İstanbul", BirthDate: born, Gender: "female", Phone: "+905550000005", Email: "musteri6@example.com", Consents: both, Events: cart},
+		// The edges of "the last 30 days": a cart exactly 30 days ago counts, one 31 days ago does not.
+		{ID: 7, FirstName: "Selin", City: "İstanbul", BirthDate: born, Gender: "female", Phone: "+905550000007", Email: "musteri7@example.com", Consents: both, Events: []Event{{CartAdd, 30, 1}}},
+		{ID: 8, FirstName: "Emre", City: "İstanbul", BirthDate: born, Gender: "male", Phone: "+905550000008", Email: "musteri8@example.com", Consents: both, Events: []Event{{CartAdd, 31, 23*60 + 59}}},
+		// Bought after adding to the cart: does not match.
+		{ID: 9, FirstName: "Deniz", City: "İstanbul", BirthDate: born, Gender: "unspecified", Phone: "+905550000009", Email: "musteri9@example.com", Consents: both, Events: []Event{{CartAdd, 3, 600}, {Purchase, 2, 600}}},
+		// Another city: does not match.
+		{ID: 10, FirstName: "Can", City: "Ankara", BirthDate: born, Gender: "male", Phone: "+905550000010", Email: "musteri10@example.com", Consents: both, Events: cart},
+	}
+}
+
+// Seed loads the people on the first start and does nothing on a later one.
+// The day of the first start is stored, and every event is dated from it.
+func Seed(ctx context.Context, pool *pgxpool.Pool, now time.Time) error {
+	return SeedPeople(ctx, pool, now, People())
+}
+
+// SeedPeople is Seed with a chosen list of people. Tests use it with a few.
+func SeedPeople(ctx context.Context, pool *pgxpool.Pool, now time.Time, people []Person) error {
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", startLock); err != nil {
+			return err
+		}
+		var seeded bool
+		if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM installation)").Scan(&seeded); err != nil || seeded {
+			return err
+		}
+		installedOn := DayStart(now, 0)
+		if _, err := tx.Exec(ctx, "INSERT INTO installation (installed_on) VALUES ($1)", installedOn.Format(time.DateOnly)); err != nil {
+			return err
+		}
+
+		var customers, consents, events [][]any
+		for _, p := range people {
+			customers = append(customers, []any{p.ID, orNull(p.FirstName), p.City, p.BirthDate, p.Gender, orNull(p.Phone), orNull(p.Email)})
+			for channel, status := range p.Consents {
+				consents = append(consents, []any{p.ID, channel, status, installedOn.AddDate(0, 0, -100)})
+			}
+			for _, e := range p.Events {
+				events = append(events, []any{p.ID, e.Kind, DayStart(now, e.DaysAgo).Add(time.Duration(e.Minute) * time.Minute)})
+			}
+		}
+		for _, load := range []struct {
+			table   string
+			columns []string
+			rows    [][]any
+		}{
+			{"customers", []string{"id", "first_name", "city", "birth_date", "gender", "phone", "email"}, customers},
+			{"consents", []string{"customer_id", "channel", "status", "changed_at"}, consents},
+			{"customer_events", []string{"customer_id", "kind", "occurred_at"}, events},
+		} {
+			if _, err := tx.CopyFrom(ctx, pgx.Identifier{load.table}, load.columns, pgx.CopyFromRows(load.rows)); err != nil {
+				return fmt.Errorf("seed %s: %w", load.table, err)
+			}
+		}
+		return nil
+	})
+}
+
+func orNull(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+// Package web holds the HTTP routes of the app.
+package web
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"campaign/internal/campaign"
+)
+
+// readyTimeout is the longest /readyz waits for the database. Without it a
+// frozen database would keep the request waiting instead of answering
+// "not ready".
+const readyTimeout = 2 * time.Second
+
+// MaxBriefLength is the longest brief the app takes, in characters.
+const MaxBriefLength = 1000
+
+// App is what the routes need.
+type App struct {
+	DB *pgxpool.Pool
+	// Prepared says whether the migrations and the seed are done.
+	Prepared func() bool
+	// PageDir is the folder of the built frontend.
+	PageDir string
+	// Writer is the name of the model that writes the texts.
+	Writer string
+	// Provider is the address of the sending service, whose ledger pages
+	// are shown through this server. Nil when there is none.
+	Provider *url.URL
+	Now      func() time.Time
+}
+
+// Handler returns the routes of the app.
+func Handler(app App) http.Handler {
+	mux := http.NewServeMux()
+
+	// Alive: answers as long as the program runs. It never asks the database.
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		writeStatus(w, http.StatusOK, "alive")
+	})
+
+	// Ready: 200 only when the database answered a ping in time and the
+	// migrations and the seed are done.
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), readyTimeout)
+		defer cancel()
+		if err := app.DB.Ping(ctx); err != nil {
+			log.Printf("readyz: database unreachable: %v", err)
+			writeStatus(w, http.StatusServiceUnavailable, "database unreachable")
+			return
+		}
+		if !app.Prepared() {
+			writeStatus(w, http.StatusServiceUnavailable, "starting")
+			return
+		}
+		writeStatus(w, http.StatusOK, "ready")
+	})
+
+	api := http.NewServeMux()
+	api.HandleFunc("GET /api/app", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, campaign.AppInfo{Writer: app.Writer})
+	})
+	api.HandleFunc("GET /api/people", func(w http.ResponseWriter, r *http.Request) {
+		people, err := campaign.ListPeople(r.Context(), app.DB, app.Now(), campaign.MaxDots)
+		if err != nil {
+			unexpected(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, people)
+	})
+	api.HandleFunc("GET /api/campaigns", app.list)
+	api.HandleFunc("POST /api/campaigns", app.create)
+	api.HandleFunc("GET /api/campaigns/{id}", app.show)
+	api.HandleFunc("GET /api/campaigns/{id}/events", app.events)
+	api.HandleFunc("GET /api/campaigns/{id}/people", app.verdicts)
+	api.HandleFunc("GET /api/campaigns/{id}/people/{person}", app.textsFor)
+	api.HandleFunc("POST /api/campaigns/{id}/write", app.write)
+	api.HandleFunc("POST /api/campaigns/{id}/approve", app.approve)
+	mux.Handle("/api/", app.whenPrepared(ownSiteOnly(api)))
+
+	// The provider's own pages, through this server's port.
+	if app.Provider != nil {
+		proxy := httputil.NewSingleHostReverseProxy(app.Provider)
+		proxy.Transport = &http.Transport{ResponseHeaderTimeout: 5 * time.Second}
+		for _, path := range []string{"/ledger", "/ledger.json", "/ledger/entries.json"} {
+			mux.Handle("GET "+path, proxy)
+		}
+	}
+
+	// Everything else is a file of the built frontend. The file server would
+	// answer a folder's address with the list of its files; the only address
+	// ending in "/" that is served is the page itself.
+	files := http.FileServer(http.Dir(app.PageDir))
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" && strings.HasSuffix(r.URL.Path, "/") {
+			http.NotFound(w, r)
+			return
+		}
+		files.ServeHTTP(w, r)
+	})
+	return mux
+}
+
+// whenPrepared answers 503 until the database is ready for the API.
+func (app App) whenPrepared(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !app.Prepared() {
+			fail(w, http.StatusServiceUnavailable, "Sunucu hazırlanıyor, birazdan yeniden dene.")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// ownSiteOnly rejects a POST that another site made the browser send. A
+// browser names the sending site in Origin, and says in Sec-Fetch-Site
+// whether it is this one. A POST must also be JSON, which a plain form on
+// another site cannot send.
+func ownSiteOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			origin, err := url.Parse(r.Header.Get("Origin"))
+			site := r.Header.Get("Sec-Fetch-Site")
+			switch {
+			case site != "" && site != "same-origin",
+				r.Header.Get("Origin") != "" && (err != nil || origin.Host != r.Host):
+				fail(w, http.StatusForbidden, "Bu istek başka bir siteden geldi.")
+				return
+			case !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json"):
+				fail(w, http.StatusUnsupportedMediaType, "İstek JSON olmalı.")
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (app App) list(w http.ResponseWriter, r *http.Request) {
+	list, err := campaign.List(r.Context(), app.DB)
+	if err != nil {
+		unexpected(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+func (app App) create(w http.ResponseWriter, r *http.Request) {
+	var request struct {
+		Brief string `json:"brief"`
+	}
+	if !readJSON(w, r, &request) {
+		return
+	}
+	brief := strings.TrimSpace(request.Brief)
+	switch {
+	case brief == "":
+		fail(w, http.StatusBadRequest, "İstek boş.")
+		return
+	case utf8.RuneCountInString(brief) > MaxBriefLength:
+		fail(w, http.StatusBadRequest, fmt.Sprintf("İstek en çok %d karakter olabilir.", MaxBriefLength))
+		return
+	}
+	id, err := campaign.Create(r.Context(), app.DB, brief)
+	if err != nil {
+		unexpected(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]int64{"id": id})
+}
+
+func (app App) show(w http.ResponseWriter, r *http.Request) {
+	if view, ok := app.load(w, r); ok {
+		writeJSON(w, http.StatusOK, view)
+	}
+}
+
+// verdicts is what a campaign makes of each person behind the dots. It is
+// not part of the view: the view is sent again at every change, and a line
+// for every customer does not belong there.
+func (app App) verdicts(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err == nil {
+		var verdicts []campaign.Verdict
+		if verdicts, err = campaign.Verdicts(r.Context(), app.DB, id, app.Now(), campaign.MaxDots); err == nil {
+			writeJSON(w, http.StatusOK, verdicts)
+			return
+		}
+	}
+	if _, isNumber := err.(*strconv.NumError); isNumber || errors.Is(err, campaign.ErrNotFound) {
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+		return
+	}
+	unexpected(w, err)
+}
+
+// textsFor is the texts of a campaign as one person would get them.
+func (app App) textsFor(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	person, err2 := strconv.ParseInt(r.PathValue("person"), 10, 64)
+	if err != nil || err2 != nil {
+		fail(w, http.StatusNotFound, "Kampanya ya da kişi bulunamadı.")
+		return
+	}
+	switch texts, err := campaign.TextsFor(r.Context(), app.DB, id, person); {
+	case errors.Is(err, campaign.ErrNotFound):
+		fail(w, http.StatusNotFound, "Kampanya ya da kişi bulunamadı.")
+	case err != nil:
+		unexpected(w, err)
+	default:
+		writeJSON(w, http.StatusOK, texts)
+	}
+}
+
+// write starts the writing of the texts: the marketer has seen the audience
+// and goes on. Asking again changes nothing.
+func (app App) write(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+		return
+	}
+	switch err := campaign.StartWriting(r.Context(), app.DB, id, app.Now()); {
+	case errors.Is(err, campaign.ErrNotFound):
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+	case errors.Is(err, campaign.ErrNobody):
+		fail(w, http.StatusUnprocessableEntity, "Kitlede kimse yok. Mesaj yazılmadı.")
+	case errors.Is(err, campaign.ErrNoAudience):
+		fail(w, http.StatusConflict, "Kitle belli olmadan mesaj yazılmaz.")
+	case err != nil:
+		unexpected(w, err)
+	default:
+		app.show(w, r)
+	}
+}
+
+func (app App) approve(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	var seen campaign.Approval
+	if err != nil {
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+		return
+	}
+	if !readJSON(w, r, &seen) {
+		return
+	}
+	switch err := campaign.Approve(r.Context(), app.DB, id, seen, app.Now()); {
+	case errors.Is(err, campaign.ErrNotFound):
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+	case errors.Is(err, campaign.ErrNobody):
+		fail(w, http.StatusUnprocessableEntity, "Bu kampanyanın alıcısı yok: kurallara uyan ve izni olan kimse bulunmadı. Hiçbir şey gönderilmedi.")
+	case errors.Is(err, campaign.ErrChanged):
+		fail(w, http.StatusConflict, "Onayladığın sayılar artık geçerli değil. Hiçbir şey gönderilmedi; yeni sayılara bakıp yeniden onayla.")
+	case err != nil:
+		unexpected(w, err)
+	default:
+		app.show(w, r)
+	}
+}
+
+// events is the live view of a campaign, as server-sent events. Each event
+// is the complete view, sent when it differs from the last one sent. A
+// browser that reconnects, or a page that is reloaded, gets the current view
+// first and needs nothing replayed.
+func (app App) events(w http.ResponseWriter, r *http.Request) {
+	view, ok := app.load(w, r)
+	if !ok {
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-store")
+	flusher := w.(http.Flusher)
+
+	look := time.NewTicker(250 * time.Millisecond)
+	defer look.Stop()
+	// A comment line now and then keeps idle connections from being closed.
+	breathe := time.NewTicker(15 * time.Second)
+	defer breathe.Stop()
+	var sent []byte
+	for {
+		if data, _ := json.Marshal(view); !bytes.Equal(data, sent) {
+			fmt.Fprintf(w, "event: campaign\ndata: %s\n\n", data)
+			flusher.Flush()
+			sent = data
+		}
+		select {
+		case <-r.Context().Done():
+			return
+		case <-breathe.C:
+			io.WriteString(w, ": still here\n\n")
+			flusher.Flush()
+			continue
+		case <-look.C:
+		}
+		// When the database does not answer, the last view stays and the next look tries again.
+		if next, err := campaign.Load(r.Context(), app.DB, view.ID, app.Now()); err == nil {
+			view = next
+		}
+	}
+}
+
+// load reads the campaign the path names, and answers itself when it cannot.
+func (app App) load(w http.ResponseWriter, r *http.Request) (campaign.View, bool) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+		return campaign.View{}, false
+	}
+	view, err := campaign.Load(r.Context(), app.DB, id, app.Now())
+	if errors.Is(err, campaign.ErrNotFound) {
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+		return campaign.View{}, false
+	} else if err != nil {
+		unexpected(w, err)
+		return campaign.View{}, false
+	}
+	return view, true
+}
+
+// readJSON reads a small JSON body with only the known keys.
+func readJSON(w http.ResponseWriter, r *http.Request, into any) bool {
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(into); err != nil {
+		fail(w, http.StatusBadRequest, "İstek okunamadı ya da çok uzun.")
+		return false
+	}
+	return true
+}
+
+func unexpected(w http.ResponseWriter, err error) {
+	log.Printf("api: %v", err)
+	fail(w, http.StatusInternalServerError, "Sunucuda beklenmeyen bir hata oldu.")
+}
+
+func fail(w http.ResponseWriter, code int, message string) {
+	writeJSON(w, code, campaign.Failure{Error: message})
+}
+
+func writeJSON(w http.ResponseWriter, code int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(value)
+}
+
+func writeStatus(w http.ResponseWriter, code int, status string) {
+	writeJSON(w, code, map[string]string{"status": status})
+}

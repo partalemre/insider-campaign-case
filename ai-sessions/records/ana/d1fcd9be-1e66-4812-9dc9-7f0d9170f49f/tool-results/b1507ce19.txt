@@ -1,0 +1,556 @@
+Updating 2dae2e7..0f6a1e2
+Fast-forward
+ backend/internal/campaign/api.go | 26 +++++++++++++++++++++++++-
+ contract/api.json                | 12 ++++++++----
+ docs/requirements.md             |  2 +-
+ frontend/src/api.test.ts         |  8 ++++++--
+ frontend/src/api.ts              | 24 ++++++++++++++++++++++++
+ frontend/src/campaign.ts         |  1 +
+ 6 files changed, 65 insertions(+), 8 deletions(-)
+0f6a1e2 Scheduled sending: the contract (a state that waits for its hour, the hour, a proposed moment)
+e2e/tests:
+campaign.spec.ts
+guard.spec.ts
+map.spec.ts
+readiness.spec.ts
+
+frontend/src:
+App.vue
+BriefText.vue
+Composer.vue
+Crowd.vue
+api.test.ts
+api.ts
+approval.test.ts
+approval.ts
+arrive.test.ts
+arrive.ts
+bond.ts
+campaign.test.ts
+campaign.ts
+crowd.test.ts
+crowd.ts
+drafts.test.ts
+drafts.ts
+fresh.test.ts
+fresh.ts
+live.test.ts
+live.ts
+main.ts
+map-border.ts
+map.test.ts
+map.ts
+motion.ts
+readiness.test.ts
+readiness.ts
+steps
+steps.test.ts
+steps.ts
+style.css
+version.test.ts
+version.ts
+
+frontend/src/steps:
+ApprovalStep.vue
+AudienceStep.vue
+BriefStep.vue
+MessagesStep.vue
+PaceChart.vue
+SendingStep.vue
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { approveCampaign, type Campaign, type Repeat } from '../api'
+import { canSkip, droppedLines, droppedNote, goes, goesLine, mustChoose, repeatNote } from '../approval'
+import { count, nobodyReason, sharedNote, stopsNote, timeOf } from '../campaign'
+import { GETS_NOTHING } from '../crowd'
+import { unsaved } from '../drafts'
+import { titleOf, type StepName } from '../steps'
+
+// Step 4: the approval. One look says to whom, what, how many messages, and
+// how many people get nothing and why. The one button starts the sending.
+//
+// The people are those of the list that was frozen when the texts were
+// ready: its numbers are what is approved, and nobody who is not on it gets
+// a message. When people of the list already had the same message from
+// another campaign the marketer chooses first, and nothing is chosen for them.
+const props = defineProps<{ campaign: Campaign }>()
+const emit = defineEmits<{ go: [step: StepName]; approved: [campaign: Campaign | null] }>()
+
+const audience = computed(() => props.campaign.audience!)
+const list = computed(() => props.campaign.list)
+const rules = computed(() => props.campaign.rules.filter((rule) => rule.scope === 'audience'))
+const sms = computed(() => props.campaign.texts.find((text) => text.channel === 'sms'))
+const email = computed(() => props.campaign.texts.find((text) => text.channel === 'email'))
+const sent = computed(() => props.campaign.sending !== null)
+
+// "Not to them" or "to them too"; nothing until the marketer chooses.
+const choice = ref<Repeat>('')
+const now = new Date()
+const repeats = computed(() => (sent.value ? '' : repeatNote(list.value, now)))
+// A choice that is no longer needed (the text was changed in another tab) is not sent.
+const chosen = computed<Repeat>(() => (repeats.value ? choice.value : ''))
+// The numbers on the screen, and in the approval: those of the list. A
+// campaign from before there were lists has the numbers of its audience.
+const on = computed(() => goes(list.value, '') ?? { sms: audience.value.sms, email: audience.value.email })
+const going = computed(() => goes(list.value, chosen.value) ?? on.value)
+// Why this campaign cannot be approved; empty when it can: nobody to send
+// to, or something in a text that the check found and nobody has settled.
+const nobody = computed(
+  () =>
+    nobodyReason(audience.value) ||
+    stopsNote(props.campaign.texts) ||
+    (unsaved(props.campaign.id).length > 0 ? 'Mesajlar adımında kaydetmediğin bir metin var: önce kaydet ya da vazgeç.' : '') ||
+    (on.value.sms + on.value.email === 0 ? 'Listede mesaj gönderilebilecek kimse yok.' : ''),
+)
+
+const approving = ref(false)
+// What the server said when it refused the approval.
+const refusal = ref('')
+
+// The approval carries the version, the two numbers of the list and the
+// choice that are on the screen at the click. If any of them is no longer
+// true the server sends nothing and says why; the stream brings the new list.
+async function approve() {
+  approving.value = true
+  refusal.value = ''
+  try {
+    emit('approved', await approveCampaign(props.campaign.id, { version: props.campaign.version, ...on.value, repeat: chosen.value }))
+  } catch (reason) {
+    refusal.value = (reason as Error).message
+  }
+  approving.value = false
+}
+</script>
+
+<template>
+  <div class="inner">
+    <h1 tabindex="-1">{{ titleOf('onay', campaign, false) }}</h1>
+    <p v-if="sent" class="sub">Gönderim başladı; istek ve mesajlar artık değişmez.</p>
+    <p v-else-if="nobody" class="sub" data-test="nobody">{{ nobody }}</p>
+    <p v-else class="sub">Bastığın anda gönderim başlar ve geri alınamaz.</p>
+    <p v-if="sent && droppedNote(campaign)" class="sub" data-test="dropped">{{ droppedNote(campaign) }}</p>
+
+    <dl class="summary">
+      <div>
+        <dt>Kime</dt>
+        <dd>
+          <b><span data-test="matching">{{ count(audience.matching) }}</span> kişi</b>
+          <ul>
+            <li v-for="rule in rules" :key="rule.reading">{{ rule.reading }}</li>
+          </ul>
+        </dd>
+      </div>
+      <div>
+        <dt>SMS</dt>
+        <dd v-if="sms">
+          <b><span data-test="recipients-sms">{{ count(on.sms) }}</span> kişiye</b>
+          <span class="serif final">{{ sms.body_named }}{{ sms.footer }}</span>
+        </dd>
+        <dd v-else data-test="no-sms">Bu kampanyada SMS yok.</dd>
+      </div>
+      <div>
+        <dt>E-posta</dt>
+        <dd v-if="email">
+          <b><span data-test="recipients-email">{{ count(on.email) }}</span> kişiye</b>
+          <span class="serif">{{ email.subject_named }}</span>
+        </dd>
+        <dd v-else data-test="no-email">Bu kampanyada e-posta yok.</dd>
+      </div>
+      <div>
+        <dt>Gitmeyecek</dt>
+        <dd>
+          <b><span data-test="recipients-none">{{ count(audience.groups.neither) }}</span> kişi</b>
+          <span>{{ GETS_NOTHING }}.</span>
+          <span v-if="sharedNote(audience)" class="more" data-test="shared">{{ sharedNote(audience) }}</span>
+        </dd>
+      </div>
+      <div v-if="list">
+        <dt>Liste</dt>
+        <dd>
+          <span data-test="listed">{{ timeOf(list.at, now) }} itibarıyla. Onayladığında yalnız bu listedekilere gider; listeye kimse eklenmez.</span>
+          <ul v-if="sent && list.dropped.length > 0" data-test="dropped-why">
+            <li v-for="line in droppedLines(list.dropped)" :key="line">{{ line }}</li>
+          </ul>
+        </dd>
+      </div>
+    </dl>
+
+    <!-- People who already had this message: the marketer chooses, and
+         neither answer is chosen for them. -->
+    <fieldset v-if="repeats && list" class="repeat" data-test="repeat">
+      <legend>{{ repeats }}</legend>
+      <label>
+        <input v-model="choice" type="radio" name="repeat" value="skip" :disabled="approving || !canSkip(list)" />Onlara gönderme
+      </label>
+      <label><input v-model="choice" type="radio" name="repeat" value="send" :disabled="approving" />Yine de gönder</label>
+      <p v-if="!canSkip(list)" class="quiet-note" data-test="all-had-it">
+        Listedeki herkes bu mesajı almış: onlara göndermeyince kimse kalmıyor. Yine de gönderebilir ya da mesajlara dönüp metni
+        değiştirebilirsin.
+      </p>
+    </fieldset>
+    <p v-if="refusal" class="problem" role="alert">{{ refusal }}</p>
+  </div>
+
+  <div class="actions">
+    <button type="button" class="second" @click="emit('go', 'mesajlar')">Mesajlara dön</button>
+    <p data-test="goes">
+      {{ sent || nobody ? '' : mustChoose(list, chosen) ? 'Önce seç: daha önce alanlara gönderilsin mi?' : goesLine(going) }}
+    </p>
+    <button v-if="sent" type="button" class="main" @click="emit('go', 'gonderim')">Gönderimi gör</button>
+    <button v-else type="button" class="main" :disabled="approving || nobody !== '' || mustChoose(list, chosen)" @click="approve">
+      {{ count(going.sms + going.email) }} mesajı gönder
+    </button>
+  </div>
+</template>
+// The five steps of the screen, as plain functions (decision 11): which step
+// a campaign may be opened on, which one a reload shows, and what the row of
+// steps at the top says.
+import type { Campaign } from './api'
+import { count } from './campaign'
+
+// In the order the marketer goes through them. The names are also the last
+// part of the screen's address.
+export const STEPS = ['istek', 'kitle', 'mesajlar', 'onay', 'gonderim'] as const
+export type StepName = (typeof STEPS)[number]
+
+export const stepLabel: Record<StepName, string> = {
+  istek: 'İstek',
+  kitle: 'Kitle',
+  mesajlar: 'Mesajlar',
+  onay: 'Onay',
+  gonderim: 'Gönderim',
+}
+
+// The hash is the address of the screen, so a reload shows the same thing
+// again: empty for a new brief, #/kampanya/12/kitle for a step of campaign 12.
+// Without a step the campaign opens where it is.
+export const hashOf = (id: number, step?: StepName) => `#/kampanya/${id}${step ? `/${step}` : ''}`
+
+export interface Address {
+  campaign: number
+  step: StepName | null
+}
+
+export function placeInHash(hash: string): Address | null {
+  const found = /^#\/kampanya\/(\d+)(?:\/([a-z]+))?$/.exec(hash)
+  if (!found) return null
+  const step = STEPS.find((name) => name === found[2]) ?? null
+  // A step that does not exist is no address at all.
+  if (found[2] !== undefined && step === null) return null
+  return { campaign: Number(found[1]), step }
+}
+
+type Where = Pick<Campaign, 'status' | 'audience'> & { texts?: Pick<Campaign['texts'][number], 'channel'>[] }
+
+// The last step a campaign can be opened on. Nobody goes past "Kitle" while
+// the audience is unknown or empty: there is nobody to write to.
+export function furthest(campaign: Where): StepName {
+  if (campaign.status === 'sending' || campaign.status === 'done') return 'gonderim'
+  if (!campaign.audience || campaign.audience.matching === 0) return 'kitle'
+  if (campaign.status === 'ready') return 'onay'
+  return campaign.status === 'writing' ? 'mesajlar' : 'kitle'
+}
+
+// The step the screen shows: the one the address asks for when the campaign
+// has got that far, otherwise the furthest one it has reached.
+export function stepToShow(campaign: Where, asked: StepName | null): StepName {
+  const last = furthest(campaign)
+  return asked !== null && STEPS.indexOf(asked) <= STEPS.indexOf(last) ? asked : last
+}
+
+export interface StepView {
+  name: StepName
+  label: string
+  // A few words under the label: what the step came to, or "şimdi".
+  note: string
+  state: 'done' | 'now' | 'ahead'
+  // Whether the marketer can go there.
+  open: boolean
+}
+
+// The row of steps. Without a campaign only the first step exists yet.
+export function stepsOf(campaign: Where | null, current: StepName): StepView[] {
+  const last = campaign ? STEPS.indexOf(furthest(campaign)) : 0
+  const sent = campaign?.status === 'sending' || campaign?.status === 'done'
+  const came: Record<StepName, string> = {
+    istek: 'yazıldı',
+    kitle: campaign?.audience ? `${count(campaign.audience.matching)} kişi` : '',
+    // A campaign on one channel has one text.
+    mesajlar: campaign?.texts?.length === 1 ? (campaign.texts[0]!.channel === 'sms' ? 'yalnız SMS' : 'yalnız e-posta') : 'SMS ve e-posta',
+    onay: sent ? 'verildi' : '',
+    gonderim: campaign?.status === 'done' ? 'bitti' : 'sürüyor',
+  }
+  return STEPS.map((name, i) => {
+    const now = name === current
+    const done = !now && (i < last || campaign?.status === 'done')
+    return {
+      name,
+      label: stepLabel[name],
+      note: now ? 'şimdi' : i < last || (i === last && sent) ? came[name] : '',
+      state: now ? 'now' : done ? 'done' : 'ahead',
+      open: i <= last,
+    }
+  })
+}
+
+// The heading of a step: what the marketer is looking at, or is asked.
+// `reading` says that the rules are being read one by one right now.
+export function titleOf(step: StepName, campaign: Pick<Campaign, 'status' | 'audience' | 'texts'>, reading: boolean): string {
+  const { status, audience } = campaign
+  const sent = status === 'sending' || status === 'done'
+  switch (step) {
+    case 'istek':
+      return sent ? 'İsteğin' : 'Kime, ne göndermek istiyorsun?'
+    case 'kitle':
+      if (status === 'understanding' || reading) return 'İsteğin okunuyor'
+      if (status === 'asking') return 'Devam etmeden bir soru'
+      // Also when the audience is known: the texts could not be written.
+      if (status === 'failed') return 'Hazırlanamadı'
+      if (audience?.matching === 0) return 'Bu isteğe uyan kimse yok'
+      return sent ? 'Bu kişilere gönderildi' : 'Bu kişileri mi kastettin?'
+    case 'mesajlar':
+      if (sent) return 'Giden mesajlar'
+      // While a text is still being typed on the screen it is not there to be read.
+      return !reading && campaign.texts.length > 0 && campaign.texts.every((text) => text.status === 'ready')
+        ? 'Mesajları oku'
+        : 'Mesajlar yazılıyor'
+    case 'onay':
+      if (sent) return 'Onay verildi'
+      return audience && audience.sms + audience.email === 0 ? 'Onaylanamıyor' : 'Son kontrol sende'
+    case 'gonderim':
+      return status === 'done' ? 'Gönderim bitti' : 'Mesajlar gidiyor'
+  }
+}
+import type { Campaign, Channel, Drop, Recipients, Repeat } from './api'
+import { count } from './campaign'
+
+// The sentences of the approval step. The numbers are the server's: they are
+// those of the frozen list, never worked out here.
+
+// How many messages go out on each channel: everybody on the list, or, when
+// the marketer chose not to send the same message twice, those who did not
+// have it. Null while the campaign has no list.
+export function goes(list: Recipients | null, choice: Repeat): { sms: number; email: number } | null {
+  if (!list) return null
+  return choice === 'skip' ? list.fresh : { sms: list.sms, email: list.email }
+}
+
+// What stands beside the approval button.
+export function goesLine(n: { sms: number; email: number }): string {
+  if (n.sms > 0 && n.email > 0) return `${count(n.sms)} SMS ve ${count(n.email)} e-posta gidecek`
+  if (n.sms > 0) return `${count(n.sms)} SMS gidecek`
+  if (n.email > 0) return `${count(n.email)} e-posta gidecek`
+  return 'Gönderilecek mesaj kalmıyor'
+}
+
+// How long ago a day was, in days of Istanbul's calendar, as the server
+// counts days.
+const istanbul = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }) // 2026-12-31
+export function dayOf(iso: string, now: Date): string {
+  const day = (date: Date) => Date.parse(istanbul.format(date))
+  const ago = Math.round((day(now) - day(new Date(iso))) / 86_400_000)
+  return ago <= 0 ? 'bugün' : ago === 1 ? 'dün' : `${count(ago)} gün önce`
+}
+
+// The warning about people who already had the same message from another
+// campaign; '' when nobody on the list did.
+export function repeatNote(list: Recipients | null, now: Date): string {
+  if (!list || list.repeat_at === null || list.repeat.sms + list.repeat.email === 0) return ''
+  const had = [
+    list.repeat.sms > 0 ? `${count(list.repeat.sms)} kişi aynı SMS'i` : '',
+    list.repeat.email > 0 ? `${count(list.repeat.email)} kişi aynı e-postayı` : '',
+  ].filter(Boolean)
+  return `Bu listeden ${had.join(', ')} başka bir kampanyayla daha önce aldı; en son ${dayOf(list.repeat_at, now)}.`
+}
+
+// Whether "not to them" leaves anybody to send to.
+export const canSkip = (list: Recipients) => list.fresh.sms + list.fresh.email > 0
+
+// Whether the marketer still has to choose before the approval.
+export const mustChoose = (list: Recipients | null, choice: Repeat) =>
+  list !== null && list.repeat.sms + list.repeat.email > 0 && choice === ''
+
+// Why somebody of the list got no message at the approval, as the end of a sentence.
+const WHY: Record<string, (channel: Channel) => string> = {
+  refused: () => 'iznini geri çekti',
+  no_consent: () => 'izin kaydı artık yok',
+  no_address: (channel) => (channel === 'sms' ? 'telefon numarası artık kayıtlı değil' : 'e-posta adresi artık kayıtlı değil'),
+  shared_refused: (channel) => `aynı ${channel === 'sms' ? 'numarayı' : 'adresi'} kullanan biri istemiyor`,
+  shared: (channel) => `aynı ${channel === 'sms' ? 'numara' : 'adres'} artık başka bir müşteriye gidiyor`,
+  off: () => 'kampanya bu kanaldan gitmiyor',
+  left: () => 'artık kurallara uymuyor',
+  repeat: () => 'aynı mesajı daha önce almıştı; göndermemeyi seçtin',
+}
+
+// One line for every reason somebody of the approved list got no message.
+export function droppedLines(dropped: Drop[]): string[] {
+  return dropped.map(
+    (drop) =>
+      `${count(drop.n)} kişiye ${drop.channel === 'sms' ? 'SMS' : 'e-posta'} gitmedi: ${(WHY[drop.why] ?? (() => 'şimdi gönderilemiyor'))(drop.channel)}.`,
+  )
+}
+
+// What the approval step says under its heading once the campaign was
+// approved with people who fell out of the list; '' when everybody got theirs.
+export function droppedNote(campaign: Pick<Campaign, 'list'>): string {
+  const n = campaign.list?.dropped.reduce((sum, drop) => sum + drop.n, 0) ?? 0
+  return n === 0 ? '' : `Onayladığın listeden ${count(n)} mesaj gönderilmedi; listedeki öbür herkes etkilenmedi.`
+}
+262:| BON-2 | Scheduled sending. The approval starts the sending now or at a later moment on Istanbul's clock; an empty or past moment is refused. At that moment the messages go once, to the people of the frozen list who may still be sent one and still fit the rules (the list's age of a day is not asked then). Until then the approval can be taken back. A moment that passed by more than an hour while the app was down sends nothing: the campaign waits for approval again and says why. A moment the brief names ("yarın sabah") is proposed, never chosen for the marketer. With several callers the campaign starts once. Whoever does not use it sees the approval as it was. | CASE:60; Owner; owner's preparation session | |
+#!/bin/sh
+# Run one test command of the test stack of the folder you are in:
+#   sh [MASKED:HOME]/Projects/insider-campaign-case/mockups/t.sh <service> <command...>
+ID=$(printf '%s' "$PWD" | cksum | cut -d ' ' -f 1)
+C="docker compose -p cc-test-$ID -f compose.yaml -f compose.test.yaml"
+export ANTHROPIC_API_KEY= LLM_MOCK=1 APP_PORT=0 ALLOWED_HOSTS=server
+$C run --rm --build "$@"
+code=$?
+# Stopped, not deleted: the volumes stay (owner, 31 December).
+$C down --remove-orphans >/dev/null 2>&1
+exit $code
+frontend/src/App.vue:25:  if (readiness.value === 'ready') {
+frontend/src/App.vue:47:    <p v-if="readiness !== 'ready'" class="server" role="status" :data-readiness="readiness">
+frontend/src/readiness.ts:3:export type Readiness = 'checking' | 'ready' | 'starting' | 'database-unreachable' | 'no-answer'
+frontend/src/readiness.ts:37:    if (response.status === 200) return 'ready'
+frontend/src/campaign.test.ts:74:  expect(summaryLine({ status: 'done', sent: 2086 })).toBe('2.086 mesaj gönderildi')
+frontend/src/campaign.test.ts:75:  expect(summaryLine({ status: 'sending', sent: 419 })).toBe('gönderiliyor, 419 mesaj gönderildi')
+frontend/src/campaign.test.ts:76:  expect(summaryLine({ status: 'ready', sent: 0 })).toBe('onayını bekliyor')
+frontend/src/campaign.test.ts:78:  expect(summaryLine({ status: 'chosen', sent: 0 })).toBe('kitle hazır, seni bekliyor')
+frontend/src/Crowd.vue:63:const chosen = defineModel<number>('chosen', { required: true })
+frontend/src/live.ts:15:type Sending = Pick<Campaign, 'status' | 'sending'>
+frontend/src/live.ts:23:  status === 'sending' && now - heardAt > STALE_AFTER_MS
+frontend/src/live.ts:161:const waits = (flow: Flow, sending: NonNullable<Campaign['sending']>, channel: Channel) =>
+frontend/src/live.ts:167:  if (campaign.status === 'sending' && sending?.flow) {
+frontend/src/live.ts:184:  if (campaign.status === 'done') return 'Gönderim bitti.'
+frontend/src/api.ts:11:  | 'chosen' // the audience is known; the texts wait to be asked for
+frontend/src/api.ts:12:  | 'writing' // the texts are being written
+frontend/src/api.ts:13:  | 'ready' // waits for approval
+frontend/src/api.ts:15:  | 'sending'
+frontend/src/api.ts:16:  | 'done'
+frontend/src/api.ts:219:  status: 'writing' | 'ready'
+frontend/src/steps.test.ts:26:  expect(furthest(at('chosen'))).toBe('kitle')
+frontend/src/steps.test.ts:27:  expect(furthest(at('writing'))).toBe('mesajlar')
+frontend/src/steps.test.ts:28:  expect(furthest(at('ready'))).toBe('onay')
+frontend/src/steps.test.ts:29:  expect(furthest(at('sending'))).toBe('gonderim')
+frontend/src/steps.test.ts:30:  expect(furthest(at('done'))).toBe('gonderim')
+frontend/src/steps.test.ts:34:  expect(furthest(at('writing', nobody))).toBe('kitle')
+frontend/src/steps.test.ts:35:  expect(furthest(at('ready', nobody))).toBe('kitle')
+frontend/src/steps.test.ts:36:  expect(stepToShow(at('ready', nobody), 'mesajlar')).toBe('kitle')
+frontend/src/steps.test.ts:37:  expect(stepsOf(at('ready', nobody), 'kitle').map((step) => step.open)).toEqual([true, true, false, false, false])
+frontend/src/steps.test.ts:41:  const written = { status: 'ready' as const, audience: null, texts: [{ status: 'ready' }, { status: 'ready' }] as Campaign['texts'] }
+frontend/src/steps.test.ts:47:  expect(stepToShow(at('ready'), null)).toBe('onay')
+frontend/src/steps.test.ts:48:  expect(stepToShow(at('ready'), 'kitle')).toBe('kitle')
+frontend/src/steps.test.ts:49:  expect(stepToShow(at('ready'), 'istek')).toBe('istek')
+frontend/src/steps.test.ts:50:  expect(stepToShow(at('done'), null)).toBe('gonderim')
+frontend/src/steps.test.ts:51:  expect(stepToShow(at('done'), 'mesajlar')).toBe('mesajlar')
+frontend/src/steps.test.ts:54:  expect(stepToShow(at('chosen'), null)).toBe('kitle')
+frontend/src/steps.test.ts:55:  expect(stepToShow(at('chosen'), 'mesajlar')).toBe('kitle')
+frontend/src/steps.test.ts:57:  expect(stepToShow(at('writing'), 'gonderim')).toBe('mesajlar')
+frontend/src/steps.test.ts:58:  expect(stepToShow(at('ready'), 'gonderim')).toBe('onay')
+frontend/src/steps.test.ts:62:  expect(stepsOf(at('ready'), 'mesajlar').map((step) => [step.label, step.state, step.note, step.open])).toEqual([
+frontend/src/steps.test.ts:63:    ['İstek', 'done', 'yazıldı', true],
+frontend/src/steps.test.ts:64:    ['Kitle', 'done', '371 kişi', true],
+frontend/src/steps.test.ts:69:  expect(stepsOf(at('sending'), 'kitle').map((step) => [step.state, step.note])).toEqual([
+frontend/src/steps.test.ts:70:    ['done', 'yazıldı'],
+frontend/src/steps.test.ts:72:    ['done', 'SMS ve e-posta'],
+frontend/src/steps.test.ts:73:    ['done', 'verildi'],
+frontend/src/steps.test.ts:76:  expect(stepsOf(at('done'), 'gonderim').map((step) => step.state)).toEqual(['done', 'done', 'done', 'done', 'now'])
+frontend/src/steps.test.ts:78:  expect(stepsOf({ ...at('ready'), texts: [{ channel: 'sms' }] }, 'onay')[2]!.note).toBe('yalnız SMS')
+frontend/src/steps.test.ts:79:  expect(stepsOf(at('done'), 'istek')[4]).toMatchObject({ state: 'done', note: 'bitti', open: true })
+frontend/src/steps.test.ts:94:  const writing = [texts[0]!, { ...texts[1]!, status: 'writing' as const }]
+frontend/src/steps.test.ts:97:  expect(titleOf('istek', of('ready'), false)).toBe('Kime, ne göndermek istiyorsun?')
+frontend/src/steps.test.ts:98:  expect(titleOf('istek', of('done'), false)).toBe('İsteğin')
+frontend/src/steps.test.ts:101:  expect(titleOf('kitle', of('ready'), true)).toBe('İsteğin okunuyor')
+frontend/src/steps.test.ts:103:  expect(titleOf('kitle', of('chosen', audience, []), false)).toBe('Bu kişileri mi kastettin?')
+frontend/src/steps.test.ts:104:  expect(titleOf('kitle', of('chosen', nobody, []), false)).toBe('Bu isteğe uyan kimse yok')
+frontend/src/steps.test.ts:105:  expect(titleOf('kitle', of('writing', audience, writing), false)).toBe('Bu kişileri mi kastettin?')
+frontend/src/steps.test.ts:106:  expect(titleOf('kitle', of('ready'), false)).toBe('Bu kişileri mi kastettin?')
+frontend/src/steps.test.ts:107:  expect(titleOf('kitle', of('ready', nobody), false)).toBe('Bu isteğe uyan kimse yok')
+frontend/src/steps.test.ts:108:  expect(titleOf('kitle', of('sending'), false)).toBe('Bu kişilere gönderildi')
+frontend/src/steps.test.ts:113:  expect(titleOf('mesajlar', of('writing', audience, []), false)).toBe('Mesajlar yazılıyor')
+frontend/src/steps.test.ts:114:  expect(titleOf('mesajlar', of('writing', audience, writing), false)).toBe('Mesajlar yazılıyor')
+frontend/src/steps.test.ts:115:  expect(titleOf('mesajlar', of('ready'), false)).toBe('Mesajları oku')
+frontend/src/steps.test.ts:116:  expect(titleOf('mesajlar', of('done'), false)).toBe('Giden mesajlar')
+frontend/src/steps.test.ts:118:  expect(titleOf('onay', of('ready'), false)).toBe('Son kontrol sende')
+frontend/src/steps.test.ts:119:  expect(titleOf('onay', of('ready', { ...audience, sms: 0, email: 0 }), false)).toBe('Onaylanamıyor')
+frontend/src/steps.test.ts:120:  expect(titleOf('onay', of('sending'), false)).toBe('Onay verildi')
+frontend/src/steps.test.ts:122:  expect(titleOf('gonderim', of('sending'), false)).toBe('Mesajlar gidiyor')
+frontend/src/steps.test.ts:123:  expect(titleOf('gonderim', of('done'), false)).toBe('Gönderim bitti')
+frontend/src/Composer.vue:147:    if (campaign.value?.status !== 'sending' || soon) return
+frontend/src/campaign.ts:52:  if (summary.status === 'done') return `${count(summary.sent)} mesaj gönderildi`
+frontend/src/campaign.ts:53:  if (summary.status === 'sending') return `gönderiliyor, ${count(summary.sent)} mesaj gönderildi`
+frontend/src/crowd.test.ts:403:const ready: Campaign = { ...sample, status: 'ready', sending: null }
+frontend/src/live.test.ts:35:  status: 'sending',
+frontend/src/live.test.ts:38:const done: Campaign = { ...sample, status: 'done', sending: { sms: counts({ sent: 5, total: 5 }), email: counts({}), reasons: [], flow: null } }
+frontend/src/live.test.ts:41:  expect(isStale('sending', 1000, 6000)).toBe(false)
+frontend/src/live.test.ts:42:  expect(isStale('sending', 1000, 6001)).toBe(true)
+frontend/src/live.test.ts:43:  expect(isStale('done', 1000, 60_000)).toBe(false)
+frontend/src/fresh.ts:8:type Dated = Pick<Campaign, 'id' | 'rev' | 'sending'>
+frontend/src/steps.ts:44:  if (campaign.status === 'sending' || campaign.status === 'done') return 'gonderim'
+frontend/src/steps.ts:46:  if (campaign.status === 'ready') return 'onay'
+frontend/src/steps.ts:47:  return campaign.status === 'writing' ? 'mesajlar' : 'kitle'
+frontend/src/steps.ts:62:  state: 'done' | 'now' | 'ahead'
+frontend/src/steps.ts:70:  const sent = campaign?.status === 'sending' || campaign?.status === 'done'
+frontend/src/steps.ts:77:    gonderim: campaign?.status === 'done' ? 'bitti' : 'sürüyor',
+frontend/src/steps.ts:81:    const done = !now && (i < last || campaign?.status === 'done')
+frontend/src/steps.ts:86:      state: now ? 'now' : done ? 'done' : 'ahead',
+frontend/src/steps.ts:96:  const sent = status === 'sending' || status === 'done'
+frontend/src/steps.ts:110:      return !reading && campaign.texts.length > 0 && campaign.texts.every((text) => text.status === 'ready')
+frontend/src/steps.ts:117:      return status === 'done' ? 'Gönderim bitti' : 'Mesajlar gidiyor'
+frontend/src/approval.test.ts:49:  const waiting = { status: 'ready', audience: { matching: 426, sms: 294, email: 278 }, list, sending: null } as unknown as Campaign
+frontend/src/steps/AudienceStep.vue:64:const open = computed(() => ['asking', 'chosen', 'writing', 'ready'].includes(props.campaign.status))
+frontend/src/steps/AudienceStep.vue:77:const canAsk = computed(() => props.campaign.status === 'chosen' && (props.campaign.audience?.matching ?? 0) > 0)
+frontend/src/steps/AudienceStep.vue:267:            : campaign.status === 'writing'
+frontend/src/readiness.test.ts:8:  expect(await askReadiness(answering(200))).toBe('ready')
+e2e/tests/campaign.spec.ts:118:  await expect(stage).toHaveAttribute('data-status', 'chosen')
+e2e/tests/campaign.spec.ts:121:  expect([waiting.status, waiting.texts]).toEqual(['chosen', []])
+e2e/tests/campaign.spec.ts:124:  await expect(stage).toHaveAttribute('data-status', 'chosen')
+e2e/tests/campaign.spec.ts:291:  await expect(stage).toHaveAttribute('data-status', 'done', { timeout: 20_000 })
+e2e/tests/campaign.spec.ts:370:  await expect(stage).toHaveAttribute('data-status', 'done')
+e2e/tests/campaign.spec.ts:414:  await expect(stage).toHaveAttribute('data-status', 'chosen', { timeout: 20_000 })
+e2e/tests/campaign.spec.ts:441:  await expect(stage).toHaveAttribute('data-status', 'chosen')
+e2e/tests/campaign.spec.ts:539:  await expect(stage).toHaveAttribute('data-status', 'chosen', { timeout: 20_000 })
+e2e/tests/campaign.spec.ts:583:  await expect(stage).toHaveAttribute('data-status', 'chosen', { timeout: 20_000 })
+e2e/tests/campaign.spec.ts:610:  await expect(stage).toHaveAttribute('data-status', 'chosen')
+e2e/screen/trouble.spec.ts:30:  await expect(stage).toHaveAttribute('data-status', 'chosen', { timeout: 20_000 })
+e2e/screen/trouble.spec.ts:40:  await expect(stage).toHaveAttribute('data-status', 'chosen')
+frontend/src/steps/SendingStep.vue:17:const done = computed(() => props.campaign.status === 'done')
+e2e/screen/walk.ts:11:  await expect.poll(async () => (await view()).status, { timeout: 30_000 }).toBe('chosen')
+e2e/screen/walk.ts:14:  await expect.poll(async () => (await view()).status, { timeout: 30_000 }).toBe('ready')
+e2e/screen/policy.spec.ts:28:  await expect(stage).toHaveAttribute('data-status', 'chosen', { timeout: 20_000 })
+e2e/screen/policy.spec.ts:43:  await expect(stage).toHaveAttribute('data-status', 'done', { timeout: 75_000 })
+e2e/screen/corrected.spec.ts:21:  await expect(stage).toHaveAttribute('data-status', 'chosen', { timeout: 20_000 })
+e2e/screen/live.spec.ts:17:  await expect(stage(page)).toHaveAttribute('data-status', 'done', { timeout: 60_000 })
+e2e/screen/live.spec.ts:32:  await expect(stage(page)).toHaveAttribute('data-status', 'sending')
+e2e/screen/live.spec.ts:45:  await expect(stage(page)).toHaveAttribute('data-status', 'done', { timeout: 60_000 })
+e2e/screen/live.spec.ts:68:  await expect(stage(page)).toHaveAttribute('data-status', 'chosen', { timeout: 30_000 })
+e2e/screen/live.spec.ts:81:  await expect(stage(page)).toHaveAttribute('data-status', 'done', { timeout: 60_000 })
+e2e/screen/live.spec.ts:94:  await expect(stage(page)).toHaveAttribute('data-status', 'chosen', { timeout: 30_000 })
+e2e/screen/leftover.spec.ts:14:  await expect(page.locator('[data-step]')).toHaveAttribute('data-status', 'chosen', { timeout: 20_000 })
+e2e/alone/fault.spec.ts:55:  await expect(stage(page)).toHaveAttribute('data-status', 'done', { timeout: 60_000 })
+frontend/src/api.test.ts:32:const campaign_statuses: CampaignStatus[] = ['understanding', 'asking', 'chosen', 'writing', 'ready', 'scheduled', 'sending', 'done', 'failed']
+frontend/src/api.test.ts:51:const list: Summary[] = [{ id: 12, brief: BRIEF, status: 'sending', created_at: '2026-12-30T06:15:00Z', sent: 419 }]
+frontend/src/api.test.ts:88:  status: 'sending',
+frontend/src/api.test.ts:138:      status: 'ready',
+frontend/src/api.test.ts:166:      status: 'ready',
+e2e/screen/checked.spec.ts:20:  await expect(stage).toHaveAttribute('data-status', 'chosen', { timeout: 20_000 })
+e2e/screen/checked.spec.ts:104:  await expect(stage).toHaveAttribute('data-status', 'done', { timeout: 75_000 })
+e2e/screen/approval.spec.ts:26:  await expect(page.locator('[data-step]')).toHaveAttribute('data-status', 'chosen', { timeout: 20_000 })
+e2e/screen/approval.spec.ts:92:  expect((await (await request.get(`/api/campaigns/${id}`)).json()).status).toBe('ready')
+e2e/screen/approval.spec.ts:139:  await expect(stage).toHaveAttribute('data-status', 'chosen')
+e2e/screen/approval.spec.ts:155:  expect(again.status).toBe('ready')
+e2e/screen/approval.spec.ts:166:  await expect(stage).toHaveAttribute('data-status', 'chosen', { timeout: 20_000 })
+e2e/screen/approval.spec.ts:186:  await expect(stage).toHaveAttribute('data-status', 'chosen', { timeout: 20_000 })
+e2e/screen/approval.spec.ts:220:  await expect(stage).toHaveAttribute('data-status', 'done', { timeout: 30_000 })
+e2e/screen/approval.spec.ts:262:  expect((await (await request.get(`/api/campaigns/${second}`)).json()).status).toBe('ready')
+e2e/screen/approval.spec.ts:269:  await expect(stage).toHaveAttribute('data-status', 'done', { timeout: 30_000 })
+frontend/src/steps/MessagesStep.vue:82:  const whole = (channel: Channel) => (text(channel)?.status ?? 'ready') === 'ready'
+frontend/src/steps/MessagesStep.vue:94:  !still.value && props.campaign.texts.some((one) => one.status === 'writing') ? arrived.value : null,
+frontend/src/steps/MessagesStep.vue:156:const beingWritten = computed(() => props.campaign.texts.find((one) => one.status === 'writing')?.channel)
+frontend/src/steps/MessagesStep.vue:161:const waits = (channel: Channel) => text(channel)?.status === 'writing' && caret.value === 'sms' && channel !== 'sms'
+frontend/src/steps/MessagesStep.vue:163:const ready = computed(() => (props.campaign.status === 'ready' && typed.value === null) || sent.value)
+frontend/src/steps/MessagesStep.vue:170:const canChange = computed(() => props.campaign.status === 'ready' && typed.value === null)
+e2e/screen/arrival.spec.ts:151:    await expect(stage).toHaveAttribute('data-status', 'chosen', { timeout: 20_000 })
+e2e/screen/arrival.spec.ts:247:  await expect(page.locator('[data-step]')).toHaveAttribute('data-status', 'chosen')
+e2e/screen/arrival.spec.ts:250:  await expect(page.locator('[data-step]')).toHaveAttribute('data-status', 'chosen')
+e2e/screen/arrival.spec.ts:262:  await expect(stage).toHaveAttribute('data-status', 'chosen', { timeout: 20_000 })

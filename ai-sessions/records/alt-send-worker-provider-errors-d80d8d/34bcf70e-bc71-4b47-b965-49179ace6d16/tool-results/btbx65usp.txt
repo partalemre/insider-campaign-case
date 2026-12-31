@@ -1,0 +1,864 @@
+// Package send is the worker: it takes messages from the queue, hands them
+// to the provider and writes down what happened.
+//
+// The way of one message:
+//
+//	take -> last look -> gate -> request -> result
+//
+// take gives the message to this worker for a while (the hold). The gate
+// (channel.go) is asked in the database right before the request: only there
+// a try is counted. The result is written by the worker that still holds the
+// message, and by nobody else. A worker that dies leaves its messages held;
+// when the hold runs out another worker takes them and sends them with the
+// same idempotency key, which the provider takes only once.
+package send
+
+import (
+	"context"
+	"crypto/rand"
+	"fmt"
+	"log"
+	"math"
+	mathrand "math/rand/v2"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"campaign/internal/campaign"
+	"campaign/internal/db"
+)
+
+// Worker sends the queued messages. Several workers may run against the same
+// database: a message is held by one of them, and the rate and the pauses of
+// a channel are shared by all.
+type Worker struct {
+	DB *pgxpool.Pool
+	// Provider is the address of the sending service.
+	Provider string
+	// Timeout is the longest one request to the provider may take.
+	Timeout time.Duration
+	// Hold is how long a taken message belongs to this worker. It starts
+	// again at the gate, so it must be longer than a request and the
+	// question after it, and longer than a worker waits to be stopped.
+	Hold time.Duration
+	// Batch is how many messages of a channel are taken at once. They wait
+	// for their moment while held, so it is small.
+	Batch int
+	// Lanes is how many requests of a channel this worker has on their way
+	// at once. How many all workers together may have is in the channel's
+	// row (most_flying).
+	Lanes int
+	// Attempts is how many tries a message has.
+	Attempts int
+	// Backoff is the wait before the second try. Each later wait is twice as
+	// long, and each is a quarter shorter or longer by chance.
+	Backoff time.Duration
+	// Trip is how many requests in a row must fail before the channel pauses.
+	// It is below Attempts: a message alone on its channel must not use up
+	// its tries on a provider that is down.
+	Trip int
+	// Pause is the first pause of a channel; each further one is twice as
+	// long, up to LongestPause.
+	Pause, LongestPause time.Duration
+	// Deadline is how long after the approval a message may still go out.
+	Deadline time.Duration
+	// Idle is how long the worker waits when a channel has nothing to send.
+	Idle time.Duration
+	// Beat is how often the worker writes down that it is alive.
+	Beat time.Duration
+
+	name   string // this worker's own id, written on the messages it holds
+	client *http.Client
+	once   sync.Once
+}
+
+// New returns a worker with the settings the app runs with.
+func New(pool *pgxpool.Pool, provider string) *Worker {
+	return &Worker{DB: pool, Provider: provider,
+		Timeout: 5 * time.Second, Hold: 15 * time.Second, Batch: 8, Lanes: 4,
+		Attempts: 5, Backoff: time.Second, Trip: 3, Pause: time.Second, LongestPause: 30 * time.Second,
+		Deadline: 24 * time.Hour, Idle: 200 * time.Millisecond, Beat: 2 * time.Second}
+}
+
+type message struct {
+	id, channel, address, firstName, subject, body string
+	campaign, customer                             int64
+	// What the check needs: the campaign's brief, answers and plan, and
+	// what the marketer did to the text.
+	brief    string
+	answers  []campaign.Answer
+	plan     campaign.Plan
+	edited   bool
+	accepted []string
+	// How it stands: the tries so far, whether one of them may have reached
+	// the provider, what the last one ended with, and whether its day is over.
+	attempts int
+	doubt    bool
+	problem  string
+	late     bool
+}
+
+func (w *Worker) start() {
+	w.once.Do(func() {
+		id := make([]byte, 16)
+		rand.Read(id)
+		w.name = fmt.Sprintf("%x-%x-%x-%x-%x", id[0:4], id[4:6], id[6:8], id[8:10], id[10:16])
+		w.client = newClient(w.Lanes)
+	})
+}
+
+// Run works until ctx ends. Then it takes nothing more, finishes the
+// requests that are on their way, writes their results, and returns.
+func (w *Worker) Run(ctx context.Context) {
+	w.start()
+	var wait sync.WaitGroup
+	wait.Add(1)
+	go func() {
+		defer wait.Done()
+		w.beat(ctx)
+	}()
+	for _, channel := range []string{db.SMS, db.Email} {
+		wait.Add(1)
+		// A channel has its own loop: a pause of one does not hold up the other.
+		go func() {
+			defer wait.Done()
+			for ctx.Err() == nil {
+				taken, err := w.pass(ctx, channel)
+				if err != nil && ctx.Err() == nil {
+					log.Printf("worker: %s: %v", channel, err)
+				}
+				if taken == 0 || err != nil {
+					sleep(ctx, w.Idle)
+				}
+			}
+		}()
+	}
+	wait.Wait()
+}
+
+// beat writes down every Beat that this worker is alive, for the screen: when
+// the newest sign of every worker is old while messages wait, nobody is
+// sending. Signs older than a day are those of workers long gone.
+func (w *Worker) beat(ctx context.Context) {
+	for {
+		if _, err := w.DB.Exec(ctx, `WITH gone AS (DELETE FROM workers WHERE seen_at < clock_timestamp() - interval '1 day')
+			INSERT INTO workers (id, seen_at) VALUES ($1::uuid, clock_timestamp())
+			ON CONFLICT (id) DO UPDATE SET seen_at = excluded.seen_at`, w.name); err != nil && ctx.Err() == nil {
+			log.Printf("worker: writing the sign of life: %v", err)
+		}
+		if !sleep(ctx, w.Beat) {
+			return
+		}
+	}
+}
+
+// Once takes one batch of each channel, sends them and writes the results.
+// It returns how many messages it worked on.
+func (w *Worker) Once(ctx context.Context) (int, error) {
+	var wait sync.WaitGroup
+	taken, errs := make([]int, 2), make([]error, 2)
+	for i, channel := range []string{db.SMS, db.Email} {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			taken[i], errs[i] = w.pass(ctx, channel)
+		}()
+	}
+	wait.Wait()
+	if errs[0] == nil {
+		errs[0] = errs[1]
+	}
+	return taken[0] + taken[1], errs[0]
+}
+
+// pass takes one batch of a channel and works on it. When ctx ends in the
+// middle, what was not handed over yet is given back, and what is on its way
+// is finished: nothing that was started is cut off.
+func (w *Worker) pass(ctx context.Context, channel string) (int, error) {
+	w.start()
+	if ctx.Err() != nil {
+		return 0, nil
+	}
+	// ctx only says "take no more". Every statement and every request runs
+	// to its end without it: a statement that was cut off may have happened
+	// all the same, and then a message would be held, or a try counted, that
+	// nobody knows of.
+	started := context.WithoutCancel(ctx)
+
+	closed, trying, err := w.peek(started, channel)
+	if err != nil {
+		return 0, err
+	}
+	limit := w.Batch
+	if trying {
+		limit = 1 // a channel that is being tried gets one message at a time
+	}
+	batch, err := w.take(started, channel, closed, limit)
+	if err != nil {
+		return 0, err
+	}
+
+	// The one place that is asked, right before messages go out, whether
+	// these people may still get them.
+	held, err := w.lastLook(started, channel, batch)
+	if err != nil {
+		w.release(started, batch)
+		return 0, err
+	}
+
+	var wait sync.WaitGroup
+	lanes := make(chan struct{}, w.Lanes)
+	on := func(work func()) {
+		wait.Add(1)
+		go func() {
+			defer func() { <-lanes; wait.Done() }()
+			work()
+		}()
+	}
+	worked := 0
+	for i, m := range batch {
+		lanes <- struct{}{}
+		// A message that used up its tries, or whose day is over, is closed.
+		if m.attempts >= w.Attempts || m.late {
+			on(func() { w.close(started, m, "failed", m.spentWord(), m.spent(w)) })
+			worked++
+			continue
+		}
+		if back, is := held[m.id]; is {
+			on(func() { w.close(started, m, back.status, back.reason, back.why) })
+			worked++
+			continue
+		}
+		// The same check as at the approval, on the text and on what this
+		// recipient would get. A message that does not pass is not handed
+		// to the provider.
+		subject, text, err := campaign.Sendable(m.plan, campaign.Theirs(m.brief, m.answers), m.channel, m.subject, m.body, m.edited, m.accepted, m.firstName)
+		if err != nil {
+			on(func() { w.close(started, m, "failed", "text", err.Error()) })
+			worked++
+			continue
+		}
+		pass, err := w.through(ctx, started, m)
+		if err != nil || !pass.granted {
+			<-lanes
+			if err != nil || pass.held {
+				// The channel closed, the worker is stopping or the database
+				// did not answer: the rest goes back for whoever is next.
+				w.release(started, batch[i:])
+				wait.Wait()
+				return worked, err
+			}
+			continue // somebody else has it by now
+		}
+		on(func() { w.deliver(started, m, subject, text, pass) })
+		worked++
+	}
+	wait.Wait()
+
+	// A campaign is done when none of its messages waits any more, for its
+	// first try or for another one. This runs after the results are
+	// committed, as its own statement: with two workers, whichever writes
+	// last sees every message finished.
+	_, err = w.DB.Exec(started, `UPDATE campaigns c SET status = 'done' WHERE c.status = 'sending'
+		AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.campaign_id = c.id AND m.status IN ('queued', 'retrying'))`)
+	return worked, err
+}
+
+// take gives this worker the next messages of a channel that are due: never
+// tried, waiting for another try whose time has come, or held by a worker
+// whose hold ran out. From a closed channel it takes only those that are to
+// be closed, which need no request.
+func (w *Worker) take(ctx context.Context, channel string, closed bool, limit int) ([]message, error) {
+	rows, err := w.DB.Query(ctx, `UPDATE messages m SET locked_by = $1::uuid, locked_until = clock_timestamp() + $2::interval
+		FROM texts t, campaigns c
+		WHERE t.id = m.text_id AND c.id = m.campaign_id AND m.id IN (SELECT id FROM messages
+			WHERE channel = $3 AND status IN ('queued', 'retrying')
+				AND (locked_until IS NULL OR locked_until < clock_timestamp())
+				AND (next_try_at IS NULL OR next_try_at <= clock_timestamp())
+				AND (NOT $4 OR attempts >= $5 OR created_at < clock_timestamp() - $6::interval)
+			ORDER BY created_at, id LIMIT $7 FOR UPDATE SKIP LOCKED)
+		RETURNING m.id::text, m.campaign_id, m.customer_id, m.channel, m.address, coalesce(m.first_name, ''), t.subject, t.body,
+			c.brief, c.answers, c.plan, t.edited, t.accepted,
+			m.attempts, m.doubt, m.error, m.created_at < clock_timestamp() - $6::interval`,
+		w.name, w.Hold, channel, closed, w.Attempts, w.Deadline, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (m message, err error) {
+		return m, row.Scan(&m.id, &m.campaign, &m.customer, &m.channel, &m.address, &m.firstName, &m.subject, &m.body,
+			&m.brief, &m.answers, &m.plan, &m.edited, &m.accepted, &m.attempts, &m.doubt, &m.problem, &m.late)
+	})
+}
+
+// back is the state a message ends in when the last look holds it back.
+type back struct{ status, reason, why string }
+
+// lastLook is the one place that is asked, right before messages go out,
+// whether their people may still get them. It asks campaign.LastLook, which
+// reads the records as the approval read them, once for the batch that was
+// just taken: at the pace of a channel a batch is on its way within a
+// moment, and a batch that has to wait is given back and looked at again.
+// It answers with the messages that are held back:
+//
+//   - the consent is gone, theirs or that of somebody else at the same
+//     number or address: "consent_withdrawn";
+//   - they bought since the approval, and the brief asked for people who
+//     did not: "purchased";
+//   - the number or address is not the approved one any more, or there is
+//     none: "failed". It is not sent to the new one, which nobody approved.
+//
+// A message that is closed anyway (its tries or its day are over) is not
+// looked at.
+func (w *Worker) lastLook(ctx context.Context, channel string, batch []message) (map[string]back, error) {
+	people := map[int64][]int64{} // campaign -> customers
+	for _, m := range batch {
+		if m.attempts < w.Attempts && !m.late {
+			people[m.campaign] = append(people[m.campaign], m.customer)
+		}
+	}
+	held := map[string]back{}
+	for id, customers := range people {
+		looks, err := campaign.LastLook(ctx, w.DB, id, channel, customers, time.Now())
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range batch {
+			if m.campaign != id || m.attempts >= w.Attempts || m.late {
+				continue
+			}
+			look, known := looks[m.customer]
+			switch {
+			case !known:
+				held[m.id] = back{"failed", "address", "they are no longer a customer"}
+			case look.Blocked == "no_address", look.Blocked == "" && look.Address != m.address:
+				held[m.id] = back{"failed", "address", "the number or address is not the one that was approved any more"}
+			case look.Blocked != "":
+				held[m.id] = back{"consent_withdrawn", look.Blocked, "no consent any more at the moment of sending: " + look.Blocked}
+			case look.Bought:
+				held[m.id] = back{"purchased", "bought", "they bought after the approval, and the brief asked for people who did not"}
+			}
+		}
+	}
+	return held, nil
+}
+
+// through waits at the gate until the request may go out. It comes back
+// without leave when the message is no longer this worker's, and when the
+// channel closed or the worker was asked to stop while it waited.
+func (w *Worker) through(stop, ctx context.Context, m message) (leave, error) {
+	for {
+		if stop.Err() != nil {
+			return leave{held: true}, nil
+		}
+		pass, err := w.gate(ctx, m)
+		if err != nil || pass.granted || !pass.held || pass.closed {
+			return pass, err
+		}
+		// Only its moment has not come, or too many requests are on their
+		// way. Counted on this worker's own clock, which does not jump when
+		// the wall clock does, and never for long: the gate is asked again,
+		// whatever it said the wait would be.
+		wait := max(pass.wait, time.Millisecond)
+		if pass.full {
+			wait = max(wait, w.Idle/10)
+		}
+		sleep(stop, min(wait, time.Second))
+	}
+}
+
+// deliver hands one message to the provider and writes what came of it, for
+// the message and for the channel.
+func (w *Worker) deliver(ctx context.Context, m message, subject, text string, pass leave) {
+	out := w.hand(ctx, m, subject, text)
+	if err := w.report(ctx, m.channel, m.id, pass.epoch, out.event); err != nil {
+		log.Printf("worker: %s: writing what the request told about the channel: %v", m.channel, err)
+	}
+	tries := m.attempts + 1
+	switch {
+	case out.accepted:
+		w.record(ctx, m, "sent", "", "", 0, false, nil)
+	case out.final:
+		// The provider said no to this message, and will say it again. It is
+		// closed; a try before this one may still have reached the provider.
+		w.close(ctx, m, "failed", out.reason, out.problem)
+	case !out.maybe:
+		// The provider did not take it, and this message is not why: no
+		// connection, a provider that asks to wait or refuses the app. The
+		// try is given back, and the message is in doubt only if it was.
+		wait := max(out.wait, w.backoff(tries))
+		w.record(ctx, m, "retrying", out.reason, out.problem, -1, m.doubt, &wait)
+	default:
+		// An error of the provider, or no answer: it may have the message.
+		// The next try carries the same key. A message that only tried a
+		// closed channel keeps its try: the provider is what failed.
+		used, wait := 0, w.backoff(tries)
+		if pass.probe {
+			used = -1
+		}
+		if tries+used >= w.Attempts {
+			wait = 0 // it is closed at once, with a question to the provider
+		}
+		w.record(ctx, m, "retrying", out.reason, out.problem, used, true, &wait)
+	}
+}
+
+// spentWord is the reason of a message that is closed without another try,
+// as the word the screen has a sentence for.
+func (m message) spentWord() string {
+	if m.late {
+		return "late"
+	}
+	return "tries"
+}
+
+// spent says the same in full.
+func (m message) spent(w *Worker) string {
+	last := "; the last try: " + m.problem
+	if m.problem == "" {
+		last = "; no try was made, its channel was closed"
+	}
+	if m.late {
+		return fmt.Sprintf("not sent within %s of the approval", w.Deadline) + last
+	}
+	return fmt.Sprintf("not sent in %d tries", m.attempts) + last
+}
+
+// close ends a message that gets no further try, in the state and for the
+// reason the caller gives. A message in doubt is not closed on our own word:
+// the provider is asked first. It took it: sent. It did not, and now never
+// will: the state the caller gave. No answer: a message that only ran out of
+// tries is asked about again later, until its day is over; any other, which
+// must not go out any more whatever the provider says, is "result unknown"
+// at once, and so is every message whose day is over.
+func (w *Worker) close(ctx context.Context, m message, status, reason, why string) {
+	if m.doubt {
+		switch w.ask(ctx, m) {
+		case "accepted":
+			status, reason, why = "sent", "", ""
+		case "cancelled":
+			why += "; the provider answered that it did not take the message and will not take it any more"
+		default:
+			if !m.late && reason == "tries" {
+				wait := w.backoff(w.Attempts)
+				w.record(ctx, m, "retrying", "asking", why+"; the provider has not said yet whether it took the message", 0, true, &wait)
+				return
+			}
+			status, reason, why = "unknown", "no_answer", why+"; the provider did not say whether it took the message"
+		}
+	}
+	w.record(ctx, m, status, reason, why, 0, status == "unknown", nil)
+}
+
+// record writes the result of a message and lets go of it. Only the worker
+// that holds the message can: when another one took it over in between, the
+// row does not match, and that worker's result counts. used is added to the
+// tries; wait is how long until the next one.
+//
+// A database that is away for a moment is waited for, as long as the hold
+// lasts. After that the message is somebody else's anyway.
+func (w *Worker) record(ctx context.Context, m message, status, reason, problem string, used int, doubt bool, wait *time.Duration) {
+	var err error
+	for until := time.Now().Add(w.Hold); ; time.Sleep(w.Idle) {
+		_, err = w.DB.Exec(ctx, `UPDATE messages SET status = $3, error = $4, attempts = attempts + $5, doubt = $6,
+				next_try_at = clock_timestamp() + $7::interval, locked_by = NULL, locked_until = NULL,
+				sent_at = CASE WHEN $3 = 'sent' THEN clock_timestamp() END, reason = $8
+			WHERE id = $1::uuid AND locked_by = $2::uuid AND status IN ('queued', 'retrying')`,
+			m.id, w.name, status, problem, used, doubt, wait, reason)
+		if err == nil || time.Now().After(until) {
+			break
+		}
+	}
+	if err != nil {
+		log.Printf("worker: message %s: writing the result %q: %v", m.id, status, err)
+	}
+}
+
+// release gives back messages that were taken and not handed over.
+func (w *Worker) release(ctx context.Context, batch []message) {
+	ids := make([]string, len(batch))
+	for i, m := range batch {
+		ids[i] = m.id
+	}
+	if _, err := w.DB.Exec(ctx, `UPDATE messages SET locked_by = NULL, locked_until = NULL
+		WHERE id = ANY($1::uuid[]) AND locked_by = $2::uuid AND status IN ('queued', 'retrying')`, ids, w.name); err != nil {
+		log.Printf("worker: giving back %d messages: %v", len(batch), err)
+	}
+}
+
+// backoff is the wait after the n-th try: twice as long each time, and a
+// quarter shorter or longer by chance, so that messages which failed
+// together do not come back together.
+func (w *Worker) backoff(n int) time.Duration {
+	return time.Duration(float64(w.Backoff) * math.Pow(2, float64(n-1)) * (0.75 + mathrand.Float64()/2))
+}
+
+// sleep waits, and tells whether it waited to the end.
+func sleep(ctx context.Context, d time.Duration) bool {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+package send
+
+import (
+	"context"
+	"math"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// A channel (SMS or e-mail) is one row of the table channels, which every
+// worker reads and writes: how fast it may send, and whether it is open.
+//
+// The rate. A request goes out only after the row gave it a moment
+// (next_slot), and each one moves that moment one step on from the
+// database's clock. Nothing is saved up while the channel is quiet, so in any
+// second at most per_second + burst + 1 requests leave, also right after the
+// clock jumped ahead. The provider may still see a few more in one of its
+// seconds, because requests that left apart can arrive together: at most
+// what is on its way at once. That is counted in the same row (flying) and
+// kept at most_flying, 12, however many workers there are: 80 + 5 + 12 = 97
+// of the 100 allowed. The row's own check refuses settings that add up to
+// more than 100.
+//
+// The pauses. The channel closes when the provider asks for it (429, or 503
+// with Retry-After), when it refuses the app (401, 403), or when Trip
+// requests in a row fail. After the pause one message at a time tries it;
+// the first good answer opens it, a bad one closes it for longer.
+
+// burst is how many steps a request may be ahead of its moment. Without it
+// the time a worker needs to ask would be lost between every two requests.
+const burst = 4
+
+// The reasons a channel is closed, as the screen reads them.
+const (
+	asked      = "asked"       // the provider asked to wait
+	down       = "down"        // it fails or cannot be reached
+	refused    = "refused"     // 401 or 403
+	retryAfter = "retry_after" // a Retry-After that cannot be followed
+)
+
+// leave is the answer of the gate to one message.
+type leave struct {
+	// granted: the request goes out now, and the try is counted.
+	granted bool
+	// held: the message is still this worker's.
+	held bool
+	// closed: the channel is paused, or another message is trying it.
+	closed bool
+	// wait is how long until the channel has a moment for a request.
+	wait time.Duration
+	// full: as many requests are on their way as may be at once.
+	full bool
+	// epoch and probe are what the result of the request is reported with.
+	epoch int64
+	probe bool
+}
+
+// gate is asked right before a request, in one statement: is the channel
+// open, has it a moment and a place for this request, and is the message
+// still this worker's? Only when all hold the try is counted, the message
+// is marked as in doubt and written down as on its way, and it stays this
+// worker's for another hold.
+func (w *Worker) gate(ctx context.Context, m message) (l leave, err error) {
+	err = w.DB.QueryRow(ctx, `WITH slot AS (
+			UPDATE channels SET
+				next_slot = greatest(next_slot, clock_timestamp()) + interval '1 second' / per_second,
+				probe_until = CASE WHEN reason <> '' THEN clock_timestamp() + $5::interval END,
+				flying = (SELECT coalesce(jsonb_object_agg(f.key, f.value), '{}') FROM jsonb_each_text(flying) f
+					WHERE f.value::timestamptz > clock_timestamp()) || jsonb_build_object($2::text, clock_timestamp() + $5::interval)
+			WHERE channel = $1
+				AND (SELECT count(*) FROM jsonb_each_text(flying) f WHERE f.value::timestamptz > clock_timestamp()) < most_flying
+				AND coalesce(paused_until <= clock_timestamp(), true)
+				AND (reason = '' OR coalesce(probe_until <= clock_timestamp(), true))
+				AND next_slot - $6::int * interval '1 second' / per_second <= clock_timestamp()
+				AND EXISTS (SELECT 1 FROM messages WHERE id = $2::uuid AND locked_by = $3::uuid AND status IN ('queued', 'retrying'))
+			RETURNING epoch, reason <> '' AS probe
+		), mine AS (
+			UPDATE messages SET attempts = attempts + 1, doubt = true, locked_until = clock_timestamp() + $4::interval
+			WHERE id = $2::uuid AND locked_by = $3::uuid AND status IN ('queued', 'retrying') AND EXISTS (SELECT 1 FROM slot)
+			RETURNING 1
+		)
+		SELECT EXISTS (SELECT 1 FROM mine), coalesce((SELECT epoch FROM slot), 0), coalesce((SELECT probe FROM slot), false),
+			EXISTS (SELECT 1 FROM messages WHERE id = $2::uuid AND locked_by = $3::uuid AND status IN ('queued', 'retrying')),
+			coalesce(c.paused_until > clock_timestamp(), false) OR (c.reason <> '' AND coalesce(c.probe_until > clock_timestamp(), false)),
+			greatest(c.next_slot - $6::int * interval '1 second' / c.per_second - clock_timestamp(), interval '0'),
+			(SELECT count(*) FROM jsonb_each_text(c.flying) f WHERE f.value::timestamptz > clock_timestamp()) >= c.most_flying
+		FROM channels c WHERE c.channel = $1`,
+		m.channel, m.id, w.name, w.Hold, 2*w.Timeout, burst).Scan(&l.granted, &l.epoch, &l.probe, &l.held, &l.closed, &l.wait, &l.full)
+	return l, err
+}
+
+// peek says, before messages are taken, whether the channel is closed and
+// whether it is being tried with one message at a time.
+func (w *Worker) peek(ctx context.Context, channel string) (closed, trying bool, err error) {
+	err = w.DB.QueryRow(ctx, `SELECT coalesce(paused_until > clock_timestamp(), false) OR (reason <> '' AND coalesce(probe_until > clock_timestamp(), false)),
+		reason <> '' FROM channels WHERE channel = $1`, channel).Scan(&closed, &trying)
+	return closed, trying, err
+}
+
+// event is what one request tells about its channel.
+type event struct {
+	// kind is "" (the provider works), asked, refused, retryAfter or down.
+	kind string
+	// wait is how long the provider asked to wait; only with asked.
+	wait   time.Duration
+	detail string
+}
+
+// health is the part of a channel's row that a result changes.
+type health struct {
+	epoch            int64
+	failures, pauses int
+	reason, detail   string
+}
+
+// after says what a result makes of a channel: its new state, for how long
+// it closes (0: it does not), and whether it opens. current is false for a
+// request that left before the last pause began: what it says about the
+// provider is older than the pause, so it changes nothing. Only a wait that
+// the provider asked for is still kept: a channel that is closed stays
+// closed that much longer, and one that has opened again since is closed
+// for it like for any other such answer.
+func (w *Worker) after(h health, e event, current bool) (next health, pause time.Duration, opens bool) {
+	if !current {
+		switch {
+		case e.kind != asked || e.wait <= 0:
+			return h, 0, false
+		case h.reason != "":
+			return h, e.wait, false
+		}
+	}
+	switch e.kind {
+	case "":
+		return health{epoch: h.epoch}, 0, true
+	case asked:
+		pause = e.wait
+	case down:
+		h.failures++
+		// One message tried a closed channel and failed: closed again. An
+		// open channel closes at the Trip-th failure in a row.
+		if h.reason == "" && h.failures < w.Trip {
+			return h, 0, false
+		}
+	}
+	if pause <= 0 {
+		pause = time.Duration(math.Min(float64(w.Pause)*math.Pow(2, float64(h.pauses)), float64(w.LongestPause)))
+	}
+	return health{epoch: h.epoch + 1, pauses: h.pauses + 1, reason: e.kind, detail: e.detail}, pause, false
+}
+
+// report writes what a request told about its channel, and that the request
+// of this message is no longer on its way.
+func (w *Worker) report(ctx context.Context, channel, message string, epoch int64, e event) error {
+	return pgx.BeginFunc(ctx, w.DB, func(tx pgx.Tx) error {
+		var h health
+		var closed bool
+		if err := tx.QueryRow(ctx, `SELECT epoch, failures, pauses, reason, detail, coalesce(paused_until > clock_timestamp(), false)
+			FROM channels WHERE channel = $1 FOR UPDATE`, channel).
+			Scan(&h.epoch, &h.failures, &h.pauses, &h.reason, &h.detail, &closed); err != nil {
+			return err
+		}
+		next, pause, opens := w.after(h, e, h.epoch == epoch)
+		if opens && closed {
+			// A good answer to the message that tried the channel, and the
+			// channel was closed again while it was on its way: an older
+			// request was asked to wait. That wait stands.
+			_, err := tx.Exec(ctx, "UPDATE channels SET flying = flying - $2::text WHERE channel = $1", channel, message)
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE channels SET epoch = $2, failures = $3, pauses = $4, reason = $5, detail = $6, flying = flying - $10::text,
+				paused_until = CASE WHEN $7 THEN NULL WHEN $8::interval > interval '0'
+					THEN greatest(coalesce(paused_until, '-infinity'), clock_timestamp() + $8::interval) ELSE paused_until END,
+				probe_until = CASE WHEN $7 OR $9 THEN NULL ELSE probe_until END
+			WHERE channel = $1`, channel, next.epoch, next.failures, next.pauses, next.reason, next.detail, opens, pause, next.epoch != h.epoch, message)
+		return err
+	})
+}
+package send
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptrace"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"time"
+)
+
+// maxAnswer is how much of an answer of the provider is read. What it says
+// is in the status and the headers; the body is only quoted in a reason.
+const maxAnswer = 4 << 10
+
+// longestWait is the longest wait a provider may ask for. A longer one is
+// not followed: the channel stops, and says why.
+const longestWait = 24 * time.Hour
+
+// newClient returns the client for the provider. It follows no redirect: a
+// request that is passed on to another address would be a second sending
+// that nobody counted.
+func newClient(lanes int) *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = nil
+	// Two channels, each with its lanes: the connections are kept and used again.
+	transport.MaxIdleConnsPerHost = 2 * lanes
+	return &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+}
+
+// outcome is what one request came to.
+type outcome struct {
+	// accepted: the provider took the message.
+	accepted bool
+	// final: the provider refused this message, and would refuse it again.
+	final bool
+	// maybe: an error of the provider or no answer at all. It may have the
+	// message. When none of the three is set the provider certainly has not
+	// taken it, and the message is not the reason.
+	maybe bool
+	// wait is how long the provider asked to wait.
+	wait time.Duration
+	// reason is the word the screen has a sentence for, and problem what
+	// happened in full.
+	reason, problem string
+	// event is what the request tells about the channel.
+	event event
+}
+
+// hand makes the one request of a try. The message's id goes along as the
+// idempotency key: the provider takes a key once, however often it comes.
+func (w *Worker) hand(ctx context.Context, m message, subject, text string) outcome {
+	body, _ := json.Marshal(map[string]string{
+		"channel": m.channel, "to": m.address, "subject": subject, "body": text,
+		"tag": fmt.Sprint(m.campaign),
+	})
+	ctx, cancel := context.WithTimeout(ctx, w.Timeout)
+	defer cancel()
+	// Whether the request got a connection at all. Without one it never
+	// left, and that is the only failure after which the provider certainly
+	// does not have the message.
+	var connected atomic.Bool
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }})
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, w.Provider+"/messages", bytes.NewReader(body))
+	if err != nil {
+		return outcome{reason: "unreachable", problem: err.Error(), event: event{kind: down, detail: err.Error()}}
+	}
+	// Go's client sends a request again by itself, without telling, when it
+	// carries an Idempotency-Key and its body can be read a second time.
+	// Tries are counted here, so the body is made unreadable a second time.
+	request.GetBody = nil
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Idempotency-Key", m.id)
+	response, err := w.client.Do(request)
+	if err != nil {
+		reason, problem := "silent", "no answer from the provider: "+err.Error()
+		if !connected.Load() {
+			reason, problem = "unreachable", "the provider could not be reached: "+err.Error()
+		}
+		return outcome{maybe: connected.Load(), reason: reason, problem: problem, event: event{kind: down, detail: problem}}
+	}
+	defer response.Body.Close()
+	// The status says what happened. A body that is too long, broken or
+	// not what was expected changes nothing, and is never a reason to send
+	// the message again.
+	answer, _ := io.ReadAll(io.LimitReader(response.Body, maxAnswer))
+	problem := fmt.Sprintf("the provider answered %d: %s", response.StatusCode, quote(answer))
+
+	code := response.StatusCode
+	switch {
+	case code/100 == 2:
+		return outcome{accepted: true}
+	case code == http.StatusTooManyRequests, code == http.StatusServiceUnavailable:
+		// The only two answers whose Retry-After is followed.
+		wait, given, ok := waitAsked(response.Header, time.Now())
+		switch {
+		case given && !ok:
+			problem += "; its Retry-After cannot be followed: " + quote([]byte(response.Header.Get("Retry-After")))
+			return outcome{reason: "asked", problem: problem, event: event{kind: retryAfter, detail: problem}}
+		case given || code == http.StatusTooManyRequests:
+			return outcome{wait: wait, reason: "asked", problem: problem, event: event{kind: asked, wait: wait, detail: problem}}
+		}
+		return outcome{maybe: true, reason: "error", problem: problem, event: event{kind: down, detail: problem}}
+	case code == http.StatusUnauthorized, code == http.StatusForbidden:
+		return outcome{reason: "app_refused", problem: problem, event: event{kind: refused, detail: problem}}
+	case code/100 == 4 && code != http.StatusRequestTimeout:
+		return outcome{final: true, reason: "refused", problem: problem}
+	}
+	return outcome{maybe: true, reason: "error", problem: problem, event: event{kind: down, detail: problem}}
+}
+
+// waitAsked reads the Retry-After of an answer: a number of seconds or an
+// HTTP date. given tells whether the header is there, ok whether it can be
+// followed: readable, and not longer than a day.
+func waitAsked(header http.Header, now time.Time) (wait time.Duration, given, ok bool) {
+	value := strings.TrimSpace(header.Get("Retry-After"))
+	if value == "" {
+		return 0, false, false
+	}
+	if seconds, err := strconv.ParseUint(value, 10, 32); err == nil {
+		wait = time.Duration(seconds) * time.Second
+	} else if at, err := http.ParseTime(value); err == nil {
+		// The date is the provider's. Its own clock, which it sends along,
+		// is what the date is counted from; ours may differ.
+		if date, err := http.ParseTime(header.Get("Date")); err == nil {
+			now = date
+		}
+		wait = max(at.Sub(now), 0)
+	} else {
+		return 0, true, false
+	}
+	return wait, true, wait <= longestWait
+}
+
+// ask puts the closing question about a message to the provider: did you
+// take it? The provider answers "accepted", or "cancelled": it did not take
+// the key and from now on never will, so a request that is still on its way
+// cannot make the answer wrong afterwards. Anything else is no answer.
+func (w *Worker) ask(ctx context.Context, m message) string {
+	ctx, cancel := context.WithTimeout(ctx, w.Timeout)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, w.Provider+"/messages/"+url.PathEscape(m.id)+"/cancel", nil)
+	if err != nil {
+		return ""
+	}
+	response, err := w.client.Do(request)
+	if err != nil {
+		return ""
+	}
+	defer response.Body.Close()
+	var answer struct {
+		State string `json:"state"`
+	}
+	if response.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(response.Body, maxAnswer)).Decode(&answer) != nil {
+		return ""
+	}
+	if answer.State != "accepted" && answer.State != "cancelled" {
+		return ""
+	}
+	return answer.State
+}
+
+// quote makes a piece of an answer fit for a reason: short, and one line.
+func quote(answer []byte) string {
+	const longest = 200
+	if len(answer) > longest {
+		answer = answer[:longest]
+	}
+	return strconv.QuoteToASCII(strings.TrimSpace(string(answer)))
+}

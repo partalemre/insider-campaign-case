@@ -1,0 +1,949 @@
+<script setup lang="ts">
+import { onMounted, ref } from 'vue'
+import { getApp } from './api'
+import { campaignInHash, writerLine } from './campaign'
+import CampaignScreen from './CampaignScreen.vue'
+import { ASK_AGAIN_AFTER_MS, askReadiness, readinessText, type Readiness } from './readiness'
+import StartScreen from './StartScreen.vue'
+
+// Starts as "checking": the page claims nothing before the first answer.
+const readiness = ref<Readiness>('checking')
+// The screens appear once the server has been ready and then stay: one
+// missed answer must not take the page away from a marketer who is reading.
+const everReady = ref(false)
+// The model that writes the texts. Null until the server has said it; the
+// bar says nothing about the writer before that.
+const writer = ref<string | null>(null)
+
+// Asks, shows the answer, then asks again after a pause. The next question
+// starts only after the previous answer, so requests never pile up. The
+// writer is asked for on the same beat until it is known, and not waited
+// for: a slow answer there must not hold back the next question here.
+async function keepAsking() {
+  readiness.value = await askReadiness()
+  if (readiness.value === 'ready') {
+    everReady.value = true
+    if (writer.value === null)
+      getApp().then(
+        (app) => (writer.value = app.writer),
+        () => {},
+      )
+  }
+  window.setTimeout(keepAsking, ASK_AGAIN_AFTER_MS)
+}
+onMounted(keepAsking)
+
+// The hash is the address of the screen, so a reload shows the same campaign
+// again: empty for the start screen, #/kampanya/12 for campaign 12.
+const campaign = ref(campaignInHash(location.hash))
+window.addEventListener('hashchange', () => {
+  campaign.value = campaignInHash(location.hash)
+})
+function toStart() {
+  location.hash = ''
+}
+
+// In the template there is one status line at a time: alone before the server
+// has ever been ready, a strip above the screens when it stops being ready.
+// The key gives every campaign its own screen and its own stream, so the old
+// stream is closed when the address changes.
+</script>
+
+<template>
+  <p v-if="!everReady" class="server" role="status" :data-readiness="readiness">{{ readinessText[readiness] }}</p>
+  <div v-else class="screen">
+    <p v-if="readiness !== 'ready'" class="server" role="status" :data-readiness="readiness">
+      {{ readinessText[readiness] }}
+    </p>
+    <header class="bar">
+      <h1 class="product">Smart Campaign Composer</h1>
+      <span v-if="writer !== null" class="writer">{{ writerLine(writer) }}</span>
+      <button v-if="campaign !== null" type="button" class="quiet" @click="toStart">Yeni kampanya</button>
+    </header>
+    <CampaignScreen v-if="campaign !== null" :id="campaign" :key="campaign" />
+    <StartScreen v-else />
+  </div>
+</template>
+
+<style src="./style.css"></style>
+<script setup lang="ts">
+import { onMounted, ref, useTemplateRef } from 'vue'
+import { createCampaign, listCampaigns, type Summary } from './api'
+import BriefText from './BriefText.vue'
+import { useBond } from './bond'
+import { dayOf, hashOf, rowsOf, statusLabel, type Plan } from './campaign'
+import RuleRows from './RuleRows.vue'
+
+// The example: the case's own brief, read the way the system reads it. Only
+// the phrases that decide the audience are marked, as the line above it says.
+const example: Plan = {
+  parts: [
+    { text: 'Son 30 günde', rules: [1, 2], question: 0 },
+    { text: ' ', rules: [], question: 0 },
+    { text: 'sepetine ürün ekleyip', rules: [1], question: 0 },
+    { text: ' ', rules: [], question: 0 },
+    { text: 'alışveriş yapmayan', rules: [2], question: 0 },
+    { text: ' ', rules: [], question: 0 },
+    { text: "İstanbul'daki kullanıcılara", rules: [3], question: 0 },
+    { text: ' %30 indirim hatırlatması gönder. Samimi ama kısa olsun.', rules: [], question: 0 },
+  ],
+  rules: [
+    { scope: 'audience', reading: 'Son 30 günde sepetine en az bir ürün ekledi' },
+    { scope: 'audience', reading: 'Son 30 günde hiç sipariş vermedi' },
+    { scope: 'audience', reading: 'Şehri İstanbul' },
+  ],
+  questions: [],
+}
+const bond = useBond(() => example.parts)
+
+const brief = ref('')
+const field = useTemplateRef<HTMLTextAreaElement>('field')
+const onItsWay = ref(false)
+const problem = ref('')
+
+// Null until the list has arrived: "no campaigns yet" is said only when the
+// server said so.
+const past = ref<Summary[] | null>(null)
+const pastProblem = ref('')
+
+onMounted(() => {
+  field.value?.focus()
+  listCampaigns().then(
+    (list) => (past.value = list),
+    (reason: Error) => (pastProblem.value = reason.message),
+  )
+})
+
+// Sends the brief and goes to the new campaign. The preparation runs on the
+// server; this screen does not wait for it.
+async function prepare() {
+  onItsWay.value = true
+  problem.value = ''
+  try {
+    const created = await createCampaign({ brief: brief.value })
+    location.hash = hashOf(created.id)
+  } catch (reason) {
+    problem.value = (reason as Error).message
+    onItsWay.value = false
+  }
+}
+
+function writeExample() {
+  brief.value = example.parts.map((part) => part.text).join('')
+  field.value?.focus()
+}
+</script>
+
+<template>
+  <div class="cols">
+    <aside class="left">
+      <form class="compose" @submit.prevent="prepare">
+        <label for="istek">İsteğin</label>
+        <textarea
+          id="istek"
+          ref="field"
+          v-model="brief"
+          placeholder="Kime, ne göndermek istediğini kendi cümlenle yaz."
+        ></textarea>
+        <div class="acts">
+          <button class="primary" :disabled="!brief.trim() || onItsWay">Kitleyi ve mesajları hazırla</button>
+        </div>
+        <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
+      </form>
+      <p class="promise">Sen onaylamadan hiçbir şey gönderilmez.</p>
+    </aside>
+    <main class="right">
+      <section>
+        <h2>Bir örnek</h2>
+        <p class="sub">
+          Bir istek şöyle okunur: kitleyi belirleyen her sözün altı çizilir ve yanına ondan çıkan kural yazılır.
+          Belirsiz bir söz tahmin edilmez, sana sorulur.
+        </p>
+        <div class="example">
+          <BriefText :plan="example" :bond="bond" />
+          <RuleRows :rows="rowsOf(example, 'audience')" :bond="bond" />
+          <button type="button" class="quiet" @click="writeExample">Bu örneği isteğe yaz</button>
+        </div>
+      </section>
+      <section>
+        <h2>Önceki kampanyalar</h2>
+        <p v-if="pastProblem" class="note" role="alert">{{ pastProblem }}</p>
+        <p v-else-if="past?.length === 0" class="note">Henüz kampanya yok.</p>
+        <ul v-else-if="past" class="past">
+          <li v-for="campaign in past" :key="campaign.id">
+            <a :href="hashOf(campaign.id)">
+              <span class="said">{{ campaign.brief }}</span>
+              <span class="when">{{ dayOf(campaign.created_at) }}</span>
+              <span class="state">{{ statusLabel[campaign.status] }}</span>
+            </a>
+          </li>
+        </ul>
+      </section>
+    </main>
+  </div>
+</template>
+<script setup lang="ts">
+import { computed, onUnmounted, ref } from 'vue'
+import { approveCampaign, eventsPath, getCampaign, type Campaign } from './api'
+import BriefText from './BriefText.vue'
+import { useBond } from './bond'
+import {
+  CHANNELS,
+  channelName,
+  count,
+  matchingTail,
+  nobodyReason,
+  rowsOf,
+  SENDING_STATES,
+  sendingStateLabel,
+  sendingWarning,
+  sentShare,
+  stepsOf,
+  whatLine,
+  whoLine,
+  writingLead,
+} from './campaign'
+import MessageBox from './MessageBox.vue'
+import RuleRows from './RuleRows.vue'
+
+const props = defineProps<{ id: number }>()
+
+const campaign = ref<Campaign | null>(null)
+// Why the campaign could not be opened, in the server's words.
+const problem = ref('')
+
+// The work runs on the server; this screen only watches. Every event is the
+// whole view again, so the screen just replaces what it shows, and the
+// browser reconnects the stream by itself. The view is also asked for once:
+// a stream cannot say "there is no such campaign", and an answer that comes
+// after the first event must not put an older view back.
+const events = new EventSource(eventsPath(props.id))
+events.addEventListener('campaign', (event) => {
+  campaign.value = JSON.parse(event.data)
+})
+getCampaign(props.id).then(
+  (first) => (campaign.value ??= first),
+  (reason: Error) => (problem.value = reason.message),
+)
+onUnmounted(() => events.close())
+
+const bond = useBond(() => campaign.value?.parts ?? [])
+const who = computed(() => (campaign.value ? rowsOf(campaign.value, 'audience') : []))
+const what = computed(() => (campaign.value ? rowsOf(campaign.value, 'message') : []))
+const audienceRules = computed(() => campaign.value?.rules.filter((rule) => rule.scope === 'audience').length ?? 0)
+
+// In the template: the dark block says the one thing the marketer must do or
+// know right now. On the right the order never changes, who and then what;
+// once sending has begun the status table comes first and shares the first
+// column with "who". Before the campaign has arrived, or when it cannot be
+// opened, the same two panes are there, so the page does not jump.
+
+// Why this campaign cannot be approved; empty when it can.
+const nobody = computed(() => (campaign.value?.audience ? nobodyReason(campaign.value.audience) : ''))
+
+const approving = ref(false)
+// What the server said when it refused the approval.
+const refusal = ref('')
+
+// The approval carries the version and the two numbers that are on the
+// screen at the click. If any of them is no longer true the server sends
+// nothing and says why; the stream brings the new numbers.
+async function approve(seen: Campaign) {
+  if (!seen.audience) return
+  approving.value = true
+  refusal.value = ''
+  try {
+    const approved = await approveCampaign(seen.id, {
+      version: seen.version,
+      sms: seen.audience.sms,
+      email: seen.audience.email,
+    })
+    // The stream may already have brought something newer than this answer.
+    if (campaign.value?.status === 'ready') campaign.value = approved
+  } catch (reason) {
+    refusal.value = (reason as Error).message
+  }
+  approving.value = false
+}
+</script>
+
+<template>
+  <div
+    v-if="campaign"
+    class="cols"
+    :class="{ 'approve-last': campaign.status === 'ready' }"
+    :data-status="campaign.status"
+  >
+    <aside class="left">
+      <div class="asked">
+        <BriefText :plan="campaign" :bond="bond" />
+        <p v-if="campaign.sending" class="under-brief">Gönderim başladı; istek ve mesajlar artık değişmez.</p>
+      </div>
+
+      <div class="now-wrap">
+        <div class="now">
+          <template v-if="campaign.status === 'understanding'">
+            <h2>İstek okunuyor</h2>
+            <p class="lead">Sistem isteğinden kimi ve neyi anladığını çıkarıyor.</p>
+          </template>
+          <template v-else-if="campaign.status === 'asking'">
+            <h2>Devam etmeden bir soru</h2>
+            <p v-for="(question, i) in campaign.questions" :key="i" class="lead">{{ question }}</p>
+            <p>
+              Bu adımda soruya ekrandan cevap verilemiyor. İsteği daha açık yazıp yeni bir kampanya başlat.
+            </p>
+          </template>
+          <template v-else-if="campaign.status === 'writing'">
+            <h2>Mesajlar yazılıyor</h2>
+            <p class="lead">{{ writingLead(campaign.texts) }}</p>
+            <p v-if="campaign.audience">
+              {{ count(campaign.audience.matching) }} kişi kurala uyuyor. Mesajlar bitince kaç kişiye ne gideceği
+              burada yazacak.
+            </p>
+          </template>
+          <template v-else-if="campaign.status === 'ready'">
+            <h2>{{ nobody ? 'Onaylanamıyor' : 'Onayını bekliyor' }}</h2>
+            <p v-if="campaign.audience" class="lead">
+              {{ count(campaign.audience.sms) }} kişiye SMS, {{ count(campaign.audience.email) }} kişiye
+              <span class="nb">e-posta</span> gidecek.
+            </p>
+            <p v-if="nobody" data-test="nobody">{{ nobody }}</p>
+            <p v-else>Onaylayınca gönderim başlar ve geri alınamaz.</p>
+            <button
+              type="button"
+              class="go"
+              :disabled="approving || !campaign.audience || nobody !== ''"
+              @click="approve(campaign)"
+            >
+              Onayla ve gönder
+            </button>
+            <p v-if="refusal" class="warn" role="alert">{{ refusal }}</p>
+          </template>
+          <template v-else-if="campaign.status === 'failed'">
+            <h2>Hazırlanamadı</h2>
+            <p class="lead">{{ campaign.error }}</p>
+          </template>
+          <template v-else>
+            <h2>{{ campaign.status === 'done' ? 'Tamamlandı' : 'Gönderiliyor' }}</h2>
+            <p v-if="campaign.status === 'done'" class="lead">Gönderim tamamlandı.</p>
+            <template v-if="campaign.sending">
+              <div v-for="channel in CHANNELS" :key="channel" class="lane">
+                <div class="top">
+                  <span class="name">{{ channelName[channel] }}</span>
+                  <span class="sent">
+                    {{ count(campaign.sending[channel].sent) }}
+                    <small>/ {{ count(campaign.sending[channel].total) }} gönderildi</small>
+                  </span>
+                </div>
+                <div class="bar-line"><i :style="{ width: `${sentShare(campaign.sending[channel])}%` }"></i></div>
+              </div>
+              <p v-if="sendingWarning(campaign.sending)" class="warn">{{ sendingWarning(campaign.sending) }}</p>
+            </template>
+            <p>
+              “Gönderildi”, gönderim servisi mesajı kabul etti demek. Telefona ya da gelen kutusuna ulaştığı
+              bilinmiyor.
+            </p>
+            <p v-if="campaign.status === 'done'">
+              <a href="/ledger" target="_blank" rel="noopener">Gönderim servisinin kayıt defteri</a>
+            </p>
+          </template>
+        </div>
+      </div>
+
+      <div class="steps-wrap">
+        <ol class="steps" aria-label="Adımlar">
+          <li v-for="step in stepsOf(campaign)" :key="step.name" :aria-current="step.current ? 'step' : undefined">
+            {{ step.name }} <span>{{ step.state }}</span>
+          </li>
+        </ol>
+      </div>
+    </aside>
+
+    <main class="right">
+      <section v-if="campaign.sending">
+        <h2>Gönderim</h2>
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Durum</th>
+              <th v-for="channel in CHANNELS" :key="channel" scope="col">{{ channelName[channel] }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="state in SENDING_STATES" :key="state" :class="{ sum: state === 'total' }">
+              <td>{{ sendingStateLabel[state] }}</td>
+              <td v-for="channel in CHANNELS" :key="channel" :data-test="`count-${state}-${channel}`">{{ count(campaign.sending[channel][state]) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section>
+        <h2>Kime gidecek</h2>
+        <p v-if="whoLine(campaign)" class="sub">{{ whoLine(campaign) }}</p>
+        <RuleRows v-if="who.length > 0" :rows="who" :bond="bond" />
+        <template v-if="campaign.audience">
+          <p class="total">
+            <span data-test="matching">{{ count(campaign.audience.matching) }}</span> kişi
+            {{ matchingTail(audienceRules) }}
+          </p>
+          <p class="note">
+            Mesaj alacaklar: SMS izni olan
+            <span data-test="recipients-sms">{{ count(campaign.audience.sms) }}</span> kişi, e-posta izni olan
+            <span data-test="recipients-email">{{ count(campaign.audience.email) }}</span> kişi. İzni olmayana o
+            kanaldan gönderilmez.
+          </p>
+        </template>
+      </section>
+
+      <section>
+        <h2>Ne gidecek</h2>
+        <p v-if="whatLine(campaign)" class="sub">{{ whatLine(campaign) }}</p>
+        <RuleRows v-if="what.length > 0" :rows="what" :bond="bond" />
+        <MessageBox v-for="text in campaign.texts" :key="text.id" :text="text" />
+      </section>
+    </main>
+  </div>
+
+  <div v-else class="cols">
+    <aside class="left">
+      <div v-if="problem" class="now-wrap">
+        <div class="now">
+          <h2>Kampanya açılamadı</h2>
+          <p class="lead">{{ problem }}</p>
+        </div>
+      </div>
+    </aside>
+    <main class="right"></main>
+  </div>
+</template>
+<script setup lang="ts">
+import type { Bond } from './bond'
+import { kindOf, markOf, type Plan } from './campaign'
+
+// The marketer's own words. Every understood phrase is underlined and carries
+// the numbers of its rules; the rest is plain text.
+//
+// The template has no space between its tags: the brief keeps its own spaces
+// (pre-wrap), so a space written there would show. A phrase is an <a> without
+// an address: it can be reached with Tab, and a click on it must not change
+// the hash, which is the screen's address.
+defineProps<{ plan: Plan; bond: Bond }>()
+</script>
+
+<template>
+  <p class="brief"><template v-for="(part, i) in plan.parts" :key="i"><a
+        v-if="kindOf(part, plan.rules)"
+        :class="[kindOf(part, plan.rules), { lit: bond.lit({ part: i }) }]"
+        tabindex="0"
+        v-on="bond.on({ part: i })"
+      >{{ part.text }}<sup>{{ markOf(part) }}</sup></a><template v-else>{{ part.text }}</template></template></p>
+</template>
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import type { MessageText } from './api'
+import { channelName, NAME_PLACE, SAMPLE_NAME, withSampleName } from './campaign'
+
+// One text that goes to customers: the SMS as a bubble, the e-mail as a box
+// with its subject. While it is being written it grows with every event.
+const props = defineProps<{ text: MessageText }>()
+
+// The text is shown with a sample name; the marketer can ask to see the
+// place of the name itself. Nothing is offered while the text is still
+// growing, and there is no control that does nothing: editing and the
+// character counter are not built yet.
+const raw = ref(false)
+const shown = (text: string) => (raw.value ? text : withSampleName(text))
+
+const writing = computed(() => props.text.status === 'writing')
+const paragraphs = computed(() => shown(props.text.body).split(/\n{2,}/))
+const hasName = computed(() => (props.text.subject + props.text.body).includes(NAME_PLACE))
+</script>
+
+<template>
+  <div class="msg">
+    <h3>
+      {{ channelName[text.channel] }}
+      <span v-if="writing" class="writing">yazılıyor</span>
+    </h3>
+    <p v-if="text.channel === 'sms'" class="sms">{{ shown(text.body) }}<span v-if="writing" class="caret"></span></p>
+    <div v-else class="mail">
+      <p v-if="text.subject" class="subj">{{ shown(text.subject) }}</p>
+      <div class="body">
+        <p v-for="(paragraph, i) in paragraphs" :key="i">{{ paragraph }}<span v-if="writing && i === paragraphs.length - 1" class="caret"></span></p>
+      </div>
+    </div>
+    <div v-if="!writing" class="acts">
+      <span v-if="!raw">{{ SAMPLE_NAME }}'ye böyle görünecek</span>
+      <button v-if="hasName" type="button" class="link" @click="raw = !raw">
+        {{ raw ? 'Adla göster' : 'Ad yerini göster' }}
+      </button>
+    </div>
+  </div>
+</template>
+<script setup lang="ts">
+import type { Bond } from './bond'
+import type { Row } from './campaign'
+
+// One row per rule: its number, the words of the brief it came from and how
+// the system read them. A row and its words light up together.
+defineProps<{ rows: Row[]; bond: Bond }>()
+</script>
+
+<template>
+  <ul class="rows">
+    <li
+      v-for="(row, i) in rows"
+      :key="i"
+      class="row"
+      :class="[row.kind, { lit: bond.lit(row.place) }]"
+      tabindex="0"
+      v-on="bond.on(row.place)"
+    >
+      <span class="num">{{ row.num }}</span>
+      <span><q>{{ row.words }}</q></span>
+      <span class="reading" :class="{ waits: row.kind === 'ask' }">{{ row.reading }}</span>
+    </li>
+  </ul>
+</template>
+import { reactive } from 'vue'
+import type { Part } from './api'
+import { lights, type Place } from './campaign'
+
+// The lit state of one brief and its rows (decision 14). The pointer and the
+// keyboard are kept apart: when one leaves, what the other is on stays lit.
+export function useBond(parts: () => Part[]) {
+  const at = reactive<{ hover: Place | null; focus: Place | null }>({ hover: null, focus: null })
+  return {
+    lit: (place: Place) => lights(parts(), at.hover, place) || lights(parts(), at.focus, place),
+    // The listeners of a part or a row, for v-on.
+    on: (place: Place) => ({
+      mouseenter: () => void (at.hover = place),
+      mouseleave: () => void (at.hover = null),
+      focus: () => void (at.focus = place),
+      blur: () => void (at.focus = null),
+    }),
+  }
+}
+
+export type Bond = ReturnType<typeof useBond>
+// What the screens say and show, as plain functions: the components only
+// place these on the page, so a test can read every sentence without a
+// browser (decision 11).
+import type { Audience, Campaign, CampaignStatus, Channel, Counts, MessageText, Part, Progress, Rule } from './api'
+
+// One label per status. A status without a label does not compile, and
+// api.test.ts compares the keys with the contract.
+export const statusLabel: Record<CampaignStatus, string> = {
+  understanding: 'İstek okunuyor',
+  asking: 'Bir soru var',
+  writing: 'Mesajlar yazılıyor',
+  ready: 'Onayını bekliyor',
+  sending: 'Gönderiliyor',
+  done: 'Tamamlandı',
+  failed: 'Hazırlanamadı',
+}
+
+export const channelName: Record<Channel, string> = { sms: 'SMS', email: 'E-posta' }
+export const CHANNELS: Channel[] = ['sms', 'email']
+
+// The rows of the sending table, in the order they are shown. The names are
+// a fixed list (decision 17); there is no "delivered".
+export const sendingStateLabel: Record<keyof Counts, string> = {
+  sent: 'Gönderildi',
+  queued: 'Sırada',
+  retrying: 'Yeniden denenecek',
+  unknown: 'Sonucu bilinmiyor',
+  failed: 'Gönderilemedi',
+  consent_withdrawn: 'İzni geri çekildi, gönderilmedi',
+  total: 'Toplam',
+}
+export const SENDING_STATES = Object.keys(sendingStateLabel) as (keyof Counts)[]
+
+const numbers = new Intl.NumberFormat('tr-TR')
+export const count = (n: number) => numbers.format(n)
+
+const days = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'long' })
+export const dayOf = (iso: string) => days.format(new Date(iso))
+
+// Who writes the texts. Without a key it must not look like Claude's work.
+export const writerLine = (writer: string) =>
+  writer.startsWith('claude')
+    ? `Metinleri Claude yazıyor (${writer}).`
+    : 'Claude bağlı değil. Metinler hazır kalıplardan yazılıyor.'
+
+// The address of a campaign's screen. An empty hash is the start screen.
+export const hashOf = (id: number) => `#/kampanya/${id}`
+export function campaignInHash(hash: string): number | null {
+  const found = /^#\/kampanya\/(\d+)$/.exec(hash)
+  return found ? Number(found[1]) : null
+}
+
+// --- The bond between a phrase of the brief and its rule (decision 14) ---
+
+// What the screen needs to draw the bond. A campaign has it; so does the
+// example on the start screen.
+export type Plan = Pick<Campaign, 'parts' | 'rules' | 'questions'>
+
+// The three underlines: a phrase that decides who, one that shapes what, and
+// one that was asked about.
+export type Kind = 'who' | 'what' | 'ask'
+
+// The underline of a part; null for plain text.
+export function kindOf(part: Part, rules: Rule[]): Kind | null {
+  if (part.question > 0) return 'ask'
+  if (part.rules.length === 0) return null
+  return part.rules.some((n) => rules[n - 1]?.scope === 'audience') ? 'who' : 'what'
+}
+
+// The small number after a phrase: its rules, or "?" when it was asked about.
+export const markOf = (part: Part) => (part.question > 0 ? '?' : part.rules.join(', '))
+
+// Something the pointer or the keyboard can be on: a part of the brief, the
+// row of a rule or the row of a question. Numbers count as the API counts
+// them: parts from 0, rules and questions from 1.
+export type Place = { part: number } | { rule: number } | { question: number }
+
+export interface Row {
+  place: Place
+  num: string
+  kind: Kind
+  // The words of the brief this row came from.
+  words: string
+  reading: string
+}
+
+// A question has no rule yet. Its row says so and promises nothing.
+export const ASKED = 'Tahmin edilmedi, soruldu.'
+
+// The rows of one section: its rules and, under "who", the questions asked
+// about a phrase, because an open question is about the audience. A question
+// about no phrase ("the brief does not say who") has no row; the dark block
+// asks it.
+export function rowsOf(plan: Plan, scope: Rule['scope']): Row[] {
+  // The pieces of one rule, with "…" where the brief has other words between
+  // them. Two neighbours are one phrase, cut because another rule shares
+  // some of its words; they are joined as they stand in the brief.
+  const words = (tied: (part: Part) => boolean) => {
+    let said = ''
+    plan.parts.forEach((part, i) => {
+      if (!tied(part)) return
+      const before = plan.parts[i - 1]
+      said += (said && !(before && tied(before)) ? ' … ' : '') + part.text
+    })
+    return said
+  }
+  const rows: Row[] = []
+  plan.rules.forEach((rule, i) => {
+    if (rule.scope !== scope) return
+    rows.push({
+      place: { rule: i + 1 },
+      num: String(i + 1),
+      kind: scope === 'audience' ? 'who' : 'what',
+      words: words((part) => part.rules.includes(i + 1)),
+      reading: rule.reading,
+    })
+  })
+  if (scope === 'message') return rows
+  plan.questions.forEach((_question, i) => {
+    const asked = words((part) => part.question === i + 1)
+    if (asked) rows.push({ place: { question: i + 1 }, num: '?', kind: 'ask', words: asked, reading: ASKED })
+  })
+  return rows
+}
+
+// Whether being on `at` lights `place`. A place lights itself, a part lights
+// the rows it is tied to, and a row lights the parts tied to it.
+export function lights(parts: Part[], at: Place | null, place: Place): boolean {
+  if (!at) return false
+  if ('part' in at && 'part' in place) return at.part === place.part
+  if ('part' in place) return lights(parts, place, at)
+  if ('part' in at) {
+    const part = parts[at.part]
+    if (!part) return false
+    return 'rule' in place ? part.rules.includes(place.rule) : part.question === place.question
+  }
+  if ('rule' in at) return 'rule' in place && at.rule === place.rule
+  return 'question' in place && at.question === place.question
+}
+
+// --- The audience and the texts ---
+
+// How the sentence about the matching people ends, after "<n> kişi". There is
+// always at least one such rule: without one the server asks who.
+export const matchingTail = (audienceRules: number) =>
+  audienceRules === 1 ? 'bu kurala uyuyor.' : `bu ${audienceRules} kurala birden uyuyor.`
+
+// Why the campaign cannot be approved; empty when it can. A campaign that
+// would reach nobody has nothing to send, and the server refuses it too.
+export function nobodyReason(audience: Audience): string {
+  if (audience.sms + audience.email > 0) return ''
+  return audience.matching === 0
+    ? 'Kurallara uyan kimse yok. Gönderilecek mesaj olmadığı için bu kampanya onaylanamaz.'
+    : `Kurallara uyan ${count(audience.matching)} kişiden hiçbirinin SMS ya da e-posta izni yok. Gönderilecek mesaj olmadığı için bu kampanya onaylanamaz.`
+}
+
+// The line under each heading on the right. It promises nothing the screen
+// cannot do: there is no editing and no answering in this step. Empty when
+// there is nothing to say.
+export function whoLine(campaign: Pick<Campaign, 'status' | 'rules' | 'sending'>): string {
+  if (campaign.status === 'understanding') return 'İstek okununca kurallar burada görünecek.'
+  if (campaign.status === 'asking') return 'Bir soru açıkken kitle belli olmaz.'
+  if (campaign.sending) return 'Gönderim bu kurallarla başladı.'
+  return campaign.rules.length > 0 ? 'İsteğindeki her sözün yanında, o sözden çıkan kural duruyor.' : ''
+}
+export function whatLine(campaign: Pick<Campaign, 'status' | 'rules'>): string {
+  if (campaign.status === 'understanding' || campaign.status === 'asking')
+    return 'Mesajlar, kime gideceği belli olmadan yazılmaz.'
+  return campaign.rules.some((rule) => rule.scope === 'message') ? 'Mesajları isteğindeki şu sözler biçimlendirir.' : ''
+}
+
+// The texts carry this in place of the customer's name; the screen shows a
+// sample name instead, unless the marketer asks to see the place itself.
+export const NAME_PLACE = '{{first_name}}'
+export const SAMPLE_NAME = 'Ece'
+export const withSampleName = (text: string) => text.split(NAME_PLACE).join(SAMPLE_NAME)
+
+// What the dark block says while the texts are being written. A channel is
+// ready when it has a text and none of its texts is still being written.
+export function writingLead(texts: Pick<MessageText, 'channel' | 'status'>[]): string {
+  const ready = (channel: Channel) => {
+    const own = texts.filter((text) => text.channel === channel)
+    return own.length > 0 && own.every((text) => text.status === 'ready')
+  }
+  if (!ready('sms')) return 'SMS yazılıyor.'
+  if (!ready('email')) return 'SMS hazır, e-posta yazılıyor.'
+  return 'SMS ve e-posta hazır.'
+}
+
+// --- Sending ---
+
+// How much of a channel has been sent, in whole per cent, for the thin bar.
+// Rounded down: the bar is full only when everything was sent.
+export const sentShare = (counts: Counts) => (counts.total > 0 ? Math.floor((100 * counts.sent) / counts.total) : 0)
+
+// The one line that must not be missed while sending: messages that could
+// not be sent and messages whose result nobody knows. Empty when there are
+// none.
+export function sendingWarning(sending: Progress): string {
+  const found: [number, string][] = [
+    [sending.sms.failed, 'SMS gönderilemedi'],
+    [sending.sms.unknown, "SMS'in sonucu bilinmiyor"],
+    [sending.email.failed, 'e-posta gönderilemedi'],
+    [sending.email.unknown, 'e-postanın sonucu bilinmiyor'],
+  ]
+  const said = found.filter(([n]) => n > 0).map(([n, what]) => `${count(n)} ${what}`)
+  return said.length > 0 ? `${said.join(', ')}.` : ''
+}
+
+// --- The four steps under the dark block ---
+
+export interface Step {
+  name: string
+  state: string
+  current: boolean
+}
+
+const STEP_NAMES = ['Kime gidecek', 'Ne gidecek', 'Onay', 'Gönderim']
+
+// For every status: which step the campaign is on (-1: none) and what each
+// step says. The first is replaced by the number of people once it is known.
+const stepStates: Record<CampaignStatus, { current: number; states: string[] }> = {
+  understanding: { current: 0, states: ['istek okunuyor', 'kitleden sonra', 'mesajlardan sonra', 'onaydan sonra'] },
+  asking: { current: 0, states: ['bir soru var', 'kitleden sonra', 'mesajlardan sonra', 'onaydan sonra'] },
+  writing: { current: 1, states: ['', 'yazılıyor', 'mesajlardan sonra', 'onaydan sonra'] },
+  ready: { current: 2, states: ['', 'SMS ve e-posta hazır', 'seni bekliyor', 'onaydan sonra'] },
+  sending: { current: 3, states: ['', 'SMS ve e-posta', 'onayladın', 'sürüyor'] },
+  done: { current: 3, states: ['', 'SMS ve e-posta', 'onayladın', 'tamamlandı'] },
+  failed: { current: -1, states: ['belirlenemedi', 'yazılmadı', 'istenmedi', 'başlamadı'] },
+}
+
+export function stepsOf(campaign: Pick<Campaign, 'status' | 'audience'>): Step[] {
+  const { current, states } = stepStates[campaign.status]
+  return STEP_NAMES.map((name, i) => ({
+    name,
+    current: i === current,
+    state:
+      i === 0 && campaign.audience
+        ? `${count(campaign.audience.matching)} kişi kurala uyuyor`
+        : (states[i] ?? ''),
+  }))
+}
+// What the API sends and receives. The server has the same types in Go
+// (backend/internal/campaign/api.go). contract/api.json is one example that
+// tests on both sides compare themselves with (api.test.ts here), so the two
+// cannot drift apart unnoticed. No field is optional: an optional field
+// would let a missing one through.
+
+// The states of a campaign, in the order it goes through them.
+export type CampaignStatus =
+  | 'understanding' // the plan is being made
+  | 'asking' // a question waits for the marketer
+  | 'writing' // the texts are being written
+  | 'ready' // waits for approval
+  | 'sending'
+  | 'done'
+  | 'failed' // could not be prepared; `error` says why
+
+export type Channel = 'sms' | 'email'
+
+// A piece of the brief. `rules` are numbers of the rules it is tied to,
+// counted from 1; `question` is the number of the question asked about it,
+// 0 when there is none.
+export interface Part {
+  text: string
+  rules: number[]
+  question: number
+}
+
+// "audience" decides who gets the message, "message" shapes the text.
+export interface Rule {
+  scope: 'audience' | 'message'
+  reading: string
+}
+
+export interface Audience {
+  // People the rules match, whatever their consent.
+  matching: number
+  // Of those, the people who will get a message on each channel.
+  sms: number
+  email: number
+}
+
+export interface MessageText {
+  id: number
+  channel: Channel
+  language: string
+  variant: string
+  subject: string
+  body: string
+  status: 'writing' | 'ready'
+  written_by: string
+}
+
+// One number for each state a message can be in. `total` is their sum.
+export interface Counts {
+  queued: number
+  retrying: number
+  unknown: number
+  sent: number
+  failed: number
+  consent_withdrawn: number
+  total: number
+}
+
+export type Progress = Record<Channel, Counts>
+
+// Everything the screen shows about one campaign: the answer of
+// GET /api/campaigns/{id} and the data of every SSE event.
+export interface Campaign {
+  id: number
+  brief: string
+  status: CampaignStatus
+  version: number
+  error: string
+  created_at: string
+  written_by: string
+  parts: Part[]
+  rules: Rule[]
+  questions: string[]
+  // Null while a question is open: the audience is not known yet.
+  audience: Audience | null
+  texts: MessageText[]
+  // Null before the approval.
+  sending: Progress | null
+}
+
+// One line of the list of earlier campaigns.
+export interface Summary {
+  id: number
+  brief: string
+  status: CampaignStatus
+  created_at: string
+}
+
+export interface NewCampaign {
+  brief: string
+}
+
+export interface Created {
+  id: number
+}
+
+// What the marketer approves: the version and the numbers on their screen.
+export interface Approval {
+  version: number
+  sms: number
+  email: number
+}
+
+export interface AppInfo {
+  // The model the texts are written by.
+  writer: string
+}
+
+// The body of every answer that is not a success.
+export interface Failure {
+  error: string // in Turkish, for the marketer
+}
+
+export const NO_ANSWER = 'Sunucudan cevap alınamadı.'
+
+// One request. With a body it is a POST. It either gives the answer or
+// throws an Error whose message is a sentence the marketer can read: the
+// server's own when it sent one.
+export async function ask<T>(path: string, body?: unknown, fetcher: typeof fetch = fetch): Promise<T> {
+  const post = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+  const response = await fetcher(path, body === undefined ? undefined : post).catch(() => null)
+  const answer: unknown = await response?.json().catch(() => null)
+  if (!response?.ok) throw new Error((answer as Failure | null)?.error || NO_ANSWER)
+  return answer as T
+}
+
+export const getApp = () => ask<AppInfo>('/api/app')
+export const listCampaigns = () => ask<Summary[]>('/api/campaigns')
+export const getCampaign = (id: number) => ask<Campaign>(`/api/campaigns/${id}`)
+export const createCampaign = (campaign: NewCampaign) => ask<Created>('/api/campaigns', campaign)
+export const approveCampaign = (id: number, approval: Approval) =>
+  ask<Campaign>(`/api/campaigns/${id}/approve`, approval)
+export const eventsPath = (id: number) => `/api/campaigns/${id}/events`
+{
+  "name": "campaign-frontend",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "test": "vue-tsc --noEmit && vitest run"
+  },
+  "dependencies": {
+    "@fontsource-variable/public-sans": "6.0.1",
+    "@fontsource-variable/source-serif-4": "6.0.2",
+    "vue": "3.5.48"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "6.1.2",
+    "@vue/tsconfig": "0.9.1",
+    "typescript": "6.0.3",
+    "vite": "8.4.6",
+    "vitest": "5.1.2",
+    "vue-tsc": "3.4.5"
+  }
+}
+import vue from '@vitejs/plugin-vue'
+import { defineConfig } from 'vite'
+
+export default defineConfig({
+  plugins: [vue()],
+})
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Smart Campaign Composer</title>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

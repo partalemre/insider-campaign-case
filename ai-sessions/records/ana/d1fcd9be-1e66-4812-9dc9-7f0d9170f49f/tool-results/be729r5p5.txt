@@ -1,0 +1,829 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { say, startWriting, type Campaign, type Said } from '../api'
+import { keysOf } from '../arrive'
+import type { Bond } from '../bond'
+import BriefText from '../BriefText.vue'
+import { still } from '../motion'
+import { acceptLabel, count, emptiedBy, funnelOf, unreachableReason, waitsForYou } from '../campaign'
+import { furthest, titleOf, type StepName } from '../steps'
+
+// Step 2: who. The brief, and under it one row for every phrase that decides
+// who gets the message or what it promises: how the system read it and how
+// many people are left after it. A row and its words light up together.
+//
+// Where the brief left something open the row says what was chosen for it,
+// with up to three other choices to tap. A question has ready answers and a
+// field. A tap is sent to the server, which makes the plan again: this
+// screen decides nothing itself.
+const props = defineProps<{
+  campaign: Campaign
+  bond: Bond
+  // While the plan is being read one phrase at a time: how many rows are on
+  // the screen so far. Null when nothing is being read.
+  revealed: number | null
+}>()
+const emit = defineEmits<{ go: [step: StepName]; asked: [campaign: Campaign]; said: [campaign: Campaign] }>()
+
+const rows = computed(() => funnelOf(props.campaign))
+const emptied = computed(() => (props.campaign.audience ? emptiedBy(props.campaign.audience) : 0))
+const emptiedWords = computed(() => rows.value.find((row) => row.emptied)?.words ?? '')
+// The rows that are on the screen: a row whose turn has not come is not
+// there at all. Each has a key, so that after a tap only the rows that
+// changed leave and arrive.
+const keys = computed(() => keysOf(rows.value))
+const shown = computed(() =>
+  rows.value.map((row, i) => ({ ...row, key: keys.value[i]! })).slice(0, props.revealed ?? rows.value.length),
+)
+// The numbers of the rules whose rows are there, for the brief; null when all are.
+const read = computed(() =>
+  props.revealed === null ? null : shown.value.map((row) => ('rule' in row.place ? row.place.rule : 0)),
+)
+// A row opens softly when it arrives and closes when it leaves. Nothing
+// moves for a person who asked for less motion.
+function slide(row: Element, done: () => void, open: boolean) {
+  if (still.value || !('animate' in row)) return done()
+  const full = { height: getComputedStyle(row).height, paddingTop: getComputedStyle(row).paddingTop, paddingBottom: getComputedStyle(row).paddingBottom, opacity: 1 }
+  const none = { height: '0px', paddingTop: '0px', paddingBottom: '0px', opacity: 0 }
+  const box = row as HTMLElement
+  box.style.overflow = 'hidden'
+  const end = () => {
+    box.style.overflow = ''
+    done()
+  }
+  row.animate(open ? [none, full] : [full, none], { duration: 320, easing: 'cubic-bezier(.2,.7,.2,1)' }).finished.then(end, end)
+}
+const hasMessageWords = computed(() => props.campaign.rules.some((rule) => rule.scope !== 'audience'))
+const sent = computed(() => props.campaign.sending !== null)
+const canGoOn = computed(() => furthest(props.campaign) !== 'kitle')
+// The plan is being made again after something the marketer said.
+const again = computed(() => props.campaign.status === 'understanding' && props.campaign.rules.length + props.campaign.questions.length > 0)
+// Answers and choices can change until the texts are asked for.
+const open = computed(() => props.campaign.status === 'asking' || props.campaign.status === 'chosen')
+// A proposal of the model that has not been accepted stands in the way; so
+// does an audience none of whom can be sent a message.
+const waitsFor = computed(() => waitsForYou(props.campaign.rules) || unreachableReason(props.campaign.audience))
+// The audience is known and somebody is in it: the texts can be asked for.
+const canAsk = computed(() => props.campaign.status === 'chosen' && (props.campaign.audience?.matching ?? 0) > 0)
+
+const busy = ref(false)
+// What the server said when it did not do what was asked.
+const refusal = ref('')
+// What is being typed as an answer to each question.
+const typed = ref<string[]>([])
+
+// "This is the audience I meant": only now are the texts written. The server
+// starts them once, however often it is asked.
+async function ask() {
+  busy.value = true
+  refusal.value = ''
+  try {
+    emit('asked', await startWriting(props.campaign.id))
+  } catch (reason) {
+    refusal.value = (reason as Error).message
+  }
+  busy.value = false
+}
+
+// An answer, another choice or an acceptance. The server stores it for the
+// version on this screen and makes the plan again.
+async function tell(what: Partial<Said>) {
+  if (busy.value || !open.value) return
+  busy.value = true
+  refusal.value = ''
+  try {
+    emit('said', await say(props.campaign.id, { version: props.campaign.version, question: 0, rule: 0, answer: 0, unused: 0, text: '', ...what }))
+    typed.value = []
+  } catch (reason) {
+    refusal.value = (reason as Error).message
+  }
+  busy.value = false
+}
+const ruleOf = (place: object) => ('rule' in place ? (place.rule as number) : 0)
+</script>
+
+<template>
+  <div class="inner">
+    <h1 tabindex="-1">{{ titleOf('kitle', campaign, revealed !== null) }}</h1>
+    <!-- What did not work last, while the proposal the marketer had stays. -->
+    <p v-if="campaign.status !== 'failed' && campaign.error && !again" class="problem" role="alert" data-test="trouble">{{ campaign.error }}</p>
+    <p v-if="campaign.status === 'failed'" class="sub">{{ campaign.error }}</p>
+    <p v-else-if="again" class="sub" data-test="again">Dediğine göre yeniden hesaplanıyor…</p>
+    <p v-else-if="campaign.status === 'asking' && revealed === null" class="sub">
+      Birine dokun ya da kendi cevabını yaz. İsteğin olduğu gibi kalır.
+    </p>
+    <p v-else-if="emptied && revealed === null" class="sub" data-test="emptied">
+      “{{ emptiedWords }}” sözünden sonra kimse kalmadı. Mesaj yazılacak kimse olmadığı için devam edilemez; isteği
+      oradan düzeltebilirsin.
+    </p>
+    <p v-else-if="unreachableReason(campaign.audience) && revealed === null" class="sub" data-test="unreachable">
+      {{ unreachableReason(campaign.audience) }}
+    </p>
+    <p v-else class="sub">Her söz kalabalığı biraz daha daraltır.</p>
+
+    <!-- While the brief is being read for the first time it stands where it will stay, and a slow light passes over it. -->
+    <BriefText
+      :plan="campaign"
+      :bond="bond"
+      :read="read"
+      :emptied="revealed === null ? emptied : 0"
+      :waiting="campaign.status === 'understanding' && !again"
+    />
+
+    <TransitionGroup
+      v-if="rows.length > 0"
+      tag="ol"
+      class="funnel"
+      :class="{ focus: bond.any() }"
+      :css="false"
+      @enter="(row, done) => slide(row, done, true)"
+      @leave="(row, done) => slide(row, done, false)"
+    >
+      <li
+        v-for="row in shown"
+        :key="row.key"
+        :class="[row.kind, { over: bond.lit(row.place), emptied: row.emptied && revealed === null }]"
+        tabindex="0"
+        v-on="bond.on(row.place)"
+      >
+        <span class="reading">
+          <b>{{ row.reading }}</b>
+          <q v-if="row.words">{{ row.words }}</q>
+        </span>
+        <template v-if="row.left !== null">
+          <span class="left" data-test="left">{{ count(row.left) }}</span>
+          <span class="bar"><i :style="{ width: `${row.share}%` }"></i></span>
+          <span v-if="row.emptied && revealed === null" class="why">Bu sözden sonra kimse kalmadı.</span>
+        </template>
+        <!-- What was chosen because the brief did not say, and what to choose instead. -->
+        <div v-if="row.assumed" class="assumed" data-test="assumed">
+          <p>{{ row.assumed }}</p>
+          <button v-if="row.unconfirmed" type="button" class="accept" :disabled="busy || !open" @click="tell({ rule: ruleOf(row.place) })">
+            {{ acceptLabel(campaign.rules[ruleOf(row.place) - 1]!) }}
+          </button>
+          <button
+            v-for="other in row.alternatives"
+            :key="other"
+            type="button"
+            :disabled="busy || !open"
+            @click="tell({ rule: ruleOf(row.place), text: other })"
+          >
+            {{ other }}
+          </button>
+        </div>
+      </li>
+    </TransitionGroup>
+    <!-- What is not a row comes last, when every row is there. -->
+    <Transition name="arrive">
+    <div v-if="revealed === null" class="rest">
+    <p v-if="hasMessageWords && campaign.audience" class="quiet-note">
+      Altı noktalı sözler kitleyi değil, mesajı belirliyor.
+    </p>
+
+    <!-- What the marketer answered or chose: it stays, and can be changed with a tap. -->
+    <ul v-if="campaign.answers.length > 0" class="said" data-test="said">
+      <li v-for="(one, i) in campaign.answers" :key="i">
+        <span>{{ one.kind === 'accept' ? 'Kabul ettin:' : one.kind === 'choice' ? 'Senin seçimin:' : one.question }}</span>
+        <template v-if="one.options.length > 0">
+          <button
+            v-for="option in one.options"
+            :key="option"
+            type="button"
+            :aria-pressed="option === one.answer"
+            :disabled="busy || !open"
+            @click="option === one.answer || tell({ answer: i + 1, text: option })"
+          >
+            {{ option }}
+          </button>
+        </template>
+        <b v-if="!one.options.includes(one.answer)">{{ one.answer }}</b>
+        <button v-if="open" type="button" class="back" :disabled="busy" @click="tell({ answer: i + 1 })">Geri al</button>
+      </li>
+    </ul>
+
+    <form
+      v-for="(question, i) in campaign.questions"
+      :key="question.text"
+      class="question"
+      :class="{ over: bond.lit({ question: i + 1 }) }"
+      data-test="question"
+      v-on="bond.on({ question: i + 1 })"
+      @submit.prevent="typed[i]?.trim() && tell({ question: i + 1, text: typed[i] })"
+    >
+      <p>{{ question.text }}</p>
+      <div class="answers">
+        <button
+          v-for="answer in question.answers"
+          :key="answer"
+          type="button"
+          :disabled="busy || !open"
+          @click="tell({ question: i + 1, text: answer })"
+        >
+          {{ answer }}
+        </button>
+        <input v-model="typed[i]" :aria-label="`${question.text} Başka bir cevap yaz`" placeholder="Başka bir cevap yaz" maxlength="200" :disabled="busy || !open" />
+      </div>
+    </form>
+
+    <ul v-if="campaign.unused.length > 0" class="notused" data-test="unused">
+      <li v-for="one in campaign.unused" :key="one.phrase + one.why">
+        <b>Kullanılmadı<template v-if="one.phrase">: “{{ one.phrase }}”</template></b>
+        {{ one.why }}
+      </li>
+    </ul>
+    </div>
+    </Transition>
+  </div>
+
+  <div class="actions">
+    <template v-if="canAsk">
+      <button type="button" class="second" @click="emit('go', 'istek')">İsteği düzelt</button>
+      <p :role="refusal ? 'alert' : undefined" data-test="note">
+        {{ refusal || (unreachableReason(campaign.audience) ? 'Mesaj gidebilecek kimse yok.' : waitsFor) || 'Mesajlar sen geçince yazılır.' }}
+      </p>
+      <button type="button" class="main" :disabled="busy || waitsFor !== ''" @click="ask">Mesajlara geç</button>
+    </template>
+    <template v-else-if="canGoOn">
+      <button type="button" class="second" @click="emit('go', 'istek')">{{ sent ? 'İsteğe dön' : 'İsteği düzelt' }}</button>
+      <p>{{ campaign.status === 'writing' ? 'Mesajlar şu an yazılıyor; geçersen yazılırken görürsün.' : '' }}</p>
+      <button type="button" class="main" @click="emit('go', 'mesajlar')">Mesajlara geç</button>
+    </template>
+    <template v-else-if="campaign.status === 'understanding'">
+      <p>İstek okununca kitle burada görünür.</p>
+      <button type="button" class="main" disabled>Mesajlara geç</button>
+    </template>
+    <template v-else-if="campaign.status === 'asking'">
+      <button type="button" class="second" @click="emit('go', 'istek')">İsteği düzelt</button>
+      <p :role="refusal ? 'alert' : undefined">
+        {{ refusal || (campaign.audience ? 'Soruyu cevaplayınca mesajlara geçebilirsin.' : 'Cevap verince kitle burada görünür.') }}
+      </p>
+      <button type="button" class="main" disabled>Mesajlara geç</button>
+    </template>
+    <template v-else>
+      <p></p>
+      <button type="button" class="main" @click="emit('go', 'istek')">İsteği düzelt</button>
+    </template>
+  </div>
+</template>
+<script setup lang="ts">
+import type { Bond } from './bond'
+import { kindOf, type Plan } from './campaign'
+
+// The marketer's own words. A phrase that decides who gets the message is
+// filled in; a phrase that shapes the message has a dotted line under it; a
+// phrase that was asked about, or after which nobody was left, is filled in
+// the colour of a question; a phrase that was not used is struck through.
+// While the plan is being read a phrase is marked when its row has come,
+// and what has no row (a question, an unused word) when all rows have. While the pointer or the keyboard is on a
+// phrase or on a row, that phrase is dark and the rest fades.
+//
+// The template has no space between its tags: the brief keeps its own spaces
+// (pre-wrap), so a space written there would show. A phrase can be reached
+// with Tab, and lights its row (decision 14).
+const props = defineProps<{
+  plan: Plan
+  bond: Bond
+  // The numbers of the rules whose rows are on the screen; null when all are.
+  read: number[] | null
+  // The number of the rule after which nobody was left; 0 for none.
+  emptied: number
+  // The brief is being read and there is no plan yet.
+  waiting?: boolean
+}>()
+
+const isRead = (rules: number[]) => props.read === null || rules.some((rule) => props.read!.includes(rule))
+// The kind a part is marked as now: none while its row has not come.
+const shownAs = (part: Plan['parts'][number]) => {
+  const kind = kindOf(part, props.plan.rules)
+  if (props.read === null || kind === null) return kind
+  return (kind === 'who' || kind === 'what') && isRead(part.rules) ? kind : null
+}
+</script>
+
+<template>
+  <p class="brief" :class="{ focus: bond.any(), waiting }" :data-waiting="waiting || undefined"><template v-for="(part, i) in plan.parts" :key="i"><mark
+        v-if="kindOf(part, plan.rules)"
+        :class="[
+          shownAs(part),
+          {
+            read: shownAs(part) === 'who',
+            emptied: emptied > 0 && part.rules.includes(emptied),
+            over: bond.lit({ part: i }),
+          },
+        ]"
+        tabindex="0"
+        v-on="bond.on({ part: i })"
+      >{{ part.text }}</mark><template v-else>{{ part.text }}</template></template></p>
+</template>
+// What the screens say and show, as plain functions: the components only
+// place these on the page, so a test can read every sentence without a
+// browser (decision 11).
+import type { Audience, Campaign, CampaignStatus, Channel, ChannelText, Counts, MessageText, Part, Rule, Summary } from './api'
+
+// One label per status. A status without a label does not compile, and
+// api.test.ts compares the keys with the contract.
+export const statusLabel: Record<CampaignStatus, string> = {
+  understanding: 'İstek okunuyor',
+  asking: 'Bir soru var',
+  chosen: 'Kitle hazır, seni bekliyor',
+  writing: 'Mesajlar yazılıyor',
+  ready: 'Onayını bekliyor',
+  sending: 'Gönderiliyor',
+  done: 'Tamamlandı',
+  failed: 'Hazırlanamadı',
+}
+
+export const channelName: Record<Channel, string> = { sms: 'SMS', email: 'E-posta' }
+export const CHANNELS: Channel[] = ['sms', 'email']
+
+// The rows of the sending table, in the order they are shown. The names are
+// a fixed list (decision 17); there is no "delivered".
+export const sendingStateLabel: Record<keyof Counts, string> = {
+  sent: 'Gönderildi',
+  queued: 'Sırada',
+  retrying: 'Yeniden denenecek',
+  unknown: 'Sonucu bilinmiyor',
+  failed: 'Gönderilemedi',
+  consent_withdrawn: 'İzni geri çekildi, gönderilmedi',
+  total: 'Toplam',
+}
+export const SENDING_STATES = Object.keys(sendingStateLabel) as (keyof Counts)[]
+
+const numbers = new Intl.NumberFormat('tr-TR')
+export const count = (n: number) => numbers.format(n)
+
+// When a campaign was written: the hour, and the day too when it was not today.
+const hours = new Intl.DateTimeFormat('tr-TR', { hour: '2-digit', minute: '2-digit' })
+const days = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'short' })
+export function timeOf(iso: string, now: Date): string {
+  const then = new Date(iso)
+  return then.toDateString() === now.toDateString() ? hours.format(then) : `${days.format(then)} ${hours.format(then)}`
+}
+
+// What the list says about an earlier campaign: how many messages went out
+// once sending has begun, its state before that. Two campaigns that open
+// with the same sentence differ by this and by their time.
+export function summaryLine(summary: Pick<Summary, 'status' | 'sent'>): string {
+  if (summary.status === 'done') return `${count(summary.sent)} mesaj gönderildi`
+  if (summary.status === 'sending') return `gönderiliyor, ${count(summary.sent)} mesaj gönderildi`
+  return statusLabel[summary.status].toLocaleLowerCase('tr-TR')
+}
+
+// Who writes the texts. Without a key it must not look like Claude's work.
+export const writerLine = (writer: string) =>
+  writer.startsWith('claude')
+    ? `Metinleri Claude yazıyor (${writer}).`
+    : 'Claude bağlı değil. Metinler hazır kalıplardan yazılıyor.'
+
+// --- The bond between a phrase of the brief and its rule (decision 14) ---
+
+// What the screen needs to draw the bond. A campaign has it; so does the
+// example on the start screen.
+export type Plan = Pick<Campaign, 'parts' | 'rules' | 'questions'>
+
+// The underlines: a phrase that decides who, one that shapes what, one that
+// was asked about, and one that was not used.
+export type Kind = 'who' | 'what' | 'ask' | 'unused'
+
+// The underline of a part; null for plain text.
+export function kindOf(part: Part, rules: Rule[]): Kind | null {
+  if (part.question > 0) return 'ask'
+  if (part.rules.length === 0) return part.unused > 0 ? 'unused' : null
+  return part.rules.some((n) => rules[n - 1]?.scope === 'audience') ? 'who' : 'what'
+}
+
+// Something the pointer or the keyboard can be on: a part of the brief, the
+// row of a rule or the row of a question. Numbers count as the API counts
+// them: parts from 0, rules and questions from 1.
+export type Place = { part: number } | { rule: number } | { question: number }
+
+export interface Row {
+  place: Place
+  kind: Kind
+  // The words this row came from: of the brief, or of an answer.
+  words: string
+  reading: string
+  // What was chosen because the brief did not say, and what may be chosen
+  // instead; "" and none for a row the marketer's own words gave.
+  assumed: string
+  alternatives: string[]
+  // The model's own idea, which the marketer has to accept first.
+  unconfirmed: boolean
+}
+
+// The rows under the brief: the rules that decide who gets the message, and
+// what the message promises. A question has no row: it has no rule yet, and
+// its box, with the answers to tap, stands under the rows and lights up with
+// its words in the brief.
+export function rowsOf(plan: Plan): Row[] {
+  // The pieces of one rule, with "…" where the brief has other words between
+  // them. Two neighbours are one phrase, cut because another rule shares
+  // some of its words; they are joined as they stand in the brief.
+  const words = (tied: (part: Part) => boolean) => {
+    let said = ''
+    plan.parts.forEach((part, i) => {
+      if (!tied(part)) return
+      const before = plan.parts[i - 1]
+      said += (said && !(before && tied(before)) ? ' … ' : '') + part.text
+    })
+    return said
+  }
+  const rows: Row[] = []
+  plan.rules.forEach((rule, i) => {
+    if (rule.scope === 'message') return
+    rows.push({
+      place: { rule: i + 1 },
+      kind: rule.scope === 'audience' ? 'who' : 'what',
+      words: words((part) => part.rules.includes(i + 1)) || rule.answer,
+      reading: rule.reading,
+      assumed: rule.assumed,
+      alternatives: rule.alternatives,
+      unconfirmed: rule.unconfirmed,
+    })
+  })
+  return rows
+}
+
+// Whether being on `at` lights `place`. A place lights itself, a part lights
+// the rows it is tied to, and a row lights the parts tied to it.
+export function lights(parts: Part[], at: Place | null, place: Place): boolean {
+  if (!at) return false
+  if ('part' in at && 'part' in place) return at.part === place.part
+  if ('part' in place) return lights(parts, place, at)
+  if ('part' in at) {
+    const part = parts[at.part]
+    if (!part) return false
+    return 'rule' in place ? part.rules.includes(place.rule) : part.question === place.question
+  }
+  if ('rule' in at) return 'rule' in place && at.rule === place.rule
+  return 'question' in place && at.question === place.question
+}
+
+// The rule the pointer or the keyboard is on: a row's own, or the first one
+// that decides who among those a phrase is tied to. 0 for none.
+export function ruleAt(plan: Plan, at: Place | null): number {
+  if (!at || 'question' in at) return 0
+  if ('rule' in at) return at.rule
+  return plan.parts[at.part]?.rules.find((n) => plan.rules[n - 1]?.scope === 'audience') ?? 0
+}
+
+// --- The audience and the texts ---
+
+// How many people a rule put out: those left before it less those left after
+// it. Null for a rule that decides nothing about who.
+export function putOutBy(audience: Pick<Audience, 'total' | 'steps'> | null, rule: number): number | null {
+  const nth = audience?.steps.findIndex((step) => step.rule === rule) ?? -1
+  if (!audience || nth < 0) return null
+  return (nth === 0 ? audience.total : audience.steps[nth - 1]!.left) - audience.steps[nth]!.left
+}
+
+// What stands between the marketer and the messages, in a sentence: a
+// proposal of the model they have not accepted. "" when nothing does.
+export function waitsForYou(rules: Rule[]): string {
+  const open = rules.filter((rule) => rule.unconfirmed).length
+  if (open === 0) return ''
+  return open === 1 ? 'İstekte yazmayan bir öneri var: kabul et ya da değiştir.' : `İstekte yazmayan ${open} öneri var: kabul et ya da değiştir.`
+}
+
+// The words on the button that accepts a proposal.
+export const acceptLabel = (rule: Pick<Rule, 'scope'>) => (rule.scope === 'audience' ? 'Herkese gönder' : 'Bu sözü ver')
+
+// The number of the rule after which nobody is left; 0 when somebody is, or
+// when there is no rule. The funnel follows the order of the rules, so this
+// says "nobody was left after this phrase", not "this phrase alone is wrong".
+export const emptiedBy = (audience: Pick<Audience, 'steps'>) => audience.steps.find((step) => step.left === 0)?.rule ?? 0
+
+// A row of the funnel: a rule, how many people are left after it and how
+// wide its bar is. `left` is null for a question, which narrows nothing yet.
+export interface FunnelRow extends Row {
+  left: number | null
+  share: number
+  emptied: boolean
+}
+
+export function funnelOf(campaign: Pick<Campaign, 'parts' | 'rules' | 'questions' | 'audience'>): FunnelRow[] {
+  const audience = campaign.audience
+  return rowsOf(campaign).map((row) => {
+    const step = 'rule' in row.place ? audience?.steps.find((s) => 'rule' in row.place && s.rule === row.place.rule) : undefined
+    return {
+      ...row,
+      left: step ? step.left : null,
+      share: step && audience && audience.total > 0 ? (100 * step.left) / audience.total : 0,
+      emptied: step !== undefined && audience !== null && step.rule === emptiedBy(audience),
+    }
+  })
+}
+
+// Why the campaign cannot be approved; empty when it can. A campaign that
+// would reach nobody has nothing to send, and the server refuses it too.
+export function nobodyReason(audience: Pick<Audience, 'matching' | 'sms' | 'email'>): string {
+  if (audience.sms + audience.email > 0) return ''
+  return audience.matching === 0
+    ? 'Kurallara uyan kimse yok. Gönderilecek mesaj olmadığı için bu kampanya onaylanamaz.'
+    : `Kurallara uyan ${count(audience.matching)} kişiden hiçbirinin SMS ya da e-posta izni yok. Gönderilecek mesaj olmadığı için bu kampanya onaylanamaz.`
+}
+
+// Why no text can be written for an audience that has people in it; empty
+// when one can. Nobody of them can be sent a message on a channel the
+// campaign uses, and the server refuses to write for nobody.
+export function unreachableReason(audience: Pick<Audience, 'matching' | 'sms' | 'email'> | null): string {
+  if (!audience || audience.matching === 0 || audience.sms + audience.email > 0) return ''
+  return `Kurallara uyan ${count(audience.matching)} kişi var, ama hiçbirine mesaj gidemiyor: izinleri ya da adresleri yok, ya da adreslerini kullanan biri istemiyor. Yazılacak mesaj olmadığı için devam edilemez.`
+}
+
+// How many people get no message of their own because they share a number
+// or an address, in a sentence for the approval; empty when nobody does.
+export function sharedNote(audience: Pick<Audience, 'shared'>): string {
+  const { sms, email } = audience.shared
+  const parts = [sms > 0 ? `${count(sms)} kişiye SMS` : '', email > 0 ? `${count(email)} kişiye e-posta` : ''].filter(Boolean)
+  if (parts.length === 0) return ''
+  return `${parts.join(', ')} ayrıca gitmeyecek: numarasını ya da adresini başka bir müşteriyle paylaşıyor. Bir adrese tek mesaj gider; adresi kullananlardan biri istemiyorsa hiç gitmez.`
+}
+
+// What the check found in the texts that still stands in the way of the
+// approval, in a sentence; empty when nothing does. Whether a finding stops
+// is the server's word.
+export function stopsNote(texts: Pick<MessageText, 'findings'>[]): string {
+  const open = texts.flatMap((text) => text.findings.filter((finding) => finding.stops))
+  if (open.length === 0) return ''
+  const hard = open.filter((finding) => finding.hard).length
+  // Short: it stands beside the button of the step.
+  if (hard > 0) return `${count(hard)} bulgu düzeltilmeli; böyle gönderilemez.`
+  return `${count(open.length)} bulgu bekliyor: kabul et ya da düzelt.`
+}
+
+// The text whose finding stands in the way first; null when none does. The
+// button of the messages step leads there instead of on.
+export const stopsIn = (texts: Pick<MessageText, 'channel' | 'findings'>[]): Channel | null =>
+  texts.find((text) => text.findings.some((finding) => finding.stops))?.channel ?? null
+
+// What the check changed in a text before the marketer saw it, and why, in
+// one line; empty when the first text passed.
+export const correctedLine = (text: Pick<MessageText, 'corrected'>): string =>
+  text.corrected.length > 0 ? `İlk yazılan metin kontrolde düzeltildi. ${text.corrected.join(' ')}` : ''
+
+// --- Sending ---
+
+// How much of a channel has been sent, in whole per cent, for the thin bar.
+// Rounded down: the bar is full only when everything was sent.
+export const sentShare = (counts: Counts) => (counts.total > 0 ? Math.floor((100 * counts.sent) / counts.total) : 0)
+
+// What a channel's line says under its bar. Every message is in one state,
+// and every state that is not empty is named with the fixed names, so the
+// numbers of a channel add up to its total.
+export function laneNote(counts: Counts): string {
+  if (counts.total === 0) return 'Bu kanaldan mesaj gitmiyor.'
+  if (counts.sent === counts.total) return 'Hepsi gönderildi.'
+  const rest = SENDING_STATES.filter((state) => state !== 'sent' && state !== 'total' && counts[state] > 0)
+  return rest.map((state) => `${sendingStateLabel[state]}: ${count(counts[state])}`).join(' · ')
+}
+
+// --- The texts as one person gets them ---
+
+// Why a person gets nothing on a channel, in a sentence; empty when they do.
+// The reason is the server's; this only words it.
+export function blockedLine(firstName: string, channel: Channel, blocked: ChannelText['blocked']): string {
+  if (blocked === '') return ''
+  const what = channel === 'sms' ? 'SMS' : 'e-posta'
+  const shares = channel === 'sms' ? 'numarayı' : 'adresi'
+  const why = {
+    refused: 'izin vermemiş',
+    no_consent: 'izin kaydı yok',
+    no_address: channel === 'sms' ? 'telefon numarası kayıtlı değil' : 'e-posta adresi kayıtlı değil',
+    // One address gets one message, and none when somebody at it said no.
+    shared_refused: `aynı ${shares} kullanan biri istemiyor`,
+    shared: `aynı ${shares} kullanan başka bir müşteriye gidiyor, bir adrese tek mesaj gider`,
+    off: 'bu kampanya bu kanaldan gitmiyor',
+  }[blocked]
+  return `${firstName || 'Bu kişi'} ${what} almayacak: ${why}.`
+}
+import { expect, test, type Locator, type Page } from '@playwright/test'
+
+// The sample brief of the case.
+const BRIEF =
+  "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun."
+
+// The widths the screen is checked at: a laptop and a phone.
+const WIDE = { width: 1440, height: 790 }
+const PHONE = { width: 390, height: 844 }
+// A finger can be put on the screen too: the phone part of the first test taps.
+test.use({ viewport: WIDE, hasTouch: true })
+// Every test makes its own campaigns and looks only at them, so they run side by side.
+test.describe.configure({ mode: 'parallel' })
+
+// The screen writes numbers the Turkish way: 4.212.
+const numberOf = async (where: Locator) => Number((await where.innerText()).replace(/\./g, ''))
+const numberIn = (page: Page, hook: string) => numberOf(page.locator(`[data-test="${hook}"]`))
+
+// Nothing of the page is wider than the window, so nothing scrolls sideways.
+async function fitsTheWindow(page: Page, where: string) {
+  const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+  expect(over, `${where}: the page is ${over}px wider than the window`).toBeLessThanOrEqual(0)
+}
+
+const writeBrief = async (page: Page, brief: string) => {
+  await page.goto('/')
+  await page.getByLabel('İsteğin').fill(brief)
+  await page.getByRole('button', { name: 'Hazırla' }).click()
+}
+
+// Nothing here is faked: the page talks to the real server, which asks the
+// mock LLM, and the messages go through the real worker to the mock provider.
+test('a brief goes step by step to "done", and the provider got exactly what the screen says', async ({ page, request }) => {
+  // Two waits of up to 20 seconds each: preparing, then sending.
+  test.setTimeout(90_000)
+  // Everything the API sends to this browser, to look for an address in at
+  // the end. The stream is left out: it never ends, and it carries the same
+  // view the page also asks for once.
+  const sentToBrowser: string[] = []
+  page.on('response', async (response) => {
+    const path = new URL(response.url()).pathname
+    if (path.startsWith('/api/') && !path.endsWith('/events')) sentToBrowser.push(await response.text().catch(() => ''))
+  })
+
+  const stage = page.locator('[data-step]')
+  const dots = page.locator('[data-test="dots"]')
+  // The strip under the dots says who the chosen person is; only their name
+  // stands by the dot.
+  const person = page.locator('[data-test="person"]')
+  const tag = page.locator('[data-test="tag"]')
+  // Walks the dots by key to the nth one: down the rows, then along the row.
+  const walkTo = async (nth: number) => {
+    const cols = Number(await dots.getAttribute('data-cols'))
+    await dots.focus()
+    await page.keyboard.press('Home')
+    for (let row = 0; row < Math.floor(nth / cols); row++) await page.keyboard.press('ArrowDown')
+    for (let col = 0; col < nth % cols; col++) await page.keyboard.press('ArrowRight')
+  }
+  const step = (name: string) => page.getByRole('list', { name: 'Adımlar' }).getByRole('button', { name })
+
+  // Step 1, the brief. Who writes the texts is said before anything is
+  // written; every customer is a dot; no later step can be opened yet.
+  await page.goto('/')
+  await expect(page.getByText('Claude bağlı değil.')).toBeVisible()
+  await expect(stage).toHaveAttribute('data-step', 'istek')
+  await expect(dots).toHaveAttribute('data-dots', '5000')
+  await expect(page.locator('[data-test="headline"]')).toHaveText('5.000')
+  await expect(step('Kitle')).toBeDisabled()
+  await expect(page.locator('.main')).toHaveCount(1)
+  await fitsTheWindow(page, 'the brief')
+  await page.getByLabel('İsteğin').fill(BRIEF)
+  await page.getByRole('button', { name: 'Hazırla' }).click()
+
+  // Step 2, the audience. The rules are read one by one while the marketer
+  // watches; then only the people who fit are dots.
+  await expect(stage).toHaveAttribute('data-step', 'kitle')
+  await expect(stage).toHaveAttribute('data-reading', /\d/, { timeout: 20_000 })
+  await expect(page.getByRole('heading', { name: 'Bu kişileri mi kastettin?' })).toBeVisible({ timeout: 20_000 })
+  // Each rule shows the words of the brief it came from and how many people are left after it.
+  await expect(page.getByText('Son 30 günde hiç sipariş vermedi')).toBeVisible()
+  await expect(page.locator('.funnel q').nth(1)).toHaveText('Son 30 günde … alışveriş yapmayan')
+  const left = page.locator('[data-test="left"]')
+  await expect(left).toHaveCount(3)
+  const matching = await numberOf(left.last())
+  expect(await numberOf(left.nth(0))).toBeGreaterThan(await numberOf(left.nth(1)))
+  expect(await numberOf(left.nth(1))).toBeGreaterThan(matching)
+  await expect(dots).toHaveAttribute('data-dots', String(matching))
+  await expect(page.locator('[data-test="headline"]')).toHaveText(matching.toLocaleString('tr-TR'))
+  await expect(page.locator('.main')).toHaveCount(1)
+  await fitsTheWindow(page, 'the audience')
+
+  // The pointer on a row: its words in the brief turn dark with white
+  // letters, the row is framed, the rest fades, and the pane says how many
+  // people that phrase put out. Nothing on the page moves for it.
+  const putOut = page.locator('[data-test="put-out"]')
+  const before = await page.evaluate(() => [window.scrollY, document.querySelector('[data-test="dots"]')!.getBoundingClientRect().top])
+  await page.locator('.funnel li').nth(1).hover()
+  await expect(putOut).toHaveText(`${((await numberOf(left.nth(0))) - (await numberOf(left.nth(1)))).toLocaleString('tr-TR')} kişiyi bu söz eledi`)
+  const lit = page.locator('.brief mark.over')
+  await expect(lit).toHaveText(['Son 30 günde', 'alışveriş yapmayan'])
+  await expect(lit.first()).toHaveCSS('background-color', 'rgb(14, 59, 50)')
+  await expect(lit.first()).toHaveCSS('color', 'rgb(255, 255, 255)')
+  await expect(page.locator('.funnel li').nth(1)).toHaveCSS('opacity', '1')
+  await expect(page.locator('.funnel li').nth(0)).toHaveCSS('opacity', '0.4')
+  await expect(page.locator('.brief mark:not(.over)').first()).toHaveCSS('opacity', '0.45')
+  expect(await page.evaluate(() => [window.scrollY, document.querySelector('[data-test="dots"]')!.getBoundingClientRect().top])).toEqual(before)
+  // The same with the keyboard: the focus on a phrase of the brief.
+  await page.mouse.move(2, 2)
+  await expect(putOut).toHaveCount(0)
+  await page.locator('.brief mark', { hasText: "İstanbul'daki" }).focus()
+  await expect(putOut).toHaveText(`${((await numberOf(left.nth(1))) - matching).toLocaleString('tr-TR')} kişiyi bu söz eledi`)
+  await expect(page.locator('.funnel li.over')).toContainText('Şehri İstanbul')
+  await page.locator('h1').focus()
+  await expect(putOut).toHaveCount(0)
+
+  // The campaign waits here: no text is written until the marketer goes on.
+  // A reload still opens the audience.
+  await expect(stage).toHaveAttribute('data-status', 'chosen')
+  await page.waitForTimeout(1500)
+  const waiting = await (await request.get(page.url().replace(/#\/kampanya\/(\d+).*/, 'api/campaigns/$1'))).json()
+  expect([waiting.status, waiting.texts]).toEqual(['chosen', []])
+  await page.reload()
+  await expect(stage).toHaveAttribute('data-step', 'kitle')
+  await expect(stage).toHaveAttribute('data-status', 'chosen')
+  await expect(dots).toHaveAttribute('data-dots', String(matching))
+
+  // A dot is a person. With the keyboard: the first dot is the first witness
+  // of the seed. Every rule has a line with her own record, and she fits all.
+  const foot = await page.locator('.foot').boundingBox()
+  await dots.focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(tag).toHaveText('Ece')
+  await expect(person).toContainText('36 yaşında, kadın')
+  await expect(person.locator('.lines li')).toHaveText([
+    'Uyuyor: Son 30 günde sepetine 1 kez ürün ekledi',
+    'Uyuyor: Son 30 günde sipariş vermedi',
+    'Uyuyor: Şehri İstanbul',
+  ])
+  await expect(person.locator('.lines li.fits')).toHaveCount(3)
+  await expect(person).toContainText('Seçildi')
+  await expect(person.locator('.gets li')).toHaveText(['SMS alacak', 'E-posta alacak'])
+  // The second witness refused the SMS.
+  await page.keyboard.press('ArrowRight')
+  await expect(tag).toHaveText('Mert')
+  await expect(person.locator('.gets li')).toHaveText(['SMS almayacak', 'E-posta alacak'])
+  await expect(person).toContainText('İzni ya da adresi yok.')
+  // The strip stands where the legend stood, and is as tall: nothing jumped.
+  expect(await page.locator('.foot').boundingBox()).toEqual(foot)
+  // A person chosen by key stays until they are let go, by Escape or by "Bırak".
+  await page.keyboard.press('Escape')
+  await expect(person).toHaveCount(0)
+  await expect(tag).toHaveCount(0)
+
+  // With the pointer: passing over a dot shows the person, and leaving the
+  // dots lets them go; a click keeps them.
+  const first = (await dots.boundingBox())!
+  await page.mouse.move(first.x + 3, first.y + 3)
+  await expect(tag).toHaveText('Ece')
+  await expect(person.getByRole('button', { name: 'Bırak' })).toHaveCount(0)
+  await page.mouse.move(first.x - 60, first.y + 3)
+  await expect(person).toHaveCount(0)
+  await dots.click({ position: { x: 3, y: 3 } })
+  await page.mouse.move(first.x - 60, first.y + 3)
+  await expect(tag).toHaveText('Ece')
+  await person.getByRole('button', { name: 'Bırak' }).click()
+  await expect(person).toHaveCount(0)
+
+  // The people the rules put out can be shown. The eleventh person of the
+  // seed put a product in the cart 17 days ago, bought 12 days ago and lives
+  // in Ankara: both rules he does not fit are marked, and the one he fits.
+  // He stands after the matching people and the three witnesses put out
+  // before him (8, 9 and 10).
+  await page.getByRole('button', { name: 'Elenenleri göster' }).click()
+  await expect(dots).toHaveAttribute('data-dots', '5000')
+  await walkTo(matching + 3)
+  await expect(tag).toHaveText('Oğuz')
+  await expect(person.locator('.lines li')).toHaveText([
+    'Uyuyor: Son 30 günde sepetine 1 kez ürün ekledi',
+    'Uymuyor: Son 30 günde 1 sipariş verdi',
+    'Uymuyor: Şehri Ankara',
+  ])
+  await expect(person.locator('.lines li.fails')).toHaveCount(2)
+  await expect(person).toContainText('Seçilmedi')
+  await page.keyboard.press('Escape')
+
+  // Step 3, the messages: the SMS on a phone, the e-mail in an inbox. They
+  // are written now, and arrive piece by piece: every length the two texts
+  // have on the way is written down, from before the click.
+  await page.evaluate(() => {
+    const lengths = ((window as unknown as { lengths: number[] }).lengths = [] as number[])
+    new MutationObserver(() => {
+      const written = [...document.querySelectorAll('[data-test="sms"], [data-test="email"]')]
+      const length = written.reduce((sum, text) => sum + (text.textContent ?? '').length, 0)
+      if (length !== lengths.at(-1)) lengths.push(length)
+    }).observe(document.body, { subtree: true, childList: true, characterData: true })
+  })
+  // A person who is still chosen is let go with the step: the dots are laid
+  // anew there, and the texts open with the sample, not with their name.
+  await dots.focus()
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await expect(tag).toHaveText('Mert')
+  await page.getByRole('button', { name: 'Mesajlara geç' }).click()
+  await expect(stage).toHaveAttribute('data-step', 'mesajlar')
+  await expect(person).toHaveCount(0)
+  await expect(tag).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Mesajlar yazılıyor' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Mesajları oku' })).toBeVisible({ timeout: 20_000 })
+  const lengths: number[] = await page.evaluate(() => (window as unknown as { lengths: number[] }).lengths)
+  const growing = lengths.filter((length, i) => length > 0 && length < lengths.at(-1)! && length > (lengths[i - 1] ?? 0))
+  expect(growing.length, `the texts grew through ${lengths.join(', ')} characters`).toBeGreaterThanOrEqual(2)
+  // Going back and coming again starts nothing anew: the same texts stand there.
+  await step('Kitle').click()
+  await page.getByRole('button', { name: 'Mesajlara geç' }).click()
+  await expect(page.getByRole('heading', { name: 'Mesajları oku' })).toBeVisible()
+  await expect(page.locator('.phone [data-test="sms"]')).toHaveText(
+    'Merhaba Ece, sepetindeki ürünler seni bekliyor. Alışverişini tamamlarsan %30 indirim senin.',
+  )
+  await expect(page.locator('.mail [data-test="subject"]')).toHaveText('Sepetindeki ürünler için %30 indirim')
+  await page.getByLabel('Adı kayıtlı olmayan biri', { exact: true }).check()
+  await expect(page.locator('[data-test="sms"]')).toHaveText(/^Merhaba, sepetindeki/)
+  // The way out is shown under both texts, as the customer gets it.
+  await expect(page.locator('[data-test="sms-footer"]')).toHaveText("Ret için RET yaz 0000'a gönder.")
+  await expect(page.locator('[data-test="email-footer"]')).toContainText('Bu mesajları almak istemiyorum')
+  // The dots are coloured by what each person may be sent: the four groups
+  // are written under them and add up to the audience.
+  const groups = await Promise.all((await page.locator('.legend b').all()).map(numberOf))
+  expect(groups).toHaveLength(4)
+  expect(groups.reduce((sum, n) => sum + n, 0)).toBe(matching)
+  await expect(page.locator('.main')).toHaveCount(1)

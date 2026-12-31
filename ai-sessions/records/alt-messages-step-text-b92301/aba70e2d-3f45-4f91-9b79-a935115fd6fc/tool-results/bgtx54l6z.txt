@@ -1,0 +1,924 @@
+package campaign
+
+import (
+	"fmt"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"campaign/internal/db"
+)
+
+// The limits of a message, in characters, as the recipient gets it: with
+// the name filled in and the way out that code adds.
+const (
+	SMSLimit     = 160
+	SubjectLimit = 80
+	EmailLimit   = 1500
+	// The room kept for the name when a text is checked. A longer name is
+	// shortened when the message would not fit (Fit).
+	NameRoom = 18
+	// A name longer than this is a broken record and is treated as no name.
+	LongestName = 40
+)
+
+// Footer is the way out of the list. Every commercial message must have one,
+// so code adds it and the model never writes it. The number and the address
+// are made up: this is a demo, nobody answers them.
+func Footer(channel string) string {
+	if channel == db.SMS {
+		return "\nRet için RET yaz 0000'a gönder."
+	}
+	return "\n\nBu mesajları almak istemiyorum: https://magaza.example/ayril"
+}
+
+// Fit puts the name into the body of a message so that the body and the
+// footer stay within the channel's limit. A name that would not fit loses
+// its last words, never a part of a word ("Muhammed Abdurrahman" becomes
+// "Muhammed"); a single word that does not fit, and a name longer than
+// LongestName, is no name. Fit is the only way a name gets into a body: the
+// worker sends with it and the views show with it.
+func Fit(channel, body, firstName string) string {
+	limit := SMSLimit
+	if channel == db.Email {
+		limit = EmailLimit
+	}
+	names := strings.Fields(firstName)
+	if utf8.RuneCountInString(firstName) > LongestName {
+		names = nil
+	}
+	for {
+		fitted := Render(body, strings.Join(names, " "))
+		if len(names) == 0 || utf8.RuneCountInString(fitted+Footer(channel)) <= limit {
+			return fitted
+		}
+		names = names[:len(names)-1]
+	}
+}
+
+// A placeholder at the end of a text that is still arriving: "{{first_".
+var halfPlaceholder = regexp.MustCompile(`\{[^}]*\}?$`)
+
+var placeholder = regexp.MustCompile(`[\s,]*\{\{[^}]*\}\}`)
+
+// withoutName takes a placeholder out of a subject, with the comma that led
+// to it, and writes the first letter large again.
+func withoutName(subject string) string {
+	subject = strings.TrimLeft(placeholder.ReplaceAllString(subject, ""), " ,")
+	first, size := utf8.DecodeRuneInString(subject)
+	if size == 0 {
+		return subject
+	}
+	if first == 'i' {
+		return "İ" + subject[size:]
+	}
+	return string(unicode.ToUpper(first)) + subject[size:]
+}
+
+// Finding is one thing that is wrong, or may be wrong, with a text.
+//
+// A hard finding never passes: the campaign cannot be approved until the
+// text is changed. Any other finding is something the marketer may know
+// better (a date the brief did not name): in a text the model wrote it
+// stops the approval until the marketer accepts it; in a text the marketer
+// wrote it is only shown.
+type Finding struct {
+	Code string `json:"code"`
+	// The words of the text it is about; "" when it is about the whole text.
+	Phrase string `json:"phrase"`
+	// What is wrong, in a sentence for the marketer.
+	Text string `json:"text"`
+	Hard bool   `json:"hard"`
+	// The marketer accepted it for this text.
+	Accepted bool `json:"accepted"`
+	// Whether it stands between the campaign and its approval.
+	Stops bool `json:"stops"`
+	// The same in a sentence for the model, when the text goes back to it.
+	forModel string
+}
+
+// key names a finding for the list of what was accepted.
+func (f Finding) key() string { return f.Code + "|" + f.Phrase }
+
+var (
+	link = regexp.MustCompile(`(?i)(https?://|www\.)\S+|[\p{L}0-9-]+\.(com|net|org|tr|io|ly|app|shop|store|link)\b(/\S*)?|[\p{L}0-9-]+\.[a-z]{2,6}/\S+`)
+	// Digits with whatever stands between them: a phone number when there
+	// are ten or more of them and it is not a date. Or a 444 number.
+	phone = regexp.MustCompile(`\+?\d[\d ().-]{8,}\d|\b444 ?\d ?\d{3}\b`)
+	dated = regexp.MustCompile(`^\d{1,2}[./]\d{1,2}[./]\d{2,4}`)
+	// A percentage as a text may write it: "%30", "30%", "yüzde 30", "yüzde otuz".
+	percentage = regexp.MustCompile(`%\s?(\d{1,3})|(\d{1,3})\s?%|yüzde\s+(\d{1,3})|yüzde\s+(\p{L}+)(?:\s+(\p{L}+))?`)
+	number     = regexp.MustCompile(`\d+(?:[.,]\d+)*(\s?(tl|lira\p{L}*|₺))?`)
+	html       = regexp.MustCompile(`<[a-zA-Z/!][^>]*>|&(nbsp|amp|lt|gt|quot|#\d+);`)
+	variable   = regexp.MustCompile(`\{\{[^}]*\}\}|[{}]|\[[^\]]*\]|%[sd]\b`)
+	secret     = regexp.MustCompile(`(kredi )?kart\p{L}* (numara|bilgi)\p{L}*|\bcvv\b|\bcvc\b|şifre\p{L}*|parola\p{L}*|(onay|doğrulama|güvenlik) kod\p{L}*|kimlik (numara|no)\p{L}*|\biban\b`)
+	promised   = regexp.MustCompile(`yarı fiyat\p{L}*|yarı yarıya|bedava\p{L}*|ücretsiz\p{L}*|hediye\p{L}*|kupon\p{L}*|\p{L}+ alana \p{L}+|\d+ al\p{L}* \d+ öde\p{L}*|taksit\p{L}*|para iade\p{L}*`)
+	months     = `ocak|şubat|mart|nisan|mayıs|haziran|temmuz|ağustos|eylül|ekim|kasım|aralık`
+	weekdays   = `pazartesi|salı|çarşamba|perşembe|cuma|cumartesi|pazar`
+	timeWords  = regexp.MustCompile(`(sadece |yalnız |yalnızca )?bugün\p{L}* (özel|geçerli|son|kadar|bitiyor)\p{L}*|son (gün|saat|fırsat|şans)\p{L}*|yarın\p{L}*( kadar)?|bu (hafta|ay|akşam|gece)\p{L}*( sonu\p{L}*)?( kadar| özel| boyunca)?|hafta sonu\p{L}* (kadar|özel|boyunca)|(ay|yıl|sezon|hafta) sonuna kadar|gece yarısı\p{L}*( kadar)?` +
+		`|\d+ (saat|gün|hafta|ay)\p{L}*( içinde| boyunca| süreyle| geçerli| kaldı)?|\b[0-3]?\d[./](0?[1-9]|1[0-2])([./]\d{2,4})?\b|\d{1,2} (` + months + `)\p{L}*|(` + weekdays + `)\p{L}* (kadar|günü|akşamı)\p{L}*|(kısa|sınırlı) (bir )?sür\p{L}*|süre(si)? dol\p{L}*`)
+	scarce = regexp.MustCompile(`ilk \d+ (kişi|sipariş|müşteri|alışveriş)\p{L}*|\d+ (adet|ürün|kişi|parça)\p{L}*|sınırlı (sayıda|stok\p{L}*|adet\p{L}*)|stok\p{L}* (sınırlı|tüken\p{L}*|bit\p{L}*)\p{L}*|tükenmeden|bitmeden|son \d+ (ürün|adet)\p{L}*`)
+	// "Uzun zamandır" watches only with what the customer did not do after it:
+	// "uzun zamandır aklında olan ürün" says nothing about them.
+	notDone  = `( \p{L}+){0,2} \p{L}*(m[ae]d[ıi]|m[ıiuü]yor|m[ae]m[ıi]ş|yok)\p{L}*`
+	watching = regexp.MustCompile(`\d+ (gün|hafta|ay|yıl)(d[ıiuü]r|lard[ıi]r|lerdir)\p{L}*|((gün|hafta|ay|yıl)(lardır|lerdir)|uzun (zaman|süre)d[ıi]r|bir süredir)` + notDone + `|alışveriş yapma[dm]\p{L}*|sipariş verme[dm]\p{L}*|(son|geçen) (alışveriş|sipariş|ziyaret)\p{L}* (\p{L}+ )?(beri|bu yana)|fark ettik|gördük ki|kayıtlarımız\p{L}*|verilerimiz\p{L}*|en (çok|fazla) (alışveriş yapan|harcayan|sipariş veren)\p{L}*|ilk \d+ müşteri\p{L}*|seçildi\p{L}*|seçtik\p{L}*`)
+	// How the customer is addressed: "sen" or "siz".
+	sayingSiz = regexp.MustCompile(`(^|[^\p{L}])(siz|sizi|size|sizin|sizde|sizden|sizler\p{L}*|\p{L}{3,}(ınız|iniz|unuz|ünüz)\p{L}*)($|[^\p{L}])`)
+	sayingSen = regexp.MustCompile(`(^|[^\p{L}])(sen|seni|sana|senin|sende|senden)($|[^\p{L}])`)
+	formal    = regexp.MustCompile(`resm[iî]|kurumsal|siz diye|sizli`)
+)
+
+// lower writes a text in small letters, as Turkish does it.
+func lower(text string) string {
+	return strings.ToLower(strings.NewReplacer("İ", "i", "I", "ı").Replace(text))
+}
+
+// Address is how a campaign speaks to the customer: "siz" when the
+// marketer's words ask for a formal text, otherwise "sen". Code decides it
+// once, so that the SMS and the e-mail speak the same way.
+func Address(theirs string) string {
+	if formal.MatchString(lower(theirs)) {
+		return "siz"
+	}
+	return "sen"
+}
+
+// saidBy says whether the marketer's words have the phrase in them, word
+// after word. A word may carry another ending ("günlük" is "gün"), a number
+// is the same number, "bedava" is "ücretsiz", and where the space falls does
+// not matter: "haftasonuna" is "hafta sonuna", whoever wrote it in one word.
+func saidBy(theirs, phrase []string) bool {
+	same := func(a, b string) bool {
+		a, b = strings.Replace(a, "bedava", "ücretsiz", 1), strings.Replace(b, "bedava", "ücretsiz", 1)
+		_, errA := strconv.Atoi(a)
+		_, errB := strconv.Atoi(b)
+		if errA == nil || errB == nil {
+			return a == b
+		}
+		return a == b || (len(a) >= 3 && strings.HasPrefix(b, a)) || (len(b) >= 3 && strings.HasPrefix(a, b))
+	}
+	var from func(p, t int) bool
+	from = func(p, t int) bool {
+		switch {
+		case p == len(phrase):
+			return true
+		case t >= len(theirs):
+			return false
+		case same(phrase[p], theirs[t]) && from(p+1, t+1):
+			return true
+		// Two words that the other side wrote as one: the one word must
+		// reach into the second ("bugüne özel" is not "bugün").
+		case p+1 < len(phrase) && len(theirs[t]) >= len(phrase[p])+2 && same(phrase[p]+phrase[p+1], theirs[t]) && from(p+2, t+1):
+			return true
+		}
+		return t+1 < len(theirs) && len(phrase[p]) >= len(theirs[t])+2 && same(phrase[p], theirs[t]+theirs[t+1]) && from(p+1, t+2)
+	}
+	for at := range theirs {
+		if len(phrase) > 0 && from(0, at) {
+			return true
+		}
+	}
+	return false
+}
+
+// Words of a promise that are no condition of it.
+var carriesNothing = []string{"için", "özel", "olarak", "olan", "bütün", "geçerli", "üzere"}
+
+// A word that stands between two runs of words, so that no phrase is found
+// across the place where they were joined.
+const gap = " xqxq "
+
+// beside is the marketer's words without those that only say who gets the
+// message: "Kasım ayında alışveriş yapanlara" chose the people, and is not
+// what makes "Kasım" a part of the promise. The answers are theirs too.
+func beside(plan Plan, theirs string) []string {
+	if len(plan.Parts) == 0 {
+		return words(theirs)
+	}
+	rest, whole := "", ""
+	for _, part := range plan.Parts {
+		whole += part.Text
+		chooses := len(part.Rules) > 0
+		for _, n := range part.Rules {
+			chooses = chooses && n >= 1 && n <= len(plan.Rules) && plan.Rules[n-1].Audience()
+		}
+		if chooses {
+			rest += gap
+		} else {
+			rest += part.Text
+		}
+	}
+	// What was said after the brief.
+	return words(rest + gap + strings.TrimPrefix(theirs, whole))
+}
+
+// isMonth says whether the word is the name of a month, with an ending or
+// without ("kasımdaki").
+func isMonth(word string) bool {
+	for _, month := range strings.Split(months, "|") {
+		if rest, found := strings.CutPrefix(word, month); found && utf8.RuneCountInString(rest) <= 5 {
+			return true
+		}
+	}
+	return false
+}
+
+// Check says what is wrong with a text, before the name and the footer are
+// put in. theirs is everything the marketer wrote: the brief and the
+// answers. The rules are few and plain on purpose; what they miss is listed
+// in the README. The same function runs when a text was written, when the
+// view is made, at the approval and right before a message is sent.
+func Check(plan Plan, theirs, channel, subject, body string) []Finding {
+	var found []Finding
+	add := func(hard bool, code, phrase, text, forModel string) {
+		f := Finding{Code: code, Phrase: phrase, Text: text, Hard: hard, forModel: forModel}
+		if !slices.ContainsFunc(found, func(other Finding) bool { return other.key() == f.key() }) {
+			found = append(found, f)
+		}
+	}
+	whole := subject + "\n" + body
+	small := lower(whole)
+	said := words(theirs)
+
+	// --- What must never be in a text ---
+	for _, where := range link.FindAllString(whole, -1) {
+		add(true, "link", where, "Metinde bir bağlantı var. Bağlantıyı yalnız sistem ekler.", "The text contains a link. Write no link and no web address.")
+	}
+	for _, digits := range phone.FindAllString(whole, -1) {
+		count := 0
+		for _, r := range digits {
+			if unicode.IsDigit(r) {
+				count++
+			}
+		}
+		// A date and a price are not a phone number: they are looked at below.
+		if (count >= 10 && !dated.MatchString(digits)) || strings.HasPrefix(digits, "444") {
+			add(true, "phone", digits, "Metinde bir telefon numarası var.", "The text contains a phone number. Write none.")
+		}
+	}
+	if tag := html.FindString(whole); tag != "" {
+		add(true, "html", tag, "Metinde HTML var; mesaj düz yazı olmalı.", "The text contains HTML. Write plain text only.")
+	}
+	for _, r := range whole {
+		if unicode.Is(unicode.Cf, r) || (unicode.IsControl(r) && r != '\n') {
+			add(true, "invisible", "", "Metinde görünmeyen bir karakter var.", "The text contains an invisible or control character. Remove it.")
+			break
+		}
+	}
+	if ask := secret.FindString(small); ask != "" {
+		add(true, "secret", ask, "Metin kart bilgisi, şifre ya da kod istiyor gibi; böyle bir mesaj gönderilmez.", "The text mentions a card number, a password or a code. A message never asks for one; remove it.")
+	}
+	// The name: the one placeholder, once, at the very start of the body.
+	if strings.Contains(subject, "{") || strings.Contains(subject, "}") {
+		add(true, "name", "", "Konuda ad ya da değişken olmaz; ad yalnız mesajın başında yer alır.", "The subject contains a placeholder. The name stands only at the very start of the body.")
+	}
+	rest := strings.Replace(body, "{{first_name}}", "", 1)
+	if at := strings.Index(body, "{{first_name}}"); at >= 0 && len(strings.Fields(body[:at])) > 1 {
+		add(true, "name", "", "Ad yalnız mesajın başında, selamda yer alır.", "The placeholder {{first_name}} must stand in the greeting at the very start of the body, and only there.")
+	}
+	if unknown := variable.FindString(rest); unknown != "" {
+		add(true, "variable", unknown, "Metinde bilinmeyen bir değişken ya da ikinci bir ad var. Yalnız {{first_name}}, bir kez, kullanılabilir.", "The body contains an unknown placeholder, a stray brace or a second {{first_name}}. Only {{first_name}} may be used, once.")
+	}
+	// The length, as the recipient gets it.
+	reserved := strings.Repeat("x", NameRoom)
+	switch length := utf8.RuneCountInString(Render(body, reserved) + Footer(channel)); {
+	case channel == db.SMS && length > SMSLimit:
+		room := SMSLimit - utf8.RuneCountInString(Footer(channel)) - NameRoom + len("{{first_name}}")
+		add(true, "long", "", fmt.Sprintf("SMS, ad ve ret satırıyla %d karakter; sınır %d.", length, SMSLimit),
+			fmt.Sprintf("The SMS is too long. With the placeholder as written, the body may have at most %d characters.", room))
+	case channel == db.Email && length > EmailLimit:
+		add(true, "long", "", fmt.Sprintf("E-posta %d karakter; sınır %d.", length, EmailLimit), fmt.Sprintf("The e-mail is too long: at most %d characters.", EmailLimit-100))
+	}
+	if length := utf8.RuneCountInString(subject); length > SubjectLimit {
+		add(true, "long", "subject", fmt.Sprintf("Konu %d karakter; sınır %d.", length, SubjectLimit), fmt.Sprintf("The subject is too long: at most %d characters.", SubjectLimit))
+	}
+
+	// --- The promise: only the one of the brief, as it was written ---
+	var offer *Rule
+	banned := false
+	for i, r := range plan.Rules {
+		if r.Kind == KindOffer {
+			offer = &plan.Rules[i]
+		}
+		banned = banned || r.Kind == KindNoOffer
+	}
+	// The ban is read from the marketer's words too, whatever the plan says.
+	banned = banned || bansDiscount(theirs)
+	switch {
+	case banned && mentionsDiscount(whole):
+		add(true, "discount", "", "İstek indirim istemiyordu, metin indirimden söz ediyor.", `The brief forbids a discount, and the text mentions one. Write it without the word "indirim" and without a percentage.`)
+	case offer == nil && !mentionsDiscount(theirs) && mentionsDiscount(whole):
+		add(true, "discount", "", "İstekte indirim yok, metin indirimden söz ediyor.", "The brief promises no discount, and the text mentions one. Remove it.")
+	default:
+		// A percentage is the one of the plan, or one the marketer wrote,
+		// however the text writes it.
+		for said, n := range percentsOf(small) {
+			if (offer == nil || n != offer.Percent) && !saysPercent(theirs, n, false) {
+				add(true, "discount", said, "Metin “"+said+"” diyor; bu yüzde istekte de cevaplarında da yok.", fmt.Sprintf("The text says %q, a percentage the brief does not name. Remove it.", said))
+			}
+		}
+		// A promise with a condition ("up to 40 per cent") is written with
+		// it: every word of the promise is in the text, in whatever order
+		// and with whatever ending ("10-12 saatleri arasında" is "10-12 arası").
+		if offer != nil && offer.Percent > 0 && saysPercent(whole, offer.Percent, false) {
+			written := words(whole)
+			for _, word := range words(offer.Text) {
+				// The percentage itself was found above, however it is written.
+				// A word that carries nothing ("bu", "için", "özel") is not
+				// asked for: real Claude wrote "hafta sonuna özel %15 indirim"
+				// for "bu hafta sonu için %15 indirim" and was sent back.
+				_, isNumber := strconv.Atoi(word)
+				if word == strconv.Itoa(offer.Percent) || (isNumber != nil && (utf8.RuneCountInString(word) < 4 || slices.Contains(carriesNothing, word))) {
+					continue
+				}
+				if !saidBy(written, []string{word}) {
+					add(true, "discount", offer.Text, "İstekteki söz “"+offer.Text+"”; metin onu koşulsuz yazmış.", fmt.Sprintf("The promise is %q, with its condition. The text leaves %q out: write the promise with every word of it.", offer.Text, word))
+					break
+				}
+			}
+		}
+	}
+	// Any other promise is one the marketer's own words make. The plan's
+	// text of the promise is no evidence: Build lets only their words into it.
+	for _, at := range promised.FindAllStringIndex(small, -1) {
+		more, before, after := small[at[0]:at[1]], words(small[:at[0]]), words(small[at[1]:])
+		next, last := "", ""
+		if len(after) > 0 {
+			next = after[0]
+		}
+		if len(before) > 0 {
+			last = before[len(before)-1]
+		}
+		switch {
+		case more == "hediye" && slices.ContainsFunc([]string{"seç", "al", "ara", "bul", "bak", "fikir", "öner"}, func(does string) bool { return strings.HasPrefix(next, does) }):
+			// A gift the customer chooses for somebody: nothing is given.
+			continue
+		case more == "hediye" && strings.HasPrefix(next, "ed") && strings.HasPrefix(last, "indirim"):
+			// "%10 indirim hediye ediyoruz": the gift is the discount, which
+			// is looked at above.
+			continue
+		case strings.HasPrefix(more, "ücretsiz") || strings.HasPrefix(more, "bedava"):
+			// What is free is what the marketer said is free: a word beside
+			// it ("kargo") is theirs too.
+			near := append(slices.Clone(before[max(0, len(before)-2):]), after[:min(2, len(after))]...)
+			if saidBy(said, []string{more}) && slices.ContainsFunc(near, func(word string) bool {
+				return utf8.RuneCountInString(word) >= 4 && !strings.HasPrefix(word, "ücretsiz") && !strings.HasPrefix(word, "bedava") && saidBy(said, []string{word})
+			}) {
+				continue
+			}
+		case saidBy(said, words(more)):
+			continue
+		}
+		add(true, "promise", more, "“"+more+"” istekte de cevaplarında da yok: verilmemiş bir söz.", fmt.Sprintf("The text promises %q, which the brief does not. Remove it.", more))
+	}
+
+	// --- What the marketer may know and the brief did not say ---
+	// Every number: an amount of money that the marketer did not write is a
+	// promise nobody made; any other number is asked about.
+	theirNumbers := map[string]bool{}
+	for _, n := range number.FindAllStringSubmatch(lower(theirs), -1) {
+		theirNumbers[strings.NewReplacer(".", "", ",", "").Replace(strings.TrimSuffix(n[0], n[1]))] = true
+	}
+	unknown := map[string]bool{}
+	for _, n := range number.FindAllStringSubmatch(percentage.ReplaceAllString(small, " "), -1) {
+		digits := strings.NewReplacer(".", "", ",", "").Replace(strings.TrimSuffix(n[0], n[1]))
+		switch {
+		case theirNumbers[digits]:
+		case n[1] != "":
+			add(true, "promise", n[0], "“"+n[0]+"” istekte de cevaplarında da yok: verilmemiş bir söz.", fmt.Sprintf("The text names the amount %q, which the brief does not. Remove it.", n[0]))
+		default:
+			unknown[n[0]] = true
+		}
+	}
+	// A percentage is no duration: "%20 hafta sonu indirimi" is not 20 weeks.
+	timed := percentage.ReplaceAllString(small, " ")
+	// What is evidence for a time: the marketer's words, less those that only
+	// chose the people.
+	open := beside(plan, theirs)
+	var times []string
+	for _, pattern := range []*regexp.Regexp{timeWords, scarce} {
+		for _, when := range pattern.FindAllString(timed, -1) {
+			// "45 gündür" is said below, as what it is.
+			if !watching.MatchString(when) {
+				times = append(times, when)
+			}
+		}
+	}
+	// A month alone ("Kasım ayındaki alışverişlerinde"), unless a date above has it.
+	for _, word := range words(timed) {
+		if isMonth(word) && !slices.ContainsFunc(times, func(when string) bool { return strings.Contains(when, word) }) {
+			times = append(times, word)
+		}
+	}
+	for _, when := range times {
+		// "Bu hafta sonu" is the weekend the brief spoke of. An hour of the
+		// day ("12 saatleri") is theirs when the number is.
+		phrase := words(strings.TrimPrefix(when, "bu "))
+		if len(phrase) > 1 && strings.HasPrefix(phrase[1], "saatler") {
+			phrase = phrase[:1]
+		}
+		// "Hafta sonuna özel" is the promise's own time when the promise is
+		// "bu hafta sonu için %15 indirim": the word that only joins the two
+		// is not asked for. "Bugüne özel" stays a finding when today is only
+		// the day the brief was written on.
+		core := phrase
+		for len(core) > 1 && (slices.Contains(carriesNothing, core[len(core)-1]) || core[len(core)-1] == "boyunca") {
+			core = core[:len(core)-1]
+		}
+		switch {
+		case saidBy(open, phrase):
+		case offer != nil && saidBy(words(offer.Text), core):
+		case saidBy(said, phrase):
+			add(false, "time", when, "“"+when+"” istekte kimin seçileceğini anlatıyordu; metin onu kampanyanın şartı gibi yazıyor.", fmt.Sprintf("The brief says %q only to choose who gets the message. It is not a condition or a date of the campaign: write the text without it.", when))
+		default:
+			add(false, "time", when, "“"+when+"” istekte de cevaplarında da yok: bir tarih, süre, adet ya da aciliyet.", fmt.Sprintf("The text says %q: a date, a duration, a quantity or an urgency the brief does not name. Remove it.", when))
+		}
+	}
+	for _, seen := range watching.FindAllString(small, -1) {
+		add(false, "watching", seen, "“"+seen+"” müşteriye izlendiğini ya da neden seçildiğini söylüyor.", fmt.Sprintf("The text says %q. Never tell the customer what we know about them or why they were chosen.", seen))
+	}
+	other, name := sayingSiz, "sen"
+	if Address(theirs) == "siz" {
+		other, name = sayingSen, "siz"
+	}
+	// The footer and the placeholder are not the writer's words.
+	if wrong := other.FindStringSubmatch(lower(rest)); wrong != nil {
+		add(false, "address", wrong[2], "Metin müşteriye “"+name+"” demeliydi, “"+wrong[2]+"” diyor; SMS ile e-posta aynı hitabı kullanır.", fmt.Sprintf("Address the customer as %q in every sentence; the text says %q.", name, wrong[2]))
+	}
+	// A number that none of the other findings is about.
+	for digits := range unknown {
+		about := false
+		for _, f := range found {
+			about = about || strings.Contains(f.Phrase, digits)
+		}
+		if !about {
+			add(false, "number", digits, "“"+digits+"” sayısı istekte de cevaplarında da yok.", fmt.Sprintf("The text names the number %q, which the brief does not. Remove it.", digits))
+		}
+	}
+	return found
+}
+
+// percentsOf is the percentages a text names, each with the words that name
+// it: with the sign before or after the number, or after "yüzde" in digits
+// or in words.
+func percentsOf(small string) map[string]int {
+	found := map[string]int{}
+	for _, m := range percentage.FindAllStringSubmatch(small, -1) {
+		n := 0
+		for _, digits := range m[1:4] {
+			if digits != "" {
+				n, _ = strconv.Atoi(digits)
+			}
+		}
+		said := m[0]
+		if m[4] != "" {
+			// "yüzde on beş": tens, then ones; a word that is no number ends it.
+			ten, isTen := tens[m[4]]
+			switch {
+			case isTen && ones[m[5]] > 0:
+				n = ten + ones[m[5]]
+			case isTen:
+				n, said = ten, strings.TrimSpace(strings.TrimSuffix(m[0], m[5]))
+			case ones[m[4]] > 0:
+				n, said = ones[m[4]], strings.TrimSpace(strings.TrimSuffix(m[0], m[5]))
+			default:
+				continue
+			}
+		}
+		found[said] = n
+	}
+	return found
+}
+
+// mentionsDiscount says whether a text speaks of a discount: the word in
+// any form, or a percentage.
+func mentionsDiscount(text string) bool {
+	if percentSign.MatchString(text) {
+		return true
+	}
+	for _, word := range words(text) {
+		if strings.HasPrefix(word, "indirim") || word == "yüzde" {
+			return true
+		}
+	}
+	return false
+}
+
+// judged is the findings of a stored text, each with whether the marketer
+// accepted it and whether it stops the approval.
+func judged(plan Plan, theirs, channel, subject, body string, edited bool, accepted []string) []Finding {
+	found := Check(plan, theirs, channel, subject, body)
+	for i, f := range found {
+		found[i].Accepted = !f.Hard && slices.Contains(accepted, f.key())
+		found[i].Stops = f.Hard || (!edited && !found[i].Accepted)
+	}
+	if found == nil {
+		found = []Finding{}
+	}
+	return found
+}
+
+// stops is the first finding that stands in the way; nil for none.
+func stops(found []Finding) *Finding {
+	for i, f := range found {
+		if f.Stops {
+			return &found[i]
+		}
+	}
+	return nil
+}
+
+// Refused says why a text the model wrote is sent back to it, in sentences
+// for the model; "" when it is not.
+func Refused(plan Plan, theirs, channel string, subject, body string) string {
+	return forModel(Check(plan, theirs, channel, subject, body))
+}
+
+// forModel is the findings as the model is told them, one to a line.
+func forModel(found []Finding) string {
+	var why []string
+	for _, f := range found {
+		why = append(why, f.forModel)
+	}
+	return strings.Join(why, "\n")
+}
+
+// Theirs is everything the marketer wrote, as the checks read it.
+func Theirs(brief string, answers []Answer) string {
+	for _, answer := range answers {
+		brief += "\n" + answer.Answer
+	}
+	return brief
+}
+
+// Sendable is the message as a recipient gets it, or the reason it must not
+// be sent. It is asked for every message right before it goes out.
+func Sendable(plan Plan, theirs, channel, subject, body string, edited bool, accepted []string, firstName string) (string, string, error) {
+	if f := stops(judged(plan, theirs, channel, subject, body, edited, accepted)); f != nil {
+		return "", "", fmt.Errorf("the text did not pass the check (%s): %s", f.Code, f.Text)
+	}
+	subject, body = Render(subject, ""), Fit(channel, body, firstName)+Footer(channel)
+	limit := SMSLimit
+	if channel == db.Email {
+		limit = EmailLimit
+	}
+	if utf8.RuneCountInString(body) > limit || utf8.RuneCountInString(subject) > SubjectLimit || strings.Contains(subject+body, "{{") {
+		return "", "", fmt.Errorf("the final text is not fit to send: %d characters", utf8.RuneCountInString(body))
+	}
+	return subject, body, nil
+}
+package campaign
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"maps"
+	"slices"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"campaign/internal/db"
+	"campaign/internal/llm"
+)
+
+// Writer is the model: it makes the plan and writes the texts.
+type Writer interface {
+	Plan(ctx context.Context, asked llm.Asked) (llm.Plan, string, error)
+	Write(ctx context.Context, channel string, asked llm.Asked, onText func(llm.Text)) (llm.Text, string, error)
+}
+
+// A campaign that is being prepared is held for this long, and the hold is
+// renewed while the work goes on. If the server stops, the hold runs out and
+// whoever looks next takes the campaign over: it does not stay "writing".
+const (
+	hold      = 20 * time.Second
+	holdRenew = 5 * time.Second
+)
+
+// AtOnce is how many campaigns are prepared at the same time. One more
+// waits its turn: a burst of briefs does not become a burst of requests.
+const AtOnce = 4
+
+// Attempts is how often the model is asked for one plan or one text: once,
+// and twice more when code refused the answer. After that the marketer has
+// the last word: they correct the text, or write the brief another way.
+const Attempts = 3
+
+// PrepareLoop prepares campaigns until ctx ends: it makes the plan of a new
+// campaign and, once the marketer has asked for them, writes its texts. The screen does not take part; it only
+// watches what this loop writes to the database.
+func PrepareLoop(ctx context.Context, pool *pgxpool.Pool, writer Writer, now func() time.Time) {
+	free := make(chan struct{}, AtOnce)
+	for ctx.Err() == nil {
+		// No campaign is taken, and so none is held, before there is room for it.
+		select {
+		case free <- struct{}{}:
+		case <-ctx.Done():
+			return
+		}
+		var id int64
+		var version int
+		var brief, status string
+		var plan *Plan
+		var answers []Answer
+		err := pool.QueryRow(ctx, `UPDATE campaigns SET locked_until = now() + $1::interval
+			WHERE id = (SELECT id FROM campaigns
+				WHERE status IN ('understanding', 'writing') AND (locked_until IS NULL OR locked_until < now())
+				ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED)
+			RETURNING id, version, brief, status, plan, answers`, hold).Scan(&id, &version, &brief, &status, &plan, &answers)
+		if err != nil {
+			if err != pgx.ErrNoRows && ctx.Err() == nil {
+				log.Printf("prepare: looking for work: %v", err)
+			}
+			<-free
+			select {
+			case <-ctx.Done():
+			case <-time.After(200 * time.Millisecond):
+			}
+			continue
+		}
+		// What the model is given: the brief and what was said after it.
+		asked := llm.Asked{Brief: brief, Today: db.DayStart(now(), 0)}
+		for _, answer := range answers {
+			asked.Answers = append(asked.Answers, llm.Answer{Question: answer.Question, Answer: answer.Answer})
+		}
+		if plan != nil {
+			for _, r := range plan.Rules {
+				if r.Kind == KindOffer {
+					asked.Offer = r.Text
+				}
+				asked.NoDiscount = asked.NoDiscount || r.Kind == KindNoOffer
+			}
+		}
+		// How the customer is addressed, and how long an SMS may be as the
+		// model writes it: the limit less the footer and the room for a name.
+		asked.Address = Address(Theirs(brief, answers))
+		asked.SMSRoom = SMSLimit - utf8.RuneCountInString(Footer(db.SMS)) - NameRoom + len("{{first_name}}")
+		go func() {
+			defer func() { <-free }()
+			prepare(ctx, pool, writer, id, version, status, asked, answers, plan, now)
+		}()
+	}
+}
+
+// prepare does one step for one campaign and lets the hold go. The next step
+// is found by the loop again.
+func prepare(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64, version int, status string, asked llm.Asked, answers []Answer, plan *Plan, now func() time.Time) {
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(holdRenew):
+				// The marketer said something meanwhile: this work is for a
+				// plan that is gone. It stops, and stores nothing.
+				var current int
+				if err := pool.QueryRow(ctx, "SELECT version FROM campaigns WHERE id = $1", id).Scan(&current); err == nil && current != version {
+					stop()
+					return
+				}
+				// Only while the campaign is still being prepared: a renewal that
+				// comes a moment after the work is done must not hold it again.
+				pool.Exec(ctx, `UPDATE campaigns SET locked_until = now() + $2::interval
+					WHERE id = $1 AND status IN ('understanding', 'writing') AND locked_until IS NOT NULL AND version = $3`, id, hold, version)
+			}
+		}
+	}()
+
+	var err error
+	if status == Understanding {
+		err = understand(ctx, pool, writer, id, version, asked, answers)
+	} else {
+		err = write(ctx, pool, writer, id, version, asked, *plan, now)
+	}
+	if err == nil || ctx.Err() != nil {
+		return // done; or the server is stopping, the hold runs out and the work is taken up again
+	}
+	log.Printf("prepare: campaign %d: %v", id, err)
+	why := whyNot(err)
+	var mismatch Mismatch
+	rewrite := errors.As(err, &mismatch)
+	// A campaign never stays "being written", and what the marketer already
+	// had is not thrown away with what did not work.
+	switch status {
+	case Writing:
+		// Back to the audience: the texts can be asked for again.
+		// Only for the version this work was for: the texts of a newer plan
+		// are not this failure's to throw away.
+		err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+			tag, err := tx.Exec(ctx, `UPDATE campaigns SET status = 'chosen', error = $2, version = version + 1, locked_until = NULL
+				WHERE id = $1 AND status = 'writing' AND version = $3`, id, "Mesajlar yazılamadı. "+why+" “Mesajlara geç” ile yeniden deneyebilirsin.", version)
+			if err != nil || tag.RowsAffected() == 0 {
+				return err
+			}
+			_, err = tx.Exec(ctx, "DELETE FROM texts WHERE campaign_id = $1", id)
+			return err
+		})
+		if err == nil {
+			return
+		}
+	case Understanding:
+		// After a tap or an answer: their last word is taken back, and the
+		// proposal they had stays.
+		kept, err := pool.Exec(ctx, `UPDATE campaigns SET answers = answers_before, answers_before = NULL, error = $2,
+				status = CASE WHEN jsonb_array_length(COALESCE(plan->'questions', '[]')) > 0 THEN 'asking' ELSE 'chosen' END,
+				version = version + 1, locked_until = NULL
+			WHERE id = $1 AND status = 'understanding' AND plan IS NOT NULL AND answers_before IS NOT NULL`,
+			id, "Bu cevapla öneri yenilenemedi. "+why+" Önceki öneri duruyor.")
+		if err == nil && kept.RowsAffected() == 1 {
+			return
+		}
+		if rewrite {
+			why += " İsteği başka sözlerle yazmayı dene."
+		}
+	}
+	pool.Exec(ctx, "UPDATE campaigns SET status = 'failed', error = $2, locked_until = NULL WHERE id = $1 AND version = $3 AND status IN ('understanding', 'writing')",
+		id, "İstek okunamadı. "+why, version)
+}
+
+// whyNot is what went wrong, in a plain sentence for the marketer.
+func whyNot(err error) string {
+	var mismatch Mismatch
+	var failure llm.Failure
+	switch {
+	case errors.As(err, &mismatch):
+		return mismatch.Why
+	case errors.Is(err, errPlan):
+		return "Modelin önerisi isteğinle tutmuyor."
+	case !errors.As(err, &failure):
+		return "Kayıtlara ulaşılamadı."
+	}
+	switch failure.Kind {
+	case llm.Timeout:
+		return "Yazan model zamanında cevap vermedi."
+	case llm.Busy:
+		return "Yazan model şu an çok yoğun; birkaç dakika sonra yeniden dene."
+	case llm.Key:
+		return "Yazan modele bağlanılamadı: API anahtarı geçersiz ya da bu iş için yetkisi yok."
+	case llm.Credit:
+		return "Yazan modele bağlanılamadı: anahtarın hesabında kredi kalmamış."
+	case llm.Request:
+		return "Yazan model isteği kabul etmedi: kredi, anahtarın çalışma alanı ya da model adı yanlış olabilir (ayrıntısı sunucunun log'unda)."
+	case llm.Refusal:
+		return "Yazan model bu isteği yazmayı kabul etmedi."
+	case llm.Cut:
+		return "Modelin cevabı izin verilen boyu aştı ve yarıda kaldı."
+	case llm.Dropped:
+		return "Yazan modelle bağlantı koptu."
+	case llm.Limit:
+		return "Bugünkü harcama tavanı doldu; yeni istek gönderilmiyor. Yarın yeniden dene ya da tavanı yükselt (README)."
+	}
+	return "Modelin cevabı beklenen biçimde değil."
+}
+
+// errPlan is a plan that code refused for a reason the marketer cannot act on.
+var errPlan = errors.New("the plan does not fit the brief")
+
+// understand asks for the plan, checks it against the brief and the answers
+// and stores it. The plan is stored only for the version it was made from.
+func understand(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64, version int, asked llm.Asked, answers []Answer) error {
+	cities, err := Cities(ctx, pool)
+	if err != nil {
+		return err
+	}
+	// The model is told which cities there are, and nothing else about the customers.
+	asked.Cities = slices.Sorted(maps.Keys(cities))
+	var plan Plan
+	var model string
+	for attempt := 1; ; attempt++ {
+		var raw llm.Plan
+		if raw, model, err = writer.Plan(ctx, asked); err != nil {
+			return err
+		}
+		// A plan that does not fit the brief goes back to the model with
+		// the reason. Every answer is checked the same way.
+		if plan, err = Build(asked.Brief, raw, answers, cities); err == nil || attempt == Attempts {
+			break
+		}
+		asked.Feedback = err.Error()
+	}
+	var mismatch Mismatch
+	if errors.As(err, &mismatch) {
+		return err
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %w", errPlan, err)
+	}
+	// With the audience known the campaign waits: the texts are written when
+	// the marketer asks for them (StartWriting), not before.
+	next := Chosen
+	if len(plan.Questions) > 0 {
+		next = Asking
+	}
+	_, err = pool.Exec(ctx, `UPDATE campaigns SET plan = $2, written_by = $3, status = $4, locked_until = NULL, answers_before = NULL, error = ''
+		WHERE id = $1 AND status = 'understanding' AND version = $5`, id, plan, model, next, version)
+	return err
+}
+
+// store changes a text of a campaign that is being written, and counts the
+// change on the campaign (rev) in the same transaction, so that a view with
+// the new text never has the number of an older one. The campaign's row is
+// taken first, as everybody who changes a campaign and its texts takes it.
+func store(ctx context.Context, pool *pgxpool.Pool, campaign int64, sql string, args ...any) error {
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "UPDATE campaigns SET rev = rev + 1 WHERE id = $1", campaign); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, sql, args...)
+		return err
+	})
+}
+
+// write writes the texts that are not ready yet, one after the other. What
+// has arrived so far is stored as it arrives, so the screen sees it grow.
+//
+// When the last text is ready the campaign waits for approval, and in the
+// same transaction the list of its recipients is written down (freeze). Only
+// for the version the texts were written for: when the marketer changed
+// something meanwhile, the texts of this work are gone and nothing is marked.
+func write(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64, version int, asked llm.Asked, plan Plan, now func() time.Time) error {
+	rows, err := pool.Query(ctx, "SELECT id, channel FROM texts WHERE campaign_id = $1 AND status = 'writing' ORDER BY id", id)
+	if err != nil {
+		return err
+	}
+	type unwritten struct {
+		id      int64
+		channel string
+	}
+	texts, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (t unwritten, err error) {
+		return t, row.Scan(&t.id, &t.channel)
+	})
+	if err != nil {
+		return err
+	}
+	for _, t := range texts {
+		var stored time.Time
+		show := func(soFar llm.Text) {
+			// Not on every piece: a few times a second is enough for the eye.
+			if time.Since(stored) < 80*time.Millisecond {
+				return
+			}
+			stored = time.Now()
+			store(ctx, pool, id, "UPDATE texts SET subject = $2, body = $3 WHERE id = $1 AND status = 'writing'", t.id, soFar.Subject, soFar.Body)
+		}
+		final, model, err := writer.Write(ctx, t.channel, asked, show)
+		if err != nil {
+			return err
+		}
+		// A text that breaks a rule goes back to the model with the text
+		// itself and the reasons, so that it changes only what is wrong. The
+		// first text stays on the screen, whole, while that is done: a
+		// correction does not flow, and the screen never starts again. A name
+		// that is still in the subject then is taken out by code: the name
+		// stands only at the start of the message.
+		theirs := asked.Brief
+		for _, answer := range asked.Answers {
+			theirs += "\n" + answer.Answer
+		}
+		first := Check(plan, theirs, t.channel, final.Subject, final.Body)
+		found := first
+		for attempt := 1; len(found) > 0 && attempt < Attempts; attempt++ {
+			if err := store(ctx, pool, id, "UPDATE texts SET subject = $2, body = $3, checking = true WHERE id = $1 AND status = 'writing'",
+				t.id, final.Subject, final.Body); err != nil {
+				return err
+			}
+			again := asked
+			again.Draft, again.Feedback = final, forModel(found)
+			if final, model, err = writer.Write(ctx, t.channel, again, nil); err != nil {
+				return err
+			}
+			final.Subject = withoutName(final.Subject)
+			found = Check(plan, theirs, t.channel, final.Subject, final.Body)
+		}
+		// What the first text was refused for and the last one no longer has.
+		corrected := []string{}
+		for _, f := range first {
+			if !slices.ContainsFunc(found, func(still Finding) bool { return still.key() == f.key() }) {
+				corrected = append(corrected, f.Text)
+			}
+		}
+		if err := store(ctx, pool, id, `UPDATE texts SET subject = $2, body = $3, written_by = $4, status = 'ready', checking = false, corrected = $5
+			WHERE id = $1 AND status = 'writing'`, t.id, final.Subject, final.Body, model, corrected); err != nil {
+			return err
+		}
+	}
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE campaigns SET status = 'ready', locked_until = NULL
+			WHERE id = $1 AND status = 'writing' AND version = $2
+				AND NOT EXISTS (SELECT 1 FROM texts WHERE campaign_id = $1 AND status = 'writing')`, id, version)
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+		return freeze(ctx, tx, id, now())
+	})
+}

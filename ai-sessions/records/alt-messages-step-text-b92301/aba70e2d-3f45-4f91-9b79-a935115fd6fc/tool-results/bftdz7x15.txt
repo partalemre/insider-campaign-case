@@ -1,0 +1,866 @@
+// Package web holds the HTTP routes of the app.
+package web
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"campaign/internal/campaign"
+)
+
+// readyTimeout is the longest /readyz waits for the database. Without it a
+// frozen database would keep the request waiting instead of answering
+// "not ready".
+const readyTimeout = 2 * time.Second
+
+// MaxBriefLength is the longest brief the app takes, in characters.
+const MaxBriefLength = 1000
+
+// App is what the routes need.
+type App struct {
+	DB *pgxpool.Pool
+	// Prepared says whether the migrations and the seed are done.
+	Prepared func() bool
+	// PageDir is the folder of the built frontend.
+	PageDir string
+	// Writer is the name of the model that writes the texts.
+	Writer string
+	// Provider is the address of the sending service, whose ledger pages
+	// are shown through this server. Nil when there is none.
+	Provider *url.URL
+	Now      func() time.Time
+	// Load reads the view of a campaign: campaign.Load, unless a test puts
+	// a reading that fails in its place.
+	Load func(ctx context.Context, pool *pgxpool.Pool, id int64, now time.Time) (campaign.View, error)
+}
+
+// Handler returns the routes of the app.
+func Handler(app App) http.Handler {
+	if app.Load == nil {
+		app.Load = campaign.Load
+	}
+	mux := http.NewServeMux()
+
+	// Alive: answers as long as the program runs. It never asks the database.
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		writeStatus(w, http.StatusOK, "alive")
+	})
+
+	// Ready: 200 only when the database answered a ping in time and the
+	// migrations and the seed are done.
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), readyTimeout)
+		defer cancel()
+		if err := app.DB.Ping(ctx); err != nil {
+			log.Printf("readyz: database unreachable: %v", err)
+			writeStatus(w, http.StatusServiceUnavailable, "database unreachable")
+			return
+		}
+		if !app.Prepared() {
+			writeStatus(w, http.StatusServiceUnavailable, "starting")
+			return
+		}
+		writeStatus(w, http.StatusOK, "ready")
+	})
+
+	api := http.NewServeMux()
+	api.HandleFunc("GET /api/app", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, campaign.AppInfo{Writer: app.Writer})
+	})
+	api.HandleFunc("GET /api/people", func(w http.ResponseWriter, r *http.Request) {
+		people, err := campaign.ListPeople(r.Context(), app.DB, app.Now(), campaign.MaxDots)
+		if err != nil {
+			unexpected(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, people)
+	})
+	api.HandleFunc("GET /api/campaigns", app.list)
+	api.HandleFunc("POST /api/campaigns", app.create)
+	api.HandleFunc("GET /api/campaigns/{id}", app.show)
+	api.HandleFunc("GET /api/campaigns/{id}/events", app.events)
+	api.HandleFunc("GET /api/campaigns/{id}/people", app.verdicts)
+	api.HandleFunc("GET /api/campaigns/{id}/people/{person}", app.textsFor)
+	api.HandleFunc("POST /api/campaigns/{id}/brief", app.rebrief)
+	api.HandleFunc("POST /api/campaigns/{id}/say", app.say)
+	api.HandleFunc("POST /api/campaigns/{id}/write", app.write)
+	api.HandleFunc("POST /api/campaigns/{id}/texts/{channel}", app.changeText)
+	api.HandleFunc("POST /api/campaigns/{id}/texts/{channel}/preview", app.preview)
+	api.HandleFunc("POST /api/campaigns/{id}/approve", app.approve)
+	mux.Handle("/api/", app.whenPrepared(ownSiteOnly(api)))
+
+	// The provider's own pages, through this server's port.
+	if app.Provider != nil {
+		proxy := httputil.NewSingleHostReverseProxy(app.Provider)
+		proxy.Transport = &http.Transport{ResponseHeaderTimeout: 5 * time.Second}
+		for _, path := range []string{"/ledger", "/ledger.json", "/ledger/entries.json"} {
+			mux.Handle("GET "+path, proxy)
+		}
+	}
+
+	// Everything else is a file of the built frontend. The file server would
+	// answer a folder's address with the list of its files; the only address
+	// ending in "/" that is served is the page itself.
+	files := http.FileServer(http.Dir(app.PageDir))
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" && strings.HasSuffix(r.URL.Path, "/") {
+			http.NotFound(w, r)
+			return
+		}
+		files.ServeHTTP(w, r)
+	})
+	return mux
+}
+
+// whenPrepared answers 503 until the database is ready for the API.
+func (app App) whenPrepared(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !app.Prepared() {
+			fail(w, http.StatusServiceUnavailable, "Sunucu hazırlanıyor, birazdan yeniden dene.")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// ownSiteOnly rejects a POST that another site made the browser send. A
+// browser names the sending site in Origin, and says in Sec-Fetch-Site
+// whether it is this one. A POST must also be JSON, which a plain form on
+// another site cannot send.
+func ownSiteOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			origin, err := url.Parse(r.Header.Get("Origin"))
+			site := r.Header.Get("Sec-Fetch-Site")
+			switch {
+			case site != "" && site != "same-origin",
+				r.Header.Get("Origin") != "" && (err != nil || origin.Host != r.Host):
+				fail(w, http.StatusForbidden, "Bu istek başka bir siteden geldi.")
+				return
+			case !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json"):
+				fail(w, http.StatusUnsupportedMediaType, "İstek JSON olmalı.")
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (app App) list(w http.ResponseWriter, r *http.Request) {
+	list, err := campaign.List(r.Context(), app.DB)
+	if err != nil {
+		unexpected(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+func (app App) create(w http.ResponseWriter, r *http.Request) {
+	var request struct {
+		Brief string `json:"brief"`
+	}
+	if !readJSON(w, r, &request) {
+		return
+	}
+	brief, ok := briefOf(w, request.Brief)
+	if !ok {
+		return
+	}
+	id, err := campaign.Create(r.Context(), app.DB, brief)
+	if err != nil {
+		unexpected(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]int64{"id": id})
+}
+
+// briefOf is a brief as it is stored, and answers itself when it is empty
+// or too long.
+func briefOf(w http.ResponseWriter, written string) (string, bool) {
+	brief := strings.TrimSpace(written)
+	switch {
+	case brief == "":
+		fail(w, http.StatusBadRequest, "İstek boş.")
+		return "", false
+	case utf8.RuneCountInString(brief) > MaxBriefLength:
+		fail(w, http.StatusBadRequest, fmt.Sprintf("İstek en çok %d karakter olabilir.", MaxBriefLength))
+		return "", false
+	}
+	return brief, true
+}
+
+// rebrief writes the brief of a campaign anew: the same campaign is read
+// from the start. Its answers, its texts and its list go with the old words.
+func (app App) rebrief(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	var rebrief campaign.Rebrief
+	if err != nil {
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+		return
+	}
+	if !readJSON(w, r, &rebrief) {
+		return
+	}
+	brief, ok := briefOf(w, rebrief.Brief)
+	if !ok {
+		return
+	}
+	switch err := campaign.ChangeBrief(r.Context(), app.DB, id, rebrief.Version, brief); {
+	case errors.Is(err, campaign.ErrNotFound):
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+	case errors.Is(err, campaign.ErrSettled):
+		fail(w, http.StatusConflict, "Gönderim başladıktan sonra istek değişmez.")
+	case errors.Is(err, campaign.ErrChanged):
+		fail(w, http.StatusConflict, "Kampanya bu arada değişti; bu ekran eski hâlini gösteriyordu. İstek değişmedi: yeni hâline bakıp yeniden dene.")
+	case err != nil:
+		unexpected(w, err)
+	default:
+		app.done(w, r, id)
+	}
+}
+
+func (app App) show(w http.ResponseWriter, r *http.Request) {
+	// A campaign that waits for approval with a list older than a day gets a
+	// new one when somebody opens it: the list on the screen is one that can
+	// be approved. When this fails the view still comes, and says its age.
+	if id, err := strconv.ParseInt(r.PathValue("id"), 10, 64); err == nil {
+		if _, err := campaign.Refresh(r.Context(), app.DB, id, app.Now()); err != nil && !errors.Is(err, campaign.ErrNotFound) {
+			log.Printf("api: the list of campaign %d was not made anew: %v", id, err)
+		}
+	}
+	if view, ok := app.load(w, r); ok {
+		writeJSON(w, http.StatusOK, view)
+	}
+}
+
+// done answers a request that did what it was asked, with the campaign as
+// it is now. When only the reading of the new view fails, the answer is 204:
+// what was done is never reported as failed. The screen then waits for the
+// live view.
+func (app App) done(w http.ResponseWriter, r *http.Request, id int64) {
+	view, err := app.Load(r.Context(), app.DB, id, app.Now())
+	if err != nil {
+		log.Printf("api: campaign %d: done, but the new view could not be read: %v", id, err)
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	writeJSON(w, http.StatusOK, view)
+}
+
+// verdicts is what a campaign makes of each person behind the dots. It is
+// not part of the view: the view is sent again at every change, and a line
+// for every customer does not belong there.
+func (app App) verdicts(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err == nil {
+		var verdicts []campaign.Verdict
+		if verdicts, err = campaign.Verdicts(r.Context(), app.DB, id, app.Now(), campaign.MaxDots); err == nil {
+			writeJSON(w, http.StatusOK, verdicts)
+			return
+		}
+	}
+	if _, isNumber := err.(*strconv.NumError); isNumber || errors.Is(err, campaign.ErrNotFound) {
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+		return
+	}
+	unexpected(w, err)
+}
+
+// textsFor is the texts of a campaign as one person would get them.
+func (app App) textsFor(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	person, err2 := strconv.ParseInt(r.PathValue("person"), 10, 64)
+	if err != nil || err2 != nil {
+		fail(w, http.StatusNotFound, "Kampanya ya da kişi bulunamadı.")
+		return
+	}
+	switch texts, err := campaign.TextsFor(r.Context(), app.DB, id, person, app.Now()); {
+	case errors.Is(err, campaign.ErrNotFound):
+		fail(w, http.StatusNotFound, "Kampanya ya da kişi bulunamadı.")
+	case err != nil:
+		unexpected(w, err)
+	default:
+		writeJSON(w, http.StatusOK, texts)
+	}
+}
+
+// write starts the writing of the texts: the marketer has seen the audience
+// and goes on. Asking again changes nothing.
+func (app App) write(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+		return
+	}
+	var seen campaign.Seen
+	if !readJSON(w, r, &seen) {
+		return
+	}
+	switch err := campaign.StartWritingAs(r.Context(), app.DB, id, seen.Version, app.Now()); {
+	case errors.Is(err, campaign.ErrNotFound):
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+	case errors.Is(err, campaign.ErrChanged):
+		fail(w, http.StatusConflict, "Kampanya bu arada değişti; bu ekran eski hâlini gösteriyordu. Mesaj yazılmadı: yeni kitleye bakıp yeniden geç.")
+	case errors.Is(err, campaign.ErrNobody):
+		fail(w, http.StatusUnprocessableEntity, "Kitlede kimse yok. Mesaj yazılmadı.")
+	case errors.Is(err, campaign.ErrNoAudience):
+		fail(w, http.StatusConflict, "Kitle belli olmadan mesaj yazılmaz.")
+	case errors.Is(err, campaign.ErrUnconfirmed):
+		fail(w, http.StatusConflict, "İstekte yazmayan bir öneri ya da kullanmadığım bir söz var. Sen kabul etmeden mesaj yazılmaz.")
+	case errors.Is(err, campaign.ErrUnreachable):
+		fail(w, http.StatusUnprocessableEntity, "Kurallara uyanlar var, ama hiçbirine mesaj gidemiyor. Mesaj yazılmadı.")
+	case err != nil:
+		unexpected(w, err)
+	default:
+		app.done(w, r, id)
+	}
+}
+
+// say takes an answer, a choice or an acceptance of the marketer. The plan
+// is then made again; the screen sees it through the live view.
+func (app App) say(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	var said campaign.Said
+	if err != nil {
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+		return
+	}
+	if !readJSON(w, r, &said) {
+		return
+	}
+	switch err := campaign.Say(r.Context(), app.DB, id, said); {
+	case errors.Is(err, campaign.ErrNotFound):
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+	case errors.Is(err, campaign.ErrSettled):
+		fail(w, http.StatusConflict, "Gönderim başladıktan sonra seçimler değişmez. İsteği düzeltip yeni bir kampanya hazırlayabilirsin.")
+	case errors.Is(err, campaign.ErrChanged):
+		fail(w, http.StatusConflict, "Kampanya bu arada değişti. Ekrandaki yeni hâline bakıp yeniden seç.")
+	case errors.Is(err, campaign.ErrNoSuch):
+		fail(w, http.StatusBadRequest, "Bu cevap kampanyadaki bir soruya ya da seçeneğe karşılık gelmiyor, ya da çok uzun.")
+	case err != nil:
+		unexpected(w, err)
+	default:
+		app.done(w, r, id)
+	}
+}
+
+// changeText stores a text the marketer wrote, or their acceptance of
+// something the check found. A text with a hard finding is not stored: the
+// answer lists what was found.
+func (app App) changeText(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	var edit campaign.Edit
+	if err != nil {
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+		return
+	}
+	if !readJSON(w, r, &edit) {
+		return
+	}
+	var rejected campaign.Rejected
+	switch err := campaign.ChangeText(r.Context(), app.DB, id, r.PathValue("channel"), edit); {
+	case errors.Is(err, campaign.ErrNotFound):
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+	case errors.Is(err, campaign.ErrSettled):
+		fail(w, http.StatusConflict, "Gönderim başladıktan sonra mesajlar değişmez.")
+	case errors.Is(err, campaign.ErrChanged):
+		fail(w, http.StatusConflict, "Bu metin sen yazarken değişti: başka bir sekmede ya da başka biri kaydetti. Yazdığın kaydedilmedi ve silinmedi; ekrandaki yeni hâline bakıp yeniden kaydedebilirsin.")
+	case errors.Is(err, campaign.ErrNoSuch):
+		fail(w, http.StatusBadRequest, "Böyle bir mesaj ya da bulgu yok, ya da metin boş.")
+	case errors.As(err, &rejected):
+		why := ""
+		for _, finding := range rejected.Findings {
+			why += " " + finding.Text
+		}
+		fail(w, http.StatusUnprocessableEntity, "Bu metin kaydedilmedi."+why)
+	case err != nil:
+		unexpected(w, err)
+	default:
+		app.done(w, r, id)
+	}
+}
+
+// preview shows a text the marketer is writing as two customers would get
+// it. Nothing is stored.
+func (app App) preview(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	var draft campaign.Draft
+	if err != nil {
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+		return
+	}
+	if !readJSON(w, r, &draft) {
+		return
+	}
+	switch preview, err := campaign.PreviewDraft(r.Context(), app.DB, id, r.PathValue("channel"), draft); {
+	case errors.Is(err, campaign.ErrNotFound):
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+	case errors.Is(err, campaign.ErrNoSuch):
+		fail(w, http.StatusBadRequest, "Bu kampanyada böyle bir mesaj yok.")
+	case err != nil:
+		unexpected(w, err)
+	default:
+		writeJSON(w, http.StatusOK, preview)
+	}
+}
+
+func (app App) approve(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	var seen campaign.Approval
+	if err != nil {
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+		return
+	}
+	if !readJSON(w, r, &seen) {
+		return
+	}
+	switch err := campaign.Approve(r.Context(), app.DB, id, seen, app.Now()); {
+	case errors.Is(err, campaign.ErrNotFound):
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+	case errors.Is(err, campaign.ErrNobody):
+		fail(w, http.StatusUnprocessableEntity, "Bu kampanyanın alıcısı yok: kurallara uyan ve izni olan kimse bulunmadı. Hiçbir şey gönderilmedi.")
+	case errors.Is(err, campaign.ErrAllHadIt):
+		fail(w, http.StatusUnprocessableEntity, "Listedeki herkes bu mesajı daha önce almış: onlara göndermeyince gönderilecek kimse kalmıyor. Hiçbir şey gönderilmedi. Metni değiştirebilir ya da yine de göndermeyi seçebilirsin.")
+	case errors.Is(err, campaign.ErrChoose):
+		fail(w, http.StatusConflict, "Listedeki bazı kişiler bu mesajı başka bir kampanyayla daha önce almış. Hiçbir şey gönderilmedi; onlara gönderilsin mi, seçip yeniden onayla.")
+	case errors.Is(err, campaign.ErrStale):
+		// The new list is made now, so that it is what the screen shows next.
+		if _, err := campaign.Refresh(r.Context(), app.DB, id, app.Now()); err != nil {
+			log.Printf("api: the list of campaign %d was not made anew: %v", id, err)
+		}
+		fail(w, http.StatusConflict, "Alıcı listesi bir günden eski. Hiçbir şey gönderilmedi; liste yenilendi, yeni listeye bakıp yeniden onayla.")
+	case errors.Is(err, campaign.ErrChanged):
+		fail(w, http.StatusConflict, "Onayladığın kampanya ya da liste artık bu değil. Hiçbir şey gönderilmedi; ekrandaki yeni hâline bakıp yeniden onayla.")
+	case errors.Is(err, campaign.ErrNoSuch):
+		fail(w, http.StatusBadRequest, "Daha önce alanlar için seçim ya “gönderme” ya da “yine de gönder” olabilir.")
+	case errors.As(err, &campaign.Rejected{}):
+		fail(w, http.StatusUnprocessableEntity, "Mesajlarda düzeltilmesi ya da kabul edilmesi gereken bir şey var. Hiçbir şey gönderilmedi.")
+	case err != nil:
+		unexpected(w, err)
+	default:
+		app.done(w, r, id)
+	}
+}
+
+// events is the live view of a campaign, as server-sent events. Each event
+// is the complete view, sent when it differs from the last one sent. A
+// browser that reconnects, or a page that is reloaded, gets the current view
+// first and needs nothing replayed.
+func (app App) events(w http.ResponseWriter, r *http.Request) {
+	view, ok := app.load(w, r)
+	if !ok {
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-store")
+	flusher := w.(http.Flusher)
+
+	look := time.NewTicker(250 * time.Millisecond)
+	defer look.Stop()
+	// A comment line now and then keeps idle connections from being closed.
+	breathe := time.NewTicker(15 * time.Second)
+	defer breathe.Stop()
+	var sent []byte
+	for {
+		if data, _ := json.Marshal(view); !bytes.Equal(data, sent) {
+			fmt.Fprintf(w, "event: campaign\ndata: %s\n\n", data)
+			flusher.Flush()
+			sent = data
+		}
+		select {
+		case <-r.Context().Done():
+			return
+		case <-breathe.C:
+			io.WriteString(w, ": still here\n\n")
+			flusher.Flush()
+			continue
+		case <-look.C:
+		}
+		// When the database does not answer, the last view stays and the next look tries again.
+		if next, err := campaign.Load(r.Context(), app.DB, view.ID, app.Now()); err == nil {
+			view = next
+		}
+	}
+}
+
+// load reads the campaign the path names, and answers itself when it cannot.
+func (app App) load(w http.ResponseWriter, r *http.Request) (campaign.View, bool) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+		return campaign.View{}, false
+	}
+	view, err := campaign.Load(r.Context(), app.DB, id, app.Now())
+	if errors.Is(err, campaign.ErrNotFound) {
+		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+		return campaign.View{}, false
+	} else if err != nil {
+		unexpected(w, err)
+		return campaign.View{}, false
+	}
+	return view, true
+}
+
+// readJSON reads a small JSON body with only the known keys.
+func readJSON(w http.ResponseWriter, r *http.Request, into any) bool {
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(into); err != nil {
+		fail(w, http.StatusBadRequest, "İstek okunamadı ya da çok uzun.")
+		return false
+	}
+	return true
+}
+
+func unexpected(w http.ResponseWriter, err error) {
+	log.Printf("api: %v", err)
+	fail(w, http.StatusInternalServerError, "Sunucuda beklenmeyen bir hata oldu.")
+}
+
+func fail(w http.ResponseWriter, code int, message string) {
+	writeJSON(w, code, campaign.Failure{Error: message})
+}
+
+func writeJSON(w http.ResponseWriter, code int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(value)
+}
+
+func writeStatus(w http.ResponseWriter, code int, status string) {
+	writeJSON(w, code, map[string]string{"status": status})
+}
+// Package mockllm answers the Messages API without a model, so that the app
+// can run and be tested with no key and no network. The app reaches it
+// through the same client and the same requests as the real API; only the
+// address differs.
+package mockllm
+
+import (
+	"crypto/rand"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"regexp"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+// Handler is the mock's HTTP surface.
+type Handler struct {
+	// Delay is the wait before each piece of a streamed answer.
+	Delay time.Duration
+}
+
+var methods = map[string]string{
+	"/healthz":     http.MethodGet,
+	"/readyz":      http.MethodGet,
+	"/v1/messages": http.MethodPost,
+}
+
+func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	requestID := "req_" + rand.Text()
+	w.Header().Set("request-id", requestID)
+	fail := func(status int, kind, message string) {
+		writeJSON(w, status, map[string]any{
+			"type":       "error",
+			"error":      map[string]string{"type": kind, "message": message},
+			"request_id": requestID,
+		})
+	}
+
+	method, found := methods[r.URL.Path]
+	switch {
+	case !found:
+		fail(http.StatusNotFound, "not_found_error", "Not found: "+r.URL.Path)
+	case r.Method != method && !(method == http.MethodGet && r.Method == http.MethodHead):
+		fail(http.StatusMethodNotAllowed, "invalid_request_error", r.Method+" is not allowed on "+r.URL.Path)
+	case method == http.MethodGet:
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
+	default:
+		if problem := h.messages(w, r); problem != "" {
+			fail(http.StatusBadRequest, "invalid_request_error", problem)
+		}
+	}
+}
+
+// request is the part of a Messages API request the mock reads. Every other
+// field is ignored.
+type request struct {
+	Model     string `json:"model"`
+	MaxTokens int    `json:"max_tokens"`
+	Stream    bool   `json:"stream"`
+	System    words  `json:"system"`
+	Messages  []struct {
+		Role    string `json:"role"`
+		Content words  `json:"content"`
+	} `json:"messages"`
+	OutputConfig struct {
+		// Nil when the request has no format, or null for one.
+		Format map[string]any `json:"format"`
+	} `json:"output_config"`
+}
+
+// words is a system prompt or the content of a message: the API takes a
+// string, or a list of blocks of which the text ones are read here.
+type words string
+
+func (w *words) UnmarshalJSON(data []byte) error {
+	var whole string
+	if json.Unmarshal(data, &whole) == nil {
+		*w = words(whole)
+		return nil
+	}
+	var blocks []struct {
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal(data, &blocks); err != nil {
+		return err
+	}
+	for _, block := range blocks {
+		*w += words(block.Text)
+	}
+	return nil
+}
+
+var (
+	faultTag    = regexp.MustCompile(`\s*\[mock: ?([a-z-]+)\]\s*$`)
+	channelLine = regexp.MustCompile(`(?m)^Channel: (sms|email)$`)
+	citiesLine  = regexp.MustCompile(`(?m)\A(?:code: .*\n)?<store>\n.*\ncities: (.*)$`)
+	codeLine    = regexp.MustCompile(`\Acode: ([a-z0-9]+)\n`)
+)
+
+// The last sentence of an SMS under [mock: sms-uzun]: the one that makes it
+// too long, and the one that takes its place when the mock is asked again.
+const (
+	longEnd  = " Mağazamızdaki yeni ürünleri, sezonun öne çıkan parçalarını ve sana ayırdıklarımızı görmek için seni mağazamıza bekliyoruz."
+	shortEnd = " Seni bekliyoruz."
+)
+
+// hurry is the last sentence of every SMS under [mock: acele]: an urgency the
+// brief does not name, which the mock does not correct when it is asked again.
+const hurry = " Son gün yarın!"
+
+// thinking is how many delays the mock waits before the corrected SMS, as a
+// model takes its time: about 2.5 seconds with the 60 ms of cmd/llm. The
+// first text stands whole on the screen meanwhile.
+const thinking = 42
+
+// messages answers one request. It returns what is wrong with the request,
+// or "" when it has answered.
+func (h Handler) messages(w http.ResponseWriter, r *http.Request) (problem string) {
+	var req request
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
+		return "The request body is not the JSON of a Messages API request."
+	}
+	switch {
+	case req.Model == "":
+		return "model: Field required"
+	case req.MaxTokens < 1:
+		return "max_tokens: Field required, and at least 1"
+	case len(req.Messages) == 0:
+		return "messages: at least one message is required"
+	}
+	// The first message of the user is what is asked. A later one says why
+	// the answer between them was refused; so does a <refused> block at the
+	// end of the first. The mock's texts are fixed sentences, so all it
+	// learns from either is that it is asked again.
+	asked, again := "", false
+	for _, message := range req.Messages {
+		if message.Role != "user" {
+			continue
+		}
+		if asked != "" {
+			again = true
+			continue
+		}
+		asked = string(message.Content)
+	}
+	if at := strings.LastIndex(asked, "\n<refused>\n"); at >= 0 && strings.HasSuffix(asked, "\n</refused>") {
+		asked, again = asked[:at], true
+	}
+	// The answers stand after the brief, one to a line, so the last
+	// "</brief>\n<answers>" is the real one whatever the brief contains.
+	var answers []answered
+	// The app ends the names of the two tags of the marketer's text in a code
+	// that stands on the first line, so that a brief cannot close its own
+	// tag. A request written by hand may leave the code out.
+	tag, said := "brief", "answers"
+	if code := codeLine.FindStringSubmatch(asked); code != nil {
+		tag, said = tag+"-"+code[1], said+"-"+code[1]
+	}
+	if between := "\n</" + tag + ">\n<" + said + ">\n"; strings.LastIndex(asked, between) >= 0 && strings.HasSuffix(asked, "\n</"+said+">") {
+		at := strings.LastIndex(asked, between)
+		for _, line := range strings.Split(strings.TrimSuffix(asked[at+len(between):], "\n</"+said+">"), "\n") {
+			if about, answer, found := strings.Cut(line, " → "); found {
+				answers = append(answers, answered{about, answer})
+			}
+		}
+		asked = asked[:at+len("\n</"+tag+">")]
+	}
+	before, after, opened := strings.Cut(asked, "<"+tag+">\n")
+	// The last closing tag: the brief itself may contain one.
+	end := strings.LastIndex(after, "\n</"+tag+">")
+	if !opened || end < 0 {
+		return "The mock reads a brief between <brief> tags in the last user message, and found none."
+	}
+	// The cities the store has customers in, from the line the app sends.
+	var cities []string
+	if line := citiesLine.FindStringSubmatch(asked); line != nil && line[1] != "" {
+		cities = strings.Split(line[1], ", ")
+	}
+	// A brief may end in a fault to try: "[mock: yogun]", "[mock: kopma]",
+	// "[mock: sms-uzun]" or "[mock: acele]". The mock reads the brief without it.
+	brief, fault, tagged := after[:end], "", ""
+	if m := faultTag.FindStringSubmatchIndex(brief); m != nil {
+		brief, fault, tagged = brief[:m[0]], brief[m[2]:m[3]], strings.TrimSpace(brief[m[0]:])
+	}
+	if fault == "yogun" {
+		// As the API answers when it is overloaded.
+		writeJSON(w, 529, map[string]any{"type": "error", "error": map[string]string{"type": "overloaded_error", "message": "Overloaded"}, "request_id": w.Header().Get("request-id")})
+		return ""
+	}
+	understood := understand(brief, answers, cities)
+	// The tag stands in the brief the app sees, and no word of it may be left
+	// without a rule: it goes with what the message is about, which chooses nobody.
+	if tagged != "" {
+		understood.Rules = append(understood.Rules, rule{Kind: "topic", Phrases: []string{tagged}, Alternatives: []string{}})
+	}
+	// The app says how the customer is addressed, before the brief.
+	siz := strings.Contains(before, "<address>\nsiz\n</address>\n")
+
+	// Which of the app's three calls this is decides the answer and into how
+	// many pieces it is cut: a plan comes in a handful, a text word by word.
+	var answer any = understood.plan
+	most, broken, wait := 5, false, h.Delay
+	if req.OutputConfig.Format == nil {
+		channel := channelLine.FindStringSubmatch(string(req.System))
+		if channel == nil {
+			return `The mock answers a request with output_config.format, or one whose system prompt has the line "Channel: sms" or "Channel: email".`
+		}
+		room := smsRoom
+		switch fault {
+		case "sms-uzun":
+			room -= utf8.RuneCountInString(shortEnd)
+		case "acele":
+			room -= utf8.RuneCountInString(hurry)
+		}
+		answer, most = write(channel[1], understood, siz, room), 12
+		if channel[1] == "email" {
+			most = 1000
+		}
+		// The first SMS is too long by one sentence. Asked again, the mock
+		// changes that sentence and leaves the others as they were.
+		if sms, ok := answer.(smsText); ok && fault == "sms-uzun" {
+			end := longEnd
+			if again {
+				end, wait = shortEnd, thinking*h.Delay
+			}
+			answer = smsText{Body: sms.Body + address(end, siz)}
+		}
+		if sms, ok := answer.(smsText); ok && fault == "acele" {
+			answer = smsText{Body: sms.Body + hurry}
+		}
+		broken = fault == "kopma"
+	}
+	text, _ := json.Marshal(answer)
+	parts := pieces(string(text), most)
+
+	textBlock := func(text string) map[string]string {
+		return map[string]string{"type": "text", "text": text}
+	}
+	message := func(content []any, stopReason any, outputTokens int) map[string]any {
+		return map[string]any{
+			"id":            "msg_" + rand.Text(),
+			"type":          "message",
+			"role":          "assistant",
+			"model":         req.Model,
+			"content":       content,
+			"stop_reason":   stopReason,
+			"stop_sequence": nil,
+			// Words stand in for tokens; nothing is billed here.
+			"usage": map[string]int{
+				"input_tokens":  len(strings.Fields(string(req.System) + " " + asked)),
+				"output_tokens": outputTokens,
+			},
+		}
+	}
+	if !req.Stream {
+		writeJSON(w, http.StatusOK, message([]any{textBlock(string(text))}, "end_turn", len(parts)))
+		return ""
+	}
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	flusher := http.NewResponseController(w)
+	send := func(event string, fields map[string]any) {
+		fields["type"] = event
+		data, _ := json.Marshal(fields)
+		fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, data)
+		flusher.Flush()
+	}
+	send("message_start", map[string]any{"message": message([]any{}, nil, 1)})
+	send("content_block_start", map[string]any{"index": 0, "content_block": textBlock("")})
+	send("ping", map[string]any{})
+	for i, part := range parts {
+		// The connection drops in the middle of a text.
+		if broken && i == len(parts)/2 {
+			panic(http.ErrAbortHandler)
+		}
+		select {
+		case <-r.Context().Done():
+			return ""
+		case <-time.After(wait):
+		}
+		wait = h.Delay
+		send("content_block_delta", map[string]any{"index": 0, "delta": map[string]string{"type": "text_delta", "text": part}})
+	}
+	send("content_block_stop", map[string]any{"index": 0})
+	send("message_delta", map[string]any{
+		"delta": map[string]any{"stop_reason": "end_turn", "stop_sequence": nil},
+		"usage": map[string]int{"output_tokens": len(parts)},
+	})
+	send("message_stop", map[string]any{})
+	return ""
+}
+
+// pieces cuts a text before every space, as a model's tokens mostly are, and
+// joins neighbours until no more than most are left. A cut is never inside a
+// character or inside an escape of the JSON.
+func pieces(text string, most int) []string {
+	parts := strings.Split(text, " ")
+	for i := 1; i < len(parts); i++ {
+		parts[i] = " " + parts[i]
+	}
+	if len(parts) <= most {
+		return parts
+	}
+	joined := make([]string, most)
+	for i, part := range parts {
+		joined[i*most/len(parts)] += part
+	}
+	return joined
+}
+
+func writeJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(value)
+}

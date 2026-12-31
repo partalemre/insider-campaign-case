@@ -1,0 +1,1037 @@
+package campaign
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"campaign/internal/db"
+)
+
+// querier is a pool or a transaction.
+type querier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+// query collects the values of a statement, so that every value travels as a
+// parameter and none is ever pasted into the SQL text, and the tables that
+// the conditions need joined to the customer c.
+type query struct {
+	args  []any
+	joins []string
+	// The conditions as they are asked inside from, and the number of the
+	// rule that ranks people; 0 when none does.
+	inner []condition
+	top   int
+	// The conditions as they are asked outside from, and the one channel
+	// the plan sends on; "" when it sends on both.
+	outer []condition
+	only  string
+}
+
+func (q *query) arg(value any) string {
+	q.args = append(q.args, value)
+	return fmt.Sprintf("$%d", len(q.args))
+}
+
+// from is the customers c with, for every condition, whether they fit it
+// (f1, f2, ...) and the number it looks at (v1, v2, ...) as columns. The
+// conditions that conditions returns read those columns, so every statement
+// built on it asks the same thing.
+//
+// A rule that ranks people needs a second step: the rank is taken among the
+// customers who fit every other rule and have a score above 0, the highest
+// score first and, of two with the same score, the lower number first.
+//
+// The last step says whether the customer fits every rule (fits) and, for
+// each channel, why no message goes to them on it (why_sms, why_email; ""
+// when one does). This is the one place that decides who may be messaged,
+// whatever the plan says:
+//
+//   - "off": the plan sends on the other channel only;
+//   - "refused", "no_consent": they said no, or never said yes;
+//   - "no_address": no phone number, or no e-mail address;
+//   - "shared_refused": somebody else with the same number or address said
+//     no. Whoever answers that phone has refused, so nothing goes to it;
+//   - "shared": somebody else in this audience has the same number or
+//     address and gets the message. One address gets one message: it goes
+//     to the customer with the lower number.
+func (q *query) from(customers string) string {
+	source := q.narrowed(customers)
+	fits := matches(q.outer)
+	why := func(channel, address string) string {
+		off := "false"
+		if q.only != "" && q.only != channel {
+			off = "true"
+		}
+		open := fmt.Sprintf("c.consent_%[1]s = 'granted' AND c.%[2]s IS NOT NULL AND NOT c.shut_%[1]s", channel, address)
+		return fmt.Sprintf(`CASE WHEN %[3]s THEN 'off' WHEN c.consent_%[1]s = 'refused' THEN 'refused' WHEN c.consent_%[1]s IS NULL THEN 'no_consent'
+			WHEN c.%[2]s IS NULL THEN 'no_address' WHEN c.shut_%[1]s THEN 'shared_refused'
+			WHEN (%[4]s) AND row_number() OVER (PARTITION BY c.%[2]s, (%[4]s) AND %[5]s ORDER BY c.id) > 1 THEN 'shared'
+			ELSE '' END AS why_%[1]s`, channel, address, off, fits, open)
+	}
+	return fmt.Sprintf("(SELECT c.*, (%s) AS fits, %s, %s FROM %s) c", fits, why(db.SMS, "phone"), why(db.Email, "email"), source)
+}
+
+// narrowed is the first two steps of from.
+func (q *query) narrowed(customers string) string {
+	columns, pool := "", []string{"true"}
+	for _, c := range q.inner {
+		columns += fmt.Sprintf(", %s AS v%d, (%s) AS f%d", c.value, c.rule, c.sql, c.rule)
+		if c.rule != q.top {
+			pool = append(pool, "("+c.sql+")")
+		} else {
+			pool = append(pool, c.value+" > 0")
+		}
+	}
+	// Their consents, and whether another holder of their number or address refused.
+	for _, channel := range [][2]string{{db.SMS, "phone"}, {db.Email, "email"}} {
+		columns += fmt.Sprintf(", k_%[1]s.status AS consent_%[1]s, (x_%[1]s.address IS NOT NULL AND k_%[1]s.status IS DISTINCT FROM 'refused') AS shut_%[1]s", channel[0])
+	}
+	consents := ""
+	for _, channel := range [][2]string{{db.SMS, "phone"}, {db.Email, "email"}} {
+		consents += fmt.Sprintf(` LEFT JOIN consents k_%[1]s ON k_%[1]s.customer_id = c.id AND k_%[1]s.channel = '%[1]s'
+			LEFT JOIN (SELECT o.%[2]s AS address FROM customers o JOIN consents k ON k.customer_id = o.id
+				WHERE k.channel = '%[1]s' AND k.status = 'refused' AND o.%[2]s IS NOT NULL GROUP BY o.%[2]s) x_%[1]s ON x_%[1]s.address = c.%[2]s`, channel[0], channel[1])
+	}
+	source := fmt.Sprintf("(SELECT c.*%s, (%s) AS pool FROM %s %s%s) c", columns, strings.Join(pool, " AND "), customers, strings.Join(q.joins, " "), consents)
+	if q.top == 0 {
+		return source
+	}
+	return fmt.Sprintf(`(SELECT c.*, CASE WHEN c.pool THEN row_number() OVER (PARTITION BY c.pool ORDER BY c.v%d DESC, c.id) END AS place,
+		count(*) OVER (PARTITION BY c.pool) AS pooled FROM %s) c`, q.top, source)
+}
+
+// condition is what one audience rule asks of a customer c.
+type condition struct {
+	// The rule's number, counted from 1, as the screen counts them.
+	rule int
+	sql  string
+	// The number in the customer's record that the rule looks at: how many
+	// times they did the event in the period. "0" for a rule that counts nothing.
+	value string
+}
+
+// conditions has one condition on a customer c for each audience rule, in the
+// order of the rules. They are built from the closed list of rule kinds;
+// nothing the model wrote becomes SQL. Days are days of Istanbul's calendar:
+// "the last N days" starts at midnight N days ago.
+//
+// Who gets a message, how many people are left after each rule, which rules a
+// person does not fit and the number the screen shows beside a rule are all
+// asked with these same conditions. Call it once for a statement.
+func (q *query) conditions(rules []Rule, now time.Time) []condition {
+	today := db.DayStart(now, 0)
+	date := func(daysAgo int) string { return q.arg(db.DayStart(now, daysAgo).Format(time.DateOnly)) + "::date" }
+	// events joins what the customers did in a period, counted or summed
+	// once for all of them, and returns the customer's own number. Asked
+	// inside an expression for every customer, a lookup took 40 times longer.
+	events := func(n int, what, kind string, p *Period, more string) string {
+		// Nothing dated after today counts, in any period: a record from the
+		// future (a clock that was wrong, an order entered ahead) is not
+		// something the customer has done.
+		until := 0
+		if p != nil && !p.AllTime {
+			until = p.ToDaysAgo
+		}
+		when := " AND e.occurred_at < " + q.arg(db.DayStart(now, until-1))
+		if p != nil && !p.AllTime {
+			when += " AND e.occurred_at >= " + q.arg(db.DayStart(now, p.FromDaysAgo))
+		}
+		q.joins = append(q.joins, fmt.Sprintf(`LEFT JOIN (SELECT e.customer_id, %s AS n FROM customer_events e
+			WHERE e.kind = %s%s%s GROUP BY e.customer_id) r%d ON r%d.customer_id = c.id`, what, q.arg(kind), when, more, n, n))
+		return fmt.Sprintf("coalesce(r%d.n, 0)", n)
+	}
+	between := func(value string, least, most int) string {
+		if most > 0 {
+			return fmt.Sprintf("%s BETWEEN %d AND %d", value, least, most)
+		}
+		return fmt.Sprintf("%s >= %d", value, least)
+	}
+	q.inner, q.top, q.only = nil, 0, ""
+	for i, r := range rules {
+		c := condition{rule: i + 1, value: "0"}
+		switch r.Kind {
+		case KindChannel:
+			q.only = r.Channel
+			continue
+		case KindEveryone:
+			c.sql = "true"
+		case KindEvent:
+			more := ""
+			if len(r.Categories) > 0 {
+				more += " AND e.category = ANY(" + q.arg(r.Categories) + ")"
+			}
+			if r.Price != "" {
+				more += fmt.Sprintf(" AND e.discounted = %t", r.Price == "discounted_only")
+			}
+			c.value = events(c.rule, "count(*)", r.Event, r.Period, more)
+			if c.sql = between(c.value, r.least(), r.MaxCount); r.Negated {
+				c.sql = fmt.Sprintf("%s < %d", c.value, r.least())
+			}
+		case KindSpend:
+			// Somebody who spent nothing is not "up to 500 TL": at least 1.
+			c.value = events(c.rule, "sum(e.amount)", db.Purchase, r.Period, "")
+			c.sql = between(c.value, max(1, r.MinTotal), r.MaxTotal)
+		case KindTop:
+			what := "count(*)"
+			if r.By == "spend" {
+				what = "sum(e.amount)"
+			}
+			c.value = events(c.rule, what, db.Purchase, r.Period, "")
+			c.sql = "true" // asked outside, where the rank is known
+			q.top = c.rule
+		case KindJoined:
+			c.sql = "c.joined_on IS NOT NULL"
+			if p := r.Period; p != nil && !p.AllTime {
+				c.sql += fmt.Sprintf(" AND c.joined_on BETWEEN %s AND %s", date(p.FromDaysAgo), date(p.ToDaysAgo))
+			}
+		case KindCity:
+			c.sql = fmt.Sprintf("c.city = ANY(%s)", q.arg(append([]string{}, r.Cities...)))
+			if r.Excluded {
+				c.sql = "NOT " + c.sql
+			}
+		case KindGender:
+			c.sql = "c.gender = " + q.arg(r.Gender)
+		case KindAge:
+			age := fmt.Sprintf("extract(year FROM age(%s, c.birth_date))", date(0))
+			c.sql = fmt.Sprintf("%s >= %d", age, r.MinAge)
+			if r.MaxAge > 0 {
+				c.sql += fmt.Sprintf(" AND %s <= %d", age, r.MaxAge)
+			}
+		case KindBirthday:
+			if r.When == "this_month" {
+				c.sql = fmt.Sprintf("extract(month FROM c.birth_date) = %d", today.Month())
+				break
+			}
+			// The days of this week, Monday to Sunday, or today alone.
+			days := []string{today.Format("0102")}
+			if r.When == "this_week" {
+				monday := today.AddDate(0, 0, -(int(today.Weekday())+6)%7)
+				days = nil
+				for d := range 7 {
+					days = append(days, monday.AddDate(0, 0, d).Format("0102"))
+				}
+			}
+			c.sql = fmt.Sprintf("to_char(c.birth_date, 'MMDD') = ANY(%s)", q.arg(days))
+		default:
+			continue
+		}
+		q.inner = append(q.inner, c)
+	}
+	// Outside from, a condition is its column. The rule that ranks asks for
+	// a place among the first N, or among the first N per cent rounded up,
+	// so that a percentage of a few people is never nobody.
+	outer := make([]condition, len(q.inner))
+	for n, c := range q.inner {
+		outer[n] = condition{rule: c.rule, sql: fmt.Sprintf("c.f%d", c.rule), value: fmt.Sprintf("c.v%d", c.rule)}
+		if c.rule == q.top {
+			r := rules[c.rule-1]
+			limit := strconv.Itoa(r.People)
+			if r.People == 0 {
+				limit = fmt.Sprintf("ceil(c.pooled * %d / 100.0)", r.TopPercent)
+			}
+			outer[n].sql = fmt.Sprintf("coalesce(c.place <= %s, false)", limit)
+		}
+	}
+	q.outer = outer
+	return outer
+}
+
+// matches is the condition that a customer c fits every audience rule.
+func matches(conditions []condition) string {
+	all := []string{"true"}
+	for _, c := range conditions {
+		all = append(all, "("+c.sql+")")
+	}
+	return strings.Join(all, " AND ")
+}
+
+// failed is, for a customer c, the number of the first audience rule they do
+// not fit, and 0 when they fit them all.
+func failed(conditions []condition) string {
+	cases := ""
+	for _, c := range conditions {
+		cases += fmt.Sprintf("WHEN NOT (%s) THEN %d ", c.sql, c.rule)
+	}
+	if cases == "" {
+		return "0"
+	}
+	return "CASE " + cases + "ELSE 0 END"
+}
+
+// reachable is the condition that a customer c has said yes to a channel and
+// has an address for it, whatever campaign: the people behind the dots are
+// listed with it. Who gets a message of a campaign is said by from.
+func reachable(channel string) string {
+	address := "c.phone"
+	if channel == db.Email {
+		address = "c.email"
+	}
+	return fmt.Sprintf(`(%s IS NOT NULL AND EXISTS (SELECT 1 FROM consents k
+		WHERE k.customer_id = c.id AND k.channel = '%s' AND k.status = 'granted'))`, address, channel)
+}
+
+// Count says how many people the rules match, how many are left after each
+// rule, and what the matching people may be sent. Every number comes from the
+// same rows, one per customer, so they cannot disagree: the four groups add
+// up to the matching people, and a channel's recipients are two of them.
+func Count(ctx context.Context, conn querier, rules []Rule, now time.Time) (Audience, error) {
+	var q query
+	conditions := q.conditions(rules, now)
+	rows, err := conn.Query(ctx, fmt.Sprintf(`SELECT failed, why_sms, why_email, count(*) FROM
+		(SELECT %s AS failed, c.why_sms, c.why_email FROM %s) v
+		GROUP BY failed, why_sms, why_email`, failed(conditions), q.from("customers c")), q.args...)
+	if err != nil {
+		return Audience{}, err
+	}
+	a := Audience{Steps: []Step{}}
+	out := map[int]int{} // by the rule that put them out
+	var failed, count int
+	var whySMS, whyEmail string
+	_, err = pgx.ForEachRow(rows, []any{&failed, &whySMS, &whyEmail, &count}, func() error {
+		a.Total += count
+		if failed != 0 {
+			out[failed] += count
+			return nil
+		}
+		sms, email := whySMS == "", whyEmail == ""
+		if strings.HasPrefix(whySMS, "shared") {
+			a.Shared.SMS += count
+		}
+		if strings.HasPrefix(whyEmail, "shared") {
+			a.Shared.Email += count
+		}
+		switch {
+		case sms && email:
+			a.Groups.Both += count
+		case sms:
+			a.Groups.SMSOnly += count
+		case email:
+			a.Groups.EmailOnly += count
+		default:
+			a.Groups.Neither += count
+		}
+		return nil
+	})
+	left := a.Total
+	for _, c := range conditions {
+		left -= out[c.rule]
+		a.Steps = append(a.Steps, Step{Rule: c.rule, Left: left})
+	}
+	a.Matching = left
+	a.SMS = a.Groups.Both + a.Groups.SMSOnly
+	a.Email = a.Groups.Both + a.Groups.EmailOnly
+	return a, err
+}
+
+// MaxDots is the most people the screen draws as dots. With more customers
+// than this one dot stands for several, and the screen says so.
+const MaxDots = 5000
+
+// dots is the customers the screen draws, as c: every customer while there
+// are at most maxDots, otherwise every k-th by number, where k is the
+// smallest step that fits. It says how many customers there are and k.
+func dots(ctx context.Context, conn querier, maxDots int) (from, where string, total, perDot int, err error) {
+	if err := conn.QueryRow(ctx, "SELECT count(*) FROM customers").Scan(&total); err != nil {
+		return "", "", 0, 0, err
+	}
+	perDot = max(1, (total+maxDots-1)/maxDots)
+	return "(SELECT *, row_number() OVER (ORDER BY id) AS nth FROM customers) c",
+		fmt.Sprintf("(c.nth - 1) %% %d = 0", perDot), total, perDot, nil
+}
+
+// ListPeople returns the customers behind the dots. The columns are named
+// one by one: a phone number or an e-mail address is never selected, so it
+// cannot reach a browser. Days are counted in Istanbul's calendar; -1 means
+// that there is no such event.
+func ListPeople(ctx context.Context, conn querier, now time.Time, maxDots int) (People, error) {
+	from, where, total, perDot, err := dots(ctx, conn, maxDots)
+	if err != nil {
+		return People{}, err
+	}
+	since := func(kind string) string {
+		return fmt.Sprintf(`coalesce($1::date - (max(e.occurred_at) FILTER (WHERE e.kind = '%s') AT TIME ZONE 'Europe/Istanbul')::date, -1)`, kind)
+	}
+	rows, err := conn.Query(ctx, fmt.Sprintf(`SELECT c.id, coalesce(c.first_name, ''), c.city,
+			extract(year FROM age($1::date, c.birth_date))::int, c.gender,
+			%s, count(e.id) FILTER (WHERE e.kind = '%s'), %s, %s, %s, to_char(c.birth_date, 'MM-DD'),
+			coalesce(sum(e.amount) FILTER (WHERE e.kind = 'purchase' AND e.occurred_at >= $2), 0),
+			coalesce($1::date - c.joined_on, -1)
+		FROM %s LEFT JOIN customer_events e ON e.customer_id = c.id AND e.occurred_at < $3
+		WHERE %s
+		GROUP BY c.id, c.first_name, c.city, c.birth_date, c.gender, c.phone, c.email, c.joined_on ORDER BY c.id`,
+		since(db.CartAdd), db.Purchase, since(db.Purchase), reachable(db.SMS), reachable(db.Email), from, where),
+		db.DayStart(now, 0).Format(time.DateOnly), db.DayStart(now, 365), db.DayStart(now, -1))
+	if err != nil {
+		return People{}, err
+	}
+	people, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (p Person, err error) {
+		return p, row.Scan(&p.ID, &p.FirstName, &p.City, &p.Age, &p.Gender, &p.CartDays, &p.Orders, &p.OrderDays, &p.SMS, &p.Email, &p.Birthday, &p.SpentYear, &p.JoinedDays)
+	})
+	if people == nil {
+		people = []Person{}
+	}
+	return People{Total: total, PerDot: perDot, People: people}, err
+}
+
+// fails is, for a customer c, the numbers of all the audience rules they do
+// not fit, in order; values is the number each rule looks at, in the order
+// of the audience rules.
+func fails(conditions []condition) (fails, values string) {
+	if len(conditions) == 0 {
+		return "ARRAY[]::int[]", "ARRAY[]::int[]"
+	}
+	var each, numbers []string
+	for _, c := range conditions {
+		each = append(each, fmt.Sprintf("CASE WHEN NOT (%s) THEN %d END", c.sql, c.rule))
+		numbers = append(numbers, c.value)
+	}
+	return "array_remove(ARRAY[" + strings.Join(each, ", ") + "], NULL)", "ARRAY[" + strings.Join(numbers, ", ") + "]::int[]"
+}
+
+// Verdicts says, for the customers behind the dots, what a campaign makes of
+// each: every rule they do not fit, the number each rule looks at, and the
+// state of their messages. It
+// is empty while the audience is not known (no plan yet, or an open question).
+func Verdicts(ctx context.Context, conn querier, campaignID int64, now time.Time, maxDots int) ([]Verdict, error) {
+	var plan *Plan
+	err := conn.QueryRow(ctx, "SELECT plan FROM campaigns WHERE id = $1", campaignID).Scan(&plan)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	} else if err != nil {
+		return nil, err
+	}
+	if plan == nil || plan.Open() {
+		return []Verdict{}, nil
+	}
+	from, where, _, _, err := dots(ctx, conn, maxDots)
+	if err != nil {
+		return nil, err
+	}
+	q := query{args: []any{campaignID}}
+	state := func(channel string) string {
+		return fmt.Sprintf(`coalesce((SELECT m.status FROM messages m
+			WHERE m.campaign_id = $1 AND m.customer_id = c.id AND m.channel = '%s'), '')`, channel)
+	}
+	unfit, values := fails(q.conditions(plan.Rules, now))
+	rows, err := conn.Query(ctx, fmt.Sprintf("SELECT c.id, %s, %s, %s, %s, c.why_sms, c.why_email FROM %s WHERE %s ORDER BY c.id",
+		unfit, values, state(db.SMS), state(db.Email), q.from(from), where), q.args...)
+	if err != nil {
+		return nil, err
+	}
+	verdicts, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (v Verdict, err error) {
+		err = row.Scan(&v.ID, &v.Failed, &v.Values, &v.SMS, &v.Email, &v.WhySMS, &v.WhyEmail)
+		if v.Failed == nil {
+			v.Failed = []int{}
+		}
+		if v.Values == nil {
+			v.Values = []int{}
+		}
+		return v, err
+	})
+	if verdicts == nil {
+		verdicts = []Verdict{}
+	}
+	return verdicts, err
+}
+
+// Enqueue writes the messages of a campaign to the queue: one for every
+// person the rules match who can be reached on a channel, with the text, the
+// name and the address as they are at this moment. It returns how many it
+// wrote for each channel.
+//
+// The approval calls it today. Scheduled sending will call the same function
+// later, at the scheduled moment.
+func Enqueue(ctx context.Context, tx pgx.Tx, campaignID int64, now time.Time) (sms, email int, err error) {
+	var plan Plan
+	var version int
+	if err := tx.QueryRow(ctx, "SELECT plan, version FROM campaigns WHERE id = $1", campaignID).Scan(&plan, &version); err != nil {
+		return 0, 0, err
+	}
+	written := map[string]int{}
+	for _, channel := range []string{db.SMS, db.Email} {
+		address := "c.phone"
+		if channel == db.Email {
+			address = "c.email"
+		}
+		q := query{args: []any{campaignID, version, channel}}
+		q.conditions(plan.Rules, now)
+		tag, err := tx.Exec(ctx, fmt.Sprintf(`INSERT INTO messages (campaign_id, campaign_version, customer_id, channel, text_id, first_name, address)
+			SELECT $1, $2, c.id, $3, t.id, c.first_name, %s
+			FROM %s CROSS JOIN texts t
+			WHERE t.campaign_id = $1 AND t.channel = $3 AND c.fits AND c.why_%s = ''`, address, q.from("customers c"), channel), q.args...)
+		if err != nil {
+			return 0, 0, err
+		}
+		written[channel] = int(tag.RowsAffected())
+	}
+	return written[db.SMS], written[db.Email], nil
+}
+
+// TextsFor returns the texts of a campaign as one person would get them:
+// their name put in by Fit, as the worker does it, and for each channel why
+// no message goes to them on it, if none does. The reason is the one from
+// decides: it is asked with the plan of the campaign, so a shared number, a
+// refusal of somebody else at the same address and a channel the campaign
+// does not use are said here too.
+func TextsFor(ctx context.Context, conn querier, campaignID, personID int64, now time.Time) (PersonTexts, error) {
+	texts := PersonTexts{ID: personID}
+	var plan *Plan
+	err := conn.QueryRow(ctx, "SELECT plan FROM campaigns WHERE id = $1", campaignID).Scan(&plan)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return PersonTexts{}, ErrNotFound
+	} else if err != nil {
+		return PersonTexts{}, err
+	}
+	// Without a plan, or while who is still asked, only the person's own
+	// consent and address can be said.
+	var rules []Rule
+	if plan != nil && !plan.Open() {
+		rules = plan.Rules
+	}
+	q := query{args: []any{personID}}
+	q.conditions(rules, now)
+	var name *string
+	err = conn.QueryRow(ctx, fmt.Sprintf("SELECT c.first_name, c.why_sms, c.why_email FROM %s WHERE c.id = $1", q.from("customers c")), q.args...).
+		Scan(&name, &texts.SMS.Blocked, &texts.Email.Blocked)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return PersonTexts{}, ErrNotFound
+	} else if err != nil {
+		return PersonTexts{}, err
+	}
+
+	firstName := ""
+	if name != nil {
+		firstName = *name
+	}
+	rows, err := conn.Query(ctx, "SELECT channel, subject, body FROM texts WHERE campaign_id = $1 ORDER BY id", campaignID)
+	if err != nil {
+		return PersonTexts{}, err
+	}
+	var channel, subject, body string
+	_, err = pgx.ForEachRow(rows, []any{&channel, &subject, &body}, func() error {
+		into := &texts.SMS
+		if channel == db.Email {
+			into = &texts.Email
+		}
+		// Half a placeholder of a text that is still arriving is not shown.
+		subject, body = halfPlaceholder.ReplaceAllString(subject, ""), halfPlaceholder.ReplaceAllString(body, "")
+		into.Subject, into.Body = Render(subject, firstName), Fit(channel, body, firstName)
+		return nil
+	})
+	return texts, err
+}
+package campaign
+
+import (
+	"context"
+	"errors"
+	"log"
+	"maps"
+	"slices"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"campaign/internal/db"
+	"campaign/internal/llm"
+)
+
+// Writer is the model: it makes the plan and writes the texts.
+type Writer interface {
+	Plan(ctx context.Context, asked llm.Asked) (llm.Plan, string, error)
+	Write(ctx context.Context, channel string, asked llm.Asked, onText func(llm.Text)) (llm.Text, string, error)
+}
+
+// A campaign that is being prepared is held for this long, and the hold is
+// renewed while the work goes on. If the server stops, the hold runs out and
+// whoever looks next takes the campaign over: it does not stay "writing".
+const (
+	hold      = 20 * time.Second
+	holdRenew = 5 * time.Second
+)
+
+// PrepareLoop prepares campaigns until ctx ends: it makes the plan of a new
+// campaign and, once the marketer has asked for them, writes its texts. The screen does not take part; it only
+// watches what this loop writes to the database.
+func PrepareLoop(ctx context.Context, pool *pgxpool.Pool, writer Writer, now func() time.Time) {
+	for ctx.Err() == nil {
+		var id int64
+		var version int
+		var brief, status string
+		var plan *Plan
+		var answers []Answer
+		err := pool.QueryRow(ctx, `UPDATE campaigns SET locked_until = now() + $1::interval
+			WHERE id = (SELECT id FROM campaigns
+				WHERE status IN ('understanding', 'writing') AND (locked_until IS NULL OR locked_until < now())
+				ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED)
+			RETURNING id, version, brief, status, plan, answers`, hold).Scan(&id, &version, &brief, &status, &plan, &answers)
+		if err != nil {
+			if err != pgx.ErrNoRows && ctx.Err() == nil {
+				log.Printf("prepare: looking for work: %v", err)
+			}
+			select {
+			case <-ctx.Done():
+			case <-time.After(200 * time.Millisecond):
+			}
+			continue
+		}
+		// What the model is given: the brief and what was said after it.
+		asked := llm.Asked{Brief: brief, Today: db.DayStart(now(), 0)}
+		for _, answer := range answers {
+			asked.Answers = append(asked.Answers, llm.Answer{Question: answer.Question, Answer: answer.Answer})
+		}
+		if plan != nil {
+			for _, r := range plan.Rules {
+				if r.Kind == KindOffer {
+					asked.Offer = r.Text
+				}
+				asked.NoDiscount = asked.NoDiscount || r.Kind == KindNoOffer
+			}
+		}
+		// How the customer is addressed, and how long an SMS may be as the
+		// model writes it: the limit less the footer and the room for a name.
+		asked.Address = Address(Theirs(brief, answers))
+		asked.SMSRoom = SMSLimit - utf8.RuneCountInString(Footer(db.SMS)) - NameRoom + len("{{first_name}}")
+		go prepare(ctx, pool, writer, id, version, status, asked, answers, plan)
+	}
+}
+
+// prepare does one step for one campaign and lets the hold go. The next step
+// is found by the loop again.
+func prepare(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64, version int, status string, asked llm.Asked, answers []Answer, plan *Plan) {
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(holdRenew):
+				// Only while the campaign is still being prepared: a renewal that
+				// comes a moment after the work is done must not hold it again.
+				pool.Exec(ctx, `UPDATE campaigns SET locked_until = now() + $2::interval
+					WHERE id = $1 AND status IN ('understanding', 'writing') AND locked_until IS NOT NULL`, id, hold)
+			}
+		}
+	}()
+
+	var reason string
+	var err error
+	if status == Understanding {
+		reason, err = understand(ctx, pool, writer, id, version, asked, answers)
+	} else {
+		reason, err = write(ctx, pool, writer, id, asked, *plan)
+	}
+	if err != nil {
+		if ctx.Err() != nil {
+			return // the server is stopping; the hold runs out and the work is taken up again
+		}
+		log.Printf("prepare: campaign %d: %v", id, err)
+		pool.Exec(ctx, "UPDATE campaigns SET status = 'failed', error = $2, locked_until = NULL WHERE id = $1", id, reason)
+	}
+}
+
+// understand asks for the plan, checks it against the brief and the answers
+// and stores it. The plan is stored only for the version it was made from.
+// On failure it returns the sentence the marketer reads and the error for the log.
+func understand(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64, version int, asked llm.Asked, answers []Answer) (string, error) {
+	cities, err := Cities(ctx, pool)
+	if err != nil {
+		return "İstek okunamadı: kayıtlara ulaşılamadı.", err
+	}
+	// The model is told which cities there are, and nothing else about the customers.
+	asked.Cities = slices.Sorted(maps.Keys(cities))
+	raw, model, err := writer.Plan(ctx, asked)
+	if err != nil {
+		return "İstek okunamadı: metni yazan modelden cevap alınamadı.", err
+	}
+	plan, err := Build(asked.Brief, raw, answers, cities)
+	if err != nil {
+		// A plan that does not fit the brief goes back to the model once,
+		// with the reason. The second answer is checked the same way.
+		asked.Feedback = err.Error()
+		if raw, model, err = writer.Plan(ctx, asked); err != nil {
+			return "İstek okunamadı: metni yazan modelden cevap alınamadı.", err
+		}
+		plan, err = Build(asked.Brief, raw, answers, cities)
+	}
+	var mismatch Mismatch
+	if errors.As(err, &mismatch) {
+		return "İstek okunamadı. " + mismatch.Why + " İsteği başka sözlerle yazmayı dene.", err
+	}
+	if err != nil {
+		return "İstek okunamadı: modelin cevabı istekle tutmuyor.", err
+	}
+	// With the audience known the campaign waits: the texts are written when
+	// the marketer asks for them (StartWriting), not before.
+	next := Chosen
+	if len(plan.Questions) > 0 {
+		next = Asking
+	}
+	_, err = pool.Exec(ctx, `UPDATE campaigns SET plan = $2, written_by = $3, status = $4, locked_until = NULL
+		WHERE id = $1 AND status = 'understanding' AND version = $5`, id, plan, model, next, version)
+	return "İstek okunamadı: kayıt yazılamadı.", err
+}
+
+// write writes the texts that are not ready yet, one after the other. What
+// has arrived so far is stored as it arrives, so the screen sees it grow.
+func write(ctx context.Context, pool *pgxpool.Pool, writer Writer, id int64, asked llm.Asked, plan Plan) (string, error) {
+	const failed = "Mesajlar yazılamadı: modelin cevabı beklenen biçimde değil."
+	rows, err := pool.Query(ctx, "SELECT id, channel FROM texts WHERE campaign_id = $1 AND status = 'writing' ORDER BY id", id)
+	if err != nil {
+		return failed, err
+	}
+	type unwritten struct {
+		id      int64
+		channel string
+	}
+	texts, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (t unwritten, err error) {
+		return t, row.Scan(&t.id, &t.channel)
+	})
+	if err != nil {
+		return failed, err
+	}
+	for _, t := range texts {
+		var stored time.Time
+		show := func(soFar llm.Text) {
+			// Not on every piece: a few times a second is enough for the eye.
+			if time.Since(stored) < 80*time.Millisecond {
+				return
+			}
+			stored = time.Now()
+			pool.Exec(ctx, "UPDATE texts SET subject = $2, body = $3 WHERE id = $1 AND status = 'writing'", t.id, soFar.Subject, soFar.Body)
+		}
+		final, model, err := writer.Write(ctx, t.channel, asked, show)
+		if err != nil {
+			return failed, err
+		}
+		// A text that breaks a rule goes back to the model once, with the
+		// reason. A name that is still in the subject then is taken out by
+		// code: the name stands only at the start of the message.
+		theirs := asked.Brief
+		for _, answer := range asked.Answers {
+			theirs += "\n" + answer.Answer
+		}
+		if why := Refused(plan, theirs, t.channel, final.Subject, final.Body); why != "" {
+			again := asked
+			again.Feedback = why
+			if final, model, err = writer.Write(ctx, t.channel, again, show); err != nil {
+				return failed, err
+			}
+			final.Subject = withoutName(final.Subject)
+		}
+		if _, err := pool.Exec(ctx, `UPDATE texts SET subject = $2, body = $3, written_by = $4, status = 'ready'
+			WHERE id = $1 AND status = 'writing'`, t.id, final.Subject, final.Body, model); err != nil {
+			return failed, err
+		}
+	}
+	_, err = pool.Exec(ctx, "UPDATE campaigns SET status = 'ready', locked_until = NULL WHERE id = $1 AND status = 'writing'", id)
+	return failed, err
+}
+package campaign
+
+import (
+	"regexp"
+	"strings"
+	"time"
+)
+
+// The types in this file are what the API sends and receives. The frontend
+// has the same types written by hand in TypeScript; contract/api.json is one
+// example that tests on both sides compare themselves with, so the two
+// cannot drift apart unnoticed.
+
+// The states of a campaign, in the order it goes through them.
+const (
+	Understanding = "understanding" // the plan is being made
+	Asking        = "asking"        // a question waits for the marketer
+	Chosen        = "chosen"        // the audience is known; the texts wait to be asked for
+	Writing       = "writing"       // the texts are being written
+	Ready         = "ready"         // waits for approval
+	Sending       = "sending"
+	Done          = "done"
+	Failed        = "failed" // could not be prepared; Error says why
+)
+
+var Statuses = []string{Understanding, Asking, Chosen, Writing, Ready, Sending, Done, Failed}
+
+// View is everything the screen shows about one campaign. The same view is
+// the answer of GET /api/campaigns/{id} and the data of every SSE event.
+type View struct {
+	ID        int64     `json:"id"`
+	Brief     string    `json:"brief"`
+	Status    string    `json:"status"`
+	Version   int       `json:"version"`
+	Error     string    `json:"error"`
+	CreatedAt time.Time `json:"created_at"`
+	// The model that made the plan; "" until there is a plan.
+	WrittenBy string `json:"written_by"`
+	// The brief in pieces. Before there is a plan it is one piece.
+	Parts     []Part     `json:"parts"`
+	Rules     []RuleView `json:"rules"`
+	Questions []Question `json:"questions"`
+	// Words of the brief that no rule uses, and why.
+	Unused []Unused `json:"unused"`
+	// What the marketer has answered, chosen or accepted so far, in order.
+	Answers []Answer `json:"answers"`
+	// Null while a question about who is open: the audience is not known yet.
+	Audience *Audience  `json:"audience"`
+	Texts    []TextView `json:"texts"`
+	// Null before the approval.
+	Sending *Progress `json:"sending"`
+}
+
+type RuleView struct {
+	// "audience" decides who gets the message, "offer" is what the message
+	// promises, "message" shapes the text.
+	Scope   string `json:"scope"`
+	Reading string `json:"reading"`
+	// What the rule looks at in a customer's record: "everyone", "cart",
+	// "order", "city", "gender", "age", "birthday", "spend", "top_orders",
+	// "top_spend" or "joined"; "" for a rule that shapes the text. The screen writes that fact of a person beside the rule.
+	About string `json:"about"`
+	// What a rule counts, as a sentence about one person begins with it: the
+	// period ("Son 30 günde"), and the categories and the price when the
+	// rule has them; "" for a rule that counts nothing.
+	Span string `json:"span"`
+	// What the model chose because the brief did not say, and up to three
+	// things the marketer may choose instead. "" and none when the brief said it.
+	Assumed      string   `json:"assumed"`
+	Alternatives []string `json:"alternatives"`
+	// The marketer's answer the rule came from, when no word of the brief says it.
+	Answer string `json:"answer"`
+	// "Everyone", or a promise, that neither the brief nor an answer says.
+	// The texts are not written until the marketer accepts it.
+	Unconfirmed bool `json:"unconfirmed"`
+}
+
+// Said is what the marketer does on the audience step besides going on: one
+// of Question, Rule and Answer names what it is about, counted from 1.
+type Said struct {
+	// The version of the campaign on their screen. If it is another by now,
+	// nothing changes.
+	Version int `json:"version"`
+	// Answers this question, with Text.
+	Question int `json:"question"`
+	// Chooses the alternative Text of this rule's assumption; with an empty
+	// Text, accepts the rule as the model proposed it.
+	Rule int `json:"rule"`
+	// Changes this earlier answer to Text; with an empty Text, takes it back.
+	Answer int    `json:"answer"`
+	Text   string `json:"text"`
+}
+
+type Audience struct {
+	// Every customer on record, before any rule.
+	Total int `json:"total"`
+	// The people left after each audience rule, in the order of the rules.
+	Steps []Step `json:"steps"`
+	// People the rules match, whatever their consent: the last step.
+	Matching int `json:"matching"`
+	// The matching people by what they may be sent. The four add up to Matching.
+	Groups Groups `json:"groups"`
+	// Of the matching people, those who will get a message on each channel:
+	// they have consented to it and have an address for it.
+	SMS   int `json:"sms"`
+	Email int `json:"email"`
+	// Of the matching people who said yes to a channel, those who get no
+	// message of their own on it because they share the number or the
+	// address: somebody else there said no, or somebody else in the
+	// audience gets the one message that goes to it.
+	Shared Channels `json:"shared"`
+}
+
+// Channels is a number for each channel.
+type Channels struct {
+	SMS   int `json:"sms"`
+	Email int `json:"email"`
+}
+
+// Step is how many people are left after one rule and the rules before it.
+type Step struct {
+	Rule int `json:"rule"` // the rule's number, counted from 1
+	Left int `json:"left"`
+}
+
+// Groups splits people by the channels they may be sent a message on.
+type Groups struct {
+	Both      int `json:"both"`
+	SMSOnly   int `json:"sms_only"`
+	EmailOnly int `json:"email_only"`
+	Neither   int `json:"neither"`
+}
+
+// People is the customers the screen draws as dots.
+type People struct {
+	// Every customer on record.
+	Total int `json:"total"`
+	// How many customers one dot stands for: 1 unless there are more than MaxDots.
+	PerDot int      `json:"per_dot"`
+	People []Person `json:"people"`
+}
+
+// Person is one customer as the screen may see them. There is no phone
+// number and no e-mail address here, on purpose: they never reach a browser.
+type Person struct {
+	ID        int64  `json:"id"`
+	FirstName string `json:"first_name"` // "" means no name on record
+	City      string `json:"city"`
+	Age       int    `json:"age"`
+	Gender    string `json:"gender"`
+	// Days since they last added to the cart; -1 when they never did.
+	CartDays int `json:"cart_days"`
+	Orders   int `json:"orders"`
+	// Days since their last order; -1 when there is none.
+	OrderDays int `json:"order_days"`
+	// Whether a message may go to them on the channel: they consented to it
+	// and have an address for it.
+	SMS   bool `json:"sms"`
+	Email bool `json:"email"`
+	// The month and the day they were born, "05-17". The year is not sent:
+	// the age is enough.
+	Birthday string `json:"birthday"`
+	// What they spent in the last 365 days, in TL.
+	SpentYear int `json:"spent_year"`
+	// Days since they became a member; -1 when the day is not on record.
+	JoinedDays int `json:"joined_days"`
+}
+
+// Verdict is what one campaign makes of one person.
+type Verdict struct {
+	ID int64 `json:"id"`
+	// The numbers of the audience rules they do not fit, in order; empty
+	// when they fit them all.
+	Failed []int `json:"failed"`
+	// For each audience rule, in their order, the number the rule looks at
+	// in this person's record: how often they did what it counts, or how
+	// many TL they spent. 0 for a rule that counts nothing.
+	Values []int `json:"values"`
+	// The state of their message on each channel; "" when they have none.
+	SMS   string `json:"sms"`
+	Email string `json:"email"`
+	// Why no message of this campaign goes to them on each channel, were
+	// they to fit its rules; "" when one does. The reasons are those of
+	// ChannelText.Blocked.
+	WhySMS   string `json:"why_sms"`
+	WhyEmail string `json:"why_email"`
+}
+
+type TextView struct {
+	ID        int64  `json:"id"`
+	Channel   string `json:"channel"`
+	Language  string `json:"language"`
+	Variant   string `json:"variant"`
+	Subject   string `json:"subject"`
+	Body      string `json:"body"`
+	Status    string `json:"status"` // "writing" or "ready"
+	WrittenBy string `json:"written_by"`
+	// The body as two recipients get it: one called SampleName, and one with
+	// no name on record. Both are filled in by Render, which the worker sends
+	// with, so the screen never fills in a name itself.
+	BodyNamed    string `json:"body_named"`
+	BodyNameless string `json:"body_nameless"`
+	// The subject the same way. A name does not belong in a subject, and a
+	// text with one is asked for again; if it still has one, it is filled
+	// in here as the worker fills it in, never shown as a placeholder.
+	SubjectNamed    string `json:"subject_named"`
+	SubjectNameless string `json:"subject_nameless"`
+	// The way out that code adds to the end of every message of this
+	// channel. The model does not write it, and it is not in Body.
+	Footer string `json:"footer"`
+	// The marketer wrote this text, or changed it.
+	Edited bool `json:"edited"`
+	// What the check found in the text; empty while it is being written.
+	Findings []Finding `json:"findings"`
+}
+
+// PersonTexts is the texts of a campaign as one person would get them.
+type PersonTexts struct {
+	ID    int64       `json:"id"`
+	SMS   ChannelText `json:"sms"`
+	Email ChannelText `json:"email"`
+}
+
+// ChannelText is one text with the person's name in it, put there by Render.
+type ChannelText struct {
+	// Why no message goes to them on this channel; "" when one does:
+	// "refused", "no_consent" (no record at all), "no_address",
+	// "shared_refused" (somebody else with the same number or address said
+	// no), "shared" (somebody else in the audience has the same number or
+	// address and gets the one message that goes to it) or "off" (the
+	// campaign does not send on this channel).
+	Blocked string `json:"blocked"`
+	Subject string `json:"subject"`
+	Body    string `json:"body"`
+}
+
+var lastName = regexp.MustCompile(`, \{\{first_name\}\}($|[.!?])`)
+
+// SampleName is the recipient the screen shows the texts for.
+const SampleName = "Ece"
+
+// Render puts the name into a text. Without a name the greeting stands
+// alone: "Merhaba {{first_name}}," becomes "Merhaba,".
+func Render(text, firstName string) string {
+	if firstName == "" {
+		// A name at the end of a sentence takes its comma with it.
+		text = lastName.ReplaceAllString(text, "$1")
+		text = strings.ReplaceAll(text, " {{first_name}}", "")
+	}
+	return strings.ReplaceAll(text, "{{first_name}}", firstName)
+}
+
+type Progress struct {
+	SMS   Counts `json:"sms"`
+	Email Counts `json:"email"`
+}
+
+// Counts has one number for each state a message can be in. Total is their
+// sum: every message is in exactly one state.
+type Counts struct {
+	Queued           int `json:"queued"`
+	Retrying         int `json:"retrying"`
+	Unknown          int `json:"unknown"`
+	Sent             int `json:"sent"`
+	Failed           int `json:"failed"`
+	ConsentWithdrawn int `json:"consent_withdrawn"`
+	Total            int `json:"total"`
+}
+
+// Summary is one line of the list of earlier campaigns.
+type Summary struct {
+	ID        int64     `json:"id"`
+	Brief     string    `json:"brief"`
+	Status    string    `json:"status"`
+	CreatedAt time.Time `json:"created_at"`
+	// Messages the sending service has accepted so far.
+	Sent int `json:"sent"`
+}
+
+// Approval is what the marketer approves: the version they saw and the
+// numbers they saw. If any of them is no longer true, nothing is sent.
+type Approval struct {
+	Version int `json:"version"`
+	SMS     int `json:"sms"`
+	Email   int `json:"email"`
+}
+
+// AppInfo is what the screen needs before any campaign exists.
+type AppInfo struct {
+	// The model the texts are written by.
+	Writer string `json:"writer"`
+}
+
+// Failure is the body of every answer that is not a success.
+type Failure struct {
+	Error string `json:"error"` // in Turkish, for the marketer
+}

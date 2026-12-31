@@ -1,0 +1,834 @@
+// What the API sends and receives. The server has the same types in Go
+// (backend/internal/campaign/api.go). contract/api.json is one example that
+// tests on both sides compare themselves with (api.test.ts here), so the two
+// cannot drift apart unnoticed. No field is optional: an optional field
+// would let a missing one through.
+
+// The states of a campaign, in the order it goes through them.
+export type CampaignStatus =
+  | 'understanding' // the plan is being made
+  | 'asking' // a question waits for the marketer
+  | 'chosen' // the audience is known; the texts wait to be asked for
+  | 'writing' // the texts are being written
+  | 'ready' // waits for approval
+  | 'sending'
+  | 'done'
+  | 'failed' // could not be prepared; `error` says why
+
+export type Channel = 'sms' | 'email'
+
+// A piece of the brief. `rules` are numbers of the rules it is tied to,
+// counted from 1; `question` is the number of the question asked about it,
+// 0 when there is none; `unused` is the number of the note that says why
+// these words were not used, 0 when they were.
+export interface Part {
+  text: string
+  rules: number[]
+  question: number
+  unused: number
+}
+
+// "audience" decides who gets the message, "offer" is what the message
+// promises, "message" shapes the text.
+export interface Rule {
+  scope: 'audience' | 'offer' | 'channel' | 'message'
+  reading: string
+  // What the rule looks at in a customer's record; "" for a rule that
+  // shapes the text.
+  about: 'everyone' | 'cart' | 'order' | 'city' | 'gender' | 'age' | 'birthday' | 'spend' | 'top_orders' | 'top_spend' | 'joined' | ''
+  // What a rule counts, as a sentence about one person begins with it: the
+  // period ("Son 30 günde"), with the categories and the price when the
+  // rule has them; "" for a rule that counts nothing.
+  span: string
+  // What the model chose because the brief did not say, and what may be
+  // chosen instead with one tap. "" and none when the brief said it.
+  assumed: string
+  alternatives: string[]
+  // The marketer's answer the rule came from, when no word of the brief says it.
+  answer: string
+  // "Everyone", or a promise, that neither the brief nor an answer says.
+  // The server writes no text until the marketer accepts it.
+  unconfirmed: boolean
+}
+
+// A question to the marketer, with ready answers to tap.
+export interface Question {
+  kind: 'who' | 'discount' | 'missing'
+  phrase: string
+  text: string
+  answers: string[]
+}
+
+// Words of the brief that no rule uses, and why. `phrase` is "" when the
+// note is about no words of the brief.
+export interface Unused {
+  phrase: string
+  why: string
+  // Code found these words itself; the texts wait until the marketer has
+  // said "go on without them".
+  unconfirmed: boolean
+}
+
+// One thing the marketer said after the brief: an answer to a question,
+// another choice than the proposed one, or the acceptance of a proposal.
+export interface Answer {
+  kind: 'question' | 'choice' | 'accept'
+  about: string
+  question: string
+  options: string[]
+  answer: string
+}
+
+// What the marketer says on the audience step. One of `question`, `rule`
+// and `answer` names what it is about, counted from 1; the others are 0.
+// `rule` with an empty text accepts a proposal; `answer` with an empty text
+// takes an answer back.
+export interface Said {
+  version: number
+  question: number
+  rule: number
+  answer: number
+  // Goes on without these unused words (Unused.unconfirmed), counted from 1.
+  unused: number
+  text: string
+}
+
+export interface Audience {
+  // Every customer on record, before any rule.
+  total: number
+  // The people left after each audience rule, in the order of the rules.
+  steps: Step[]
+  // People the rules match, whatever their consent: the last step.
+  matching: number
+  // The matching people by what they may be sent. The four add up to `matching`.
+  groups: Groups
+  // Of the matching people, those who will get a message on each channel.
+  sms: number
+  email: number
+  // Of the matching people who said yes to a channel, those who get no
+  // message of their own on it because they share the number or address.
+  shared: Channels
+}
+
+// A number for each channel.
+export interface Channels {
+  sms: number
+  email: number
+}
+
+// How many people are left after one rule and the rules before it. `rule` is
+// the rule's number, counted from 1.
+export interface Step {
+  rule: number
+  left: number
+}
+
+// People by the channels a message may go to them on.
+export interface Groups {
+  both: number
+  sms_only: number
+  email_only: number
+  neither: number
+}
+
+// The customers the screen draws as dots. With more customers than dots,
+// `per_dot` says how many one dot stands for.
+export interface People {
+  total: number
+  per_dot: number
+  people: Person[]
+}
+
+// One customer as the screen may see them. The server sends no phone number
+// and no e-mail address.
+export interface Person {
+  id: number
+  first_name: string // "" means no name on record
+  city: string
+  age: number
+  gender: 'female' | 'male' | 'unspecified'
+  // Days since the last time; -1 when there is no record.
+  cart_days: number
+  orders: number
+  order_days: number
+  // Whether a message may go to them on the channel.
+  sms: boolean
+  email: boolean
+  // The month and the day they were born, "05-17".
+  birthday: string
+  // What they spent in the last 365 days, in TL.
+  spent_year: number
+  // Days since they became a member; -1 when the day is not on record.
+  joined_days: number
+}
+
+// The state of one message; "" when the person has none on that channel.
+export type MessageState = Exclude<keyof Counts, 'total'> | ''
+
+// What one campaign makes of one person: the numbers of the audience rules
+// they do not fit (none when they fit all), for each audience rule in their
+// order the number it counts in this person's record, and their messages.
+export interface Verdict {
+  id: number
+  failed: number[]
+  values: number[]
+  sms: MessageState
+  email: MessageState
+  // Why no message of this campaign goes to them on each channel, were they
+  // to fit its rules; "" when one does.
+  why_sms: Blocked
+  why_email: Blocked
+}
+
+// Why no message goes to a person on a channel, as the server says it:
+// their own refusal, no consent record, no address, somebody else with the
+// same number or address who refused, somebody else in the audience who
+// gets the one message that goes to it, or a campaign that does not send on
+// this channel.
+export type Blocked = '' | 'refused' | 'no_consent' | 'no_address' | 'shared_refused' | 'shared' | 'off'
+
+// One text as one person would get it, with their name put in by the server.
+// `blocked` says why no message can go to them on the channel; "" when one can.
+export interface ChannelText {
+  blocked: Blocked
+  subject: string
+  body: string
+}
+
+export interface PersonTexts {
+  id: number
+  sms: ChannelText
+  email: ChannelText
+}
+
+export interface MessageText {
+  id: number
+  channel: Channel
+  language: string
+  variant: string
+  subject: string
+  body: string
+  status: 'writing' | 'ready'
+  written_by: string
+  // The body as two recipients get it: one with a name and one with no name
+  // on record. The server fills them in, with the function the worker uses.
+  body_named: string
+  body_nameless: string
+  // The subject the same way; a name in it is filled in by the server too.
+  subject_named: string
+  subject_nameless: string
+  // The way out that the server adds to the end of every message of this
+  // channel. It is not in the body, and nobody writes it.
+  footer: string
+  // The marketer wrote this text, or changed it.
+  edited: boolean
+  // What the server's check found in the text.
+  findings: Finding[]
+  // The first text was refused and is being corrected; it stays as it is.
+  checking: boolean
+  // What the first text was refused for and this one no longer has.
+  corrected: string[]
+}
+
+// One thing the check found in a text. A hard one never passes; another one
+// stops the approval of a text the model wrote until it is accepted, and is
+// only shown under a text the marketer wrote. Whether it stops is said by
+// the server.
+export interface Finding {
+  code: string
+  // The words of the text it is about; "" for the whole text.
+  phrase: string
+  text: string // in Turkish, for the marketer
+  hard: boolean
+  accepted: boolean
+  stops: boolean
+}
+
+// What the marketer does to a text: write it anew, or accept a finding.
+export interface Edit {
+  version: number
+  subject: string
+  body: string
+  accept: { code: string; phrase: string } | null
+}
+
+// One number for each state a message can be in. `total` is their sum.
+export interface Counts {
+  queued: number
+  retrying: number
+  unknown: number
+  sent: number
+  failed: number
+  consent_withdrawn: number
+  total: number
+}
+
+export type Progress = Record<Channel, Counts>
+
+// Everything the screen shows about one campaign: the answer of
+// GET /api/campaigns/{id} and the data of every SSE event.
+export interface Campaign {
+  id: number
+  brief: string
+  status: CampaignStatus
+  version: number
+  // Goes up with every change to the campaign and its texts: of two views
+  // the one with the higher number is the newer.
+  rev: number
+  error: string
+  created_at: string
+  written_by: string
+  parts: Part[]
+  rules: Rule[]
+  questions: Question[]
+  unused: Unused[]
+  answers: Answer[]
+  // Null while a question is open: the audience is not known yet.
+  audience: Audience | null
+  texts: MessageText[]
+  // The people the messages are for, written down when the texts were
+  // ready. Null until then.
+  list: Recipients | null
+  // Null before the approval.
+  sending: Progress | null
+}
+
+// The frozen list of recipients: what the marketer reads on the approval
+// step and approves. Nobody who is not on it gets a message.
+export interface Recipients {
+  // When it was written down. A list older than a day is not approved.
+  at: string
+  sms: number
+  email: number
+  // Of them, the people another campaign already sent the same message to,
+  // and when the last of those messages was written; zeros and null when
+  // there are none, and after the approval.
+  repeat: Channels
+  repeat_at: string | null
+  // The people of the list who did not have the same message before.
+  fresh: Channels
+  // What the marketer chose about them at the approval.
+  choice: Repeat
+  // After the approval: the people of the list who got no message after
+  // all, by channel and reason.
+  dropped: Drop[]
+}
+
+// What to do about people who already had the same message: not to them,
+// or to them too; '' when there are none, or nothing is chosen yet.
+export type Repeat = '' | 'skip' | 'send'
+
+// How many people of the list got no message on a channel for one reason:
+// one of ChannelText.blocked, 'left' (they no longer fit the rules) or
+// 'repeat' (they had the same message before and it was not sent again).
+export interface Drop {
+  channel: Channel
+  why: string
+  n: number
+}
+
+// One line of the list of earlier campaigns.
+export interface Summary {
+  id: number
+  brief: string
+  status: CampaignStatus
+  created_at: string
+  // Messages the sending service has accepted so far.
+  sent: number
+}
+
+export interface NewCampaign {
+  brief: string
+}
+
+export interface Created {
+  id: number
+}
+
+// What the marketer approves: the version and the numbers of the list on
+// their screen, and what to do about the people who already had the message.
+export interface Approval {
+  version: number
+  sms: number
+  email: number
+  repeat: Repeat
+}
+
+// The brief of a campaign written anew, for the version on the screen.
+export interface Rebrief {
+  version: number
+  brief: string
+}
+
+// The version of the campaign on the screen of whoever asks.
+export interface Seen {
+  version: number
+}
+
+// A text the marketer is writing, not stored yet.
+export interface Draft {
+  subject: string
+  body: string
+}
+
+// How two customers would get a draft, one with a name and one without,
+// and what the check would say of it. The server puts the name in.
+export interface Preview {
+  subject_named: string
+  subject_nameless: string
+  body_named: string
+  body_nameless: string
+  footer: string
+  findings: Finding[]
+}
+
+export interface AppInfo {
+  // The model the texts are written by.
+  writer: string
+}
+
+// The body of every answer that is not a success.
+export interface Failure {
+  error: string // in Turkish, for the marketer
+}
+
+export const NO_ANSWER = 'Sunucudan cevap alınamadı.'
+
+// One request. With a body it is a POST. It either gives the answer or
+// throws an Error whose message is a sentence the marketer can read: the
+// server's own when it sent one.
+export async function ask<T>(path: string, body?: unknown, fetcher: typeof fetch = fetch): Promise<T> {
+  const post = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+  const response = await fetcher(path, body === undefined ? undefined : post).catch(() => null)
+  const answer: unknown = await response?.json().catch(() => null)
+  if (!response?.ok) throw new Error((answer as Failure | null)?.error || NO_ANSWER)
+  // 204: done, with nothing to show for it. Any other answer without JSON is none.
+  if (answer === null && response.status !== 204) throw new Error(NO_ANSWER)
+  return answer as T
+}
+
+export const getApp = () => ask<AppInfo>('/api/app')
+export const listCampaigns = () => ask<Summary[]>('/api/campaigns')
+export const getCampaign = (id: number) => ask<Campaign>(`/api/campaigns/${id}`)
+export const createCampaign = (campaign: NewCampaign) => ask<Created>('/api/campaigns', campaign)
+// A request that changes a campaign answers with its new view; or with
+// nothing (null) when the change was made and only the reading of the new
+// view failed on the server. That is not a failure: the live view brings it.
+export const approveCampaign = (id: number, approval: Approval) =>
+  ask<Campaign | null>(`/api/campaigns/${id}/approve`, approval)
+// Writes the brief of a campaign anew: the same campaign is read from the start.
+export const changeBrief = (id: number, rebrief: Rebrief) => ask<Campaign | null>(`/api/campaigns/${id}/brief`, rebrief)
+export const say = (id: number, said: Said) => ask<Campaign | null>(`/api/campaigns/${id}/say`, said)
+// Stores a text the marketer wrote, or their acceptance of a finding.
+export const changeText = (id: number, channel: Channel, edit: Edit) =>
+  ask<Campaign | null>(`/api/campaigns/${id}/texts/${channel}`, edit)
+// A draft as two customers would get it. Nothing is stored.
+export const previewText = (id: number, channel: Channel, draft: Draft) =>
+  ask<Preview>(`/api/campaigns/${id}/texts/${channel}/preview`, draft)
+export const getPeople = () => ask<People>('/api/people')
+export const getPersonTexts = (id: number, person: number) => ask<PersonTexts>(`/api/campaigns/${id}/people/${person}`)
+// Asks for the texts of a campaign whose audience is known, for the version
+// on the screen. Asking again changes nothing.
+export const startWriting = (id: number, version: number) => ask<Campaign | null>(`/api/campaigns/${id}/write`, { version } satisfies Seen)
+export const getVerdicts = (id: number) => ask<Verdict[]>(`/api/campaigns/${id}/people`)
+export const eventsPath = (id: number) => `/api/campaigns/${id}/events`
+<script setup lang="ts">
+import { computed, nextTick, onUnmounted, ref, useTemplateRef, watch } from 'vue'
+import { eventsPath, getCampaign, getPeople, getVerdicts, type Campaign, type People, type Verdict } from './api'
+import { paceOf } from './arrive'
+import { useBond } from './bond'
+import { mayReplace } from './fresh'
+import { count, funnelOf, putOutBy, writerLine } from './campaign'
+import { headlineOf, legendOf, sceneOf, stripOf, stripText } from './crowd'
+import Crowd from './Crowd.vue'
+import { still } from './motion'
+import { hashOf, placeInHash, stepsOf, stepToShow, type StepName } from './steps'
+import ApprovalStep from './steps/ApprovalStep.vue'
+import AudienceStep from './steps/AudienceStep.vue'
+import BriefStep from './steps/BriefStep.vue'
+import MessagesStep from './steps/MessagesStep.vue'
+import SendingStep from './steps/SendingStep.vue'
+
+// The whole screen: the row of steps, the one step that is open, and beside
+// it the customers as dots. The work runs on the server; this screen only
+// watches and says which step it wants to see.
+const props = defineProps<{ writer: string | null }>()
+
+// The hash is the address: which campaign, and which of its steps.
+const address = ref(placeInHash(location.hash))
+const onHash = () => (address.value = placeInHash(location.hash))
+window.addEventListener('hashchange', onHash)
+const id = computed(() => address.value?.campaign ?? null)
+
+const campaign = ref<Campaign | null>(null)
+// Why the campaign could not be opened, in the server's words.
+const problem = ref('')
+// What the campaign makes of each person behind the dots.
+const verdicts = ref<Verdict[] | null>(null)
+// The customers behind the dots, asked for once. The steps work without
+// them; when they cannot be had the pane says so.
+const people = ref<People | null>(null)
+const peopleProblem = ref(false)
+getPeople().then(
+  (got) => (people.value = got),
+  () => (peopleProblem.value = true),
+)
+
+// The chosen dot: the person's place in the list, and whether they are
+// pinned. Who they are is written in the strip under the dots, which is
+// always there, so nothing jumps while the pointer walks the dots.
+const picked = ref(-1)
+const pinned = ref(false)
+function release() {
+  picked.value = -1
+  pinned.value = false
+}
+
+// While a plan is being read one phrase at a time: how many of its rows are
+// on the screen so far. Null when nothing is being read: everything is there.
+const revealed = ref<number | null>(null)
+let nextRule = 0
+// The campaign this screen has just created; 0 for none. Only its rules are
+// shown being read one by one: a campaign opened later, or after a reload, is
+// shown as it is.
+let justCreated = 0
+const showOut = ref(false)
+
+// Every event of the stream is the whole view again, so the screen just
+// replaces what it shows, and the browser reconnects by itself. The view is
+// also asked for once: a stream cannot say "there is no such campaign".
+//
+// A view comes from the stream, from that first question, or as the answer
+// to something a step asked for, and they can arrive out of order. All of
+// them go through take: a view older than the one on the screen is dropped
+// (fresh.ts), so neither a text nor a number ever goes back.
+let events: EventSource | null = null
+function take(view: Campaign | null) {
+  if (view && id.value === view.id && mayReplace(campaign.value, view)) campaign.value = view
+}
+watch(
+  id,
+  (now) => {
+    events?.close()
+    events = null
+    campaign.value = null
+    verdicts.value = null
+    problem.value = ''
+    stopReading()
+    showOut.value = false
+    release()
+    if (now === null) return
+    events = new EventSource(eventsPath(now))
+    events.addEventListener('campaign', (event) => take(JSON.parse(event.data)))
+    getCampaign(now).then(take, (reason: Error) => id.value === now && (problem.value = reason.message))
+  },
+  { immediate: true },
+)
+onUnmounted(() => {
+  events?.close()
+  stopReading()
+  window.removeEventListener('hashchange', onHash)
+})
+
+const step = computed<StepName>(() => {
+  if (!address.value) return 'istek'
+  return campaign.value ? stepToShow(campaign.value, address.value.step) : (address.value.step ?? 'kitle')
+})
+const go = (to: StepName) => id.value !== null && (location.hash = hashOf(id.value, to))
+const toStart = () => (location.hash = '')
+
+// An address without a step gets the step the campaign is on, once: from
+// then on the screen stays where the marketer is, also when the campaign
+// moves on, and a reload opens the same step.
+watch(campaign, (now) => {
+  if (now && address.value && address.value.step === null) {
+    history.replaceState(null, '', hashOf(now.id, stepToShow(now, null)))
+    onHash()
+  }
+})
+function created(campaign: number) {
+  justCreated = campaign
+  location.hash = hashOf(campaign, 'kitle')
+}
+
+// The brief of this campaign was written anew: its plan is read out again,
+// a phrase at a time, as for a campaign that was just asked for.
+function rewritten(view: Campaign | null) {
+  if (id.value === null) return
+  justCreated = id.value
+  take(view)
+  go('kitle')
+}
+
+// --- The people of this campaign ---
+
+let asked = 0
+async function askVerdicts() {
+  const of = campaign.value
+  if (!of?.audience) return void (verdicts.value = null)
+  const mine = ++asked
+  const got = await getVerdicts(of.id).catch(() => null)
+  // Only the answer to the latest question counts, and only for this campaign.
+  if (mine === asked && id.value === of.id && got) verdicts.value = got
+}
+// They are asked for when the audience becomes known and when the state
+// changes; while messages go out, again and again, but not at every event.
+watch([() => campaign.value?.id, () => campaign.value?.audience != null, () => campaign.value?.status], askVerdicts)
+let soon = 0
+watch(
+  () => JSON.stringify(campaign.value?.sending),
+  () => {
+    if (campaign.value?.status !== 'sending' || soon) return
+    soon = window.setTimeout(() => {
+      soon = 0
+      askVerdicts()
+    }, 600)
+  },
+)
+
+// The plan of a campaign the marketer has just asked for is read one phrase
+// at a time: its row opens, and the crowd narrows with it; what is not a row
+// (a question, the unused words) comes last. The whole takes three seconds
+// at most (paceOf), and a click or a key ends it at once. Without motion,
+// and for a campaign opened later, everything is simply there.
+const rows = computed(() => (campaign.value ? funnelOf(campaign.value) : []))
+watch(
+  () => (campaign.value && campaign.value.status !== 'understanding' ? campaign.value.id : 0),
+  (planned) => {
+    if (!planned) return
+    if (justCreated === planned && !still.value && step.value === 'kitle' && campaign.value?.status !== 'failed') {
+      revealed.value = 0
+      nextRule = window.setTimeout(readOn, paceOf(rows.value.length).first)
+    }
+    justCreated = 0
+  },
+)
+function readOn() {
+  nextRule = 0
+  if (revealed.value === null) return
+  if (revealed.value >= rows.value.length) return void (revealed.value = null)
+  revealed.value++
+  nextRule = window.setTimeout(readOn, paceOf(rows.value.length).each)
+}
+// How many of the rules that narrow the crowd have been read; null when all.
+const readSteps = computed(() =>
+  revealed.value === null ? null : rows.value.slice(0, revealed.value).filter((row) => row.left !== null).length,
+)
+function stopReading() {
+  window.clearTimeout(nextRule)
+  nextRule = 0
+  revealed.value = null
+}
+watch(step, async (now, before) => {
+  // Another step lays the dots anew: the person chosen on the last one is let go.
+  release()
+  if (now !== 'kitle') {
+    stopReading()
+    showOut.value = false
+  }
+  // The heading of the new step takes the focus, so a keyboard and a screen
+  // reader start where the eye does.
+  if (before === undefined) return
+  await nextTick()
+  document.querySelector<HTMLElement>('.work h1')?.focus({ preventScroll: true })
+})
+
+// --- What the pane of dots shows and says ---
+
+const bond = useBond(() => campaign.value)
+// How many people the phrase or the row under the pointer put out; null
+// when the pointer is on none, or while the rules are still being read.
+const putOut = computed(() =>
+  step.value === 'kitle' && revealed.value === null ? putOutBy(campaign.value?.audience ?? null, bond.rule()) : null,
+)
+const scene = computed(() =>
+  sceneOf(people.value?.people ?? [], verdicts.value, {
+    step: step.value,
+    revealed: readSteps.value,
+    rules: campaign.value?.audience?.steps.map((one) => one.rule) ?? [],
+    showOut: showOut.value,
+  }),
+)
+const crowd = useTemplateRef<{ focus: () => void }>('crowd')
+const person = computed(() => people.value?.people[picked.value] ?? null)
+const strip = computed(() =>
+  person.value ? stripOf(person.value, verdicts.value?.[picked.value] ?? null, step.value, campaign.value?.rules ?? []) : null,
+)
+const nameOf = (place: number) => people.value?.people[place]?.first_name || 'Adsız'
+function letGo() {
+  release()
+  crowd.value?.focus()
+}
+
+// How many customers there are; null until the server has said it. The pane
+// shows no number before that: "0 customers" would be a claim.
+const total = computed(() => campaign.value?.audience?.total ?? people.value?.total ?? null)
+const headline = computed(() => {
+  if (total.value === null) return null
+  if (readSteps.value === 0) return { n: total.value, text: 'müşterin var' }
+  const steps = campaign.value?.audience?.steps
+  const left = readSteps.value === null || !steps ? null : steps[readSteps.value - 1]!.left
+  return headlineOf(step.value, campaign.value, total.value, left)
+})
+const legend = computed(() => legendOf(step.value, campaign.value, people.value?.per_dot ?? 1))
+// "Show those put out" is there only when somebody was.
+const canShowOut = computed(
+  () =>
+    step.value === 'kitle' &&
+    verdicts.value !== null &&
+    revealed.value === null &&
+    (campaign.value?.audience?.matching ?? 0) < (campaign.value?.audience?.total ?? 0),
+)
+
+// The big number counts up or down to its new value, unless motion is not
+// wanted. The first number is simply there: nothing changed yet.
+const counted = ref<number | null>(null)
+let counting = 0
+watch(
+  () => headline.value?.n ?? null,
+  (to) => {
+    cancelAnimationFrame(counting)
+    const from = counted.value
+    if (to === null || from === null || still.value) return void (counted.value = to)
+    const began = performance.now()
+    const tick = (at: number) => {
+      // The time of a frame may lie before the moment it was asked for.
+      const done = Math.min(1, Math.max(0, at - began) / 600)
+      counted.value = Math.round(from + (to - from) * (1 - (1 - done) ** 3))
+      if (done < 1) counting = requestAnimationFrame(tick)
+    }
+    counting = requestAnimationFrame(tick)
+  },
+  { immediate: true },
+)
+
+const steps = computed(() => stepsOf(campaign.value, step.value))
+</script>
+
+<template>
+  <header class="top">
+    <p class="product">
+      <strong>Smart Campaign Composer</strong>
+      <small v-if="writer !== null" class="writer">{{ writerLine(writer) }}</small>
+    </p>
+    <ol class="steps" aria-label="Adımlar">
+      <li v-for="(one, i) in steps" :key="one.name" :class="one.state">
+        <button
+          type="button"
+          :disabled="!one.open || id === null"
+          :aria-current="one.state === 'now' ? 'step' : undefined"
+          :aria-label="one.note ? `${one.label}, ${one.note}` : one.label"
+          @click="go(one.name)"
+        >
+          <i>{{ i + 1 }}</i><b>{{ one.label }}</b><small>{{ one.note }}</small>
+        </button>
+      </li>
+    </ol>
+    <button v-if="id !== null" type="button" class="new" @click="toStart">Yeni kampanya</button>
+  </header>
+
+  <main
+    class="stage"
+    :data-status="campaign?.status"
+    :data-step="step"
+    :data-reading="revealed === null ? undefined : revealed"
+    @pointerdown.capture="revealed !== null && stopReading()"
+    @keydown.capture="revealed !== null && stopReading()"
+  >
+    <section class="work">
+      <BriefStep
+        v-if="step === 'istek' && (id === null || campaign)"
+        :key="id ?? 0"
+        :campaign="campaign"
+        @go="go"
+        @created="created"
+        @rewritten="rewritten"
+      />
+      <template v-else-if="campaign">
+        <AudienceStep
+          v-if="step === 'kitle'"
+          :campaign="campaign"
+          :bond="bond"
+          :revealed="revealed"
+          @go="go"
+          @asked="(asked) => (take(asked), go('mesajlar'))"
+          @said="take"
+        />
+        <MessagesStep
+          v-else-if="step === 'mesajlar'"
+          :campaign="campaign"
+          :person="pinned ? person : null"
+          @go="go"
+          @release="release"
+          @changed="take"
+        />
+        <ApprovalStep
+          v-else-if="step === 'onay'"
+          :campaign="campaign"
+          @go="go"
+          @approved="(approved) => (take(approved), go('gonderim'))"
+        />
+        <SendingStep v-else :campaign="campaign" @fresh="toStart" />
+      </template>
+      <div v-else-if="problem" class="inner">
+        <h1 tabindex="-1">Kampanya açılamadı</h1>
+        <p class="sub">{{ problem }}</p>
+      </div>
+    </section>
+
+    <aside class="crowd" aria-label="Müşteriler">
+      <div class="head">
+        <template v-if="headline && counted !== null">
+          <b data-test="headline">{{ count(counted) }}</b>
+          <span>
+            {{ headline.text }}
+            <strong v-if="putOut !== null" data-test="put-out">{{ count(putOut) }} kişiyi bu söz eledi</strong>
+          </span>
+        </template>
+        <button v-if="canShowOut" type="button" class="toggle" :aria-pressed="showOut" @click="showOut = !showOut">
+          {{ showOut ? 'Elenenleri gizle' : 'Elenenleri göster' }}
+        </button>
+      </div>
+      <Crowd
+        v-if="people"
+        ref="crowd"
+        v-model:chosen="picked"
+        v-model:pinned="pinned"
+        :scene="scene"
+        :people="people.people.length"
+        :name="nameOf"
+      />
+      <p v-else class="no-dots">{{ peopleProblem ? 'Müşteri noktaları yüklenemedi; sayılar yine doğru.' : '' }}</p>
+      <div class="foot" :style="{ '--rows': Math.max(3, strip?.lines.length ?? 0, campaign?.audience?.steps.length ?? 0) }">
+        <div v-if="strip" class="person" data-test="person">
+          <div>
+            <b>{{ strip.name }}</b>
+            <span class="who">{{ strip.who }}<br />{{ strip.where }}<br />{{ strip.shop }}</span>
+          </div>
+          <ul class="lines">
+            <li v-for="(line, i) in strip.lines" :key="i" :class="{ fits: line.fits === true, fails: line.fits === false }">
+              <svg v-if="line.fits !== null" viewBox="0 0 16 16" aria-hidden="true">
+                <path :d="line.fits ? 'M2.5 8.5l3.5 3.5 7.5-8' : 'M3.5 3.5l9 9m0-9l-9 9'" />
+              </svg>
+              <span v-else></span>
+              <span><span v-if="line.fits !== null" class="hidden">{{ line.fits ? 'Uyuyor: ' : 'Uymuyor: ' }}</span>{{ line.text }}</span>
+            </li>
+          </ul>
+          <div>
+            <p class="status">{{ strip.status }}</p>
+            <ul class="gets">
+              <li v-for="channel in strip.channels" :key="channel.text"><i :class="channel.swatch"></i><span>{{ channel.text }}</span></li>
+            </ul>
+            <span v-if="strip.note" class="who">{{ strip.note }}</span>
+          </div>
+          <button v-if="pinned" type="button" class="release" @click="letGo">Bırak</button>
+        </div>
+        <ul v-else class="legend">
+          <li v-for="key in legend" :key="key.text"><i :class="key.swatch"></i><span><b v-if="key.n">{{ key.n }}</b> {{ key.text }}</span></li>
+        </ul>
+      </div>
+      <!-- A pinned person is read out; one the pointer only passes over is not. -->
+      <p class="hidden" aria-live="polite">{{ pinned && strip ? stripText(strip) : '' }}</p>
+    </aside>
+  </main>
+</template>

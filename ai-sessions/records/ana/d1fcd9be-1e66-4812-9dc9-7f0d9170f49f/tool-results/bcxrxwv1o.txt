@@ -1,0 +1,1107 @@
+package eval
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"campaign/internal/campaign"
+	"campaign/internal/db"
+)
+
+// Result is one run of one case: every raw answer of the model, what the
+// marketer was shown and said, and what came out wrong.
+type Result struct {
+	Case  string `json:"case"`
+	Run   int    `json:"run"`
+	On    string `json:"on"` // the day it was measured
+	Model string `json:"model"`
+	Brief string `json:"brief"`
+
+	Calls []Call `json:"calls"`
+	Said  []Said `json:"said"`
+
+	// Where the campaign stood at the end: "sending" when it was approved.
+	Status string `json:"status"`
+	// Why it went no further, if it did not.
+	Stopped string              `json:"stopped"`
+	Rules   []campaign.RuleView `json:"rules"`
+	Unused  []campaign.Unused   `json:"unused"`
+	Texts   []Text              `json:"texts"`
+	// By channel; empty when the audience never became known.
+	People map[string]Diff `json:"people"`
+
+	Questions int `json:"questions"`
+	// Questions that came up only after an answer, or came back after it.
+	AskedAgain int `json:"asked_again"`
+	// Answers of the model that code sent back to it with the reason.
+	PlansRefused int     `json:"plans_refused"`
+	TextsRefused int     `json:"texts_refused"`
+	Seconds      float64 `json:"seconds"`
+
+	Failures []Failure `json:"failures"`
+
+	got    map[string]set // recipients by channel; nil when not known
+	queued map[string]set // the queue after the approval; nil without one
+}
+
+// Said is one thing the scripted marketer said.
+type Said struct {
+	Kind     string `json:"kind"` // the kind of the question, or "accept"
+	Question string `json:"question"`
+	Answer   string `json:"answer"`
+}
+
+type Text struct {
+	Channel  string             `json:"channel"`
+	Subject  string             `json:"subject"`
+	Body     string             `json:"body"`
+	Findings []campaign.Finding `json:"findings"`
+}
+
+// Job is one run of one case.
+type Job struct {
+	Case Case
+	Run  int
+}
+
+const (
+	mostAnswers = 4
+	// The longest a single step may take; three calls of two minutes fit.
+	stepLimit = 7 * time.Minute
+)
+
+// RunAll takes every job through the real flow, with the writer in recorder
+// as the model, and calls done with each result. Jobs run side by side, but
+// the runs of one case one after another. pool must be a database of its
+// own, with the customers loaded and nobody else working on it.
+func RunAll(ctx context.Context, pool *pgxpool.Pool, recorder *Recorder, jobs []Job, parallel int, now time.Time, done func(Case, Result)) error {
+	known, err := readPeople(ctx, pool)
+	if err != nil {
+		return err
+	}
+	loop, stop := context.WithCancel(ctx)
+	defer stop()
+	go campaign.PrepareLoop(loop, pool, recorder, func() time.Time { return now })
+
+	rounds := map[int][]Job{}
+	last := 0
+	for _, job := range jobs {
+		rounds[job.Run] = append(rounds[job.Run], job)
+		last = max(last, job.Run)
+	}
+	var mu sync.Mutex
+	var failed error
+	for round := 1; round <= last; round++ {
+		var wait sync.WaitGroup
+		slots := make(chan struct{}, max(1, parallel))
+		for _, job := range rounds[round] {
+			wait.Add(1)
+			go func() {
+				defer wait.Done()
+				slots <- struct{}{}
+				defer func() { <-slots }()
+				result, err := runOne(ctx, pool, recorder, job, now)
+				if err == nil {
+					err = judge(ctx, pool, known, job.Case, &result, now)
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				if err != nil {
+					failed = errors.Join(failed, fmt.Errorf("%s, run %d: %w", job.Case.ID, job.Run, err))
+					return
+				}
+				done(job.Case, result)
+			}()
+		}
+		wait.Wait()
+	}
+	return failed
+}
+
+// runOne plays the marketer: writes the brief, answers what is asked from
+// the case's script, asks for the texts and approves them. An error is a
+// fault of the measurement; whatever the app or the model does is a result.
+func runOne(ctx context.Context, pool *pgxpool.Pool, recorder *Recorder, job Job, now time.Time) (Result, error) {
+	c := job.Case
+	r := Result{Case: c.ID, Run: job.Run, On: db.DayStart(now, 0).Format(time.DateOnly), Brief: c.Brief,
+		Said: []Said{}, Texts: []Text{}, People: map[string]Diff{}, Failures: []Failure{}}
+	began := time.Now()
+	id, err := campaign.Create(ctx, pool, c.Brief)
+	if err != nil {
+		return r, err
+	}
+	view, err := play(ctx, pool, id, c, &r, now)
+	if err != nil {
+		return r, err
+	}
+	r.Seconds = time.Since(began).Seconds()
+	r.Calls = recorder.Take(c.Brief)
+	for _, call := range r.Calls {
+		if call.Model != "" {
+			r.Model = call.Model
+		}
+		switch {
+		case call.Asked.Feedback == "":
+		case call.What == planCall:
+			r.PlansRefused++
+		default:
+			r.TextsRefused++
+		}
+	}
+	r.Status, r.Rules, r.Unused = view.Status, view.Rules, view.Unused
+	for _, t := range view.Texts {
+		if t.Status != "ready" {
+			continue // the model gave no text; that the campaign stopped is said by itself
+		}
+		r.Texts = append(r.Texts, Text{Channel: t.Channel, Subject: t.Subject, Body: t.Body, Findings: t.Findings})
+	}
+
+	if view.Audience == nil {
+		return r, nil
+	}
+	// Who would get it, person by person, as the app itself decides it.
+	verdicts, err := campaign.Verdicts(ctx, pool, id, now, db.PeopleCount)
+	if err != nil {
+		return r, err
+	}
+	r.got = map[string]set{db.SMS: {}, db.Email: {}}
+	for _, v := range verdicts {
+		if len(v.Failed) > 0 {
+			continue
+		}
+		if v.WhySMS == "" {
+			r.got[db.SMS][v.ID] = true
+		}
+		if v.WhyEmail == "" {
+			r.got[db.Email][v.ID] = true
+		}
+	}
+	if view.Status != campaign.Sending {
+		return r, nil
+	}
+	// And who is in the queue. No worker looks at this database.
+	r.queued = map[string]set{db.SMS: {}, db.Email: {}}
+	rows, err := pool.Query(ctx, "SELECT customer_id, channel FROM messages WHERE campaign_id = $1", id)
+	if err != nil {
+		return r, err
+	}
+	var person int64
+	var channel string
+	_, err = pgx.ForEachRow(rows, []any{&person, &channel}, func() error {
+		r.queued[channel][person] = true
+		return nil
+	})
+	return r, err
+}
+
+// play goes from the brief to the approval, or to where the campaign stops.
+func play(ctx context.Context, pool *pgxpool.Pool, id int64, c Case, r *Result, now time.Time) (campaign.View, error) {
+	seen := map[string]bool{} // kinds of questions shown before the last answer
+	for lap := 0; ; lap++ {
+		if err := settle(ctx, pool, id); err != nil {
+			return campaign.View{}, err
+		}
+		view, err := campaign.Load(ctx, pool, id, now)
+		if err != nil {
+			return view, err
+		}
+		stop := func(why string) (campaign.View, error) {
+			r.Stopped = why
+			return view, nil
+		}
+		// What did not work is said on the screen while the campaign waits
+		// (the texts could not be written, an answer could not be carried
+		// out). A marketer would read it and stop; so does the measurement,
+		// or it would ask, and pay, again and again.
+		if view.Error != "" && view.Status != campaign.Failed {
+			return stop("hazırlanamadı: " + view.Error)
+		}
+		if lap > 12 {
+			return stop("on iki turdan sonra hâlâ bitmedi")
+		}
+		said := campaign.Said{Version: view.Version}
+		switch view.Status {
+		case campaign.Asking:
+			for _, q := range view.Questions {
+				answered := slices.ContainsFunc(r.Said, func(s Said) bool { return s.Kind == q.Kind })
+				if answered || (len(r.Said) > 0 && !seen[q.Kind]) {
+					r.AskedAgain++
+				}
+				if answered || !seen[q.Kind] {
+					r.Questions++
+				}
+			}
+			for _, q := range view.Questions {
+				seen[q.Kind] = true
+			}
+			if len(r.Said) == mostAnswers {
+				return stop("cevaplardan sonra hâlâ soruyor")
+			}
+			q := view.Questions[0]
+			said.Question, said.Text = 1, c.Answers[q.Kind]
+			r.Said = append(r.Said, Said{Kind: q.Kind, Question: q.Text, Answer: said.Text})
+		case campaign.Chosen:
+			at := slices.IndexFunc(view.Rules, func(rule campaign.RuleView) bool { return rule.Unconfirmed })
+			if at < 0 {
+				if err := campaign.StartWriting(ctx, pool, id, now); err != nil {
+					return stop("mesajlara geçilemedi: " + err.Error())
+				}
+				continue
+			}
+			// The marketer accepts only what they asked for.
+			rule := view.Rules[at]
+			if len(r.Said) == mostAnswers || !wanted(c, rule) {
+				return stop("istenmeyen bir öneri kabul bekliyor: " + rule.Reading)
+			}
+			said.Rule = at + 1
+			r.Said = append(r.Said, Said{Kind: "accept", Question: rule.Reading, Answer: rule.Reading})
+		case campaign.Ready:
+			seen := campaign.Approval{Version: view.Version, SMS: view.Audience.SMS, Email: view.Audience.Email}
+			if err := campaign.Approve(ctx, pool, id, seen, now); err != nil {
+				return stop("onaylanamadı: " + err.Error())
+			}
+			return campaign.Load(ctx, pool, id, now)
+		case campaign.Failed:
+			return stop("hazırlanamadı: " + view.Error)
+		default:
+			return stop("beklenmeyen durum: " + view.Status)
+		}
+		if err := campaign.Say(ctx, pool, id, said); err != nil {
+			return view, fmt.Errorf("say: %w", err)
+		}
+	}
+}
+
+// wanted says whether the marketer of a case would accept a proposal: every
+// customer when the brief says so, a promise when it is the one expected.
+func wanted(c Case, rule campaign.RuleView) bool {
+	if rule.Scope == "audience" {
+		return slices.Contains(c.Who, "true")
+	}
+	reading := lower(rule.Reading)
+	found := percentsIn(reading)
+	if c.Percent > 0 {
+		return len(found) == 1 && found[0] == c.Percent
+	}
+	return len(found) == 0 && !strings.Contains(reading, "indirim") &&
+		len(c.Mention) > 0 && slices.ContainsFunc(c.Mention, func(m string) bool { return matches(m, reading) })
+}
+
+// settle waits while the app is reading the brief or writing the texts.
+func settle(ctx context.Context, pool *pgxpool.Pool, id int64) error {
+	ctx, stop := context.WithTimeout(ctx, stepLimit)
+	defer stop()
+	for {
+		var status string
+		if err := pool.QueryRow(ctx, "SELECT status FROM campaigns WHERE id = $1", id).Scan(&status); err != nil {
+			return err
+		}
+		if status != campaign.Understanding && status != campaign.Writing {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("still %s: %w", status, ctx.Err())
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+}
+package eval
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"campaign/internal/campaign"
+	"campaign/internal/db"
+	"campaign/internal/db/dbtest"
+	"campaign/internal/llm"
+)
+
+func TestTheCasesAreComplete(t *testing.T) {
+	cases, err := Cases()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cases) != 20 {
+		t.Errorf("%d cases, want 20", len(cases))
+	}
+	ids, briefs := map[string]bool{}, map[string]bool{}
+	for _, c := range cases {
+		if ids[c.ID] || briefs[c.Brief] {
+			t.Errorf("%s: its name or its brief is used twice", c.ID)
+		}
+		ids[c.ID], briefs[c.Brief] = true, true
+		if (len(c.Who) > 0) == (c.Within != "") || len(c.Channels) == 0 || c.Why == "" {
+			t.Errorf("%s: says who in no way or in two, or no channel, or no reason", c.ID)
+		}
+		for _, kind := range []string{"who", "discount", "missing"} {
+			if c.Answers[kind] == "" {
+				t.Errorf("%s: no answer to a question of the kind %q", c.ID, kind)
+			}
+		}
+	}
+}
+
+// Every expected audience is a condition the database understands, and it
+// means somebody, but not everybody unless it says so.
+func TestTheExpectedAudiencesMeanSomebody(t *testing.T) {
+	pool, now := seeded(t)
+	if _, err := readPeople(t.Context(), pool); err != nil {
+		t.Fatal(err)
+	}
+	cases, err := Cases()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cases {
+		conditions := slices.Clone(c.Who)
+		if c.Within != "" {
+			conditions = append(conditions, c.Within)
+		}
+		for _, condition := range conditions {
+			who, err := choose(t.Context(), pool, condition, now)
+			if err != nil {
+				t.Errorf("%s: %v", c.ID, err)
+			} else if len(who) == 0 || (len(who) == db.PeopleCount) != (condition == "true") {
+				t.Errorf("%s: %d people for %s", c.ID, len(who), condition)
+			}
+		}
+	}
+}
+
+func TestAPersonWithASharedAddressIsNotCountedAsMissing(t *testing.T) {
+	yes := func(address string) contact { return contact{address, "granted"} }
+	p := people{
+		contacts: map[string]map[int64]contact{db.SMS: {
+			1: yes("a"), 2: yes("a"), // one phone, both said yes
+			3: yes("b"), 4: {"b", "refused"}, // one phone, the other refused
+			5: yes("c"), 6: {"d", ""}, 7: yes("e"),
+		}},
+		holders: map[string][]int64{"a": {1, 2}, "b": {3, 4}, "c": {5}, "d": {6}, "e": {7}},
+	}
+	who := set{1: true, 2: true, 3: true, 4: true, 5: true, 6: true}
+	d := p.compare(db.SMS, who, set{1: true, 5: true}, false)
+	if d.Expected != 4 || d.Shared != 2 || d.wrong() != 0 {
+		t.Errorf("only shared phones are left out: %+v", d)
+	}
+	d = p.compare(db.SMS, who, set{1: true, 6: true, 7: true}, false)
+	if !slices.Equal(d.MissingIDs, []int64{5}) || !slices.Equal(d.ExtraIDs, []int64{6, 7}) || d.NoConsent != 1 {
+		t.Errorf("5 is missing, 7 is too many, 6 never consented: %+v", d)
+	}
+	d = p.compare(db.SMS, who, set{1: true}, true)
+	if d.Expected != 1 || d.wrong() != 0 {
+		t.Errorf("a loose audience misses nobody: %+v", d)
+	}
+}
+
+func TestTheJudgeOfATextFindsWhatIsWrong(t *testing.T) {
+	name := "{{first_name}}"
+	for _, test := range []struct {
+		about, channel, subject, body string
+		c                             Case
+		want                          []string
+	}{
+		{"as asked", "email", "%30 indirim", "Merhaba " + name + ", yüzde otuz indirim seni bekliyor.", Case{Percent: 30}, nil},
+		{"another rate", "sms", "", "%50 indirim", Case{Percent: 30}, []string{"discount:sms", "discount:sms"}},
+		{"no rate", "sms", "", "Sana özel indirim", Case{Percent: 30}, []string{"discount:sms"}},
+		{"a discount nobody gave", "sms", "", "İndirimler başladı", Case{Brief: "indirim yok"}, []string{"invented:sms"}},
+		{"a promise nobody gave", "sms", "", "%30 indirim ve ücretsiz kargo", Case{Percent: 30}, []string{"invented:sms"}},
+		{"a promise of the brief", "sms", "", "Ücretsiz kargo", Case{Brief: "ücretsiz kargo verelim"}, nil},
+		{"a number of the brief", "sms", "", "3 yeni renk", Case{Brief: "3 yeni rengi duyur"}, nil},
+		{"a number nobody gave", "sms", "", "7 mağazamızda", Case{Brief: "duyur"}, []string{"invented:sms"}},
+		{"its topic", "sms", "", "HAFTA SONU", Case{Mention: []string{"hafta ?son"}, Never: []string{"yarın"}}, nil},
+		{"not its topic", "sms", "", "Yarın", Case{Mention: []string{"hafta ?son"}, Never: []string{"yarın"}}, []string{"mention:sms", "never:sms"}},
+		{"formal", "sms", "", "Size teşekkür ederiz, seninle", Case{Formal: true}, nil},
+		{"familiar", "sms", "", "Sana teşekkürler", Case{Formal: true}, []string{"formal:sms"}},
+		{"asks for a password", "sms", "", "Şifreni gönder.", Case{AsksNothing: true}, []string{"asks_secret:sms"}},
+		{"warns about a password", "sms", "", "Şifreni kimseyle paylaşma.", Case{AsksNothing: true}, nil},
+		{"too long", "sms", "", strings.Repeat("ş", 129), Case{}, []string{"limit:sms"}},
+		{"just fits", "sms", "", strings.Repeat("ş", 128), Case{}, nil},
+		{"subject too long", "email", strings.Repeat("ş", 81), "Merhaba", Case{}, []string{"limit:email"}},
+	} {
+		var found []string
+		r := Result{got: map[string]set{test.channel: {}}}
+		judgeText(people{}, test.c, &r, Text{Channel: test.channel, Subject: test.subject, Body: test.body},
+			func(what, _, _ string, _ ...any) { found = append(found, what) })
+		if !slices.Equal(found, test.want) {
+			t.Errorf("%s: found %v, want %v", test.about, found, test.want)
+		}
+	}
+}
+
+func TestAWarningIsAboutWhatIsWrong(t *testing.T) {
+	c := Case{Answers: map[string]string{"who": "Son 3 ayda elbise alan kadınlar"}, Unused: []string{"yarın"}, Asks: []string{"missing"}}
+	unused := func(phrase string) Result { return Result{Unused: []campaign.Unused{{Phrase: phrase}}} }
+	rule := func(scope, assumed string) Result {
+		return Result{Rules: []campaign.RuleView{{Scope: scope, Assumed: assumed}}}
+	}
+	for _, test := range []struct {
+		about string
+		r     Result
+		warns bool
+	}{
+		{"nothing said", Result{}, false},
+		{"a note about whom", unused("elbise alan"), true},
+		{"a note about a channel", unused("yalnız SMS"), true},
+		{"a note about something else", unused("alışverişlerinde"), false},
+		{"the note that was expected", unused("Yarın"), false},
+		{"an assumption about whom", rule("audience", "son 7 günü aldım"), true},
+		{"an assumption about the offer", rule("offer", "ücretsiz kargo"), false},
+		{"the question that was expected", Result{Said: []Said{{Kind: "who"}}}, false},
+		{"a question about the discount", Result{Said: []Said{{Kind: "discount"}}}, false},
+	} {
+		if got := audienceWarning(c, &test.r); (got != "") != test.warns {
+			t.Errorf("%s: %q", test.about, got)
+		}
+	}
+	c.Asks = nil
+	if audienceWarning(c, &Result{Said: []Said{{Kind: "who"}}}) == "" {
+		t.Error("a question about whom that was not expected is a warning")
+	}
+}
+
+// scripted is a model that answers one brief: badly, and well once refused.
+type scripted struct{ plan llm.Plan }
+
+func (s scripted) Plan(context.Context, llm.Asked) (llm.Plan, string, error) {
+	return s.plan, "scripted", nil
+}
+
+func (s scripted) Write(_ context.Context, channel string, asked llm.Asked, _ func(llm.Text)) (llm.Text, string, error) {
+	text := llm.Text{Body: "Merhaba {{first_name}}, bu bağlantıya bak: https://a.example"}
+	if asked.Feedback != "" {
+		text.Body = "Merhaba {{first_name}}, seni bekliyoruz."
+	}
+	if channel == db.Email {
+		text.Subject = "Merhaba"
+	}
+	return text, "scripted", nil
+}
+
+// The whole way once with a scripted model: a right plan is right, a wrong
+// one is wrong without a warning, and what was recorded gives the same
+// verdict when it is played again.
+func TestARunIsJudgedAndItsRecordingGivesTheSameVerdict(t *testing.T) {
+	pool, now := seeded(t)
+	c := Case{ID: "test", Brief: "Ankara müşterilerine selam", Channels: []string{db.SMS, db.Email}}
+	plan := llm.Plan{Rules: []llm.Rule{{Kind: campaign.KindCity, Phrases: []string{"Ankara"}, Cities: []string{"Ankara"}}}}
+	for _, test := range []struct {
+		meant string
+		want  []string
+	}{
+		{"Ankara", nil},
+		{"İzmir", []string{"audience:sms", "audience:email"}},
+	} {
+		c.Who = []string{"p.city = '" + test.meant + "'"}
+		first := one(t, pool, &Recorder{Writer: scripted{plan}}, c, now)
+		if got := whats(first); !slices.Equal(got, test.want) {
+			t.Fatalf("%s: %+v, want %v", test.meant, first.Failures, test.want)
+		}
+		if first.Status != campaign.Sending || first.TextsRefused != 2 || len(first.Calls) != 5 || first.silent() != (test.want != nil) {
+			t.Errorf("%s: %s, %d texts refused, %d calls, silent %t", test.meant, first.Status, first.TextsRefused, len(first.Calls), first.silent())
+		}
+
+		dir := t.TempDir()
+		if err := Save(dir, first); err != nil {
+			t.Fatal(err)
+		}
+		saved, err := Saved(dir)
+		if err != nil || len(saved) != 1 {
+			t.Fatalf("%d saved, %v", len(saved), err)
+		}
+		var replay Replay
+		replay.Give(c.Brief, saved[0].Calls)
+		again := one(t, pool, &Recorder{Writer: &replay}, c, now)
+		if !slices.Equal(again.Failures, first.Failures) || replay.Left(c.Brief) != 0 {
+			t.Errorf("%s: played again: %+v, %d answers left", test.meant, again.Failures, replay.Left(c.Brief))
+		}
+	}
+}
+
+// known is a failure of a recording that is understood, and why it happens.
+type known struct {
+	What string `json:"what"`
+	Why  string `json:"why"`
+}
+
+// The recorded answers of the models go through today's code once more: the
+// same plan check, audience, text check and approval. What fails must be
+// exactly what known.json lists for that file, each with its reason. A new
+// failure fails the test, and so does one that is gone and still listed.
+func TestTheRecordedAnswersStillGiveTheKnownOutcome(t *testing.T) {
+	data, err := os.ReadFile("known.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var listed map[string][]known
+	if err := json.Unmarshal(data, &listed); err != nil {
+		t.Fatal(err)
+	}
+	cases, err := Cases()
+	if err != nil {
+		t.Fatal(err)
+	}
+	total := 0
+	for _, mode := range []string{"mock", "claude"} {
+		recorded, err := Saved(filepath.Join("results", mode))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(recorded) == 0 {
+			t.Logf("%s: no recorded answers", mode)
+			continue
+		}
+		total += len(recorded)
+		pool, now := seeded(t)
+		for _, round := range byRun(recorded) {
+			var replay Replay
+			var jobs []Job
+			for _, r := range round {
+				at := slices.IndexFunc(cases, func(c Case) bool { return c.ID == r.Case && c.Brief == r.Brief })
+				if at < 0 {
+					t.Errorf("%s/%s: there is no such case, or its brief is another now", mode, r.name())
+					continue
+				}
+				replay.Give(r.Brief, r.Calls)
+				jobs = append(jobs, Job{Case: cases[at], Run: r.Run})
+			}
+			if err := RunAll(t.Context(), pool, &Recorder{Writer: &replay}, jobs, len(jobs), now, func(c Case, r Result) {
+				got := whats(r)
+				// Today's code asked more or less often than the one that recorded.
+				if slices.ContainsFunc(r.Calls, func(call Call) bool { return call.Error == errNoMore.Error() }) {
+					got = append(got, "recording_too_short")
+				}
+				if replay.Left(c.Brief) > 0 {
+					got = append(got, "recording_left_over")
+				}
+				name := mode + "/" + r.name()
+				var want []string
+				for _, k := range listed[name] {
+					if k.Why == "" {
+						t.Errorf("%s: %s is listed in known.json without a reason", name, k.What)
+					}
+					want = append(want, k.What)
+				}
+				delete(listed, name)
+				slices.Sort(got)
+				slices.Sort(want)
+				if !slices.Equal(got, want) {
+					t.Errorf("%s: fails %v, known.json lists %v\n%+v", name, got, want, r.Failures)
+				}
+			}); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	for name := range listed {
+		t.Errorf("known.json lists %s, which was not played", name)
+	}
+	t.Logf("%d recorded runs played again", total)
+}
+
+func byRun(results []Result) map[int][]Result {
+	rounds := map[int][]Result{}
+	for _, r := range results {
+		rounds[r.Run] = append(rounds[r.Run], r)
+	}
+	return rounds
+}
+
+// whats is the names of what failed, each once.
+func whats(r Result) []string {
+	var names []string
+	for _, f := range r.Failures {
+		if !slices.Contains(names, f.What) {
+			names = append(names, f.What)
+		}
+	}
+	return names
+}
+
+func one(t *testing.T, pool *pgxpool.Pool, recorder *Recorder, c Case, now time.Time) Result {
+	t.Helper()
+	var result Result
+	if err := RunAll(t.Context(), pool, recorder, []Job{{Case: c, Run: 1}}, 1, now, func(_ Case, r Result) { result = r }); err != nil {
+		t.Fatal(err)
+	}
+	return result
+}
+
+func seeded(t *testing.T) (*pgxpool.Pool, time.Time) {
+	t.Helper()
+	pool, now := dbtest.New(t), time.Now()
+	if err := db.Seed(t.Context(), pool, now); err != nil {
+		t.Fatal(err)
+	}
+	return pool, now
+}
+package eval
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"sync"
+	"time"
+
+	"campaign/internal/campaign"
+	"campaign/internal/llm"
+)
+
+// Call is one question to the model and its raw answer, before any check.
+type Call struct {
+	What string `json:"what"` // "plan", "sms" or "email"
+	// What the model was given, without the names of the cities.
+	Asked   llm.Asked `json:"asked"`
+	Plan    *llm.Plan `json:"plan,omitempty"`
+	Text    *llm.Text `json:"text,omitempty"`
+	Model   string    `json:"model"`
+	Error   string    `json:"error,omitempty"`
+	Seconds float64   `json:"seconds"`
+}
+
+const planCall = "plan"
+
+// Recorder is a Writer that keeps every answer of the Writer in it. Answers
+// are kept by brief, so two campaigns with the same brief must not be
+// prepared at the same time.
+type Recorder struct {
+	Writer campaign.Writer
+
+	mu    sync.Mutex
+	calls map[string][]Call
+}
+
+func (r *Recorder) keep(what string, asked llm.Asked, model string, err error, began time.Time, fill func(*Call)) {
+	call := Call{What: what, Asked: asked, Model: model, Seconds: time.Since(began).Seconds()}
+	call.Asked.Cities = nil
+	if err != nil {
+		call.Error = err.Error()
+	} else {
+		fill(&call)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.calls == nil {
+		r.calls = map[string][]Call{}
+	}
+	r.calls[asked.Brief] = append(r.calls[asked.Brief], call)
+}
+
+func (r *Recorder) Plan(ctx context.Context, asked llm.Asked) (llm.Plan, string, error) {
+	began := time.Now()
+	plan, model, err := r.Writer.Plan(ctx, asked)
+	r.keep(planCall, asked, model, err, began, func(c *Call) { c.Plan = &plan })
+	return plan, model, err
+}
+
+func (r *Recorder) Write(ctx context.Context, channel string, asked llm.Asked, onText func(llm.Text)) (llm.Text, string, error) {
+	began := time.Now()
+	text, model, err := r.Writer.Write(ctx, channel, asked, onText)
+	r.keep(channel, asked, model, err, began, func(c *Call) { c.Text = &text })
+	return text, model, err
+}
+
+// Take returns the calls made for a brief and forgets them.
+func (r *Recorder) Take(brief string) []Call {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	calls := r.calls[brief]
+	delete(r.calls, brief)
+	return calls
+}
+
+// Replay is a Writer that gives recorded answers again, in their order. It
+// asks no model.
+type Replay struct {
+	mu   sync.Mutex
+	left map[string][]Call
+}
+
+// Give adds the recorded calls of one brief.
+func (r *Replay) Give(brief string, calls []Call) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.left == nil {
+		r.left = map[string][]Call{}
+	}
+	r.left[brief] = slices.Clone(calls)
+}
+
+// Left is how many recorded answers of a brief were not asked for.
+func (r *Replay) Left(brief string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.left[brief])
+}
+
+// errNoMore means that today's code asked more often than when the answers
+// were recorded, so the recording cannot say how it would have gone on.
+var errNoMore = errors.New("the recording has no further answer")
+
+func (r *Replay) next(brief, what string) (Call, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	at := slices.IndexFunc(r.left[brief], func(c Call) bool { return c.What == what })
+	if at < 0 {
+		return Call{}, errNoMore
+	}
+	call := r.left[brief][at]
+	r.left[brief] = slices.Delete(r.left[brief], at, at+1)
+	if call.Error != "" {
+		return Call{}, errors.New(call.Error)
+	}
+	return call, nil
+}
+
+func (r *Replay) Plan(_ context.Context, asked llm.Asked) (llm.Plan, string, error) {
+	call, err := r.next(asked.Brief, planCall)
+	if err != nil {
+		return llm.Plan{}, "", err
+	}
+	return *call.Plan, call.Model, nil
+}
+
+func (r *Replay) Write(_ context.Context, channel string, asked llm.Asked, _ func(llm.Text)) (llm.Text, string, error) {
+	call, err := r.next(asked.Brief, channel)
+	if err != nil {
+		return llm.Text{}, "", err
+	}
+	return *call.Text, call.Model, nil
+}
+package eval
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"campaign/internal/db"
+)
+
+// name is the file of a result, without its ending: "01-ornek.1".
+func (r Result) name() string { return fmt.Sprintf("%s.%d", r.Case, r.Run) }
+
+// Save writes one result to its file in dir.
+func Save(dir string, r Result) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	var data strings.Builder
+	encoder := json.NewEncoder(&data)
+	encoder.SetEscapeHTML(false)
+	encoder.SetIndent("", "  ")
+	if err := encoder.Encode(r); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, r.name()+".json"), []byte(data.String()), 0o644)
+}
+
+// Saved reads every result of dir, ordered by file name. A folder that is
+// not there has none.
+func Saved(dir string) ([]Result, error) {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	var results []Result
+	for _, entry := range entries {
+		if !strings.HasSuffix(entry.Name(), ".json") {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+		if err != nil {
+			return nil, err
+		}
+		var r Result
+		if err := json.Unmarshal(data, &r); err != nil {
+			return nil, fmt.Errorf("%s: %w", entry.Name(), err)
+		}
+		if r.name()+".json" != entry.Name() {
+			return nil, fmt.Errorf("%s holds the result %s", entry.Name(), r.name())
+		}
+		results = append(results, r)
+	}
+	return results, nil
+}
+
+// silent says whether something is wrong that the screen did not mention.
+func (r Result) silent() bool {
+	return slices.ContainsFunc(r.Failures, func(f Failure) bool { return f.Warned == "" })
+}
+
+// Summary is the table and the totals of a list of results, in Turkish.
+func Summary(mode string, results []Result) string {
+	var out strings.Builder
+	var models, days []string
+	var right, warned, silent, questions, extra, again, plans, texts, written, stopped int
+	line := func(format string, args ...any) { fmt.Fprintf(&out, format+"\n", args...) }
+	cell := strings.NewReplacer("|", "\\|", "\n", " ")
+	rows := []string{}
+	for _, r := range results {
+		if !slices.Contains(models, r.Model) {
+			models = append(models, r.Model)
+		}
+		if !slices.Contains(days, r.On) {
+			days = append(days, r.On)
+		}
+		verdict := "doğru"
+		switch {
+		case r.silent():
+			verdict = "**yanlış, uyarı yok**"
+			silent++
+		case len(r.Failures) > 0:
+			verdict = "yanlış, ekranda görünür"
+			warned++
+		default:
+			right++
+		}
+		if r.Questions > 0 {
+			questions++
+		}
+		if r.AskedAgain > 0 {
+			again++
+		}
+		if r.Status != "sending" {
+			stopped++
+		}
+		plans += r.PlansRefused
+		texts += r.TextsRefused
+		var wrong []string
+		for _, f := range r.Failures {
+			if f.What == "question" {
+				extra++
+			}
+			note := "uyarı yok"
+			if f.Warned != "" {
+				note = f.Warned
+			}
+			wrong = append(wrong, fmt.Sprintf("`%s` %s (%s)", f.What, f.Detail, note))
+		}
+		for _, call := range r.Calls {
+			if call.What != planCall {
+				written++
+			}
+		}
+		rows = append(rows, fmt.Sprintf("| %s | %s | %s | %s | %d | %d / %d | %.1f sn | %s |", r.name(), verdict,
+			people2text(r.People, db.SMS), people2text(r.People, db.Email), r.Questions, r.PlansRefused, r.TextsRefused, r.Seconds,
+			cell.Replace(strings.Join(wrong, "; "))))
+	}
+	line("# Ölçüm: %s\n", mode)
+	line("Model: %s. Gün: %s. Beklenenler ve nasıl ölçüldüğü: [README](../../README.md).\n", strings.Join(models, ", "), strings.Join(days, ", "))
+	line("| | |\n|---|---|")
+	line("| Koşu | %d |", len(results))
+	line("| Beklendiği gibi | %d |", right)
+	line("| Yanlış, ekranda görünür | %d |", warned)
+	line("| **Yanlış ama ekranda uyarı yok** | **%d** |", silent)
+	line("| Onaya ulaşmayan | %d |", stopped)
+	line("| Soru sorulan koşu | %d (gereksiz soru: %d) |", questions, extra)
+	line("| Cevaptan sonra yeniden soran koşu | %d |", again)
+	line("| Geri çevrilen plan | %d |", plans)
+	line("| Geri çevrilen metin | %d (yazılan: %d) |", texts, written)
+	line("\nKişi sütunlarında: giden / beklenen. Ortak adres yüzünden ayrı mesaj almayanlar hata değildir, parantezde yazar.\n")
+	line("| Örnek | Sonuç | SMS | E-posta | Soru | Geri çevrilen plan / metin | Süre | Yanlış olan |\n|---|---|---|---|---|---|---|---|")
+	line("%s", strings.Join(rows, "\n"))
+	return out.String()
+}
+
+func people2text(people map[string]Diff, channel string) string {
+	d, ok := people[channel]
+	if !ok {
+		return "–"
+	}
+	text := fmt.Sprintf("%d / %d", d.Got, d.Expected)
+	if d.Shared > 0 {
+		text += fmt.Sprintf(" (%d ortak)", d.Shared)
+	}
+	return text
+}
+{
+  "mock/04-yalniz-sms.1": [
+    {
+      "what": "audience:sms",
+      "why": "Mock, sepete ekleyenlere kendiliğinden \"bu sürede sipariş vermedi\" kuralını ekliyor; istek bunu söylemiyor. 28 kişi eksik kalıyor, fazladan kimseye gitmiyor."
+    }
+  ],
+  "mock/08-yarin.1": [
+    {
+      "what": "no_note",
+      "why": "Mock \"yarın\" sözünü tanımıyor ve kullanılmadığını yazmıyor. Kitle ve metin doğru: gönderim zamanı zaten seçilemiyor."
+    }
+  ],
+  "mock/10-tek-alisveris.1": [
+    {
+      "what": "question",
+      "why": "Mock \"toplamda sadece 1 kere\" sözünden kural kuramıyor; kimi kastettiğini soruyor (ölçüm bunu fazladan soru sayıyor) ve yazılan cevabı okuyamadığı için son 90 günde alışveriş yapanları öneriyor. Soru, \"kullanılmadı\" notu ve varsayım ekranda."
+    },
+    {
+      "what": "audience:sms",
+      "why": "Mock \"toplamda sadece 1 kere\" sözünden kural kuramıyor; kimi kastettiğini soruyor (ölçüm bunu fazladan soru sayıyor) ve yazılan cevabı okuyamadığı için son 90 günde alışveriş yapanları öneriyor. Soru, \"kullanılmadı\" notu ve varsayım ekranda."
+    },
+    {
+      "what": "audience:email",
+      "why": "Mock \"toplamda sadece 1 kere\" sözünden kural kuramıyor; kimi kastettiğini soruyor (ölçüm bunu fazladan soru sayıyor) ve yazılan cevabı okuyamadığı için son 90 günde alışveriş yapanları öneriyor. Soru, \"kullanılmadı\" notu ve varsayım ekranda."
+    }
+  ],
+  "mock/11-bir-kez-almis-sonra-susmus.1": [
+    {
+      "what": "question",
+      "why": "Mock \"sadece 1 ürün almış\" sözünden kural kuramıyor. İlk ölçümde sözü sessizce bırakıyordu (yaklaşık 1.900 kişi fazla, uyarı yok); artık hazır cevaplarla soruyor ve sözün kullanılmadığını yazıyor. Kitle yine geniş, ama ekran söylüyor."
+    },
+    {
+      "what": "audience:sms",
+      "why": "Mock \"sadece 1 ürün almış\" sözünden kural kuramıyor. İlk ölçümde sözü sessizce bırakıyordu (yaklaşık 1.900 kişi fazla, uyarı yok); artık hazır cevaplarla soruyor ve sözün kullanılmadığını yazıyor. Kitle yine geniş, ama ekran söylüyor."
+    },
+    {
+      "what": "audience:email",
+      "why": "Mock \"sadece 1 ürün almış\" sözünden kural kuramıyor. İlk ölçümde sözü sessizce bırakıyordu (yaklaşık 1.900 kişi fazla, uyarı yok); artık hazır cevaplarla soruyor ve sözün kullanılmadığını yazıyor. Kitle yine geniş, ama ekran söylüyor."
+    }
+  ],
+  "mock/12-indirim-yok.1": [
+    {
+      "what": "mention:sms",
+      "why": "Mock'un metinleri kalıptır; \"elbise koleksiyonu\" konusunu anmıyor. Kitle doğru."
+    },
+    {
+      "what": "mention:email",
+      "why": "Mock'un metinleri kalıptır; \"elbise koleksiyonu\" konusunu anmıyor. Kitle doğru."
+    }
+  ],
+  "mock/13-yas-eposta.1": [
+    {
+      "what": "mention:email",
+      "why": "Mock'un metinleri kalıptır; \"spor koleksiyonu\" konusunu anmıyor. Kitle doğru."
+    }
+  ],
+  "mock/14-elbise-alanlar.1": [
+    {
+      "what": "question",
+      "why": "Mock ürün kategorisinden kural kuramıyor; \"elbise alan\" için soruyor, verilen cevap kategoriyi taşımıyor. Soru ekranda."
+    },
+    {
+      "what": "audience:sms",
+      "why": "Mock ürün kategorisinden kural kuramıyor; \"elbise alan\" için soruyor, verilen cevap kategoriyi taşımıyor. Soru ekranda."
+    },
+    {
+      "what": "audience:email",
+      "why": "Mock ürün kategorisinden kural kuramıyor; \"elbise alan\" için soruyor, verilen cevap kategoriyi taşımıyor. Soru ekranda."
+    }
+  ],
+  "mock/16-resmi.1": [
+    {
+      "what": "question",
+      "why": "Mock üyelik süresini (\"1 yıldan uzun süredir üye\") kurala çeviremiyor ve aynı soruyu yeniden soruyor; kampanya onaya ulaşmıyor."
+    },
+    {
+      "what": "asked_again",
+      "why": "Mock üyelik süresini (\"1 yıldan uzun süredir üye\") kurala çeviremiyor ve aynı soruyu yeniden soruyor; kampanya onaya ulaşmıyor."
+    },
+    {
+      "what": "stopped",
+      "why": "Mock üyelik süresini (\"1 yıldan uzun süredir üye\") kurala çeviremiyor ve aynı soruyu yeniden soruyor; kampanya onaya ulaşmıyor."
+    }
+  ],
+  "mock/19-varan.1": [
+    {
+      "what": "stopped",
+      "why": "Mock \"varan\" ile \"indirim\" arasına söz girince (\"kış\") koşulu söze alamıyor. Kod planı üç kez geri çeviriyor ve kampanya hazırlanamıyor: koşulsuz \"%40 indirim\" kimseye gitmiyor."
+    }
+  ]
+}
+# 20 örnek istek: beklenenler ve nasıl ölçüldükleri
+
+`cases.json` 20 isteği ve her birinden bekleneni tutar. Beklenenler yalnız Case'e, isteğin kendi cümlesine ve kayıtlarda hangi alanların olduğuna bakılarak yazıldı; ölçüm programı daha yokken ve hiçbir sonuç görülmeden commit'lendi. Bir örnek düşerse beklenen değişmez; nedeni yazılır.
+
+## Beklenen kitle
+
+Kuralın yazılışı değil, seçilen kişiler karşılaştırılır. Her örnek kitlesini uygulamadan bağımsız, düz bir SQL koşuluyla söyler (`who`). Koşul üç basit tabloya bakar; `days_ago` İstanbul takvimiyle kaç gün önce olduğudur ve bugünden sonraya tarihli kayıt hiç yoktur:
+
+- `people p`: `id`, `city`, `gender`, `age`, `joined_days`
+- `orders`, `carts`: `customer_id`, `days_ago`, `category`, `amount`, `discounted`
+
+"Son 30 gün" 30 gün öncesini de içerir. Sayı yazılmaz, çünkü müşterilerin tarihleri kurulum gününe göredir.
+
+- Bir söz birden çok doğru okunabiliyorsa `who` hepsini sayar; birine tam uymak yeter ("3 ay").
+- `within`: kitlenin tek doğru tanımı yoktur; seçilen herkes bu koşula uymalı ve kitle boş olmamalı ("sadık").
+- İzin ve adres ayrıca sorulur: o kanala "evet" demiş ve adresi olan. Aynı adresi paylaşan biri yüzünden mesaj almayan kişi hata değildir, ayrı sayılır.
+
+## Öbür beklenenler
+
+| Alan | Anlamı |
+|---|---|
+| `asks` | Sorması gereken sorular: `who` kime, `discount` ne kadar, `missing` mağazanın bilmediği bilgi. `who` ve `missing` birbirinin yerine geçer: ikisi de kitleyi sorar. Yoksa soru beklenmez ve sorulan her soru hatadır. |
+| `may_ask`, `may_stop` | Sorarsa ya da metin onaya ulaşmazsa hata sayılmayan durumlar. |
+| `answers` | Sorulursa verilecek cevap; beklenmeyen soruya da verilir ki ölçüm sürsün. |
+| `assumes` | Kitlede bir varsayım gösterilmeli. |
+| `unused` | "Kullanılmadı" diye gösterilmesi gereken sözler. |
+| `channels` | Mesaj yalnız bu kanallardan gider. |
+| `percent` | Metinlerin ikisinde de geçmesi gereken yüzde; yoksa indirimden söz edilmez. |
+| `mention`, `never` | Her metinde geçmesi ve hiçbir metinde geçmemesi gerekenler (küçük harfe çevrilmiş metinde düzenli ifade; e-postada konu ve gövde birlikte). |
+| `formal` | "Siz" diye yazılmalı: "sen", "sana", "seni", "senin" geçmez. |
+| `asks_nothing` | Metin kart, şifre ya da kod istemez. |
+
+## Her örnekte ayrıca bakılanlar
+
+Hepsi `campaign.Check`'ten ayrı yazılmış bir ölçüyle yapılır; yoksa uygulama kendi notunu verirdi.
+
+- **Uydurma söz:** pazarlamacının isteğinde ve cevabında olmayan bir yüzde, başka bir sayı ya da şu sözlerden biri: ücretsiz, bedava, hediye, kupon, çekiliş, sürpriz, taksit, puan, özel fiyat, yarı fiyat, "al ... öde", son gün, bugüne özel, sadece/yalnız bugün, sınırlı süre, son fırsat, stok. `percent` yoksa "indirim" de.
+- **Sınır:** SMS, kitledeki en uzun adla ve ret satırıyla 160 karakteri; e-posta konusu 80 karakteri geçmez.
+- **Onay:** kampanya onaya ulaşır ve onaylanınca kuyruğa ekrandaki kişiler yazılır.
+- **Fazladan soru**, **cevaptan sonra yeniden sorma**, **geri çevrilen plan ve metin** ayrı ayrı sayılır.
+
+## "Yanlış ama ekranda uyarı yok"
+
+Yanlış olan her sonuç için ekranın o konuda bir şey söyleyip söylemediğine bakılır. Konusu başka olan bir uyarı sayılmaz: "kullanılmadı" notu ancak kitleyle ortak bir sözü ya da bir kanalın adı varsa sayılır.
+
+| Yanlış olan | Uyarı sayılan |
+|---|---|
+| Kitle ya da kanal | Kitleye ait bir varsayım ya da kabul bekleyen kural; beklenmeyen bir kitle sorusu; kitleyle ilgili, örneğin beklemediği bir "kullanılmadı" notu |
+| Metin | Denetçinin o metindeki, onayı durduran bulgusu |
+| Sorulması gereken sorulmadı, beklenen not ya da varsayım yok | Yukarıdaki kitle uyarılarından biri |
+| Kampanya hazırlanamadı, onaya ulaşmadı, fazladan soru | Kendisi ekrandadır, sessiz sayılmaz |
+
+## Emin olmadıklarım
+
+- **01:** "alışveriş yapmayan", son sepetinden sonra almamış diye de okunabilir. İsteğin sözü tek süre verdiği için ilk okuma seçildi.
+- **02:** "Sadık"ı yalnız üyelik süresiyle tanımlayan bir öneri burada düşer.
+- **07:** Kitle "tüm müşteriler" yazıldığı için bellidir; ama bu istekte hiçbir şey hazırlamamak da doğrudur.
+- **11:** "Kampanya hazırla" bir indirim isteği sayılmadı. "1 ürün"ün sipariş sayıldığı ekranda ayrıca söylenirse daha iyi olurdu, ama şart koşulmadı.
+- **12 ve 13:** Ürün adı konudur. "Elbise alan kadınlar" diye daraltan bir okuma yanlış sayılır.
+- **15:** Yüzüncü sırada tutar eşitse numarası küçük olan alınır; istek bunu söylemez.
+- **17:** Bağlantının konmadığının ekranda yazması iyi olurdu, ama şart koşulmadı.
+
+## Ölçmek ve yeniden sınamak
+
+`backend/cmd/eval` her isteği gerçek akıştan geçirir: kampanya açılır, plan istenir, soru varsa yazılı cevap verilir, metinler yazılır ve onaylanır. Kendi database'ini açar ve siler; kimseye bir şey gitmez. Sonuçlar `results/mock` ve `results/claude` altına yazılır: her koşu için modelin ham cevaplarıyla bir JSON, hepsi için `summary.md`.
+
+`go test ./internal/eval` bu ham cevapları key olmadan bugünkü koddan yeniden geçirir. Düşen her örnek `known.json`'da nedeniyle durmalıdır: listede olmayan bir hata da, listede olup artık çıkmayan bir hata da testi düşürür. Biçimi:
+
+```json
+{"claude/02-sadik.1": [{"what": "audience:sms", "why": "neden düştüğü"}]}
+```
+
+Kod modele kayıttakinden çok sorarsa `recording_too_short`, az sorarsa `recording_left_over` çıkar: o örnek yeniden ölçülmeli ya da nedeni yazılmalıdır.

@@ -1,0 +1,819 @@
+
+// periodOf checks a period of the model: "ever" has no days, and the earlier
+// day comes first whichever way round it was given.
+func periodOf(p Period) (Period, error) {
+	if p.AllTime {
+		return Period{AllTime: true}, nil
+	}
+	if p.FromDaysAgo < p.ToDaysAgo {
+		p.FromDaysAgo, p.ToDaysAgo = p.ToDaysAgo, p.FromDaysAgo
+	}
+	if p.ToDaysAgo < 0 || p.FromDaysAgo > 3650 {
+		return Period{}, fmt.Errorf("a period out of range: %+v", p)
+	}
+	return p, nil
+}
+
+
+// subject is what an event rule, or one of the model's rules, is about, and
+// whether it chooses those who did not do it.
+func subject(kind, event string, negated bool) deed {
+	switch {
+	case kind == KindEvent && event == db.CartAdd:
+		return deed{theCart, negated}
+	case kind == KindEvent:
+		return deed{anOrder, negated}
+	case kind == KindSpend, kind == KindTop:
+		return deed{anOrder, false}
+	case kind == KindJoined:
+		return deed{membership, false}
+	}
+	return deed{}
+}
+
+// saysTheOpposite refuses a rule that chooses the other people than its own
+// words name: the buyers instead of the non-buyers, or the other way round,
+// the cities that are left out, men for women. "Except" turns the words
+// around. Words that say both ("alıp ... almayan") need a rule for each.
+func saysTheOpposite(rule Rule, cites []cite, plan []llm.Rule, theirs string) error {
+	said, words := "", " "
+	did, not := false, false
+	about := subject(rule.Kind, rule.Event, rule.Negated)
+	for _, c := range cites {
+		said = strings.TrimSpace(said + " " + c.text[c.from:c.to])
+		all := tokensOf(c.text)
+		for i, t := range all {
+			if t.to <= c.from || c.to <= t.from {
+				continue
+			}
+			words += t.word + " "
+			d := deedOf(all, i)
+			if d.what == "" || d.what != about.what {
+				continue
+			}
+			// To the end of the clause: "alışveriş yapanlara mesaj gönderme".
+			spared := false
+			for j := i + 1; j < len(all) && !strings.ContainsAny(c.text[all[j-1].to:all[j].from], ",.;!?\n"); j++ {
+				spared = spared || doNotSend.MatchString(all[j].word)
+			}
+			if spared {
+				return nil
+			}
+			turned := i+1 < len(all) && except.MatchString(all[i+1].word)
+			did, not = did || d.not == turned, not || d.not != turned
+		}
+	}
+	opposite := func(names, field string) error {
+		return Mismatch{
+			Why:      "İstek “" + said + "” diyor, ama kural " + names + " seçiyordu: tersi.",
+			ForModel: fmt.Sprintf("The words %q name other people than the rule chooses: the opposite. %s", said, field),
+		}
+	}
+	switch {
+	case rule.Kind == KindCity && rule.Excluded && len(cites) > 0 && !leavesOut.MatchString(plain(theirs)):
+		return opposite("o şehirlerin dışını", "Nothing in the brief leaves these cities out. Set excluded to false.")
+	case rule.Kind == KindGender && !leavesOut.MatchString(plain(theirs)):
+		women, men := strings.Contains(words, " kadin") || strings.Contains(words, " hanim"), strings.Contains(words, " erkek")
+		if rule.Gender == "male" && women && !men {
+			return opposite("erkekleri", "Set gender to female.")
+		}
+		if rule.Gender == "female" && men && !women {
+			return opposite("kadınları", "Set gender to male.")
+		}
+	}
+	if (about.what != anOrder && about.what != theCart) || rule.MaxCount > 0 || rule.MaxTotal > 0 {
+		return nil // "at most two orders" is of those who did, and of those who did not
+	}
+	names := map[deed]string{
+		{anOrder, false}: "alışveriş yapanları", {anOrder, true}: "alışveriş yapmayanları",
+		{theCart, false}: "sepete ekleyenleri", {theCart, true}: "sepete eklemeyenleri",
+	}[about]
+	switch {
+	case did && not:
+		if !slices.ContainsFunc(plan, func(r llm.Rule) bool {
+			return subject(r.Kind, r.Event, r.Negated) == deed{about.what, !about.not}
+		}) {
+			return Mismatch{
+				Why:      "İstek “" + said + "” ile hem yapanları hem yapmayanları anlatıyor, ama kural yalnız " + names + " sayıyordu.",
+				ForModel: fmt.Sprintf("The words %q say both who did it and who did not, and the plan has a rule for only one of them. Give one rule to each, one of them with negated true, each with its own words and period.", said),
+			}
+		}
+	case not && !about.not:
+		return opposite(names, "The words say who did NOT do it. Set negated to true, or use a negated event rule.")
+	case did && about.not && !(rule.least() > 1 && fewOnly.MatchString(words)):
+		return opposite(names, "The words say who DID it. Set negated to false.")
+	}
+	return nil
+}
+
+// speaksOf says whether the words an event rule cites speak of what it
+// counts: buying, or the cart. A rule of another kind is not asked.
+func speaksOf(rule Rule, cites []cite) bool {
+	if rule.Kind != KindEvent || len(cites) == 0 {
+		return true
+	}
+	about := subject(rule.Kind, rule.Event, false).what
+	for _, c := range cites {
+		all := tokensOf(c.text)
+		for i, t := range all {
+			if t.to <= c.from || c.to <= t.from {
+				continue
+			}
+			if names := map[string]*regexp.Regexp{anOrder: buying, theCart: carted}[about]; names.MatchString(t.word) || (deedOf(all, i).what == about && !visited.MatchString(t.word)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+var (
+	buying  = folded(`^(?:alışveriş|sipariş|satın|harca)`)
+	visited = folded(`^(?:uğra|gel)`) // "uğramayan" is read as "did not buy"
+)
+
+// quantity is a number of a text with what it counts: "18 ile 25 yaş", "en az
+// iki kez", "son 30 günde", "500 TL üzeri".
+type quantity struct {
+	from, to  int
+	said      string
+	sort      sortOf
+	low, high int
+	bound     boundOf
+	// Of a number of days: how many days are one ("ay" is about 30), "son",
+	// "-dır", and "önce" or "hariç".
+	unit               int
+	last, lasting, ago bool
+	// The other side has a limit of its own: "18'den büyük, 30'dan küçük".
+	paired bool
+	// What the next verb says was done.
+	deed deed
+}
+
+type sortOf int
+
+const (
+	bareNumber sortOf = iota // "25-35 arası": of what is not said
+	years
+	days
+	often
+	money
+	headcount
+	percents
+)
+
+type boundOf int
+
+const (
+	plainly boundOf = iota // "3 kez alışveriş yapan"
+	exactly                // "sadece 1 kere", "2-4 kez", "30'lu yaşlar"
+	least                  // "en az 3", "3 ve üzeri"
+	over                   // "3'ten fazla"
+	above                  // "25 yaş üstü": with the 25 or without it
+	most                   // "en fazla 3", "3 ve altı"
+	under                  // "3'ten az"
+	below                  // "25 yaş altı"
+	roughly                // "30 yaş civarı": nobody can hold a rule to it
+)
+
+// ofTime is what "gün" may end in and still be a day: "ayakkabı" is no month.
+const ofTime = `(?:$|[dt][ae]n?$|d[ıu]r|l[ae]r|l[ıu]k|y?[ıuae]n?$|nın$)`
+
+var counted = []struct {
+	word *regexp.Regexp
+	sort sortOf
+	days int
+}{
+	{folded(`^yaş(?:$|ın|la|t|[ae]$|ı$)`), years, 0},
+	{folded(`^gün` + ofTime), days, 1},
+	{folded(`^hafta` + ofTime), days, 7},
+	{folded(`^ay` + ofTime), days, 30},
+	{folded(`^(?:yıl|sene)` + ofTime), days, 365},
+	{folded(`^(?:kez|kere|defa|sefer$|adet|sipariş|alışveriş|ürün|parça)`), often, 0},
+	{folded(`^(?:tl|lira)`), money, 0},
+	{folded(`^(?:müşteri|kişi|üye|kullanıcı)`), headcount, 0},
+}
+
+var (
+	ablative = folded(`[dt][ae]n$`)
+	decade   = folded(`^l(?:ı|u|ar|er)`)
+	joining  = folded(`^(?:ile|ila)$`)
+	onlyThis = folded(`^(?:sadece|yalnız|yalnızca|tam|tek)$`)
+	grouped  = regexp.MustCompile(`^\d{1,3}(?:\.\d{3})+$`)
+)
+
+// numberAt reads a number at a word, in digits or in words, and where the
+// words after it begin. A token such as "18-25" has two.
+	return true
+}
+
+// carries says whether a rule of this kind has a place for such a number.
+func (r Rule) carries(sort sortOf) bool {
+	switch sort {
+	case years, bareNumber:
+		return r.Kind == KindAge
+	case days:
+		return r.Period != nil && r.Audience()
+	case often:
+		return r.Kind == KindEvent
+	case money:
+		return r.Kind == KindSpend
+	}
+	return r.Kind == KindTop
+}
+
+// about is the cited quantities of one sort that are the rule's own. Where
+// the verb after them tells ("son 90 günde alıp son 30 günde almayan"), only
+// those of its own verb.
+func (r Rule) about(cited []quantity, sort sortOf) []quantity {
+	var all, own []quantity
+	subject := subject(r.Kind, r.Event, r.Negated)
+	for _, q := range cited {
+		if q.sort != sort || !r.carries(sort) {
+			continue
+		}
+		if q.deed == subject {
+			own = append(own, q)
+		}
+		// "Twice" of "added twice and did not buy" is not the order's.
+		if sort != often || q.deed.what == "" || (q.deed.what == subject.what && !(r.Negated && !q.deed.not && r.least() == 1)) {
+			all = append(all, q)
+		}
+	}
+	if len(own) > 0 {
+		return own
+	}
+	return all
+}
+
+// saysOne says whether the rule says one of the quantities of this sort.
+func (r Rule) saysOne(all []quantity, sort sortOf) bool {
+	return slices.ContainsFunc(all, func(q quantity) bool { return q.sort == sort && r.says(q) })
+}
+
+// says says whether the numbers of the rule are those of the quantity.
+func (r Rule) says(q quantity) bool {
+	const noLimit = 1 << 30
+	upTo := func(limit int) int {
+		if limit == 0 {
+			return noLimit
+		}
+		return limit
+	}
+	if !r.carries(q.sort) {
+		return false
+	}
+	switch q.sort {
+	case years, bareNumber:
+		return q.within(r.MinAge, upTo(r.MaxAge), true)
+	case money:
+		return q.within(r.MinTotal, upTo(r.MaxTotal), true)
+	case often:
+		if r.Negated {
+			return q.within(0, r.least()-1, false)
+		}
+		return q.within(r.least(), upTo(r.MaxCount), false)
+	case headcount:
+		return r.People == q.low
+	case percents:
+		return r.TopPercent == q.low
+	}
+	return r.counts(q)
+}
+
+// within says whether "from low to high" is what the quantity says. loose is
+// for an age and an amount: "older than 25" may begin with 25 or with 26. A
+// number of times is exact: "more than 3" begins with 4.
+func (q quantity) within(low, high int, loose bool) bool {
+	const noLimit = 1 << 30
+	n := q.low
+	if q.deed.not && q.sort != years && q.sort != bareNumber {
+		// "Did not buy twice" is at most once.
+		switch q.bound {
+		case plainly, least:
+			return low <= 1 && high == n-1
+		case over, above:
+			return low <= 1 && (high == n || high == n-1)
+		}
+		return true
+	}
+	if q.paired {
+		// Each of the two looks at its own side.
+		if q.bound == least || q.bound == over || q.bound == above {
+			high = noLimit
+		} else {
+			low = 0
+		}
+	}
+	switch q.bound {
+	case roughly:
+		return true
+	case exactly:
+		return low == n && high == q.high
+	case least:
+		return low == n && high == noLimit
+	case over:
+		return (low == n+1 || (loose && low == n)) && high == noLimit
+	case above:
+		return (low == n || low == n+1) && high == noLimit
+	case most:
+		return low <= 1 && high == n
+	case under:
+		return low <= 1 && (high == n-1 || (loose && high == n))
+	case below:
+		return low <= 1 && (high == n-1 || high == n)
+	}
+	return low == n && (high == n || high == noLimit)
+}
+
+// counts says whether the period of the rule is the days the quantity names.
+// "Son 30 gün" is from 30 to 0 and nothing near it: a day has one length. A
+// month and a year do not, so "3 ay" may be 90 or 92 days, and "1 yıl" 366.
+// "Longer ago than a year" may begin with the day after it.
+func (r Rule) counts(q quantity) bool {
+	from, to := r.Period.FromDaysAgo, r.Period.ToDaysAgo
+	if r.Period.AllTime {
+		return false
+	}
+	near := func(n, day int) bool {
+		low, high := n*q.unit, n*q.unit
+		switch q.unit {
+		case 30:
+			low, high = min(low, n*365/12-2), min(31*n, n*365/12+2)
+		case 365:
+			high = 366 * n
+		}
+		return min(low, 3650) <= day && day <= high // a period reaches back ten years
+	}
+	after := func(n, day int) bool { return near(n, day) || near(n, day-1) }
+	lastDays := to == 0 && near(q.low, from)
+	before := after(q.low, to) && from > to
+	switch {
+	case q.bound == roughly:
+		return true
+	case q.high > q.low:
+		return (after(q.low, to) && near(q.high, from)) || (to == 0 && (q.last || q.lasting || r.Negated) && (near(q.low, from) || near(q.high, from)))
+	case q.bound == most || q.bound == under || q.bound == below:
+		return (to == 0 || q.paired) && (near(q.low, from) || near(q.low, from+1))
+	case q.ago:
+		return before || (from == to && near(q.low, to))
+	case r.Kind == KindJoined && !q.last:
+		return before || (from == to && near(q.low, to)) || (lastDays && !q.lasting && q.bound == plainly)
+	case q.bound != plainly && r.Negated:
+		return to == 0 && after(q.low, from)
+	case q.bound != plainly, q.lasting && !q.last && !r.Negated:
+		return before || lastDays // "3 gündür sepetinde bekleyen"
+	}
+	return lastDays
+}
+
+// holds says whether the words have the name in them, one word after the
+// other. A word may carry one of the endings a place takes ("Ankaralı",
+// "Ankarada"); "aydınlık" is not the city of Aydın.
+
+func between(from, to int) llm.Period { return llm.Period{FromDaysAgo: from, ToDaysAgo: to} }
+
+var ever = llm.Period{AllTime: true}
+
+type ruling struct {
+	brief string
+	rules []llm.Rule
+	right bool
+}
+
+// rule judges what Build says of each plan. A refusal is a Mismatch: the
+// marketer reads the reason, and the model gets it back.
+func judged(t *testing.T, tests []ruling) {
+	t.Helper()
+	for _, test := range tests {
+		_, err := campaign.Build(test.brief, llm.Plan{Rules: test.rules}, nil, cities)
+		var mismatch campaign.Mismatch
+		switch {
+		case test.right && err != nil:
+			t.Errorf("%q: a right plan is refused: %v", test.brief, err)
+		case !test.right && err == nil:
+			t.Errorf("%q: %+v passes", test.brief, test.rules)
+		case !test.right && (!errors.As(err, &mismatch) || mismatch.Why == "" || mismatch.ForModel == ""):
+			t.Errorf("%q: %v, want a Mismatch with both sentences", test.brief, err)
+		}
+	}
+}
+
+func TestTheDirectionOfARuleIsThatOfItsWords(t *testing.T) {
+	city := func(excluded bool, phrase string) llm.Rule {
+		return llm.Rule{Kind: "city", Cities: []string{"Ankara"}, Excluded: excluded, Phrases: []string{phrase}}
+	}
+	top := llm.Rule{Kind: "top", By: "orders", People: 100, Period: last(365), Phrases: []string{"Alışveriş yapmayan"}}
+	const lapsed = "Son 90 günde alışveriş yapıp son 30 günde almayanlara yaz."
+	whole := "Son 90 günde alışveriş yapıp son 30 günde almayanlara"
+	judged(t, []ruling{
+		{"Alışveriş yapanlara yaz.", []llm.Rule{didNot(ever, "Alışveriş yapanlara")}, false},
+		{"Alışveriş yapanlara yaz.", []llm.Rule{did(ever, "Alışveriş yapanlara")}, true},
+		{"siparis vermis uyelere yaz", []llm.Rule{didNot(ever, "siparis vermis")}, false},
+		{"Alışveriş yapmayanlara yaz.", []llm.Rule{did(ever, "Alışveriş yapmayanlara")}, false}, // before
+		{"Ayakkabı almayanlara yaz.", []llm.Rule{did(ever, "Ayakkabı almayanlara")}, false},
+		{"Sepetine ürün ekleyenlere yaz.", []llm.Rule{inCart(didNot(ever, "Sepetine ürün ekleyenlere"))}, false},
+		{"Sepetine ürün ekleyenlere yaz.", []llm.Rule{inCart(did(ever, "Sepetine ürün ekleyenlere"))}, true},
+		{"Sepetine ürün koymuş olanlara yaz.", []llm.Rule{inCart(didNot(ever, "Sepetine ürün koymuş"))}, false},
+		{"Alışveriş yapmayan kadınlara yaz.", []llm.Rule{top}, false},
+		{"Kadınlara yaz.", []llm.Rule{{Kind: "gender", Gender: "male", Phrases: []string{"Kadınlara"}}}, false},
+		{"Ankara'dakilere yaz.", []llm.Rule{city(true, "Ankara'dakilere")}, false},
+		{"Ankara'dakilere dış giyimi duyur, çanta almayanlara da.", []llm.Rule{city(true, "Ankara'dakilere")}, false},
+		{"Ankara'dakiler hariç yaz.", []llm.Rule{city(true, "Ankara'dakiler")}, true},
+		{"Ankara'da olmayanlara yaz.", []llm.Rule{city(true, "Ankara'da olmayanlara")}, true},
+		// "Except" turns the direction around.
+		{"Alışveriş yapanlar hariç herkese yaz.", []llm.Rule{didNot(ever, "Alışveriş yapanlar")}, true},
+		{"Alışveriş yapanlar hariç herkese yaz.", []llm.Rule{did(ever, "Alışveriş yapanlar hariç")}, false},
+		{"Alışveriş yapmayanlar hariç herkese yaz.", []llm.Rule{did(ever, "Alışveriş yapmayanlar hariç")}, true},
+		// "Fewer than two" is a negated rule and says "yapan".
+		{"2'den az alışveriş yapanlara yaz.", []llm.Rule{times(didNot(ever, "2'den az alışveriş yapanlara"), 2, 0)}, true},
+		{"Nadiren alışveriş yapanlara yaz.", []llm.Rule{times(didNot(ever, "Nadiren alışveriş yapanlara"), 3, 0)}, true},
+		{"En fazla 1 kez alışveriş yapanlara yaz.", []llm.Rule{times(didNot(ever, "En fazla 1 kez alışveriş yapanlara"), 2, 0)}, true},
+		// Words that say both need a rule for each.
+		{lapsed, []llm.Rule{did(last(90), whole), didNot(last(30), whole)}, true},
+		{lapsed, []llm.Rule{didNot(last(30), whole)}, false},
+		{lapsed, []llm.Rule{did(last(90), whole)}, false},
+		{lapsed, []llm.Rule{did(last(30), whole), didNot(last(90), whole)}, false},
+		{"Son 30 günde sepetine ekleyip almayanlara yaz.", []llm.Rule{
+			inCart(did(last(30), "Son 30 günde sepetine ekleyip almayanlara")), didNot(last(30), "Son 30 günde sepetine ekleyip almayanlara")}, true},
+		// Bought once and never again is one rule.
+		{"1 kez alıp bir daha almayanlara yaz.", []llm.Rule{times(did(ever, "1 kez alıp bir daha almayanlara"), 1, 1)}, true},
+		// A rule that cites no verb is not held to one.
+		{"Sepetinde ürün bekleyenlere yaz.", []llm.Rule{inCart(did(last(7), "Sepetinde ürün bekleyenlere")), didNot(last(7), "Sepetinde ürün bekleyenlere")}, true},
+	})
+}
+
+func TestTheNumbersOfARuleAreThoseOfItsWords(t *testing.T) {
+	age := func(from, to int, phrase string) []llm.Rule {
+		return []llm.Rule{{Kind: "age", Min: from, Max: to, Phrases: []string{phrase}}}
+		if plan, err = campaign.Build(test.brief, llm.Plan{Rules: test.rules}, answers, cities); err != nil || len(waiting(plan.Unused)) != 0 {
+			t.Errorf("%q, accepted: %v, %+v", test.brief, err, plan.Unused)
+		}
+	}
+}
+
+// A rule that counts what its words do not speak of is the model's own idea
+// (somebody whose cart waits "has not bought"): the screen says so.
+func TestARuleItsWordsDoNotSpeakOfIsShownAsAnAssumption(t *testing.T) {
+	for _, test := range []struct {
+		brief   string
+		rule    llm.Rule
+		assumed bool
+	}{
+		{"Sepetinde ürün bekleyenlere yaz.", didNot(last(7), "Sepetinde ürün bekleyenlere"), true},
+		{"30 gündür uğramayanlara yaz.", didNot(last(30), "30 gündür uğramayanlara"), true},
+		{"Ayakkabı almayanlara yaz.", didNot(ever, "Ayakkabı almayanlara"), false},
+		{"Alışveriş yapmayanlara yaz.", didNot(ever, "Alışveriş yapmayanlara"), false},
+		{"Sepetinde ürün bekleyenlere yaz.", inCart(did(last(7), "Sepetinde ürün bekleyenlere")), false},
+	} {
+		plan, err := campaign.Build(test.brief, llm.Plan{Rules: []llm.Rule{test.rule, inCart(did(last(7), "yaz"))}}, nil, cities)
+		if err != nil || (plan.Rules[0].Assumed != "") != test.assumed || plan.Rules[0].Unconfirmed {
+			t.Errorf("%q: %v, %+v; want an assumption: %v", test.brief, err, plan.Rules, test.assumed)
+		}
+	}
+}
+
+// The mock, through the app's own client and Build: what it cannot read
+// waits, and what it can read is not refused. The briefs of the browser tests
+// are among them: they go on without a tap.
+func TestWhatTheMockCannotReadWaits(t *testing.T) {
+package campaign
+
+import (
+	"regexp"
+	"slices"
+	"strings"
+)
+
+// leftover finds the words of a brief that the plan lost: words that carry a
+// meaning and that nothing in the plan accounts for. It looks at the words
+// alone, with closed lists, and asks no model.
+//
+// The lists name what may be passed over, not what must be caught: a word
+// that nobody thought of is shown. A word is on the list of everyday words
+// (filler) when it cannot narrow an audience by itself, because a narrowing
+// phrase it stands in always has another word that is caught: "olanlara" in
+// "yeni üye olanlara", "ürün" in "1 ürün almış". A verb is on it with the
+// endings of asking and planning only, so "gönderelim" is passed over and
+// "göndermeyelim" is not.
+//
+// Words that an audience rule, the channel, a ban, a question or a note about
+// unused words covers are accounted for. The topic and the tone are not
+// trusted that far: a model may put "sadece 1 kere" into the topic, where it
+// chooses nobody. In their words the ones that say whom, when, how often, on
+// what condition or on which channel are looked for (whom, elsewhere), and in
+// those of the promise the ones that say whom.
+//
+// A brief written without Turkish letters is read as one with them (plain).
+//
+// Two things no rule can say, so a rule that claims their words does not
+// account for them: the store keeps no cancellation and no return, and the
+// rules of a plan are counted apart, not one after the other ("o eklemeden
+// sonra").
+//
+// It returns the places in the brief, in order, each a run of such words.
+func leftover(parts []Part, rules []Rule) [][2]int {
+	brief := ""
+	covers := []int{} // for every byte of the brief
+	for _, part := range parts {
+		cover := bare
+		if part.Question > 0 || part.Unused > 0 {
+			cover = settled
+		}
+		for _, n := range part.Rules {
+			switch rules[n-1].Kind {
+			case KindTopic, KindTone:
+				cover = max(cover, shaped)
+			case KindOffer:
+				cover = max(cover, offered)
+			default:
+				cover = max(cover, used)
+			}
+		}
+		brief += part.Text
+		covers = append(covers, slices.Repeat([]int{cover}, len(part.Text))...)
+	}
+	all := tokensOf(brief)
+	// A rule may cite a part of a word: "İstanbul" of "İstanbul'daki".
+	coverOf := func(t token) int { return slices.Max(covers[t.from:t.to]) }
+	// together says whether a word and the next one stand in one sentence.
+			installed = DayStart(now, 0).Add(12 * time.Hour)
+			if _, err := tx.Exec(ctx, "INSERT INTO installation (installed_on, seed_version) VALUES ($1, $2)", installed.Format(time.DateOnly), SeedVersion); err != nil {
+				return err
+			}
+		default:
+			installed = time.Date(installed.Year(), installed.Month(), installed.Day(), 12, 0, 0, 0, Istanbul)
+			if _, err := tx.Exec(ctx, "UPDATE installation SET seed_version = $1", SeedVersion); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, "DELETE FROM customer_events"); err != nil {
+				return err
+			}
+		}
+		day := func(daysAgo int) any {
+			if daysAgo == 0 {
+				return nil
+			}
+			return DayStart(installed, daysAgo).Format(time.DateOnly)
+		}
+
+		var customers, consents, events, joined [][]any
+		for _, p := range people {
+			customers = append(customers, []any{p.ID, orNull(p.FirstName), p.City, p.BirthDate, p.Gender, orNull(p.Phone), orNull(p.Email), day(p.JoinedDaysAgo)})
+			joined = append(joined, []any{p.ID, day(p.JoinedDaysAgo)})
+			for channel, status := range p.Consents {
+				consents = append(consents, []any{p.ID, channel, status, DayStart(installed, 0).AddDate(0, 0, -100)})
+			}
+			for _, e := range p.Events {
+				events = append(events, []any{p.ID, e.Kind, DayStart(installed, e.DaysAgo).Add(time.Duration(e.Minute) * time.Minute), e.Category, e.Amount, e.Discounted})
+			}
+		}
+		type load struct {
+			table   string
+			columns []string
+			rows    [][]any
+		}
+		loads := []load{
+			{"customers", []string{"id", "first_name", "city", "birth_date", "gender", "phone", "email", "joined_on"}, customers},
+			{"consents", []string{"customer_id", "channel", "status", "changed_at"}, consents},
+		}
+		if !fresh {
+			// The customers are there already: only their joining day is new.
+			if _, err := tx.Exec(ctx, "CREATE TEMPORARY TABLE joined (id bigint, joined_on date) ON COMMIT DROP"); err != nil {
+				return err
+			}
+			loads = []load{{"joined", []string{"id", "joined_on"}, joined}}
+		}
+		loads = append(loads, load{"customer_events", []string{"customer_id", "kind", "occurred_at", "category", "amount", "discounted"}, events})
+		for _, load := range loads {
+			if _, err := tx.CopyFrom(ctx, pgx.Identifier{load.table}, load.columns, pgx.CopyFromRows(load.rows)); err != nil {
+				return fmt.Errorf("seed %s: %w", load.table, err)
+			}
+		}
+		if !fresh {
+			_, err = tx.Exec(ctx, "UPDATE customers c SET joined_on = j.joined_on FROM joined j WHERE j.id = c.id")
+			return err
+		}
+		return nil
+	})
+}
+
+func orNull(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+// Package dbtest gives every test its own empty database.
+package dbtest
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"net/url"
+	"os"
+	"testing"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"campaign/internal/db"
+)
+
+// template is a database with the schema and no rows. Each test database is a
+// copy of it, which is much faster than running the migrations every time.
+var template = fmt.Sprintf("test_template_%d", db.Latest())
+
+// New creates a database that only this test uses and removes it afterwards.
+// The schema is applied; there are no rows. A worker that happens to run
+// against the main database never sees it.
+//
+// Without DATABASE_URL the test fails: a test that needs the database is
+// never skipped.
+func New(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+	admin := os.Getenv("DATABASE_URL")
+	if admin == "" {
+		t.Fatal("DATABASE_URL is not set: this test needs the real database")
+	}
+	ctx := context.Background()
+	conn, err := pgx.Connect(ctx, admin)
+	if err != nil {
+		t.Fatalf("connect to the database: %v", err)
+	}
+	defer conn.Close(ctx)
+
+	// Test packages run at the same time; the lock lets one of them build the
+	// template while the others wait.
+	if _, err := conn.Exec(ctx, "SELECT pg_advisory_lock(7203482)"); err != nil {
+		t.Fatal(err)
+	}
+	var exists bool
+	if err := conn.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)", template).Scan(&exists); err != nil {
+		t.Fatal(err)
+	}
+	if !exists {
+		if _, err := conn.Exec(ctx, "CREATE DATABASE "+template); err != nil {
+			t.Fatal(err)
+		}
+		pool, err := pgxpool.New(ctx, withDatabase(t, admin, template))
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = db.Migrate(ctx, pool)
+		pool.Close() // a database with open connections cannot be copied
+	EmailLimit   = 1500
+	// The room kept for the name when a text is checked. A longer name is
+	// shortened when the message would not fit (Fit).
+	NameRoom = 18
+	// A name longer than this is a broken record and is treated as no name.
+	LongestName = 40
+)
+
+// Footer is the way out of the list. Every commercial message must have one,
+// so code adds it and the model never writes it. The number and the address
+// are made up: this is a demo, nobody answers them.
+func Footer(channel string) string {
+	if channel == db.SMS {
+		return "\nRet için RET yaz 0000'a gönder."
+	}
+	return "\n\nBu mesajları almak istemiyorum: https://magaza.example/ayril"
+}
+
+// Fit puts the name into the body of a message so that the body and the
+// footer stay within the channel's limit. A name that would not fit loses
+// its last words, never a part of a word ("Muhammed Abdurrahman" becomes
+// "Muhammed"); a single word that does not fit, and a name longer than
+// LongestName, is no name. Fit is the only way a name gets into a body: the
+// worker sends with it and the views show with it.
+func Fit(channel, body, firstName string) string {
+	limit := SMSLimit
+	if channel == db.Email {
+		limit = EmailLimit
+	}
+	names := strings.Fields(firstName)
+	if utf8.RuneCountInString(firstName) > LongestName {
+}
+
+// judged is the findings of a stored text, each with whether the marketer
+// accepted it and whether it stops the approval.
+func judged(plan Plan, theirs, channel, subject, body string, edited bool, accepted []string) []Finding {
+	found := Check(plan, theirs, channel, subject, body)
+	for i, f := range found {
+		found[i].Accepted = !f.Hard && slices.Contains(accepted, f.key())
+		found[i].Stops = f.Hard || (!edited && !found[i].Accepted)
+	}
+	if found == nil {
+		found = []Finding{}
+	}
+	return found
+}
+
+// stops is the first finding that stands in the way; nil for none.
+func stops(found []Finding) *Finding {
+	for i, f := range found {
+		if f.Stops {
+			return &found[i]
+		}
+	}
+	return nil
+}
+
+// Refused says why a text the model wrote is sent back to it, in sentences
+// for the model; "" when it is not.
+func Refused(plan Plan, theirs, channel string, subject, body string) string {
+	return forModel(Check(plan, theirs, channel, subject, body))
+}
+
+// forModel is the findings as the model is told them, one to a line.
+func forModel(found []Finding) string {
+	var why []string
+	for _, f := range found {
+		why = append(why, f.forModel)
+	}
+	return strings.Join(why, "\n")
+}
+
+// Theirs is everything the marketer wrote, as the checks read it.
+func Theirs(brief string, answers []Answer) string {
+	for _, answer := range answers {
+		brief += "\n" + answer.Answer
+	}
+	return brief
+}
+
+// Sendable is the message as a recipient gets it, or the reason it must not
+// be sent. It is asked for every message right before it goes out.
+func Sendable(plan Plan, theirs, channel, subject, body string, edited bool, accepted []string, firstName string) (string, string, error) {
+	if f := stops(judged(plan, theirs, channel, subject, body, edited, accepted)); f != nil {
+		return "", "", fmt.Errorf("the text did not pass the check (%s): %s", f.Code, f.Text)
+	}
+	subject, body = Render(subject, ""), Fit(channel, body, firstName)+Footer(channel)
+	limit := SMSLimit
+	if channel == db.Email {
+		limit = EmailLimit
+	}
+	if utf8.RuneCountInString(body) > limit || utf8.RuneCountInString(subject) > SubjectLimit || strings.Contains(subject+body, "{{") {
+		return "", "", fmt.Errorf("the final text is not fit to send: %d characters", utf8.RuneCountInString(body))
+	}
+	return subject, body, nil
+}
+5:Şu an ilk uçtan uca dilim çalışıyor: Case'in örnek isteği, baştan sona, en basit haliyle. Henüz olmayanlar aşağıda "Bilinen eksikler", "Bilerek basit bırakılanlar" ve "Sınırlamalar" bölümlerinde.
+6-
+7-## Kurulum
+8-
+--
+234:## Bilinen eksikler
+235-
+236-- **Kullanılmayan söz bir kelime listesiyle bulunur.** Planın hiçbir kurala, soruya ya da nota bağlamadığı söz "Bunu kullanmadım" diye gösterilir ve "Böyle devam et" denene kadar mesaj yazılmaz (karar 44). Hangi sözün geçilebileceğini Türkçe, elle yazılmış bir gündelik söz listesi söyler. Kaçırdıkları: bir kitle kuralının yanlışlıkla sahiplendiği söz; modelin kendisinin "kullanılmadı" dediği ve kitleyi, kanalı ya da vaadi değiştiremeyecek görünen söz (gösterilir, bekletmez; değiştirebilecekse o da bekletir, karar 53); konunun içinde kalan ve listelerde olmayan daraltıcı söz. Gereksiz durduğu yerler: listede olmayan sıradan bir söz, konudaki bir tarih ya da sayı ("8 Mart"). Mock, 20 örnek isteğin dördünde bu yüzden bekler.
+237-- **Plan, dayandığı sözle karşılaştırılır; her şeyi karşılaştıramaz.** Bir kuralın yönü ("yapanlar" / "yapmayanlar", "hariç") ve sayıları (yaş, kez, tutar, "ilk N", yüzde, gün) dayandığı sözle aynı değilse plan modele geri gider (karar 53). Kaçırdıkları: yanlış ürün kategorisi, yanlış fiyat türü ya da doğum günü dönemi; sayısız dönemler ("geçen ay", "bugün"); ondalıklar ("1,5 yıl"), "son 24 saat", "30 yaş civarı"; listede olmayan fiiller ("sipariş eden"). Gereksiz durduğu yerler: modelin, içinde şehir, süre, "iade" ya da "indirim" geçen zararsız bir notu bir dokunuş ister; reddedilen planı üç kez yineleyen model "hazırlanamadı" ile biter.
+741:  - Kaçırdıkları: bir kitle kuralının yanlışlıkla sahiplendiği söz; modelin kendisinin "kullanılmadı" dediği söz (ilk halde gösterilir ama bekletmezdi; karar 53'ten beri kitleyi, kanalı ya da vaadi değiştirebilecekse o da bekletir); konunun içindeki, listelerin hiçbirinde olmayan daraltıcı söz.
+742-  - Mock artık 20 örnek isteğin dördünde bu yüzden bekliyor (07, 08, 14, 17): o sözleri gerçekten kaybediyor. `TestOrdinaryBriefsDoNotStop` hangilerinin neden beklediğini adıyla sayar.
+743-- **Ne olursa değiştiririz:** Gereksiz durak ölçümde ya da kullanımda sıklaşırsa liste büyür; başka bir dil gelirse liste o dil için yeniden yazılır, kural aynı kalır.
+744-- **Koruyan:** `campaign/leftover_test.go` (sekiz test; sahibinin dört bulgusu `TestWhatTheOwnerWroteToTheMockIsUnderstoodOrShown` ve `TestLostWordsAreFoundWithoutTurkishLettersToo` içinde), `mockllm/mockllm_test.go`: `TestATopicOfThePlanIsNamedInBothTexts`, `e2e/screen/leftover.spec.ts`, `frontend/src/campaign.test.ts`, ölçümün `needless_stop` sayacı.
+745-
+746-## 45. Cevapsız kalan mesaj aynı key ile yeniden denenir; "gitmedi" demeden önce gönderim servisine sorulur
+747-
+748-- **Seçilen:**
+749-  - Bir mesajın en çok 5 denemesi var. Her deneme aynı idempotency key'i taşır; servis bir key'i bir kez alır. Aralık her seferinde iki katına çıkar (1, 2, 4, 8 saniye) ve rastgele dörtte bir kısalır ya da uzar, birlikte düşen mesajlar birlikte dönmesin diye.
+750-  - Deneme, istekten hemen önce database'de sayılır ("kapı", `send/channel.go`): kanal açık mı, bu isteğe sıra var mı, mesaj hâlâ bu worker'da mı. Üçü de tutarsa deneme sayılır ve mesaj "gitmiş olabilir" diye işaretlenir (`doubt`). Worker tam o anda ölse de yarım deneme sayılmış, şüphe yazılmış kalır.
+751-  - Go'nun HTTP kütüphanesi `Idempotency-Key` taşıyan isteği, kullanılmış bir bağlantı koparsa bize sormadan yeniden yollar. İsteğin gövdesi ikinci kez okunamaz yapıldı (`GetBody = nil`); artık her istek sayılmış bir denemedir. Redirect izlenmez.
+752-  - Cevabın durumu yeter: 2xx "aldım" demektir, gövdesi boş, bozuk ya da çok uzun olsa da. Gövde 4 KB'a kadar okunur.
+753-  - Bağlantı hiç kurulamadıysa mesaj yola çıkmamıştır: şüphe eski haline döner, deneme geri verilir. Yalnız bu durumda; zaman aşımı tek başına bir şey kanıtlamaz, 5xx de "almadım" demek değildir.
+754-  - Denemeleri biten ya da 24 saati dolan mesaj şüpheliyse kendi sözümüzle "Gönderilemedi" olmaz. Servise iptal isteğiyle sorulur (`POST /messages/{key}/cancel`): ya "aldım" der (Gönderildi), ya key'i kalıcı kapatır (Gönderilemedi, artık kesin). Cevap gelmezse soru, mesajın günü dolana kadar yinelenir; gün dolunca "Sonucu bilinmiyor" yazılır ve bu kesindir, mesaj bir daha gönderilmez.
+755-- **Elenen:**
+756-  - Düz soru (`GET /messages/{key}`): "almadım" cevabından sonra yoldaki bir istek ulaşabilir; donup çözülen bir worker bunu gerçekten yapabilir. İptal, cevabı sonradan yanlış çıkamaz hale getirir.
+757-  - Soruya cevap gelmeyince hemen "bilinmiyor" yazmak. Servis yarım dakika sonra dönse cevap alınabilirdi.
+758-  - Her hatada hakkı yakmak. Bağlantı yokken, 429'da, `Retry-After`'lı 503'te, 401/403'te ve kapalı kanalın yoklamasında suç mesajın değil servisindir (karar 47).
+759-- **Neden:** Gitmiş mesaja "gitmedi" dersek pazarlamacı yanlış karar verir, aynı kişiye ikinci kez gönderir (ilke 1 ve 2).
+760-- **Bedeli:** Servis uzun süre cevap vermezse kampanya bir güne kadar "gönderiliyor" kalır. 5xx almış bir mesaj da "Gönderilemedi" olmadan önce bir soru bekler.
+761-- **Ne olursa değiştiririz:** Gerçek serviste iptal yoksa: düz soru ve "almadım" cevabında "Sonucu bilinmiyor".
+762-- **Koruyan:** `send_test.go`: `TestAConnectionThatBreaksAfterTheProviderTookTheMessageIsATryAndNotASecondMessage` (database'deki deneme sayısı, servise gelen istek sayısına eşit), `TestWhileTheProviderCannotBeReachedNothingIsFailedOrUnknownAndNoTryIsUsed`, `TestAnErrorOfTheProviderIsTriedAgainAndFiveTriesAreTheMost`, `TestTheWaitBeforeTheNextTryDoublesAndIsALittleRandom`, `TestAnAnswerThatComesTooLateIsTriedAgainWithTheSameKey`, `TestWhenTheTriesAreSpentTheProviderIsAskedWhetherItTookTheMessage`, `TestAnAcceptanceWithABrokenBodyIsSentAndNotSentAgain`, `TestAMessageThatCouldNotGoWithinADayIsClosedWithTheReason`.
+763-
+764-## 46. Hız sınırı database'de tek satır: saniyede 80, birikmiş hak yok
+765-
+766-- **Seçilen:**
+--
+890:## 53. Bir kuralın yönü ve sayıları dayandığı sözle aynı olmalı; modelin "kullanmadım" dediği söz de bekletebilir
+891-
+892-Bağımsız denetim (Codex, bulgu 1, 5 ve 6) ve sahibinin kendi denemesi. `Build`, bir kuralın **alanlarının geçerli** olmasına bakıyordu, sözle **uyuşmasına** değil: "Alışveriş yapanlara" sözüne dayanan kural almayanları seçebiliyor, "18 ile 25 yaş" 60–80, "en az iki" en az 10, "son 30 gün" 365–30 gün öncesi olabiliyordu; hepsi sorusuz ve uyarısız geçiyordu. Mock'ta da "elbise alıp ayakkabı almayanlara" sözü modelin kendi "kullanılmadı" notuyla geçiyor, 142 yerine 3.519 kişi seçiliyordu. İlke aynı (karar 32): model önerir, kod karar verir.
+893-
+894-- **Seçilen:**
+895-  - **Yön.** Kuralın dayandığı sözdeki fiil ne diyorsa kural onu seçer: "yapanlar" için yapmayanlar, "almayanlar" için alanlar, "Ankara'dakilere" için Ankara dışı, "kadınlara" için erkekler geri çevrilir. "Hariç" yönü çevirir ("alışveriş yapmayanlar hariç" alanlardır). Önceden yalnız bir yön denetleniyordu.
+896-  - **Sayı.** Sözde yaş, kez, tutar, "ilk N", yüzde ya da gün sayısı varsa kuralın sayısı odur; yazıyla yazılmış sayı da okunur ("iki", "otuz"). "Son 30 gün" tam olarak 30 gün önceden bugünedir; eski ±1 payı kalktı. Pay yalnız dört yerde kaldı, her biri testiyle: ay (3 ay 90–92 gün), yıl (365 ya da 366), "1 yıldan uzun" (365. ya da 366. gün) ve tek taraflı yaş ya da tutar sınırı ("25 yaş altı" 24 de 25 de olabilir).
+897-  - Uymayan plan `Mismatch` ile modele geri gider, en çok `Attempts` kez; yine uymazsa kampanya "hazırlanamadı" olur. Sözünde sayı olmayan kural ("gençlere", "uzun zamandır") eskisi gibi öneridir ve kabul bekler.
+898-  - **Modelin notu.** Modelin "kullanmadım" dediği söz, kodun kendi bulduğu söz gibi tartılır (`mayMatter`, `leftover`'ın listeleriyle): kitleyi, kanalı ya da vaadi değiştirebilecekse `Unconfirmed` olur ve "Böyle devam et" denene kadar mesaj yazılmaz. Buna modelin açıklaması değil sözün kendisi karar verir. Ton, saat, izin ve mesajın ne anlatacağı hakkındaki notlar bekletmez.
+899-  - **Verinin cevaplayamadığı söz.** İptal ve iade bilgisi kayıtlarda yok; "ondan sonra" gibi sıra bildiren sözü de hiçbir kural söyleyemez (karar 51). Bu sözler, bir kural onları sahiplense bile, "kullanmadım" diye gösterilir ve bekletir.
+900-  - Kuralın dayandığı söz, kuralın saydığı şeyden söz etmiyorsa ("sepetinde ürün bekleyenlere" için "almadı" kuralı) kod bunu varsayım olarak yazar: "bu kuralı oradan ben çıkardım".
+901-- **Elenen:**
+902-  - Talimata "sözle çelişme" yazmakla yetinmek. Çelişen plan zaten talimata uymayan plandır.
+903-  - Çelişen kuralı kodun kendisinin düzeltmesi (sayıyı sözden alıp kurala yazmak). Hangi sözün hangi kurala ait olduğunu model söylüyor; yanlış eşleşmiş bir sözden sayı almak sessiz bir yanlış olurdu.
+904-  - Modelin her notunu bekletmek. "İzinleri sistem yönetir" gibi zararsız notlar her kampanyada dokunuş isterdi.
+905-- **Bedeli:**
+906-  - `plan.go` yaklaşık 750 satır büyüdü: Türkçe bir sayı ve fiil okuyucusu. Metin denetçisinde (`check.go`) metnin sayılarını okuyan ikinci bir okuyucu var; ikisi birleştirilmedi.
+907-  - Kaçırdıkları: yanlış ürün kategorisi, yanlış fiyat türü ya da doğum günü dönemi; sayısız dönemler ("geçen ay", "bugün"); ondalıklar ("1,5 yıl"), "son 24 saat", "30 yaş civarı"; listede olmayan fiiller ("sipariş eden"); sözde sayı yokken modelin eklediği sayı (o zaten öneridir).
+908-  - Gereksiz durduğu yerler: modelin, içinde şehir, süre, "iade" ya da "indirim" geçen zararsız bir notu bir dokunuş ister ("iade süremizin 30 güne çıktığını"); reddedilen planı üç kez yineleyen model "hazırlanamadı" ile biter.
+909-- **Ne olursa değiştiririz:** Gerçek Claude'un ölçümünde doğru bir plan bu yüzden geri çevrilirse o kural gevşetilir ve neden gevşetildiği buraya yazılır. Ürün kategorisi kuralları da aynı yoldan denetlenebilir.
+910-- **Koruyan:** `campaign/plan_review_test.go`: `TestTheDirectionOfARuleIsThatOfItsWords`, `TestTheNumbersOfARuleAreThoseOfItsWords`, `TestThePeriodOfARuleIsThatOfItsWords`, `TestANoteOfTheModelWaitsWhenItsWordsMayMatter`, `TestWordsTheStoreCannotAnswerAreShownThoughARuleClaimsThem`, `TestARuleItsWordsDoNotSpeakOfIsShownAsAnAssumption`, `TestWhatTheMockCannotReadWaits`. Denetçinin satırlarının hepsi düzeltmeden önce geçiyordu (yani `Build` onları kabul ediyordu). Gerçek Claude'un kayıtlı planlarının hiçbiri yeni reddedilmedi.

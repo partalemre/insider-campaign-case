@@ -1,0 +1,1514 @@
+package campaign
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"campaign/internal/db"
+)
+
+// What is read is what goes out. When the texts are ready the people who
+// would get a message are written down (freeze): that list, with the version
+// of the campaign it was made for, is what the marketer reads and approves.
+// An approval sends to the people of the list who may still be sent a
+// message, and to nobody else.
+
+// ListAge is how old a list may be when it is approved.
+const ListAge = 24 * time.Hour
+
+var (
+	// ErrStale means that the campaign has no list for the version it has
+	// now, or one older than ListAge: nothing is sent, a new list is made
+	// (Refresh) and the marketer looks at that one.
+	ErrStale = errors.New("the list of recipients is too old, or of another version")
+	// ErrChoose means that people of the list were already sent the same
+	// message by another campaign and the approval does not say what to do
+	// about them.
+	ErrChoose = errors.New("people of the list were already sent this message: skip them or send again")
+	// ErrAllHadIt means that the marketer chose not to send to those who
+	// already had the message, and that is everybody.
+	ErrAllHadIt = errors.New("everybody on the list was already sent this message")
+)
+
+// The choices of Approval.Repeat.
+const (
+	RepeatSkip = "skip"
+	RepeatSend = "send"
+)
+
+// Why somebody on the list got no message at the approval after all, besides
+// the reasons of from (ChannelText.Blocked).
+const (
+	DroppedLeft   = "left"   // they no longer fit the rules
+	DroppedRepeat = "repeat" // another campaign sent them the same message, and the marketer chose not to send it again
+)
+
+// One approval at a time, whatever the campaign: two campaigns with the same
+// text, approved in the same moment, must not both find that nobody had it.
+const approvalLock = 7305001
+
+// earlier is, for a row r of recipients, the messages with the same text
+// that other campaigns wrote for the same person on the same channel. This
+// is the one place that says what "the same message" is (decision 40): the
+// same channel, the same subject and body letter for letter as they are
+// stored (the name is not yet in them), to the same customer, in a state in
+// which it reached them or still may: not one that failed for good, and not
+// one that was held back because the consent was withdrawn.
+const earlier = `FROM texts mine
+	JOIN texts other ON other.channel = mine.channel AND other.subject = mine.subject AND other.body = mine.body AND other.campaign_id <> mine.campaign_id
+	JOIN messages m ON m.campaign_id = other.campaign_id AND m.channel = other.channel AND m.customer_id = r.customer_id
+		AND m.status IN ('queued', 'retrying', 'sent', 'unknown')
+	WHERE mine.campaign_id = r.campaign_id AND mine.channel = r.channel`
+
+// freeze writes the list of the campaign anew: everybody who would get a
+// message now, on each channel, as from says it. The caller holds the
+// campaign's row.
+func freeze(ctx context.Context, tx pgx.Tx, id int64, now time.Time) error {
+	var plan Plan
+	if err := tx.QueryRow(ctx, "SELECT plan FROM campaigns WHERE id = $1", id).Scan(&plan); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, "DELETE FROM recipients WHERE campaign_id = $1", id); err != nil {
+		return err
+	}
+	for _, channel := range []string{db.SMS, db.Email} {
+		q := query{args: []any{id, channel}}
+		q.conditions(plan.Rules, now)
+		if _, err := tx.Exec(ctx, fmt.Sprintf(`INSERT INTO recipients (campaign_id, customer_id, channel)
+			SELECT $1::bigint, c.id, $2::text FROM %s WHERE c.fits AND c.why_%s = ''`, q.from("customers c"), channel), q.args...); err != nil {
+			return err
+		}
+	}
+	_, err := tx.Exec(ctx, "UPDATE campaigns SET listed_at = $2, listed_version = version WHERE id = $1", id, now)
+	return err
+}
+
+// fresh says whether a list may be approved: it was made for this version
+// and is not older than ListAge.
+func fresh(version int, listedVersion *int, listedAt *time.Time, now time.Time) bool {
+	return listedVersion != nil && *listedVersion == version && listedAt != nil && now.Sub(*listedAt) <= ListAge
+}
+
+// Refresh makes the list anew when the campaign waits for approval and its
+// list may not be approved (fresh). When there was a list before, the
+// version goes up with the new one: a screen that still shows the old list
+// cannot approve the new one unseen. It says whether it made a list.
+func Refresh(ctx context.Context, pool *pgxpool.Pool, id int64, now time.Time) (made bool, err error) {
+	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		var status string
+		var version int
+		var listedVersion *int
+		var listedAt *time.Time
+		err := tx.QueryRow(ctx, "SELECT status, version, listed_version, listed_at FROM campaigns WHERE id = $1 FOR UPDATE", id).
+			Scan(&status, &version, &listedVersion, &listedAt)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			return ErrNotFound
+		case err != nil:
+			return err
+		case status != Ready || fresh(version, listedVersion, listedAt, now):
+			return nil
+		}
+		if listedAt != nil {
+			if _, err := tx.Exec(ctx, "UPDATE campaigns SET version = version + 1 WHERE id = $1", id); err != nil {
+				return err
+			}
+		}
+		made = true
+		return freeze(ctx, tx, id, now)
+	})
+	return made, err
+}
+
+// Approve starts the sending. Marking the campaign approved and writing its
+// messages to the queue are one transaction: both happen or neither.
+//
+// seen is what the marketer was looking at. Nothing is written when the
+// campaign has another version by now, when the list they saw is not the
+// list (its numbers differ), or when the list is too old (ErrStale). The
+// messages are written for the people of the list only, and only for those
+// who may be sent one at this moment, as from says it: somebody who
+// withdrew a consent since, lost the address or no longer fits the rules is
+// marked on the list with the reason and gets nothing, and everybody else
+// gets their message. Nobody who is not on the list gets one, whoever fits
+// the rules by now.
+//
+// When people of the list already had the same message from another
+// campaign, the approval has to say what to do about them (ErrChoose). A
+// campaign that would reach nobody is not approved: with no message to send
+// it would be "done" at once, having done nothing. The same approval
+// arriving again changes nothing and is not an error.
+func Approve(ctx context.Context, pool *pgxpool.Pool, id int64, seen Approval, now time.Time) error {
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", int64(approvalLock)); err != nil {
+			return err
+		}
+		var status string
+		var version int
+		var approved, listedVersion *int
+		var listedAt *time.Time
+		err := tx.QueryRow(ctx, "SELECT status, version, approved_version, listed_version, listed_at FROM campaigns WHERE id = $1 FOR UPDATE", id).
+			Scan(&status, &version, &approved, &listedVersion, &listedAt)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			return ErrNotFound
+		case err != nil:
+			return err
+		case approved != nil && *approved == seen.Version:
+			return nil // already approved, by this same click arriving again
+		case status != Ready || version != seen.Version:
+			return ErrChanged
+		case seen.Repeat != "" && seen.Repeat != RepeatSkip && seen.Repeat != RepeatSend:
+			return ErrNoSuch
+		case listedAt == nil:
+			// A campaign that was ready before there were lists: its list is
+			// made now, and the numbers the marketer saw must be the numbers
+			// of this list, as the rule was until then.
+			if err := freeze(ctx, tx, id, now); err != nil {
+				return err
+			}
+		case !fresh(version, listedVersion, listedAt, now):
+			return ErrStale
+		}
+		// The texts are checked once more, in the transaction that queues them.
+		if err := checked(ctx, tx, id); err != nil {
+			return err
+		}
+		// The list they saw is this list.
+		var sms, email, had int
+		if err := tx.QueryRow(ctx, fmt.Sprintf(`SELECT count(*) FILTER (WHERE r.channel = 'sms'), count(*) FILTER (WHERE r.channel = 'email'),
+			count(*) FILTER (WHERE EXISTS (SELECT 1 %s)) FROM recipients r WHERE r.campaign_id = $1`, earlier), id).Scan(&sms, &email, &had); err != nil {
+			return err
+		}
+		if sms != seen.SMS || email != seen.Email {
+			return ErrChanged
+		}
+		if had > 0 && seen.Repeat == "" {
+			return ErrChoose
+		}
+		if seen.Repeat == RepeatSkip {
+			if _, err := tx.Exec(ctx, fmt.Sprintf(`UPDATE recipients r SET dropped = '%s' WHERE r.campaign_id = $1 AND EXISTS (SELECT 1 %s)`,
+				DroppedRepeat, earlier), id); err != nil {
+				return err
+			}
+		}
+		written, err := enqueue(ctx, tx, id, version, now)
+		if err != nil {
+			return err
+		}
+		if written == 0 {
+			if seen.Repeat == RepeatSkip && had > 0 {
+				return ErrAllHadIt // rolls everything back
+			}
+			return ErrNobody
+		}
+		_, err = tx.Exec(ctx, "UPDATE campaigns SET status = 'sending', approved_at = $2, approved_version = version, repeat = $3 WHERE id = $1",
+			id, now, seen.Repeat)
+		return err
+	})
+}
+
+// enqueue writes the messages of a campaign to the queue: one for everybody
+// on its list who may be sent a message on that channel at this moment, with
+// the text, the name and the address as they are now. Who may be sent one is
+// asked of from once more, with today's records; whoever is on the list and
+// may not is marked with the reason. It returns how many messages it wrote.
+//
+// The approval calls it today. Scheduled sending will call the same function
+// later, at the scheduled moment.
+func enqueue(ctx context.Context, tx pgx.Tx, id int64, version int, now time.Time) (int, error) {
+	var plan Plan
+	if err := tx.QueryRow(ctx, "SELECT plan FROM campaigns WHERE id = $1", id).Scan(&plan); err != nil {
+		return 0, err
+	}
+	written := 0
+	for _, channel := range []string{db.SMS, db.Email} {
+		address := "c.phone"
+		if channel == db.Email {
+			address = "c.email"
+		}
+		q := query{args: []any{id, channel}}
+		q.conditions(plan.Rules, now)
+		people := q.from("customers c")
+		if _, err := tx.Exec(ctx, fmt.Sprintf(`UPDATE recipients r SET dropped = CASE WHEN NOT c.fits THEN '%[3]s' ELSE c.why_%[2]s END
+			FROM %[1]s WHERE r.campaign_id = $1 AND r.channel = $2 AND r.customer_id = c.id AND r.dropped = ''
+				AND (NOT c.fits OR c.why_%[2]s <> '')`, people, channel, DroppedLeft), q.args...); err != nil {
+			return 0, err
+		}
+		tag, err := tx.Exec(ctx, fmt.Sprintf(`INSERT INTO messages (campaign_id, campaign_version, customer_id, channel, text_id, first_name, address)
+			SELECT $1::bigint, $3::int, c.id, $2::text, t.id, c.first_name, %s
+			FROM recipients r JOIN customers c ON c.id = r.customer_id JOIN texts t ON t.campaign_id = $1 AND t.channel = $2
+			WHERE r.campaign_id = $1 AND r.channel = $2 AND r.dropped = ''`, address), id, channel, version)
+		if err != nil {
+			return 0, err
+		}
+		written += int(tag.RowsAffected())
+	}
+	return written, nil
+}
+
+// listOf is the list of a campaign as the screen shows it; nil while there
+// is none. While the campaign waits for approval it also says how many of
+// the list already had the same message, counted at this moment.
+func listOf(ctx context.Context, pool querier, id int64, status string) (*Recipients, error) {
+	var at *time.Time
+	list := Recipients{Dropped: []Drop{}}
+	if err := pool.QueryRow(ctx, "SELECT listed_at, repeat FROM campaigns WHERE id = $1", id).Scan(&at, &list.Choice); err != nil || at == nil {
+		return nil, err
+	}
+	list.At = at.UTC()
+	rows, err := pool.Query(ctx, "SELECT channel, dropped, count(*) FROM recipients WHERE campaign_id = $1 GROUP BY channel, dropped ORDER BY channel DESC, dropped", id)
+	if err != nil {
+		return nil, err
+	}
+	var channel, dropped string
+	var n int
+	if _, err := pgx.ForEachRow(rows, []any{&channel, &dropped, &n}, func() error {
+		if channel == db.SMS {
+			list.SMS += n
+		} else {
+			list.Email += n
+		}
+		if dropped != "" {
+			list.Dropped = append(list.Dropped, Drop{Channel: channel, Why: dropped, N: n})
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	list.Fresh = Channels{SMS: list.SMS, Email: list.Email}
+	if status != Ready {
+		return &list, nil
+	}
+	rows, err = pool.Query(ctx, fmt.Sprintf(`SELECT r.channel, count(*), max(h.at) FROM recipients r
+		CROSS JOIN LATERAL (SELECT max(COALESCE(m.sent_at, m.created_at)) AS at %s) h
+		WHERE r.campaign_id = $1 AND h.at IS NOT NULL GROUP BY r.channel`, earlier), id)
+	if err != nil {
+		return nil, err
+	}
+	var last time.Time
+	_, err = pgx.ForEachRow(rows, []any{&channel, &n, &last}, func() error {
+		if channel == db.SMS {
+			list.Repeat.SMS, list.Fresh.SMS = n, list.SMS-n
+		} else {
+			list.Repeat.Email, list.Fresh.Email = n, list.Email-n
+		}
+		if at := last.UTC(); list.RepeatAt == nil || at.After(*list.RepeatAt) {
+			list.RepeatAt = &at
+		}
+		return nil
+	})
+	return &list, err
+}
+package campaign
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"maps"
+	"slices"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"campaign/internal/db"
+	"campaign/internal/llm"
+)
+
+// Writer is the model: it makes the plan and writes the texts.
+type Writer interface {
+	Plan(ctx context.Context, asked llm.Asked) (llm.Plan, string, error)
+	Write(ctx context.Context, channel string, asked llm.Asked, onText func(llm.Text)) (llm.Text, string, error)
+}
+
+// A campaign that is being prepared is held for this long, and the hold is
+// renewed while the work goes on. If the server stops, the hold runs out and
+// whoever looks next takes the campaign over: it does not stay "writing".
+// Whose hold it is, is said by a value each take writes anew (job).
+const (
+	hold      = 20 * time.Second
+	holdRenew = 5 * time.Second
+	// How long the statement that takes a campaign, or gives it back, may last.
+	takeWithin = 5 * time.Second
+)
+
+// AtOnce is how many campaigns are prepared at the same time. One more
+// waits its turn: a burst of briefs does not become a burst of requests.
+const AtOnce = 4
+
+// Attempts is how often the model is asked for one plan or one text: once,
+// and twice more when code refused the answer. After that the marketer has
+// the last word: they correct the text, or write the brief another way.
+const Attempts = 3
+
+// PrepareLoop prepares campaigns until ctx ends: it makes the plan of a new
+// campaign and, once the marketer has asked for them, writes its texts. The screen does not take part; it only
+// watches what this loop writes to the database.
+func PrepareLoop(ctx context.Context, pool *pgxpool.Pool, writer Writer, now func() time.Time) {
+	free := make(chan struct{}, AtOnce)
+	for ctx.Err() == nil {
+		// No campaign is taken, and so none is held, before there is room for it.
+		select {
+		case free <- struct{}{}:
+		case <-ctx.Done():
+			return
+		}
+		var j job
+		var brief string
+		var plan *Plan
+		var answers []Answer
+		// The take is finished also when the loop is told to stop meanwhile. A
+		// statement the database already has takes the campaign whether or
+		// not anybody still listens, and nobody would hold it until the hold
+		// ran out: a campaign created a moment after the stop waited 20
+		// seconds for no reason. What such a take brought is given back.
+		taking, enough := context.WithTimeout(context.WithoutCancel(ctx), takeWithin)
+		err := pool.QueryRow(taking, `UPDATE campaigns SET locked_until = now() + $1::interval, locked_by = gen_random_uuid()
+			WHERE id = (SELECT id FROM campaigns
+				WHERE status IN ('understanding', 'writing') AND (locked_until IS NULL OR locked_until < now())
+				ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED)
+			RETURNING id, version, status, locked_by::text, brief, plan, answers`, hold).Scan(&j.id, &j.version, &j.status, &j.token, &brief, &plan, &answers)
+		enough()
+		if err == nil && ctx.Err() != nil {
+			back, enough := context.WithTimeout(context.WithoutCancel(ctx), takeWithin)
+			if err := j.change(back, pool, nil, "UPDATE campaigns SET locked_until = NULL WHERE "+mine); err != nil && !errors.Is(err, errLost) {
+				log.Printf("prepare: giving campaign %d back: %v", j.id, err)
+			}
+			enough()
+			<-free
+			return
+		}
+		if err != nil {
+			if err != pgx.ErrNoRows && ctx.Err() == nil {
+				log.Printf("prepare: looking for work: %v", err)
+			}
+			<-free
+			select {
+			case <-ctx.Done():
+			case <-time.After(200 * time.Millisecond):
+			}
+			continue
+		}
+		// What the model is given: the brief and what was said after it.
+		asked := llm.Asked{Brief: brief, Today: db.DayStart(now(), 0)}
+		for _, answer := range answers {
+			asked.Answers = append(asked.Answers, llm.Answer{Question: answer.Question, Answer: answer.Answer})
+		}
+		if plan != nil {
+			for _, r := range plan.Rules {
+				if r.Kind == KindOffer {
+					asked.Offer = r.Text
+				}
+				asked.NoDiscount = asked.NoDiscount || r.Kind == KindNoOffer
+			}
+		}
+		// How the customer is addressed, and how long an SMS may be as the
+		// model writes it: the limit less the footer and the room for a name.
+		asked.Address = Address(Theirs(brief, answers))
+		asked.SMSRoom = SMSLimit - utf8.RuneCountInString(Footer(db.SMS)) - NameRoom + len("{{first_name}}")
+		go func() {
+			defer func() { <-free }()
+			prepare(ctx, pool, writer, j, asked, answers, plan, now)
+		}()
+	}
+}
+
+// job is one step for one campaign, as it was taken: this version, in this
+// state, under a token that no other take has. While a job waits for the
+// model its hold can run out and the campaign pass to another job, for the
+// same version: the version alone does not say whose the campaign is.
+type job struct {
+	id      int64
+	version int
+	status  string
+	token   string
+}
+
+// mine finds the campaign of a job only while it is still that job's.
+const mine = "id = $1 AND version = $2 AND status = $3 AND locked_by = $4::uuid"
+
+// errLost means that the campaign is not this job's any more: another job
+// took it over, or the marketer changed something. The job stops and leaves
+// the campaign to whoever has it now.
+var errLost = errors.New("the campaign is no longer this job's")
+
+// change is the only way a job writes: it runs sql, an UPDATE of the
+// campaign's row WHERE mine (its own values start at $5), and then, when
+// there is more to write, does that in the same transaction. When no row was
+// the job's it returns errLost and nothing is written.
+func (j job) change(ctx context.Context, pool *pgxpool.Pool, then func(tx pgx.Tx) error, sql string, args ...any) error {
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, sql, append([]any{j.id, j.version, j.status, j.token}, args...)...)
+		switch {
+		case err != nil:
+			return err
+		case tag.RowsAffected() == 0:
+			return errLost
+		case then == nil:
+			return nil
+		}
+		return then(tx)
+	})
+}
+
+// keep renews a hold every so often. It returns when the work is over (ctx),
+// when renew says that the hold is another's, and when no renewal succeeded
+// for as long as a hold lasts: the work must stop then, because somebody
+// else may have it. One renewal that fails is tried again until that moment.
+func keep(ctx context.Context, hold, every time.Duration, renew func(context.Context) error) {
+	until := time.Now().Add(hold)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(min(every, time.Until(until))):
+		}
+		asked := time.Now()
+		within, cancel := context.WithDeadline(ctx, until)
+		err := renew(within)
+		cancel()
+		switch {
+		case err == nil:
+			until = asked.Add(hold)
+		case ctx.Err() != nil:
+			return
+		case errors.Is(err, errLost) || !time.Now().Before(until):
+			log.Printf("prepare: the hold is gone, the work stops: %v", err)
+			return
+		default:
+			log.Printf("prepare: renewing the hold: %v", err)
+		}
+	}
+}
+
+// prepare does one step for one campaign and lets the hold go. The next step
+// is found by the loop again.
+func prepare(ctx context.Context, pool *pgxpool.Pool, writer Writer, j job, asked llm.Asked, answers []Answer, plan *Plan, now func() time.Time) {
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	go func() {
+		defer stop()
+		keep(ctx, hold, holdRenew, func(ctx context.Context) error {
+			return j.change(ctx, pool, nil, "UPDATE campaigns SET locked_until = now() + $5::interval WHERE "+mine, hold)
+		})
+	}()
+
+	var err error
+	if j.status == Understanding {
+		err = understand(ctx, pool, writer, j, asked, answers)
+	} else {
+		err = write(ctx, pool, writer, j, stop, asked, *plan, now)
+	}
+	if err == nil || ctx.Err() != nil || errors.Is(err, errLost) {
+		// Done; or the server is stopping or the hold could not be renewed,
+		// and the work is taken up again when it runs out; or the campaign is
+		// another's by now.
+		return
+	}
+	log.Printf("prepare: campaign %d: %v", j.id, err)
+	why := whyNot(err)
+	var mismatch Mismatch
+	rewrite := errors.As(err, &mismatch)
+	// A campaign never stays "being written", and what the marketer already
+	// had is not thrown away with what did not work.
+	switch j.status {
+	case Writing:
+		// Back to the audience: the texts can be asked for again.
+		err = j.change(ctx, pool, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, "DELETE FROM texts WHERE campaign_id = $1", j.id)
+			return err
+		}, "UPDATE campaigns SET status = 'chosen', error = $5, version = version + 1, locked_until = NULL WHERE "+mine,
+			"Mesajlar yazılamadı. "+why+" “Mesajlara geç” ile yeniden deneyebilirsin.")
+		if err == nil || errors.Is(err, errLost) {
+			return
+		}
+	case Understanding:
+		// After a tap or an answer: their last word is taken back, and the
+		// proposal they had stays.
+		if err := j.change(ctx, pool, nil, `UPDATE campaigns SET answers = answers_before, answers_before = NULL, error = $5,
+				status = CASE WHEN jsonb_array_length(COALESCE(plan->'questions', '[]')) > 0 THEN 'asking' ELSE 'chosen' END,
+				version = version + 1, locked_until = NULL
+			WHERE `+mine+" AND plan IS NOT NULL AND answers_before IS NOT NULL",
+			"Bu cevapla öneri yenilenemedi. "+why+" Önceki öneri duruyor."); err == nil {
+			return
+		}
+		if rewrite {
+			why += " İsteği başka sözlerle yazmayı dene."
+		}
+	}
+	if err := j.change(ctx, pool, nil, "UPDATE campaigns SET status = 'failed', error = $5, locked_until = NULL WHERE "+mine,
+		"İstek okunamadı. "+why); err != nil && !errors.Is(err, errLost) {
+		log.Printf("prepare: campaign %d: %v", j.id, err)
+	}
+}
+
+// whyNot is what went wrong, in a plain sentence for the marketer.
+func whyNot(err error) string {
+	var mismatch Mismatch
+	var failure llm.Failure
+	switch {
+	case errors.As(err, &mismatch):
+		return mismatch.Why
+	case errors.Is(err, errPlan):
+		return "Modelin önerisi isteğinle tutmuyor."
+	case !errors.As(err, &failure):
+		return "Kayıtlara ulaşılamadı."
+	}
+	switch failure.Kind {
+	case llm.Timeout:
+		return "Yazan model zamanında cevap vermedi."
+	case llm.Busy:
+		return "Yazan model şu an çok yoğun; birkaç dakika sonra yeniden dene."
+	case llm.Key:
+		return "Yazan modele bağlanılamadı: API anahtarı geçersiz ya da bu iş için yetkisi yok."
+	case llm.Credit:
+		return "Yazan modele bağlanılamadı: anahtarın hesabında kredi kalmamış."
+	case llm.Request:
+		return "Yazan model isteği kabul etmedi: kredi, anahtarın çalışma alanı ya da model adı yanlış olabilir (ayrıntısı sunucunun log'unda)."
+	case llm.Refusal:
+		return "Yazan model bu isteği yazmayı kabul etmedi."
+	case llm.Cut:
+		return "Modelin cevabı izin verilen boyu aştı ve yarıda kaldı."
+	case llm.Dropped:
+		return "Yazan modelle bağlantı koptu."
+	case llm.Limit:
+		return "Bugünkü harcama tavanı doldu; yeni istek gönderilmiyor. Yarın yeniden dene ya da tavanı yükselt (README)."
+	}
+	return "Modelin cevabı beklenen biçimde değil."
+}
+
+// errPlan is a plan that code refused for a reason the marketer cannot act on.
+var errPlan = errors.New("the plan does not fit the brief")
+
+// understand asks for the plan, checks it against the brief and the answers
+// and stores it, if the campaign is still this job's.
+func understand(ctx context.Context, pool *pgxpool.Pool, writer Writer, j job, asked llm.Asked, answers []Answer) error {
+	cities, err := Cities(ctx, pool)
+	if err != nil {
+		return err
+	}
+	// The model is told which cities there are, and nothing else about the customers.
+	asked.Cities = slices.Sorted(maps.Keys(cities))
+	var plan Plan
+	var model string
+	for attempt := 1; ; attempt++ {
+		var raw llm.Plan
+		if raw, model, err = writer.Plan(ctx, asked); err != nil {
+			return err
+		}
+		// A plan that does not fit the brief goes back to the model with
+		// the reason. Every answer is checked the same way.
+		if plan, err = Build(asked.Brief, raw, answers, cities); err == nil || attempt == Attempts {
+			break
+		}
+		asked.Feedback = err.Error()
+	}
+	var mismatch Mismatch
+	if errors.As(err, &mismatch) {
+		return err
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %w", errPlan, err)
+	}
+	// With the audience known the campaign waits: the texts are written when
+	// the marketer asks for them (StartWriting), not before.
+	next := Chosen
+	if len(plan.Questions) > 0 {
+		next = Asking
+	}
+	return j.change(ctx, pool, nil, `UPDATE campaigns SET plan = $5, written_by = $6, status = $7, locked_until = NULL, answers_before = NULL, error = ''
+		WHERE `+mine, plan, model, next)
+}
+
+// store changes a text of a campaign that is being written, and counts the
+// change on the campaign (rev) in the same transaction, so that a view with
+// the new text never has the number of an older one. The campaign's row is
+// taken first, as everybody who changes a campaign and its texts takes it.
+func (j job) store(ctx context.Context, pool *pgxpool.Pool, sql string, args ...any) error {
+	return j.change(ctx, pool, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, sql, args...)
+		return err
+	}, "UPDATE campaigns SET rev = rev + 1 WHERE "+mine)
+}
+
+// write writes the texts that are not ready yet, one after the other. What
+// has arrived so far is stored as it arrives, so the screen sees it grow.
+//
+// When the last text is ready the campaign waits for approval, and in the
+// same transaction the list of its recipients is written down (freeze). A
+// piece that finds the campaign lost stops the request to the model (stop).
+func write(ctx context.Context, pool *pgxpool.Pool, writer Writer, j job, stop func(), asked llm.Asked, plan Plan, now func() time.Time) error {
+	rows, err := pool.Query(ctx, "SELECT id, channel FROM texts WHERE campaign_id = $1 AND status = 'writing' ORDER BY id", j.id)
+	if err != nil {
+		return err
+	}
+	type unwritten struct {
+		id      int64
+		channel string
+	}
+	texts, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (t unwritten, err error) {
+		return t, row.Scan(&t.id, &t.channel)
+	})
+	if err != nil {
+		return err
+	}
+	for _, t := range texts {
+		var stored time.Time
+		show := func(soFar llm.Text) {
+			// Not on every piece: a few times a second is enough for the eye.
+			if time.Since(stored) < 80*time.Millisecond {
+				return
+			}
+			stored = time.Now()
+			if err := j.store(ctx, pool, "UPDATE texts SET subject = $2, body = $3 WHERE id = $1 AND status = 'writing'", t.id, soFar.Subject, soFar.Body); errors.Is(err, errLost) {
+				stop()
+			}
+		}
+		final, model, err := writer.Write(ctx, t.channel, asked, show)
+		if err != nil {
+			return err
+		}
+		// A text that breaks a rule goes back to the model with the text
+		// itself and the reasons, so that it changes only what is wrong. The
+		// first text stays on the screen, whole, while that is done: a
+		// correction does not flow, and the screen never starts again. A name
+		// that is still in the subject then is taken out by code: the name
+		// stands only at the start of the message.
+		theirs := asked.Brief
+		for _, answer := range asked.Answers {
+			theirs += "\n" + answer.Answer
+		}
+		first := Check(plan, theirs, t.channel, final.Subject, final.Body)
+		found := first
+		for attempt := 1; len(found) > 0 && attempt < Attempts; attempt++ {
+			if err := j.store(ctx, pool, "UPDATE texts SET subject = $2, body = $3, checking = true WHERE id = $1 AND status = 'writing'",
+				t.id, final.Subject, final.Body); err != nil {
+				return err
+			}
+			again := asked
+			again.Draft, again.Feedback = final, forModel(found)
+			if final, model, err = writer.Write(ctx, t.channel, again, nil); err != nil {
+				return err
+			}
+			final.Subject = withoutName(final.Subject)
+			found = Check(plan, theirs, t.channel, final.Subject, final.Body)
+		}
+		// What the first text was refused for and the last one no longer has.
+		corrected := []string{}
+		for _, f := range first {
+			if !slices.ContainsFunc(found, func(still Finding) bool { return still.key() == f.key() }) {
+				corrected = append(corrected, f.Text)
+			}
+		}
+		if err := j.store(ctx, pool, `UPDATE texts SET subject = $2, body = $3, written_by = $4, status = 'ready', checking = false, corrected = $5
+			WHERE id = $1 AND status = 'writing'`, t.id, final.Subject, final.Body, model, corrected); err != nil {
+			return err
+		}
+	}
+	return j.change(ctx, pool, func(tx pgx.Tx) error {
+		return freeze(ctx, tx, j.id, now())
+	}, "UPDATE campaigns SET status = 'ready', locked_until = NULL WHERE "+mine)
+}
+			}
+			seen = view.Texts
+		}
+		return llm.Text{Subject: map[string]string{db.Email: "Konu"}[channel], Body: "Merhaba {{first_name}}, sepetin seni bekliyor."}
+	}}
+	written(t, pool, writer, id)
+	if len(seen) != 2 || seen[0].Body != "Merhaba " || seen[0].BodyNamed != "Merhaba " || seen[0].BodyNameless != "Merhaba " {
+		t.Errorf("in the middle of the placeholder the view has %+v", seen)
+	}
+}
+
+// A text the model wrote that says what the brief did not ("bugüne özel")
+// goes back once with the reason. If it comes back the same it is shown
+// with what was found, and the campaign cannot be approved until the
+// marketer accepts it: the last word is theirs, and code holds the door.
+func TestWhatTheModelAddedStopsTheApprovalUntilItIsAccepted(t *testing.T) {
+	ctx := context.Background()
+	pool := witnessed(t)
+	id, err := campaign.Create(ctx, pool, "Bugün kadınlar günü. İstanbul'daki müşterilere %10 indirim.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var told []llm.Asked
+	writer := fakeWriter{
+		plan: llm.Plan{Rules: []llm.Rule{
+			{Kind: "city", Cities: []string{"İstanbul"}, Phrases: []string{"İstanbul'daki müşterilere"}},
+			{Kind: "offer", Percent: 10, Text: "%10 indirim", Phrases: []string{"%10 indirim"}},
+			{Kind: "topic", Phrases: []string{"Bugün kadınlar günü"}},
+		}},
+		texts: func(channel string, asked llm.Asked, _ func(llm.Text)) llm.Text {
+			if channel == db.Email {
+				return llm.Text{Subject: "Kadınlar Günü'n kutlu olsun", Body: "Merhaba {{first_name}},\n\nSana özel %10 indirim seni bekliyor."}
+			}
+			told = append(told, asked)
+			return llm.Text{Body: "Merhaba {{first_name}}, Kadınlar Günü'n kutlu olsun! Bugüne özel %10 indirim seni bekliyor."}
+		},
+	}
+	view := written(t, pool, writer, id)
+	// The model is asked three times at most, and from the second time on it
+	// gets its own text back with the reason.
+	if len(told) != campaign.Attempts || told[0].Feedback != "" || told[0].Draft.Body != "" || !strings.Contains(told[1].Feedback, "bugüne özel") ||
+		!strings.Contains(told[2].Draft.Body, "Bugüne özel") || told[0].Address != "sen" || told[0].SMSRoom < 100 {
+		t.Fatalf("the writer of the SMS was told %+v", told)
+	}
+	sms, email := view.Texts[0], view.Texts[1]
+	if view.Status != campaign.Ready || len(sms.Findings) != 1 || sms.Findings[0].Code != "time" || sms.Findings[0].Hard || !sms.Findings[0].Stops || len(email.Findings) != 0 {
+		t.Fatalf("status %q, findings %+v and %+v", view.Status, sms.Findings, email.Findings)
+	}
+	// The way out is beside the text, added by code, and is not in the body.
+	if sms.Footer != campaign.Footer(db.SMS) || strings.Contains(sms.Body, "RET") || email.Footer != campaign.Footer(db.Email) {
+		t.Errorf("the footers are %q and %q", sms.Footer, email.Footer)
+	}
+	approval := campaign.Approval{Version: view.Version, SMS: view.Audience.SMS, Email: view.Audience.Email}
+	var rejected campaign.Rejected
+	if err := campaign.Approve(ctx, pool, id, approval, noon); !errors.As(err, &rejected) || messages(t, pool, "true") != 0 {
+		t.Fatalf("an approval with an open finding: %v, %d messages", err, messages(t, pool, "true"))
+	}
+	// Accepting something that was not found, or a version that is not on
+	// the screen, changes nothing.
+	accept := func(version int, code, phrase string) error {
+		return campaign.ChangeText(ctx, pool, id, db.SMS, campaign.Edit{Version: version, Accept: &campaign.Accepted{Code: code, Phrase: phrase}})
+	}
+	if err := accept(view.Version, "time", "yarına kadar"); !errors.Is(err, campaign.ErrNoSuch) {
+		t.Errorf("accepting what was not found: %v", err)
+	}
+	if err := accept(view.Version+1, "time", "bugüne özel"); !errors.Is(err, campaign.ErrChanged) {
+		t.Errorf("accepting on another version: %v", err)
+	}
+	if err := accept(view.Version, "time", "bugüne özel"); err != nil {
+		t.Fatal(err)
+	}
+	view, _ = campaign.Load(ctx, pool, id, noon)
+	if f := view.Texts[0].Findings[0]; !f.Accepted || f.Stops || view.Version != approval.Version+1 {
+		t.Fatalf("after the acceptance: %+v, version %d", f, view.Version)
+	}
+	approval.Version = view.Version
+	if err := campaign.Approve(ctx, pool, id, approval, noon); err != nil || messages(t, pool, "true") != approval.SMS+approval.Email {
+		t.Errorf("the approval after the acceptance: %v, %d messages", err, messages(t, pool, "true"))
+	}
+	// Once the sending has begun a text does not change.
+	if err := campaign.ChangeText(ctx, pool, id, db.SMS, campaign.Edit{Version: view.Version, Body: "Merhaba"}); !errors.Is(err, campaign.ErrSettled) {
+		t.Errorf("a change after the approval: %v", err)
+	}
+}
+
+// A text the marketer writes goes through the same check. What must never
+// be in a text refuses it, and nothing is stored. What only the marketer
+// can know (a date) is shown and stops nothing: they wrote it.
+func TestTheMarketersOwnTextIsCheckedAndTheirDatesOnlyWarn(t *testing.T) {
+	ctx := context.Background()
+	pool, id := ready(t)
+	view, _ := campaign.Load(ctx, pool, id, noon)
+	before := view.Texts[0].Body
+	change := func(channel, subject, body string) error {
+		view, _ = campaign.Load(ctx, pool, id, noon)
+		return campaign.ChangeText(ctx, pool, id, channel, campaign.Edit{Version: view.Version, Subject: subject, Body: body})
+	}
+	var rejected campaign.Rejected
+	for name, body := range map[string]string{
+		"a link":             "Merhaba {{first_name}}, sepetin seni bekliyor: 24.co/k",
+		"a phone number":     "Merhaba {{first_name}}, sepetin için 0850 123 45 67'yi ara.",
+		"another percentage": "Merhaba {{first_name}}, sepetinde %50 indirim seni bekliyor.",
+		"161 characters":     "Merhaba {{first_name}}, " + strings.Repeat("sepetin seni bekliyor ", 6),
+	} {
+		if err := change(db.SMS, "", body); !errors.As(err, &rejected) || !rejected.Findings[0].Hard {
+			t.Errorf("%s: %v, want it refused", name, err)
+		}
+	}
+	if view, _ = campaign.Load(ctx, pool, id, noon); view.Texts[0].Body != before || view.Texts[0].Edited {
+		t.Fatalf("a refused text was stored: %+v", view.Texts[0])
+	}
+	if err := change(db.SMS, "ignored for an SMS", "  Merhaba {{first_name}}, sepetin seni bekliyor.\r\nYarına kadar %30 indirim senin.  "); err != nil {
+		t.Fatal(err)
+	}
+	// A date is something the marketer knows: it is no phone number.
+	if err := change(db.Email, "Sepetin için son gün", "Merhaba {{first_name}},\n\nSepetin 31.12.2026'ya kadar seni bekliyor."); err != nil {
+		t.Fatal(err)
+	}
+	view, _ = campaign.Load(ctx, pool, id, noon)
+	sms, email := view.Texts[0], view.Texts[1]
+	if sms.Body != "Merhaba {{first_name}}, sepetin seni bekliyor.\nYarına kadar %30 indirim senin." || sms.Subject != "" || !sms.Edited ||
+		len(sms.Findings) != 1 || sms.Findings[0].Code != "time" || sms.Findings[0].Stops ||
+		email.Subject != "Sepetin için son gün" || len(email.Findings) != 2 || email.Findings[0].Stops || email.Findings[1].Stops {
+		t.Fatalf("the marketer's texts are stored as %+v and %+v", sms, email)
+	}
+	// An empty text, and a text for a channel the campaign has not, are nothing.
+	if err := change(db.SMS, "", "  "); !errors.Is(err, campaign.ErrNoSuch) {
+		t.Errorf("an empty text: %v", err)
+	}
+	if err := change("fax", "", "Merhaba"); !errors.Is(err, campaign.ErrNoSuch) {
+		t.Errorf("a channel that is none: %v", err)
+	}
+	if err := campaign.Approve(ctx, pool, id, campaign.Approval{Version: view.Version, SMS: seen.SMS, Email: seen.Email}, noon); err != nil {
+		t.Errorf("the approval of the marketer's own texts: %v", err)
+	}
+}
+
+// A text that the check refuses is not written from the start again. The
+// model gets its own text back with the reason; while it corrects it, the
+// first text stays in the database whole and marked as being checked, and
+// nothing of the correction is shown before it is complete. What it was
+// refused for stays with the corrected text. The owner counted, with real
+// Claude: 8 of 26 SMS and 12 of 26 e-mails started again on the screen.
+func TestARefusedTextIsCorrectedInPlace(t *testing.T) {
+	ctx := context.Background()
+	pool := witnessed(t)
+	id, err := campaign.Create(ctx, pool, "İstanbul'daki müşterilere %10 indirim.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const first, second = "Merhaba {{first_name}}, sana özel %10 indirim seni bekliyor. Son gün yarın!", "Merhaba {{first_name}}, sana özel %10 indirim seni bekliyor. İyi alışverişler!"
+	var during []string
+	writer := fakeWriter{
+		plan: llm.Plan{Rules: []llm.Rule{
+			{Kind: "city", Cities: []string{"İstanbul"}, Phrases: []string{"İstanbul'daki müşterilere"}},
+			{Kind: "offer", Percent: 10, Text: "%10 indirim", Phrases: []string{"%10 indirim"}},
+		}},
+		texts: func(channel string, asked llm.Asked, onText func(llm.Text)) llm.Text {
+			if channel == db.Email {
+				return llm.Text{Subject: "Sana özel %10 indirim", Body: "Merhaba {{first_name}},\n\nSana özel %10 indirim seni bekliyor."}
+			}
+			if asked.Draft.Body == "" {
+				onText(llm.Text{Body: "Merhaba"})
+				return llm.Text{Body: first}
+			}
+			// Asked again: with the text itself and the reasons, and with
+			// nowhere to show a half-written correction.
+			var body string
+			var checking bool
+			if err := pool.QueryRow(ctx, "SELECT body, checking FROM texts WHERE campaign_id = $1 AND channel = 'sms'", id).Scan(&body, &checking); err != nil {
+				t.Error(err)
+			}
+			during = append(during, fmt.Sprintf("%v %v %v %s", asked.Draft.Body == first, onText == nil, checking, body))
+			if !strings.Contains(asked.Feedback, "son gün") || !strings.Contains(asked.Feedback, "yarın") {
+				t.Errorf("the model was told %q", asked.Feedback)
+			}
+			return llm.Text{Body: second}
+		},
+	}
+	view := written(t, pool, writer, id)
+	if want := []string{"true true true " + first}; !reflect.DeepEqual(during, want) {
+		t.Errorf("while the text was corrected: %q, want %q", during, want)
+	}
+	sms := view.Texts[0]
+	if view.Status != campaign.Ready || sms.Body != second || sms.Checking || len(sms.Findings) != 0 || len(sms.Corrected) != 2 ||
+		!strings.Contains(sms.Corrected[0]+sms.Corrected[1], "son gün") || len(view.Texts[1].Corrected) != 0 {
+		t.Fatalf("status %q, text %+v", view.Status, sms)
+	}
+	// The marketer's own text is theirs: nothing was corrected in it.
+	if err := campaign.ChangeText(ctx, pool, id, db.SMS, campaign.Edit{Version: view.Version, Body: "Merhaba {{first_name}}, %10 indirim seni bekliyor."}); err != nil {
+		t.Fatal(err)
+	}
+	if view, err = campaign.Load(ctx, pool, id, noon); err != nil || len(view.Texts[0].Corrected) != 0 || !view.Texts[0].Edited {
+		t.Errorf("after the marketer's own text: %v, %+v", err, view.Texts[0])
+	}
+}
+		}
+	}
+}
+
+// What the instruction only asks of the model, the backend enforces: who
+// gets "everyone" and what is promised must be the marketer's own word.
+func TestWhatTheModelAddedByItselfIsMarked(t *testing.T) {
+	const brief = "Müşterilerin yarısına kampanya yapalım. İndirim tüm ürünlerde geçerli, yüzde on beş. Kargo bedava. Samimi olsun."
+	unconfirmed := func(rule llm.Rule, answers ...string) bool {
+		t.Helper()
+		var said []campaign.Answer
+		for _, answer := range answers {
+			said = append(said, campaign.Answer{Kind: "accept", Answer: answer})
+		}
+		// A number alone names a discount only as the answer to "how much".
+		if len(answers) == 1 && answers[0] == "20" {
+			said[0] = campaign.Answer{Kind: "question", About: "discount", Answer: "20"}
+		}
+		plan, err := campaign.Build(brief, llm.Plan{Rules: []llm.Rule{rule}}, said, cities)
+		if err != nil || len(plan.Rules) != 1 {
+			t.Fatalf("%+v: %v, rules %+v", rule, err, plan.Rules)
+		}
+		return plan.Rules[0].Unconfirmed
+	}
+	everyone := func(phrases ...string) llm.Rule { return llm.Rule{Kind: "everyone", Phrases: phrases} }
+	offer := func(percent int, text string, phrases ...string) llm.Rule {
+		return llm.Rule{Kind: "offer", Percent: percent, Text: text, Phrases: phrases}
+	}
+	assumed := offer(0, "Ücretsiz kargo", "Kargo bedava")
+	assumed.Assumed = "Kargoyu ben ekledim."
+	widened := offer(0, "Tüm siparişlerde kargo bedava", "Kargo bedava")
+	widened.Assumed = "Hangi siparişlerde olduğunu yazmadın, hepsinde dedim."
+	for name, test := range map[string]struct {
+		got, want bool
+	}{
+		"everyone, from words that say half":       {unconfirmed(everyone("Müşterilerin yarısına")), true},
+		"everyone, from 'all products'":            {unconfirmed(everyone("İndirim tüm ürünlerde geçerli")), true},
+		"everyone, as a pure assumption":           {unconfirmed(everyone()), true},
+		"everyone, after the marketer accepted it": {unconfirmed(everyone("Müşterilerin yarısına"), "Herkese gönder"), false},
+		"everyone, cited from an answer":           {unconfirmed(everyone("Tüm müşterilerimize"), "Tüm müşterilerimize"), false},
+		"15 per cent, from words that name it":     {unconfirmed(offer(15, "%15 indirim", "yüzde on beş")), false},
+		"10 per cent, from words that say 15":      {unconfirmed(offer(10, "%10 indirim", "yüzde on beş")), true},
+		"20 per cent, from words with no number":   {unconfirmed(offer(20, "%20 indirim", "İndirim tüm ürünlerde geçerli")), true},
+		// "Son 30 gün" is a period: its 30 is not a discount of 30 per cent.
+		"30 per cent, after choosing a period of 30":  {unconfirmed(offer(30, "%30 indirim", "İndirim tüm ürünlerde geçerli"), "Son 30 gün"), true},
+		"20 per cent, as the bare answer to how much": {unconfirmed(offer(20, "%20 indirim", "İndirim tüm ürünlerde geçerli"), "20"), false},
+		"30 per cent, after saying it with the sign":  {unconfirmed(offer(30, "%30 indirim", "İndirim tüm ürünlerde geçerli"), "%30 olsun"), false},
+		// The text of a promise cannot name a number its words do not.
+		"a number hidden in the text of a promise":   {unconfirmed(offer(0, "%20 indirim", "İndirim tüm ürünlerde geçerli")), true},
+		"a free delivery above an amount nobody set": {unconfirmed(offer(0, "500 TL üzeri ücretsiz kargo", "Kargo bedava")), true},
+		"20 per cent, after the marketer chose it":   {unconfirmed(offer(20, "%20 indirim", "İndirim tüm ürünlerde geçerli"), "%20 indirim"), false},
+		// A promise with no number is the marketer's when their words name it.
+		// An assumption the model adds beside them does not take it away, and
+		// words that only stand near it do not make it theirs.
+		"a promise in the marketer's words":           {unconfirmed(offer(0, "Kargo bedava", "Kargo bedava")), false},
+		"their promise, with an assumption beside it": {unconfirmed(widened), false},
+		"a promise the model pinned on other words":   {unconfirmed(offer(0, "Ücretsiz kargo", "kampanya yapalım")), true},
+		"their promise, with a second one beside it":  {unconfirmed(offer(0, "Kargo bedava ve hediye çeki", "Kargo bedava")), true},
+		"their promise in other words needs one tap":  {unconfirmed(offer(0, "Ücretsiz kargo", "Kargo bedava")), true},
+		"a promise with no number, as an assumption":  {unconfirmed(assumed), true},
+		"that promise, after it was accepted":         {unconfirmed(assumed, "Ücretsiz kargo"), false},
+	} {
+		if test.got != test.want {
+			t.Errorf("%s: unconfirmed is %v, want %v", name, test.got, test.want)
+		}
+	}
+
+	// An assumption is kept only for who and for what is promised; at most
+	// three alternatives and two questions are kept; a question that was
+	// answered is not asked again; unused words are marked in the brief.
+	many := []string{"A", "B", " ", "C", "D"}
+	plan, err := campaign.Build(brief, llm.Plan{
+		Rules: []llm.Rule{
+			{Kind: "event", Event: "purchase", Period: last(90), Assumed: "Dönemi yazmadın, son 90 günü aldım.", Alternatives: many},
+			{Kind: "tone", Phrases: []string{"Samimi olsun"}, Assumed: "Samimi bir dil seçtim.", Alternatives: many},
+			{Kind: "topic", Assumed: "Konuyu ben seçtim."},
+		},
+		Questions: []llm.Question{
+			{Kind: "who", Question: "Kime?", Answers: many}, {Kind: "discount", Phrase: "İndirim", Question: "Ne kadar?", Answers: many},
+			{Kind: "missing", Phrase: "yarısına", Question: "Hangi yarısı?"}, {Kind: "missing", Phrase: "Kargo", Question: "Dördüncü soru?"},
+		},
+		Unused: []llm.Unused{{Phrase: "Kargo bedava", Why: "Kargo için kural yok."}, {Phrase: "istekte olmayan söz", Why: "Neden."}},
+	}, []campaign.Answer{{Kind: "question", About: "who", Answer: "Son 90 günde alışveriş yapanlara"}}, cities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := campaign.Plan{
+		Rules: []campaign.Rule{
+			{Kind: "event", Event: "purchase", Period: &campaign.Period{FromDaysAgo: 90}, Assumed: "Dönemi yazmadın, son 90 günü aldım.", Alternatives: []string{"A", "B", "C"}},
+			{Kind: "tone"},
+		},
+		Questions: []campaign.Question{
+			{Kind: "discount", Phrase: "İndirim", Text: "Ne kadar?", Answers: []string{"A", "B", "C"}},
+			{Kind: "missing", Phrase: "yarısına", Text: "Hangi yarısı?", Answers: []string{}},
+		},
+		// A promise the model says it left out waits for the marketer.
+		Unused: []campaign.Unused{{Phrase: "Kargo bedava", Why: "Kargo için kural yok.", Unconfirmed: true}, {Phrase: "", Why: "Neden."},
+			// What the plan lost is found also while something is asked.
+			{Phrase: "yüzde on beş", Why: "Bu söz için bir kural kurmadım; kime, hangi kanaldan ya da hangi sözle gideceğini değiştiriyor olabilir.", Unconfirmed: true}},
+	}
+	plan.Parts = nil
+	marked := ""
+	full, _ := campaign.Build(brief, llm.Plan{Unused: []llm.Unused{{Phrase: "Kargo bedava", Why: "x"}}, Rules: []llm.Rule{{Kind: "everyone", Phrases: []string{"Müşterilerin"}}}}, nil, cities)
+	for _, part := range full.Parts {
+		if part.Unused == 1 {
+			marked += part.Text
+		}
+	}
+	if !reflect.DeepEqual(plan, want) || marked != "Kargo bedava" {
+		t.Errorf("got  %+v\nwant %+v\nthe words marked as unused: %q", plan, want, marked)
+	}
+}
+
+// promised is the offer with the weekend of the brief, which is a condition
+// of the promise (weekend_test.go): a plan without it is refused.
+func promised(brief string, offer llm.Rule) llm.Rule {
+	if strings.HasPrefix(brief, "Haftasonuna") {
+		offer.Text, offer.Phrases = "Haftasonuna özel "+offer.Text, append(offer.Phrases, "Haftasonuna özel")
+	}
+	return offer
+}
+
+// proposer is a model that asks who and how much, and uses what it is
+// answered. It also keeps asking who, as a model may: the backend drops it.
+func proposer(asked llm.Asked) llm.Plan {
+	plan := llm.Plan{Questions: []llm.Question{{Kind: "who", Question: "Kime gitsin?", Answers: []string{"Herkese", "Sepetinde ürün bekleyenlere"}}}}
+	discount := llm.Question{Kind: "discount", Phrase: "indirim", Question: "İndirim ne kadar olsun?", Answers: []string{"%10", "%20"}}
+	for _, answer := range asked.Answers {
+		switch said := answer.Answer; {
+		case said == "Herkese":
+			plan.Rules = append(plan.Rules, llm.Rule{Kind: "everyone", Phrases: []string{said}})
+		case said == "Sepetinde ürün bekleyenlere":
+			plan.Rules = append(plan.Rules, llm.Rule{Kind: "event", Event: "cart_add", Period: last(7), Phrases: []string{said}})
+		case strings.Contains(said, "%20"):
+			discount = llm.Question{}
+			plan.Rules = append(plan.Rules, promised(asked.Brief, llm.Rule{Kind: "offer", Text: "%20 indirim", Percent: 20, Phrases: []string{said}}))
+		case strings.Contains(said, "on beş"):
+			discount = llm.Question{}
+			plan.Rules = append(plan.Rules, promised(asked.Brief, llm.Rule{Kind: "offer", Text: "%15 indirim", Percent: 15, Phrases: []string{said}}))
+		}
+	}
+	if discount.Kind != "" {
+		plan.Questions = append(plan.Questions, discount)
+	}
+	if strings.HasPrefix(asked.Brief, "Haftasonuna") {
+		plan.Rules = append(plan.Rules, llm.Rule{Kind: "topic", Phrases: []string{"Haftasonuna"}})
+	}
+	return plan
+}
+
+// An answer is given on the same campaign: the brief stays, the plan is made
+// again from the brief and the answers, what was answered is not asked
+// again, and an answer can be changed or taken back.
+func TestAnAnswerMakesThePlanAgainAndIsNotAskedTwice(t *testing.T) {
+	pool := witnessed(t)
+	ctx := context.Background()
+	writer := fakeWriter{plans: proposer}
+	var id int64
+	const brief = "Haftasonuna özel indirim yapalım."
+	if err := pool.QueryRow(ctx, "INSERT INTO campaigns (brief) VALUES ($1) RETURNING id", brief).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	questions := func(view campaign.View) (texts []string) {
+		for _, q := range view.Questions {
+			texts = append(texts, q.Text)
+		}
+		return texts
+	}
+	say := func(said campaign.Said) campaign.View {
+		t.Helper()
+		if err := campaign.Say(ctx, pool, id, said); err != nil {
+			t.Fatalf("%+v: %v", said, err)
+		}
+		return prepared(t, pool, writer, id)
+	}
+
+	view := prepared(t, pool, writer, id)
+	if view.Status != campaign.Asking || !reflect.DeepEqual(questions(view), []string{"Kime gitsin?", "İndirim ne kadar olsun?"}) || view.Audience != nil {
+		t.Fatalf("at first: %q, questions %q", view.Status, questions(view))
+	}
+	// A tap on a ready answer. The question about who is settled; the model
+	// asks it again and the backend does not pass it on.
+	view = say(campaign.Said{Version: view.Version, Question: 1, Text: "Herkese"})
+	if view.Status != campaign.Asking || !reflect.DeepEqual(questions(view), []string{"İndirim ne kadar olsun?"}) || view.Brief != brief ||
+		len(view.Rules) != 2 || view.Rules[0].Reading != "Bütün müşteriler" || view.Rules[0].Answer != "Herkese" || view.Rules[0].Unconfirmed {
+		t.Fatalf("after the first answer: %q, questions %q, rules %+v", view.Status, questions(view), view.Rules)
+	}
+	// An answer typed in the marketer's own words, on more than one line.
+	view = say(campaign.Said{Version: view.Version, Question: 1, Text: "  yüzde on beş\n olsun "})
+	want := []campaign.Answer{
+		{Kind: "question", About: "who", Question: "Kime gitsin?", Options: []string{"Herkese", "Sepetinde ürün bekleyenlere"}, Answer: "Herkese"},
+		{Kind: "question", About: "discount", Question: "İndirim ne kadar olsun?", Options: []string{"%10", "%20"}, Answer: "yüzde on beş olsun"},
+	}
+	if view.Status != campaign.Chosen || len(view.Questions) != 0 || !reflect.DeepEqual(view.Answers, want) ||
+		view.Audience == nil || view.Audience.Matching != 10 || view.Rules[1].Reading != "Mesajda verilecek söz: Haftasonuna özel %15 indirim" || view.Rules[1].Unconfirmed {
+		t.Fatalf("after both answers: %q, questions %q, answers %+v, rules %+v", view.Status, questions(view), view.Answers, view.Rules)
+	}
+	// What a promise is called on the screen and for the writer of the texts
+	// is the model's text only when it names the percentage and no number
+	// the marketer did not write: "up to 40 per cent" stays, and is less
+	// than "40 per cent"; a text with another number is written by code.
+	// The words must be the marketer's own too: what the model puts beside
+	// them ("tüm ürünlerde") is not kept.
+	for text, want := range map[string]string{
+		"%40 indirim":                     "%40 indirim",
+		"Tüm ürünlerde %40 indirim":       "%40 indirim",
+		"%50 indirim":                     "%40 indirim",
+		"3 al 2 öde ve %40 indirim":       "%40 indirim",
+		"Büyük indirim":                   "%40 indirim",
+		"%40 indirim, 500 TL üzeri kargo": "%40 indirim",
+	} {
+		plan, err := campaign.Build("Herkese %40 indirim.", llm.Plan{Rules: []llm.Rule{{Kind: "offer", Percent: 40, Text: text, Phrases: []string{"%40 indirim"}}}}, nil, cities)
+		if err != nil || plan.Rules[0].Text != want || plan.Rules[0].Unconfirmed {
+			t.Errorf("a promise of 40 per cent called %q is shown as %+v (%v), want %q", text, plan.Rules, err, want)
+		}
+	}
+	// A condition that stands beside the promise in the brief is a part of
+	// it. A plan whose promise lost it goes back to the model: the owner's
+	// own trial ended in a flat "%40 indirim" that nothing stopped.
+	for _, test := range []struct {
+		brief, text string
+		phrases     []string
+		want        string
+	}{
+		{"Herkese %40'a varan indirim.", "%40'a varan indirim", []string{"%40'a varan indirim"}, "%40'a varan indirim"},
+		{"Herkese %40'a varan indirim.", "%40 indirim", []string{"%40'a varan indirim"}, ""},
+		{"Herkese %40'a varan indirim.", "Tüm ürünlerde %40 indirim", []string{"%40'a varan indirim"}, ""},
+		{"Herkese 500 TL üzeri alışverişlerde %10 indirim.", "500 TL üzeri alışverişlerde %10 indirim", []string{"500 TL üzeri alışverişlerde %10 indirim"}, "500 TL üzeri alışverişlerde %10 indirim"},
+		{"Herkese 500 TL üzeri alışverişlerde %10 indirim.", "%10 indirim", []string{"%10 indirim"}, ""},
+		{"Herkese hafta içi 10-12 arası %10 indirim.", "hafta içi 10-12 arası %10 indirim", []string{"hafta içi 10-12 arası %10 indirim"}, "hafta içi 10-12 arası %10 indirim"},
+		{"Herkese hafta içi 10-12 arası %10 indirim.", "%10 indirim", []string{"%10 indirim"}, ""},
+	} {
+		plan, err := campaign.Build(test.brief, llm.Plan{Rules: []llm.Rule{{Kind: "everyone", Phrases: []string{"Herkese"}}, {Kind: "offer", Percent: 10 + 30*strings.Count(test.brief, "%40"), Text: test.text, Phrases: test.phrases}}}, nil, cities)
+		var mismatch campaign.Mismatch
+		switch {
+		case test.want == "" && !errors.As(err, &mismatch):
+			t.Errorf("%q with the promise %q: %v, %+v; want it refused for the lost condition", test.brief, test.text, err, plan.Rules)
+		case test.want != "" && (err != nil || plan.Rules[1].Text != test.want):
+			t.Errorf("%q with the promise %q: %v, %+v", test.brief, test.text, err, plan.Rules)
+		}
+	}
+	// The words that choose people are not a condition of the promise.
+	if _, err := campaign.Build("Son 1 yılda 500 TL üzeri harcayanlara %10 indirim.", llm.Plan{Rules: []llm.Rule{
+		{Kind: "spend", MinTotal: 500, Period: llm.Period{FromDaysAgo: 365}, Phrases: []string{"Son 1 yılda", "500 TL üzeri harcayanlara"}},
+		{Kind: "offer", Percent: 10, Text: "%10 indirim", Phrases: []string{"%10 indirim"}}}}, nil, cities); err != nil {
+		t.Errorf("an amount that chooses people was taken for a condition of the promise: %v", err)
+	}
+	// A model that says 15 and writes "%50" cannot get the 50 on the screen or into a text.
+	if plan, err := campaign.Build("yüzde on beş", llm.Plan{Rules: []llm.Rule{{Kind: "everyone"}, {Kind: "offer", Percent: 15, Text: "%50 indirim", Phrases: []string{"yüzde on beş"}}}}, nil, cities); err != nil || plan.Rules[1].Text != "%15 indirim" {
+		t.Errorf("a promise of 15 per cent with another text: %+v, %v", plan.Rules, err)
+	}
+	// An answer is changed later, and another taken back: its question returns.
+	view = say(campaign.Said{Version: view.Version, Answer: 1, Text: "Sepetinde ürün bekleyenlere"})
+	if view.Status != campaign.Chosen || view.Audience.Matching != 8 || view.Answers[0].Answer != "Sepetinde ürün bekleyenlere" {
+		t.Fatalf("after the change: %q, audience %+v, answers %+v", view.Status, view.Audience, view.Answers)
+	}
+	view = say(campaign.Said{Version: view.Version, Answer: 2})
+	if view.Status != campaign.Asking || !reflect.DeepEqual(questions(view), []string{"İndirim ne kadar olsun?"}) || len(view.Answers) != 1 {
+		t.Fatalf("after taking an answer back: %q, questions %q, answers %+v", view.Status, questions(view), view.Answers)
+	}
+
+	// What is said about nothing on the campaign, or about an older version
+	// of it, changes nothing.
+	for name, test := range map[string]struct {
+		said campaign.Said
+		want error
+	}{
+		"an older version":         {campaign.Said{Version: view.Version - 1, Question: 1, Text: "%20"}, campaign.ErrChanged},
+		"a question there is not":  {campaign.Said{Version: view.Version, Question: 2, Text: "%20"}, campaign.ErrNoSuch},
+		"an empty answer":          {campaign.Said{Version: view.Version, Question: 1, Text: "  "}, campaign.ErrNoSuch},
+		"an answer far too long":   {campaign.Said{Version: view.Version, Question: 1, Text: strings.Repeat("ş", campaign.MaxAnswerLength+1)}, campaign.ErrNoSuch},
+		"a rule with no proposal":  {campaign.Said{Version: view.Version, Rule: 1}, campaign.ErrNoSuch},
+		"a choice that is not one": {campaign.Said{Version: view.Version, Rule: 1, Text: "Son 5 yıl"}, campaign.ErrNoSuch},
+		"nothing at all":           {campaign.Said{Version: view.Version}, campaign.ErrNoSuch},
+	} {
+		if err := campaign.Say(ctx, pool, id, test.said); !errors.Is(err, test.want) {
+			t.Errorf("%s: %v, want %v", name, err, test.want)
+		}
+	}
+	if err := campaign.Say(ctx, pool, 999, campaign.Said{Version: 1, Question: 1, Text: "x"}); !errors.Is(err, campaign.ErrNotFound) {
+		t.Errorf("a campaign there is not: %v", err)
+	}
+
+	// The same tap arriving eight times at once is one answer.
+	var taps sync.WaitGroup
+	results := make([]error, 8)
+	for i := range results {
+		taps.Go(func() {
+			results[i] = campaign.Say(ctx, pool, id, campaign.Said{Version: view.Version, Question: 1, Text: "%20"})
+		})
+	}
+	taps.Wait()
+	taken := 0
+	for _, err := range results {
+		if err == nil {
+			taken++
+		} else if !errors.Is(err, campaign.ErrChanged) {
+			t.Errorf("a tap that came second: %v, want ErrChanged", err)
+		}
+	}
+	view = prepared(t, pool, writer, id)
+	if taken != 1 || len(view.Answers) != 2 || view.Status != campaign.Chosen {
+		t.Fatalf("%d of 8 taps were taken; answers %+v, status %q", taken, view.Answers, view.Status)
+	}
+
+	// The answers reach the texts' writer too, with the promise. What can be
+	// changed after the texts is in approve_test.go.
+	var got llm.Asked
+	writer.plans, writer.sees = proposer, func(asked llm.Asked) { got = asked }
+	if err := campaign.StartWriting(ctx, pool, id, noon); err != nil {
+		t.Fatal(err)
+	}
+	if view = prepared(t, pool, writer, id); view.Status != campaign.Ready || got.Offer != "Haftasonuna özel %20 indirim" || len(got.Answers) != 2 || got.Answers[1].Answer != "%20" {
+		t.Errorf("the writer of the texts saw %+v; status %q", got, view.Status)
+	}
+}
+
+// "Everyone" and a discount that the model proposed by itself do not get
+// past the audience step until the marketer has accepted them, whatever the
+// screen does: the backend refuses to write the texts.
+func TestAProposalOfTheModelDoesNotPassUntilItIsAccepted(t *testing.T) {
+	pool := witnessed(t)
+	ctx := context.Background()
+	const brief = "Müşterilerin yarısına indirim gönderelim. Yüzdeyi sen belirle."
+	// A model that says "everyone" for words that do not say it, chooses a
+	// percentage by itself, and changes neither when it is answered.
+	writer := fakeWriter{plans: func(asked llm.Asked) llm.Plan {
+		offer := llm.Rule{Kind: "offer", Text: "%15 indirim", Percent: 15, Phrases: []string{"Yüzdeyi sen belirle"},
+			Assumed: "Yüzdeyi bana bıraktın, %15 seçtim.", Alternatives: []string{"%10 indirim", "%20 indirim"}}
+		for _, answer := range asked.Answers {
+			if answer.Answer == "%20 indirim" {
+				offer.Text, offer.Percent = "%20 indirim", 20
+			}
+		}
+		return llm.Plan{Rules: []llm.Rule{{Kind: "everyone", Phrases: []string{"Müşterilerin yarısına"}}, offer}}
+	}}
+	var id int64
+	if err := pool.QueryRow(ctx, "INSERT INTO campaigns (brief) VALUES ($1) RETURNING id", brief).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	refused := func(view campaign.View, when string) {
+		t.Helper()
+		var texts int
+		err := campaign.StartWriting(ctx, pool, id, noon)
+		pool.QueryRow(ctx, "SELECT count(*) FROM texts").Scan(&texts)
+		if !errors.Is(err, campaign.ErrUnconfirmed) || texts != 0 {
+			t.Fatalf("%s: asking for the texts gave %v and %d texts, want ErrUnconfirmed and none; rules %+v", when, err, texts, view.Rules)
+		}
+	}
+	view := prepared(t, pool, writer, id)
+	if view.Status != campaign.Chosen || !view.Rules[0].Unconfirmed || !view.Rules[1].Unconfirmed || view.Audience.Matching != 10 {
+		t.Fatalf("at first: %q, rules %+v", view.Status, view.Rules)
+	}
+	refused(view, "with nothing accepted")
+
+	// "Everyone" is accepted; the discount is still the model's own.
+	if err := campaign.Say(ctx, pool, id, campaign.Said{Version: view.Version, Rule: 1}); err != nil {
+		t.Fatal(err)
+	}
+	view = prepared(t, pool, writer, id)
+	if view.Rules[0].Unconfirmed || !view.Rules[1].Unconfirmed {
+		t.Fatalf("after accepting everyone: rules %+v", view.Rules)
+	}
+	refused(view, "with only everyone accepted")
+
+	// Another percentage is chosen with one tap: that is the marketer's word.
+	if err := campaign.Say(ctx, pool, id, campaign.Said{Version: view.Version, Rule: 2, Text: "%20 indirim"}); err != nil {
+db:
+db.go
+dbtest
+migrations
+seed.go
+seed_test.go
+
+db/dbtest:
+dbtest.go
+25:type Asked struct {
+26-	Brief   string
+27-	Answers []Answer
+28-	Today   time.Time
+29-	Cities  []string
+30-	Offer   string
+31-	// The brief forbids a discount in the message.
+32-	NoDiscount bool
+33-	// How a text addresses the customer, "sen" or "siz", and the most
+34-	// characters the body of an SMS may have as it is written.
+35-	Address string
+36-	SMSRoom int
+37-	// Why the last answer to this same question was refused, in sentences
+38-	// for the model; "" the first time.
+39-	Feedback string
+40-	// The text that was refused, when it was a text: the model gets it back
+41-	// as its own answer and changes only what the reasons are about.
+42-	Draft Text
+43-}
+44-
+45-// Answer is one thing the marketer said after the brief: the question or
+46-// the assumption it was about, and what they chose.
+47:type Answer struct {
+48-	Question string
+49-	Answer   string
+50-}
+51-
+52-// Plan is the model's answer to "what does this brief ask for", exactly as
+53-// the JSON schema below shapes it. It is not trusted until campaign.Build
+54-// has checked it against the brief.
+55:type Plan struct {
+56-	Rules     []Rule     `json:"rules"`
+57-	Questions []Question `json:"questions"`
+58-	Unused    []Unused   `json:"unused"`
+59-}
+60-
+61-// Rule is one rule of any kind; a kind fills only its own fields.
+62:type Rule struct {
+63-	Kind string `json:"kind"`
+64-	// The words of the brief or of an answer this rule came from, copied exactly.
+65-	Phrases []string `json:"phrases"`
+66-	// What the model chose because the brief did not say, in one sentence,
+67-	// and what the marketer may choose instead. "" when the brief said it.
+68-	Assumed      string   `json:"assumed"`
+69-	Alternatives []string `json:"alternatives"`
+70-
+71-	// event: "cart_add" or "purchase", done (or, negated, not done) in a
+72-	// period, a number of times; 0 is no limit.
+73-	Event    string `json:"event"`
+74-	Negated  bool   `json:"negated"`
+75-	Period   Period `json:"period"`
+76-	MinCount int    `json:"min_count"`
+77-	MaxCount int    `json:"max_count"`
+78-	// event: only these categories ([] is any), and "any", "discounted_only"
+79-	// or "full_price_only".
+80-	Categories []string `json:"categories"`
+81-	Price      string   `json:"price"`
+82-	// spend: the total spent in Period, in TL; 0 is no limit.
+83-	MinTotal int `json:"min_total"`
+84-	MaxTotal int `json:"max_total"`
+85-	// top: the first People, or the first Percent per cent, by "orders" or
+86-	// by "spend" in Period. joined uses Period alone.
+87-	By     string `json:"by"`
+--
+109:type Period struct {
+110-	AllTime     bool `json:"all_time"`
+111-	FromDaysAgo int  `json:"from_days_ago"`
+112-	ToDaysAgo   int  `json:"to_days_ago"`
+113-}
+114-
+115-// Question is asked in one of three cases only: the brief does not say who
+116-// ("who"), it wants a discount and does not say how much ("discount"), or it
+117-// needs something the store does not know ("missing"). Answers are ready
+118-// answers the marketer can tap.
+119:type Question struct {
+120-	Kind     string   `json:"kind"`
+121-	Phrase   string   `json:"phrase"`
+122-	Question string   `json:"question"`
+123-	Answers  []string `json:"answers"`
+124-}
+125-
+126-// Unused is words of the brief that no rule uses, and why.
+127:type Unused struct {
+128-	Phrase string `json:"phrase"`
+129-	Why    string `json:"why"`
+130-}
+131-
+132-// Text is a written message. Subject is used by the e-mail only.
+133:type Text struct {
+134-	Subject string `json:"subject"`
+135-	Body    string `json:"body"`
+136-}
+137-
+138-// Categories are the product categories of the store, as the data has them.
+139-var Categories = []string{"elbise", "üst giyim", "alt giyim", "dış giyim", "ayakkabı", "çanta", "aksesuar", "spor", "çocuk"}
+140-
+141-// The schema is one object per kind of rule (anyOf), each with only its own
+142-// fields, all of them required: the API then gives exactly that shape.
+143-//
+144-// The model writes the fields in the order the schema names them, so the
+145-// order is part of the instruction: first the words of the brief, then what
+146-// kind of rule they are, then its values, and last what was assumed. A Go
+147-// map is sent in the order of the alphabet, which put "alternatives" and
+148-// "assumed" before the words they are about. object keeps the order it is
+149-// given; TestTheSchemaNamesTheFieldsInAFixedOrder holds it.
+150-var (
+151-	str     = map[string]any{"type": "string"}
+152-	integer = map[string]any{"type": "integer"}
+153-	boolean = map[string]any{"type": "boolean"}
+154-	period  = object(field{"all_time", boolean}, field{"from_days_ago", integer}, field{"to_days_ago", integer})
+155-)
+156-
+157-func list(of any) map[string]any { return map[string]any{"type": "array", "items": of} }
+158-
+--
+164:type field struct {
+165-	name   string
+166-	schema any
+167-}
+168-
+169-// fields are the properties of an object, written as JSON in their own order.
+170-type fields []field
+171-
+172-func (f fields) MarshalJSON() ([]byte, error) {
+173-	var out bytes.Buffer
+174-	out.WriteByte('{')
+175-	for i, one := range f {
+176-		if i > 0 {
+177-			out.WriteByte(',')
+178-		}
+179-		name, _ := json.Marshal(one.name)
+180-		schema, err := json.Marshal(one.schema)
+181-		if err != nil {
+182-			return nil, err
+183-		}
+184-		out.Write(name)
+185-		out.WriteByte(':')
+186-		out.Write(schema)
+187-	}
+188-	out.WriteByte('}')
+189-	return out.Bytes(), nil
+--
+289:type Client struct {
+290-	api   anthropic.Client
+291-	model string
+292-	// How hard the model thinks about a plan and about a text: "low",
+293-	// "medium", "high", "xhigh" or "max". Empty is medium for a plan and low
+294-	// for a text.
+295-	PlanEffort, TextEffort string
+296-	// Before is asked before every request, when it is set; an error keeps
+297-	// the request from being sent (the day's spending limit).
+298-	Before func(ctx context.Context) error
+299-	// After is told what every answered request used, when it is set.
+300-	After func(ctx context.Context, used Usage)
+301-}
+302-
+303-// New returns a client for the given address. An empty address is the SDK's
+304-// own default, the Claude API.
+305-func New(baseURL, apiKey, model string) *Client {
+306-	options := []option.RequestOption{option.WithAPIKey(apiKey), option.WithMaxRetries(2)}
+307-	if baseURL != "" {
+308-		options = append(options, option.WithBaseURL(baseURL))
+309-	}
+310-	return &Client{api: anthropic.NewClient(options...), model: model}
+311-}
+312-
+313-// The limits of one call: how long it may take, from the first byte sent to
+314-// the last byte read, and how long its answer may be. The model's thinking
+--
+324:type Usage struct {
+325-	What, Model   string
+326-	Input, Output int64
+327-	// The price is known for the models of the table below; for any other
+328-	// model the dearest one is taken, so that a limit errs on the safe side.
+329-	USD float64
+330-}
+331-
+332-// Prices in dollars for a million tokens, in and out (the Claude API's list
+333-// prices of December 2026). They are for the log and the day's limit: about
+334-// what a request cost, not an invoice. A mock costs nothing.
+335-var prices = []struct {
+336-	model   string
+337-	in, out float64
+338-}{
+339-	{"mock", 0, 0},
+340-	{"claude-haiku-5-5", 0.10, 0.50},
+341-	{"claude-sonnet-5", 2, 10},
+342-	{"claude-opus-5-5", 4, 20},
+343-	{"claude-opus-5-6", 4, 20},
+344-	{"claude-opus", 5, 25},
+345-	{"claude-fable-5-2", 8, 40},
+346-}
+347-
+348-// costOf is about what a request cost.
+349-func costOf(model string, in, out int64) float64 {
+--
+362:type Failure struct {
+363-	Kind string
+364-	Err  error
+365-}
+366-
+367-func (f Failure) Error() string { return f.Kind + ": " + f.Err.Error() }
+368-func (f Failure) Unwrap() error { return f.Err }
+369-
+370-// The kinds of failure.
+371-const (
+372-	Timeout = "timeout" // no complete answer within callTimeout
+373-	Busy    = "busy"    // the API is overloaded, limits the rate, or has an error of its own
+374-	Key     = "key"     // the key is wrong or may not do this
+375-	Credit  = "credit"  // the organization of the key has no credit
+376-	Request = "request" // the API refused the request as it is (400, 404)
+377-	Refusal = "refusal" // the model declined to answer
+378-	Cut     = "cut"     // the answer reached the length limit
+379-	Dropped = "dropped" // the connection ended before the answer did
+380-	Limit   = "limit"   // the day's spending limit is reached; nothing was sent
+381-	Shape   = "shape"   // the answer is not the JSON that was asked for
+382-)
+383-
+384-// failed names the kind of an error of the API or of the connection, and
+385-// writes to the log what a person who runs the app needs to put it right.
+386-func (c *Client) failed(ctx context.Context, what string, err error) error {
+387-	kind := Dropped

@@ -1,0 +1,604 @@
+c4c2e24 Take back "an early correction waits for the typing": its test failed on CI
+ 2 files changed, 49 insertions(+)
+157d8ff Write down the working order and the rows of the approval, before any of it is built
+// How a plan and a text come onto the screen: a row at a time, a letter at a
+// time. The components only keep the clock; when the next row or letter is
+// due is decided here.
+
+// --- The plan, one phrase at a time ---
+
+// Reading a plan takes at most this long, however many rows it has.
+export const READING_MS = 3000
+// The last thing that arrives still moves for this long: a row opens, the
+// big number counts down.
+export const SETTLE_MS = 600
+
+// When the rows of a plan arrive: the first after `first` milliseconds, then
+// one every `each`, and after the last row, once more `each` later, whatever
+// is not a row (the questions, the unused words).
+export function paceOf(rows: number): { first: number; each: number } {
+  const first = 150
+  return { first, each: Math.min(650, Math.floor((READING_MS - first - SETTLE_MS) / (rows + 1))) }
+}
+
+// The keys of rows, for telling which rows of a new plan were there before:
+// a row is the same row while it reads the same and came from the same
+// words. Two rows that read alike are told apart by their order.
+export function keysOf(rows: { reading: string; words: string }[]): string[] {
+  const seen = new Map<string, number>()
+  return rows.map((row) => {
+    const key = `${row.reading}|${row.words}`
+    const nth = seen.get(key) ?? 0
+    seen.set(key, nth + 1)
+    return nth ? `${key}|${nth}` : key
+  })
+}
+
+// --- A text, one letter at a time ---
+
+// Letters a second while nothing has piled up: a person typing fast.
+export const TYPING_RATE = 45
+// The screen is never further behind what has arrived than this.
+export const BEHIND_MS = 2000
+
+// How fast to type now, given how fast it was typing and how many letters
+// have arrived and are not on the screen. It only gets faster while letters
+// wait, so a letter is typed at the latest BEHIND_MS after it arrived; with
+// nothing waiting it is back to the calm rate.
+export function rateOf(rate: number, waiting: number): number {
+  if (waiting <= 0) return TYPING_RATE
+  // A tenth of the time is kept back for the frames of the browser.
+  return Math.max(rate, TYPING_RATE, waiting / ((BEHIND_MS * 0.9) / 1000))
+}
+
+// How many letters are on the screen after `ms` more milliseconds. It may be
+// a fraction: the letters shown are its whole part.
+export const typedOn = (shown: number, arrived: number, rate: number, ms: number) => Math.min(arrived, shown + (rate * ms) / 1000)
+
+// How many letters two texts share from the start.
+export function sharedStart(a: string[], b: string[]): number {
+  let n = 0
+  while (n < a.length && n < b.length && a[n] === b[n]) n++
+  return n
+}
+
+// The sentences of a text, each with the space or the line break after it:
+// put together again they are the text.
+export const sentencesOf = (text: string): string[] => text.match(/[^.!?\n]*[.!?\n]+\s*|[^.!?\n]+$/g) ?? []
+
+// Which sentences of a corrected text are new: those the text before it did
+// not have. Only they change on the screen; the others stay where they are.
+export function swappedOf(before: string, after: string): boolean[] {
+  const had = new Set(sentencesOf(before).map((sentence) => sentence.trim()))
+  return sentencesOf(after).map((sentence) => !had.has(sentence.trim()))
+}
+
+// What a text that the server replaced does to the typing. `shown` letters
+// of the old text are on the screen. When the new text agrees with all of
+// them, the typing goes on into it and nothing on the screen changes. When
+// it does not, the new text stands there whole at once: the typing never
+// goes back to an earlier letter.
+export function shownAfter(shown: number, before: string[], now: string[]): number {
+  return sharedStart(before, now) >= Math.min(shown, before.length) ? Math.min(shown, now.length) : now.length
+}
+
+// What is on the screen when `shown` letters of the pieces, one after the
+// other, have been typed, and in which piece the caret stands: the first
+// piece that is not finished. A piece is finished when all of it is typed
+// and no more of it will arrive. -1 when everything is.
+export function typedOf(pieces: { letters: string[]; whole: boolean }[], shown: number): { texts: string[]; caret: number } {
+  let left = Math.floor(shown)
+  let caret = -1
+  const texts = pieces.map((piece, i) => {
+    const take = Math.min(left, piece.letters.length)
+    left -= take
+    if (caret < 0 && (take < piece.letters.length || !piece.whole)) caret = i
+    // Nothing of a later piece is shown before the caret has left this one.
+    if (caret === i) left = 0
+    return piece.letters.slice(0, take).join('')
+  })
+  return { texts, caret }
+}
+<script setup lang="ts">
+import { computed, onUnmounted, ref, watch } from 'vue'
+import { changeText, getPersonTexts, type Campaign, type Channel, type Edit, type Person, type PersonTexts } from '../api'
+import { rateOf, sentencesOf, sharedStart, shownAfter, swappedOf, typedOf, typedOn } from '../arrive'
+import { blockedLine, correctedLine, stopsIn, stopsNote } from '../campaign'
+import { still } from '../motion'
+import { titleOf, type StepName } from '../steps'
+
+// Step 3: what. The SMS as it looks on a phone and the e-mail as it looks in
+// an inbox. A text that is written while this step is open is typed onto
+// the screen a letter at a time: the server sends it in pieces of any size,
+// the screen queues what has arrived and types it, faster when more waits
+// (arrive.ts), with the caret where it types: the SMS, then the subject,
+// then the body. A letter that has not arrived is never shown, and the way
+// on opens when the typing is done. A text that was already written when
+// the step opened, and every text for a person who asked for less motion,
+// is simply there. The body is shown as the server filled it in: for a recipient with
+// a name, for one with no name on record, or for the person whose dot the
+// marketer pinned. A channel that is closed to that person is shown faint,
+// with the reason.
+const props = defineProps<{
+  campaign: Campaign
+  // The person whose dot is pinned; null for none.
+  person: Person | null
+}>()
+const emit = defineEmits<{ go: [step: StepName]; release: []; changed: [campaign: Campaign] }>()
+
+// Whose message is shown: a sample with a name, one without, or the pinned person.
+const whose = ref<'named' | 'nameless' | 'person'>('named')
+// The texts as the pinned person gets them, as the server says.
+const theirs = ref<PersonTexts | null>(null)
+let asked = 0
+watch(
+  // Asked again when the texts change, so a text that is still being written grows here too.
+  [() => props.person?.id, () => JSON.stringify(props.campaign.texts.map((one) => [one.subject, one.body]))],
+  async ([id]) => {
+    if (id === undefined) {
+      theirs.value = null
+      if (whose.value === 'person') whose.value = 'named'
+      return
+    }
+    whose.value = 'person'
+    // Only the answer to the latest question counts: while a text grows the
+    // answers may come back out of order.
+    const mine = ++asked
+    const got = await getPersonTexts(props.campaign.id, id as number).catch(() => null)
+    if (mine === asked && props.person?.id === id) theirs.value = got
+  },
+  { immediate: true },
+)
+// Another choice than the pinned person lets their dot go.
+function choose(sample: 'named' | 'nameless') {
+  whose.value = sample
+  if (props.person) emit('release')
+}
+
+const text = (channel: Channel) => props.campaign.texts.find((one) => one.channel === channel)
+const sms = computed(() => text('sms'))
+const email = computed(() => text('email'))
+const shown = computed(() => (whose.value === 'person' ? theirs.value : null))
+const body = (channel: Channel) => {
+  // For the pinned person only what the server said about them is shown:
+  // nothing while it is on its way, and never a sample under their name.
+  if (whose.value === 'person') return shown.value?.[channel].body ?? ''
+  const one = text(channel)
+  return one ? (whose.value === 'nameless' ? one.body_nameless : one.body_named) : ''
+}
+const subject = () => {
+  if (whose.value === 'person') return shown.value?.email.subject ?? ''
+  return (whose.value === 'nameless' ? email.value?.subject_nameless : email.value?.subject_named) ?? ''
+}
+const blocked = (channel: Channel) =>
+  shown.value && props.person ? blockedLine(props.person.first_name, channel, shown.value[channel].blocked) : ''
+
+// --- Typing ---
+
+// The three pieces in the order they are typed, as they have arrived, and
+// whether a piece is whole: no more of it will come.
+const pieces = computed(() => {
+  // A channel the campaign does not use has nothing to wait for.
+  const whole = (channel: Channel) => (text(channel)?.status ?? 'ready') === 'ready'
+  return [
+    { letters: Array.from(body('sms')), whole: whole('sms') },
+    { letters: Array.from(subject()), whole: whole('email') || (email.value?.body ?? '') !== '' },
+    { letters: Array.from(body('email')), whole: whole('email') },
+  ]
+})
+const arrived = computed(() => pieces.value.reduce((sum, piece) => sum + piece.letters.length, 0))
+// How many letters are on the screen; null when nothing is being typed and
+// the texts are shown as they are. Typing starts only for a text that is
+// written while this step is open, from what had arrived by then.
+const typed = ref<number | null>(
+  !still.value && props.campaign.texts.some((one) => one.status === 'writing') ? arrived.value : null,
+)
+let rate = 0
+let frame = 0
+let last = 0
+function type(now: number) {
+  frame = 0
+  if (typed.value === null) return
+  if (still.value) return void (typed.value = null)
+  rate = rateOf(rate, arrived.value - typed.value)
+  // The whole time since the last frame, however late this one is: on a
+  // machine that is held up the letters come in larger steps, and the text
+  // still is not behind what has arrived.
+  typed.value = typedOn(typed.value, arrived.value, rate, now - last)
+  last = now
+  // Done when everything is whole and typed.
+  if (pieces.value.every((piece) => piece.whole) && typed.value >= arrived.value) return void (typed.value = null)
+  frame = requestAnimationFrame(type)
+}
+if (typed.value !== null) {
+  last = performance.now()
+  frame = requestAnimationFrame(type)
+}
+onUnmounted(() => cancelAnimationFrame(frame))
+// A text that the check refused stays on the screen while the model corrects
+// it, and says so. When the correction comes, the text is not typed again:
+// the sentences that changed change where they stand (shownAfter), and are
+// marked for a moment. The typing never goes back to an earlier letter.
+const checking = (channel: Channel) => (text(channel)?.checking ?? false) && (typed.value === null || typed.value >= arrived.value)
+// For each of the three pieces, which of its sentences a correction changed.
+const swapped = ref<boolean[][]>([[], [], []])
+watch([pieces, whose], ([now, who], [before, whoBefore]) => {
+  // Another reader is another text, not a correction.
+  if (who !== whoBefore || who === 'person') return void (swapped.value = [[], [], []])
+  let start = 0
+  for (let i = 0; i < now.length; i++) {
+    const was = before[i]!.letters
+    const is = now[i]!.letters
+    if (sharedStart(was, is) < was.length) {
+      const shown = typed.value === null ? was.length : Math.max(0, Math.min(was.length, Math.floor(typed.value) - start))
+      const after = shownAfter(shown, was, is)
+      // Marked only when the server says the check corrected this text.
+      const fixed = (text(i === 0 ? 'sms' : 'email')?.corrected.length ?? 0) > 0 && after === is.length
+      swapped.value[i] = fixed ? swappedOf(was.slice(0, shown).join(''), is.join('')) : []
+      if (typed.value !== null) typed.value = start + after
+      return
+    }
+    start += is.length
+  }
+})
+// The first finding that stands in the way, brought into view.
+function toFinding() {
+  const where = document.querySelector<HTMLElement>(`[data-test="checked-${stopsIn(props.campaign.texts)}"] .findings li.stops`)
+  where?.scrollIntoView({ block: 'center', behavior: still.value ? 'auto' : 'smooth' })
+  where?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true })
+}
+const onScreen = computed(() =>
+  typed.value === null
+    ? { texts: pieces.value.map((piece) => piece.letters.join('')), caret: -1 }
+    : typedOf(pieces.value, typed.value),
+)
+// Without typing the caret stands in the text the server is writing.
+const beingWritten = computed(() => props.campaign.texts.find((one) => one.status === 'writing')?.channel)
+const caret = computed(() => {
+  if (typed.value !== null) return (['sms', 'subject', 'email'] as const)[onScreen.value.caret] ?? null
+  return beingWritten.value === 'email' ? (email.value?.body ? 'email' : 'subject') : (beingWritten.value ?? null)
+})
+const waits = (channel: Channel) => text(channel)?.status === 'writing' && caret.value === 'sms' && channel !== 'sms'
+const sent = computed(() => props.campaign.sending !== null)
+const ready = computed(() => (props.campaign.status === 'ready' && typed.value === null) || sent.value)
+
+// --- What the check found, and the marketer's own hand ---
+
+// A text can be changed, and a finding accepted, while the campaign waits
+// for approval and nothing is being typed. The server checks and decides;
+// this only sends what the marketer did and shows what came back.
+const canChange = computed(() => props.campaign.status === 'ready' && typed.value === null)
+const editing = ref<Channel | null>(null)
+const draft = ref({ subject: '', body: '' })
+const saving = ref(false)
+// What the server said when it did not store a text.
+const refusal = ref('')
+function edit(channel: Channel) {
+  const one = text(channel)
+  if (!one) return
+  draft.value = { subject: one.subject, body: one.body }
+  editing.value = channel
+  refusal.value = ''
+}
+async function change(channel: Channel, what: Partial<Edit>) {
+  saving.value = true
+  refusal.value = ''
+  try {
+    emit('changed', await changeText(props.campaign.id, channel, { version: props.campaign.version, subject: '', body: '', accept: null, ...what }))
+    editing.value = null
+  } catch (reason) {
+    refusal.value = (reason as Error).message
+  }
+  saving.value = false
+}
+// The findings of a text, once it stands whole on the screen.
+const findings = (channel: Channel) => (typed.value === null ? (text(channel)?.findings ?? []) : [])
+// The way out that the server adds, shown when the text before it is whole.
+const footer = (channel: Channel) =>
+  typed.value === null || (caret.value !== 'sms' && (channel === 'sms' || caret.value === null)) ? (text(channel)?.footer.trim() ?? '') : ''
+</script>
+
+<template>
+  <div class="inner">
+    <h1 tabindex="-1">{{ titleOf('mesajlar', campaign, typed !== null) }}</h1>
+    <p class="sub">
+      {{
+        sent
+          ? 'Gönderim başladı; mesajlar artık değişmez.'
+          : sms && email
+            ? 'Müşteri bu iki mesajı böyle görecek.'
+            : `Bu kampanya yalnız ${sms ? 'SMS' : 'e-posta'} ile gidiyor; öbür kanal hazırlanmadı.`
+      }}
+    </p>
+
+    <div class="texts" :class="{ one: !sms || !email }">
+      <div v-for="one in campaign.texts" :key="one.channel" class="checked" :data-test="`checked-${one.channel}`">
+        <h2 class="channel">
+          <i :class="one.channel"></i>{{ one.channel === 'sms' ? 'SMS' : 'E-posta' }}<small v-if="one.edited">sen yazdın</small>
+          <span v-if="checking(one.channel)" :data-test="`checking-${one.channel}`">Kontrol ediliyor</span>
+          <span v-else-if="one.channel === 'sms' ? caret === 'sms' : caret === 'subject' || caret === 'email'">yazılıyor</span>
+          <span v-else-if="waits(one.channel)">SMS'ten sonra</span>
+        </h2>
+        <!-- What the check found stands above the text it is about, so that
+             what stops the approval is seen before anything else. -->
+        <ul v-if="findings(one.channel).length > 0" class="findings">
+          <li v-for="found in findings(one.channel)" :key="found.code + found.phrase" :class="{ stops: found.stops, hard: found.hard }">
+            <span>{{ found.text }}</span>
+            <button
+              v-if="found.stops && !found.hard"
+              type="button"
+              :disabled="saving || !canChange"
+              @click="change(one.channel, { accept: { code: found.code, phrase: found.phrase } })"
+            >
+              Kabul et
+            </button>
+            <b v-else-if="found.hard">Düzeltilmeden gönderilemez</b>
+            <b v-else-if="found.accepted">Kabul ettin</b>
+            <b v-else>Sen yazdın; yalnız hatırlatma</b>
+          </li>
+        </ul>
+
+        <div v-if="one.channel === 'sms'" class="phone" :class="{ closed: blocked('sms') }">
+          <p class="from">Mağazan</p>
+          <div class="bubble">
+            <p data-test="sms">
+              <span v-for="(sentence, n) in sentencesOf(onScreen.texts[0]!)" :key="n" :class="{ swapped: swapped[0]![n] }">{{ sentence }}</span
+              ><span v-if="caret === 'sms' && !checking('sms')" class="caret"></span>
+            </p>
+            <!-- The way out: code adds it to every message, nobody writes it. -->
+            <p v-if="footer('sms')" class="way-out" data-test="sms-footer">{{ footer('sms') }}</p>
+          </div>
+        </div>
+        <div v-else class="mail" :class="{ closed: blocked('email') }">
+          <p class="subject" data-test="subject">
+            <span v-for="(sentence, n) in sentencesOf(onScreen.texts[1]!)" :key="n" :class="{ swapped: swapped[1]![n] }">{{ sentence }}</span
+            ><span v-if="caret === 'subject'" class="caret"></span>
+          </p>
+          <p class="letter" data-test="email">
+            <span v-for="(sentence, n) in sentencesOf(onScreen.texts[2]!)" :key="n" :class="{ swapped: swapped[2]![n] }">{{ sentence }}</span
+            ><span v-if="caret === 'email' && !checking('email')" class="caret"></span>
+          </p>
+          <p v-if="footer('email')" class="way-out" data-test="email-footer">{{ footer('email') }}</p>
+        </div>
+        <!-- What the check changed before the marketer saw the text, and why. -->
+        <p v-if="typed === null && correctedLine(one)" class="corrected" :data-test="`corrected-${one.channel}`">{{ correctedLine(one) }}</p>
+        <p v-if="blocked(one.channel)" class="blocked" :data-test="`blocked-${one.channel}`">{{ blocked(one.channel) }}</p>
+
+        <form v-if="editing === one.channel" class="rewrite" @submit.prevent="change(one.channel, draft)">
+          <input v-if="one.channel === 'email'" v-model="draft.subject" aria-label="E-postanın konusu" maxlength="200" :disabled="saving" />
+          <textarea
+            v-model="draft.body"
+            :aria-label="one.channel === 'sms' ? 'SMS metni' : 'E-postanın metni'"
+            rows="4"
+            maxlength="3000"
+            :disabled="saving"
+          ></textarea>
+          <p class="quiet-note">
+            Ad için başa <code v-pre>{{first_name}}</code> yaz; yalnız bir kez. Ret satırını sistem ekler. Bağlantı ve telefon
+            yazılamaz.
+          </p>
+          <p v-if="refusal" class="problem" role="alert" data-test="refused">{{ refusal }}</p>
+          <div>
+            <button type="submit" class="save" :disabled="saving || draft.body.trim() === ''">Kaydet</button>
+            <button type="button" :disabled="saving" @click="editing = null">Vazgeç</button>
+          </div>
+        </form>
+        <button v-else-if="canChange && !sent" type="button" class="pen" @click="edit(one.channel)">Metni düzenle</button>
+        <p v-if="refusal && editing === null" class="problem" role="alert">{{ refusal }}</p>
+      </div>
+    </div>
+
+    <fieldset class="whose">
+      <legend>Kime böyle görünür?</legend>
+      <label><input type="radio" name="whose" :checked="whose === 'named'" @change="choose('named')" />Adı kayıtlı biri</label>
+      <label>
+        <input type="radio" name="whose" :checked="whose === 'nameless'" @change="choose('nameless')" />Adı kayıtlı olmayan biri
+      </label>
+      <label v-if="person">
+        <input type="radio" name="whose" :checked="whose === 'person'" />{{ person.first_name || 'Adı kayıtlı olmayan biri' }}
+        (noktadan seçtin)
+      </label>
+    </fieldset>
+    <p class="quiet-note">Sağdaki bir noktayı seç, o kişiye gidecek mesajı gör.</p>
+  </div>
+
+  <div class="actions">
+    <button type="button" class="second" @click="emit('go', 'kitle')">Kitleye dön</button>
+    <p data-test="stops">{{ ready ? (sent ? '' : stopsNote(campaign.texts)) : 'Mesajlar bitince devam edebilirsin.' }}</p>
+    <!-- While a finding stands in the way the button leads to it, not on. -->
+    <button v-if="ready && !sent && stopsIn(campaign.texts)" type="button" class="main" data-test="to-finding" @click="toFinding">
+      Bekleyen bulguyu göster
+    </button>
+    <button v-else type="button" class="main" :disabled="!ready" @click="emit('go', 'onay')">
+      {{ sent ? 'Onaya geç' : 'Son kontrole geç' }}
+    </button>
+  </div>
+</template>
+# `make test`, `make race` and `make screen` need make, Docker and the
+# standard sh, grep, cut, cksum and date.
+#
+# The tests run in their own Compose project. Its name comes from the full
+# path of this folder, so a test run never touches the running app or another
+# copy of the repository.
+TEST_ID := $(shell printf '%s' "$(CURDIR)" | cksum | cut -d ' ' -f 1)
+ifeq ($(strip $(TEST_ID)),)
+$(error Could not name the test project. Refusing to run: with an empty name Compose would use the project of the running app and delete its database)
+endif
+
+# No test spends money. A .env file with a key of the Claude API may lie in
+# this folder, and Compose reads it for every project started here; what the
+# shell sets comes first, so the key is emptied and the mock LLM is asked for
+# by name in every command below. `make test` then asks the server who writes.
+MOCK := ANTHROPIC_API_KEY= LLM_MOCK=1
+
+# APP_PORT=0: Docker picks a free port, so the tests run next to a running app.
+COMPOSE_TEST := $(MOCK) APP_PORT=0 docker compose -p cc-test-$(TEST_ID) -f compose.yaml -f compose.test.yaml
+
+# The services of compose.yaml besides the database. All follow the same
+# rules, and `make test` checks them on each one: the user is not root, and no
+# port is open to the host. The one exception is the server's port, which
+# must be there and on 127.0.0.1 only. No service has a key of the Claude API
+# in a test, the server answers that the mock writes, and in compose.yaml
+# only the server is given the key at all.
+#
+# The port checks ask Docker itself which host ports a container has, and do
+# not read Compose's text. The server must have one, or the question did not
+# work and "no ports" on the others would mean nothing.
+SERVICES := server worker provider llm
+
+# The first step downloads the images that are used as they are and builds the
+# others, and says how long both took: CI takes that time out of its limit,
+# because it is the network's and the machine's, not the tests'.
+#
+# Each group runs with its own `docker compose run`, so each has its own exit
+# code, and each says how long it took.
+GROUPS := backend-test frontend-test e2e
+
+.PHONY: test
+test:
+	@failed=""; began=$$(date +%s); \
+	{ $(COMPOSE_TEST) pull --quiet --ignore-buildable && $(COMPOSE_TEST) build; } || failed="build"; \
+	echo "== build and download took $$(( $$(date +%s) - began )) seconds =="; \
+	if [ -z "$$failed" ]; then \
+		began=$$(date +%s); \
+		$(COMPOSE_TEST) up --detach --wait db $(SERVICES) || failed="$$failed start"; \
+		echo "== start took $$(( $$(date +%s) - began )) seconds =="; \
+		$(COMPOSE_TEST) port server 8080 | grep -q "^127\.0\.0\.1:" || failed="$$failed local-only-port"; \
+		[ -n "$$(docker port $$($(COMPOSE_TEST) ps --quiet server))" ] || failed="$$failed local-only-port"; \
+		for service in db worker provider llm; do \
+			id=$$($(COMPOSE_TEST) ps --quiet $$service); \
+			[ -n "$$id" ] && [ -z "$$(docker port $$id)" ] || failed="$$failed $$service-port-closed"; \
+		done; \
+		for service in $(SERVICES); do \
+			$(COMPOSE_TEST) exec -T $$service id -u | grep -qx 10001 || failed="$$failed $$service-non-root-user"; \
+			$(COMPOSE_TEST) exec -T $$service sh -c 'test -z "$$ANTHROPIC_API_KEY"' || failed="$$failed $$service-has-a-key"; \
+		done; \
+		$(COMPOSE_TEST) exec -T server wget -q -O - http://127.0.0.1:8080/api/app | grep -q '"writer":"mock-llm"' || failed="$$failed the-mock-writes"; \
+		[ "$$(grep -e '^  [a-z-]*:$$' -e '^ *ANTHROPIC_API_KEY:' compose.yaml | grep -B 1 'ANTHROPIC_API_KEY:' | grep -v -e 'ANTHROPIC_API_KEY:' -e '^--')" = "  server:" ] || failed="$$failed key-only-for-server"; \
+		for group in $(GROUPS); do \
+			echo "== $$group =="; began=$$(date +%s); \
+			$(COMPOSE_TEST) run --rm $$group || failed="$$failed $$group"; \
+			echo "== $$group took $$(( $$(date +%s) - began )) seconds =="; \
+		done; \
+	fi; \
+	if [ -n "$$failed" ]; then \
+		echo "== failed:$$failed. State and last log lines of each service, before they are removed =="; \
+		$(COMPOSE_TEST) ps --all; \
+		$(COMPOSE_TEST) logs --tail 20; \
+	fi; \
+	$(COMPOSE_TEST) down --volumes --remove-orphans --rmi local; \
+	if [ -n "$$failed" ]; then echo "FAILED:$$failed"; exit 1; fi; \
+	echo "PASSED: start, ports, users and no key of db $(SERVICES), the mock writes, $(GROUPS)"
+
+# The backend tests once more, with the race detector on. It is a command of
+# its own because compiling with the detector takes several times longer than
+# the tests, and `make test` must stay short. CI runs both. It has a Compose
+# project of its own, so it can run next to `make test` and the running app.
+# Its service is in the profile `race` of compose.test.yaml, so only this
+# command builds its image, and removes it afterwards.
+COMPOSE_RACE := $(MOCK) APP_PORT=0 COMPOSE_PROFILES=race docker compose -p cc-race-$(TEST_ID) -f compose.yaml -f compose.test.yaml
+
+.PHONY: race
+race:
+	@failed=""; began=$$(date +%s); \
+	$(COMPOSE_RACE) build backend-race || failed=" build"; \
+	if [ -z "$$failed" ]; then \
+		$(COMPOSE_RACE) run --rm backend-race || failed=" backend-race"; \
+	fi; \
+	echo "== backend-race took $$(( $$(date +%s) - began )) seconds =="; \
+	if [ -n "$$failed" ]; then \
+		echo "== failed:$$failed. State and last log lines, before they are removed =="; \
+		$(COMPOSE_RACE) ps --all; \
+		$(COMPOSE_RACE) logs --tail 20; \
+	fi; \
+	$(COMPOSE_RACE) down --volumes --remove-orphans --rmi local; \
+	if [ -n "$$failed" ]; then echo "FAILED:$$failed"; exit 1; fi; \
+	echo "PASSED: backend-race"
+
+# The browser tests of e2e/screen: how a plan and a text come onto the screen
+# (a row at a time, a letter at a time, nothing at once, nothing jumping) and
+# what the check does to a text. They watch the page at every change, which
+# takes its time, and `make test` must stay short, so they are a command of
+# their own, as the race detector is. CI runs it too. It has a Compose
+# project of its own.
+COMPOSE_SCREEN := $(MOCK) APP_PORT=0 COMPOSE_PROFILES=screen docker compose -p cc-screen-$(TEST_ID) -f compose.yaml -f compose.test.yaml
+
+.PHONY: screen
+screen:
+	@failed=""; began=$$(date +%s); \
+	{ $(COMPOSE_SCREEN) pull --quiet --ignore-buildable && $(COMPOSE_SCREEN) build db $(SERVICES) e2e-screen; } || failed=" build"; \
+	echo "== build and download took $$(( $$(date +%s) - began )) seconds =="; \
+	if [ -z "$$failed" ]; then \
+		began=$$(date +%s); \
+		$(COMPOSE_SCREEN) run --rm e2e-screen || failed=" e2e-screen"; \
+		echo "== e2e-screen took $$(( $$(date +%s) - began )) seconds =="; \
+	fi; \
+	if [ -n "$$failed" ]; then \
+		echo "== failed:$$failed. State and last log lines of each service, before they are removed =="; \
+		$(COMPOSE_SCREEN) ps --all; \
+		$(COMPOSE_SCREEN) logs --tail 20; \
+	fi; \
+	$(COMPOSE_SCREEN) down --volumes --remove-orphans --rmi local; \
+	if [ -n "$$failed" ]; then echo "FAILED:$$failed"; exit 1; fi; \
+	echo "PASSED: e2e-screen"
+
+# The measurement of backend/internal/eval: 20 example briefs through the
+# real flow, each with what is expected of it. Every run is written to
+# backend/internal/eval/results, with the raw answers of the model, so that
+# `go test ./internal/eval` (in `make race`) can play them again without a
+# key. Both commands have a Compose project of their own.
+#
+# `make eval-mock` asks the mock LLM and costs nothing.
+COMPOSE_EVAL_MOCK := $(MOCK) APP_PORT=0 COMPOSE_PROFILES=eval docker compose -p cc-eval-$(TEST_ID) -f compose.yaml -f compose.test.yaml
+
+.PHONY: eval-mock
+eval-mock:
+	@failed=""; \
+	$(COMPOSE_EVAL_MOCK) run --rm --build eval-mock || failed=" eval-mock"; \
+	$(COMPOSE_EVAL_MOCK) down --volumes --remove-orphans --rmi local; \
+	if [ -n "$$failed" ]; then echo "FAILED:$$failed"; exit 1; fi; \
+	echo "PASSED: eval-mock. The results are in backend/internal/eval/results/mock"
+
+# `make eval` asks real Claude with the key of .env or of the shell, and
+# COSTS MONEY: about 6 cents a brief, 25 briefs, at most EVAL_BUDGET_USD
+# (3 dollars unless set). First the Case's own sample five times, then all
+# twenty once. This is the one command of this file that is given the key.
+COMPOSE_EVAL := APP_PORT=0 COMPOSE_PROFILES=eval docker compose -p cc-eval-$(TEST_ID) -f compose.yaml -f compose.test.yaml
+
+.PHONY: eval
+eval:
+	@failed=""; \
+	EVAL_ONLY=01 EVAL_RUNS=5 $(COMPOSE_EVAL) run --rm --build eval || failed=" sample"; \
+	EVAL_ONLY= EVAL_RUNS= $(COMPOSE_EVAL) run --rm eval || failed="$$failed all"; \
+	$(COMPOSE_EVAL) down --volumes --remove-orphans --rmi local; \
+	if [ -n "$$failed" ]; then echo "FAILED:$$failed"; exit 1; fi; \
+	echo "PASSED: eval. The results are in backend/internal/eval/results/claude"
+#!/bin/sh
+# One Docker test run at a time on this machine, whoever starts it:
+#   sh [MASKED:HOME]/Projects/insider-campaign-case/mockups/dlock.sh make test
+# Waits until nobody else holds the lock, runs the command, gives its exit code.
+lock=/tmp/cc-docker-tests.lock
+while ! mkdir "$lock" 2>/dev/null; do
+	pid=$(cat "$lock/pid" 2>/dev/null)
+	if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
+		rm -rf "$lock"
+		continue
+	fi
+	sleep 5
+done
+echo $$ >"$lock/pid"
+trap 'rm -rf "$lock"' EXIT
+trap 'exit 130' INT TERM
+"$@"
+e2e:
+package-lock.json
+package.json
+playwright.config.ts
+screen
+tests
+
+e2e/screen:
+arrival.spec.ts
+checked.spec.ts
+corrected.spec.ts
+trouble.spec.ts
