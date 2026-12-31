@@ -101,18 +101,17 @@ func tieOf(brief string, s []token, sending []int, m *moment, now time.Time) int
 		case first && (joins.MatchString(word) || (!m.clock && ofTheDay.MatchString(word))),
 			first && m.bare && !message.MatchString(word) && !person.MatchString(word),
 			before == "son" && lastOf.MatchString(word),
-			word == "icin" && !toMany.MatchString(before) && !doers.MatchString(before),
-			did.MatchString(word):
-			tied = perhaps
-		// "Konserine davet", "Kadınlar Günü".
-		case strings.HasPrefix(word, "davet") && ofTheDay.MatchString(before), !m.clock && (word == "gun" || word == "gunu"):
+			word == "icin" && !toMany.MatchString(before) && !doers.MatchString(before):
 			tied = perhaps
 		// Whoever does something, or does not, may do so on that day: "cuma
 		// günü alanlara". At an hour in figures they hardly do.
 		case m.clock && (doers.MatchString(word) || undone.MatchString(word) || person.MatchString(wordAt(s, end+1))):
-		case doers.MatchString(word), doing.MatchString(word):
+		case doers.MatchString(word), doing.MatchString(word), asked.MatchString(word), !ofTheMessage(s[end]):
 			tied = perhaps
 		}
+	}
+	if end < len(s) && !sends(s, end) {
+		tied = perhaps // "cumartesi pazar": another day before any verb
 	}
 	// "Yarın son gün, SMS gönder": a comma ends what was said of the day. Only
 	// "Yarın, ..." at the head of a sentence says nothing yet.
@@ -128,6 +127,16 @@ func tieOf(brief string, s []token, sending []int, m *moment, now time.Time) int
 		}
 	}
 	return tied
+}
+
+// ofTheMessage says whether a word between a day and the verb of sending can
+// only speak of the message or of whom it goes to. The lists are those of
+// leftover, and like there they name what may be passed over: a word nobody
+// thought of ("konser", "görüşürüz") may be what the day belongs to.
+func ofTheMessage(t token) bool {
+	return dweller.MatchString(t.suffix) || slices.ContainsFunc(
+		[]*regexp.Regexp{filler, toMany, undone, which, goods, narrows, promises, anyNumber, units, bySMS, byEmail},
+		func(list *regexp.Regexp) bool { return list.MatchString(t.word) })
 }
 
 // momentAt reads the day that starts at word i, and the hour right after it.
@@ -363,16 +372,16 @@ var (
 
 	// What a day belongs to when it is not the sending's.
 	owner = folded(`^(?:kadar|itibaren|beri|önce|sonra|değil|dahil|hariç|geçerli|var|yok|diye|boyunca|arası\p{L}*|başl\p{L}*|bit\p{L}*|süre\p{L}*|\p{L}+[ae]c[ae][kğ]\p{L}*|\p{L}+[ıu]yor\p{L}*)$`)
-	// "Cuma günü indirimini" or "konserine", "son gün", "aldığı", "yayınlanan".
+	// "Cuma günü indirimini" or "konserine", "son gün", "yayınlanan".
 	ofTheDay = folded(`[ıu]n[ıuae]$`)
 	lastOf   = folded(`^(?:gün|saat|fırsat|şans)`)
-	did      = folded(`^\p{L}+[dt][ıu](?:ğ[ıu]\p{L}*|k|kları\p{L}*)$`)
 	doing    = folded(`[^dt][ae]n$|^(?:eden|giden)$`)
+	asked    = folded(`(?:s[ıu]n|[ae]l[ı]m)$`) // "olsun", "yapalım": what else is wanted that day
 	message  = folded(`^(?:mesaj|sms)$`)
 
 	sendsNow = folded(`^(?:(?:gönder|yolla|ilet|at)(?:y?[ıu]n(?:[ıu]z)?|y?[ae]l[ı]m|(?:[ıu]?[ln])?s[ıu]n(?:l[ae]r)?|(?:[ıu]?[ln])?m[ae]l[ı](?:y[ı]z)?|y?[ae]c[ae]ğ[ı]z|y?[ae]b[ı]l[ı]r(?:[ı]z)?)?|(?:git|çık)s[ıu]n(?:l[ae]r)?)$`)
 	// "Göndermek istiyoruz", "gönderir misin".
 	asksToSend = folded(`^(?:gönder|yolla|ilet|at)(?:m[ae]k|m[ae]n[ı](?:z[ı])?|(?:[ıu]?[ln])?m[ae]s[ı]n[ı]|[ıa]?r)$`)
-	wants      = folded(`^(?:ist[ei]|lazım|gerek|m[ı]s[ı]n)`)
+	wants      = folded(`^(?:istiyoru[mz]|iste(?:rim|riz|dim|dik)|lazım|gerek(?:li|iyor)?|m[ı]s[ı]n(?:[ı]z)?)$`)
 	parcel     = folded(`^(?:hediye|kargo|paket|sipariş|ürün|numune|sepet)`)
 )

@@ -84,6 +84,11 @@ func TestTheMomentOfTheSendingIsReadInTheBrief(t *testing.T) {
 		{thursday, "Son gün yarın mesajı gönder", "", ""},
 		{thursday, "İndirim cuma günü diye SMS gönder", "", ""},
 		{thursday, "Yarın büyük gün, SMS gönder", "", ""},
+		{thursday, "Yarın 10'da mağaza açılışına davet gönder", "", ""},
+		{thursday, "Cuma günü konser daveti gönder", "", ""},
+		{thursday, "Yarın görüşürüz mesajı gönder", "", ""},
+		{thursday, "Yarın %20 indirim olsun ve SMS gönder", "", ""},
+		{thursday, "Cumartesi pazar geçerli indirimi gönder", "", ""},
 		{thursday, "Kara Cuma indirimini gönder", "", ""},
 		{thursday, "Yarınki indirimi gönder", "", ""},
 		// A Friday on which they bought, or on which it is sent?
@@ -109,6 +114,7 @@ func TestTheMomentOfTheSendingIsReadInTheBrief(t *testing.T) {
 		{thursday, "Bugün gönder", "", ""},
 		// Asked not to, or of a parcel.
 		{thursday, "Yarın gönderme", "", ""},
+		{thursday, "Yarın göndermek istemiyoruz", "", ""},
 		{thursday, "Yarın müşterilere hediye gönderelim", "", ""},
 
 		// The sample brief, and briefs of the evaluation.
