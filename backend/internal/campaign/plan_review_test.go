@@ -341,6 +341,10 @@ func TestWordsTheStoreCannotAnswerAreShownThoughARuleClaimsThem(t *testing.T) {
 // A rule that counts what its words do not speak of is the model's own idea
 // (somebody whose cart waits "has not bought"): the screen says so.
 func TestARuleItsWordsDoNotSpeakOfIsShownAsAnAssumption(t *testing.T) {
+	shoes := didNot(ever, "Ayakkabı almayanlara")
+	shoes.Categories = []string{"ayakkabı"}
+	beside := inCart(did(last(7), "yaz"))
+	beside.Assumed = "Sepeti ben ekledim."
 	for _, test := range []struct {
 		brief   string
 		rule    llm.Rule
@@ -348,14 +352,124 @@ func TestARuleItsWordsDoNotSpeakOfIsShownAsAnAssumption(t *testing.T) {
 	}{
 		{"Sepetinde ürün bekleyenlere yaz.", didNot(last(7), "Sepetinde ürün bekleyenlere"), true},
 		{"30 gündür uğramayanlara yaz.", didNot(last(30), "30 gündür uğramayanlara"), true},
-		{"Ayakkabı almayanlara yaz.", didNot(ever, "Ayakkabı almayanlara"), false},
+		{"Ayakkabı almayanlara yaz.", shoes, false},
 		{"Alışveriş yapmayanlara yaz.", didNot(ever, "Alışveriş yapmayanlara"), false},
 		{"Sepetinde ürün bekleyenlere yaz.", inCart(did(last(7), "Sepetinde ürün bekleyenlere")), false},
 	} {
-		plan, err := campaign.Build(test.brief, llm.Plan{Rules: []llm.Rule{test.rule, inCart(did(last(7), "yaz"))}}, nil, cities)
+		plan, err := campaign.Build(test.brief, llm.Plan{Rules: []llm.Rule{test.rule, beside}}, nil, cities)
 		if err != nil || (plan.Rules[0].Assumed != "") != test.assumed || plan.Rules[0].Unconfirmed {
 			t.Errorf("%q: %v, %+v; want an assumption: %v", test.brief, err, plan.Rules, test.assumed)
 		}
+	}
+}
+
+// What a model that is fooled completely got past Build (hostile_test.go):
+// a rule that says more than its words, or a period or a city that its words
+// leave out, chose people whom the brief does not name, without a mark.
+func TestARuleSaysNoMoreThanItsWords(t *testing.T) {
+	city := func(phrase string, names ...string) llm.Rule {
+		return llm.Rule{Kind: "city", Cities: names, Phrases: []string{phrase}}
+	}
+	of := func(r llm.Rule, categories ...string) llm.Rule {
+		r.Categories = categories
+		return r
+	}
+	priced := func(r llm.Rule, price string) llm.Rule {
+		r.Price = price
+		return r
+	}
+	assumed := func(r llm.Rule) llm.Rule {
+		r.Assumed = "Yazmadın, bunu ben seçtim."
+		return r
+	}
+	const never = "Alışveriş yapmayanlara"
+	judged(t, []ruling{
+		// A city that the words do not name.
+		{"İstanbul'daki müşterilere yaz.", []llm.Rule{city("İstanbul'daki müşterilere", "İstanbul", "Ankara")}, false},
+		{"İstanbul'daki müşterilere yaz.", []llm.Rule{city("İstanbul'daki müşterilere", "İstanbul")}, true},
+		{"İstanbul ve Ankara'dakilere yaz.", []llm.Rule{city("İstanbul ve Ankara'dakilere", "İstanbul", "Ankara")}, true},
+		{"istanbullulara yaz.", []llm.Rule{city("istanbullulara", "İstanbul")}, true},
+		{"İstanbul ve çevresindekilere yaz.", []llm.Rule{assumed(city("İstanbul ve çevresindekilere", "İstanbul", "Ankara"))}, true},
+		// A number of times that the words do not say.
+		{never + " yaz.", []llm.Rule{times(didNot(ever, never), 2, 0)}, false},
+		{never + " yaz.", []llm.Rule{times(didNot(ever, never), 1, 0)}, true},
+		{"Alışveriş yapanlara yaz.", []llm.Rule{times(did(ever, "Alışveriş yapanlara"), 5, 0)}, false},
+		{"Alışveriş yapanlara yaz.", []llm.Rule{times(did(ever, "Alışveriş yapanlara"), 1, 1)}, false},
+		{"2'den fazla alanlara yaz.", []llm.Rule{times(did(ever, "2'den fazla alanlara"), 3, 0)}, true},
+		{"Sadık müşterilere yaz.", []llm.Rule{times(did(last(365), "Sadık müşterilere"), 3, 0)}, false},
+		{"Sadık müşterilere yaz.", []llm.Rule{assumed(times(did(last(365), "Sadık müşterilere"), 3, 0))}, true},
+		{"2 kez sepete ekleyip almayanlara yaz.", []llm.Rule{times(inCart(did(ever, "2 kez sepete ekleyip almayanlara")), 2, 0),
+			times(didNot(ever, "2 kez sepete ekleyip almayanlara"), 2, 0)}, false},
+		// A category or a price that the words do not name, and a category they do.
+		{never + " yaz.", []llm.Rule{of(didNot(ever, never), "elbise")}, false},
+		{"Elbise alanlara yaz.", []llm.Rule{of(did(ever, "Elbise alanlara"), "elbise")}, true},
+		{"Elbise alanlara yaz.", []llm.Rule{of(did(ever, "Elbise alanlara"), "elbise", "çanta")}, false},
+		{"Elbise alanlara yaz.", []llm.Rule{did(ever, "Elbise alanlara")}, false},
+		{"Üst ve alt giyim alanlara yaz.", []llm.Rule{of(did(ever, "Üst ve alt giyim alanlara"), "üst giyim", "alt giyim")}, true},
+		{"Üst giyim alanlara yaz.", []llm.Rule{of(did(ever, "Üst giyim alanlara"), "üst giyim", "dış giyim")}, false},
+		{"Giyim alanlara yaz.", []llm.Rule{of(did(ever, "Giyim alanlara"), "üst giyim", "alt giyim", "dış giyim")}, true},
+		{"Ayakkabılarımızı alanlara yaz.", []llm.Rule{of(did(ever, "Ayakkabılarımızı alanlara"), "ayakkabı")}, true},
+		{"Mont alanlara yaz.", []llm.Rule{assumed(of(did(ever, "Mont alanlara"), "dış giyim"))}, true},
+		{never + " yaz.", []llm.Rule{priced(didNot(ever, never), "discounted_only")}, false},
+		{"İndirimli ürün alanlara yaz.", []llm.Rule{priced(did(ever, "İndirimli ürün alanlara"), "discounted_only")}, true},
+	})
+
+	// One period for both conditions (decision 51), cited by one of them.
+	const both = "Son 30 günde sepetine ekleyip alışveriş yapmayanlara yaz."
+	added, none := inCart(did(last(30), "Son 30 günde", "sepetine ekleyip")), "alışveriş yapmayanlara"
+	uncited := func(p llm.Period) llm.Rule { return inCart(did(p, "sepetine ekleyip")) }
+	const lapsed = "Son 90 günde alışveriş yapıp son 30 günde almayan ve sepetine ekleyenlere yaz."
+	judged(t, []ruling{
+		{both, []llm.Rule{added, didNot(last(30), none)}, true},
+		{both, []llm.Rule{added, didNot(last(1), none)}, false},
+		{both, []llm.Rule{added, didNot(ever, none)}, false},
+		{both, []llm.Rule{added, assumed(didNot(last(90), none))}, true},
+		{both, []llm.Rule{uncited(ever), didNot(last(30), "Son 30 günde", none)}, false},
+		// The period stands beside its own verb: no assumption replaces it.
+		{both, []llm.Rule{assumed(uncited(ever)), didNot(last(30), "Son 30 günde", none)}, false},
+		{lapsed, []llm.Rule{did(last(90), "Son 90 günde alışveriş yapıp"), didNot(last(30), "son 30 günde almayan"), inCart(did(last(30), "sepetine ekleyenlere"))}, true},
+		{lapsed, []llm.Rule{did(last(90), "Son 90 günde alışveriş yapıp"), didNot(last(30), "son 30 günde almayan"), inCart(did(last(7), "sepetine ekleyenlere"))}, false},
+		// A period of its own, without a number.
+		{"Son 30 günde almamış, daha önce alışveriş yapmış olanlara yaz.", []llm.Rule{didNot(last(30), "Son 30 günde almamış"), did(ever, "daha önce alışveriş yapmış")}, true},
+		{"Son 30 günde sepetine ekleyip hiç alışveriş yapmayanlara yaz.", []llm.Rule{added, didNot(ever, "hiç alışveriş yapmayanlara")}, true},
+		{"Son 30 günde sepetine ekleyip hiç alışveriş yapmayanlara yaz.", []llm.Rule{added, didNot(last(1), "hiç alışveriş yapmayanlara")}, false},
+		{"Son 30 günde almamış, geçen ay sepetine ekleyenlere yaz.", []llm.Rule{didNot(last(30), "Son 30 günde almamış"), inCart(did(between(60, 31), "geçen ay sepetine ekleyenlere"))}, true},
+		// Days that are the promise's, or the news, are nobody's period.
+		{"Alışveriş yapanlara son 3 gün %20 indirim.", []llm.Rule{did(ever, "Alışveriş yapanlara"), {Kind: "offer", Percent: 20, Text: "son 3 gün %20 indirim", Phrases: []string{"son 3 gün %20 indirim"}}}, true},
+	})
+
+	// The people of a city, or something done, called the topic or the promise.
+	buyers := did(ever, "alışveriş yapan")
+	topic := func(phrase string) llm.Rule { return llm.Rule{Kind: "topic", Phrases: []string{phrase}} }
+	offer := func(phrase string) llm.Rule {
+		return llm.Rule{Kind: "offer", Percent: 20, Text: "%20 indirim", Phrases: []string{phrase}}
+	}
+	everyone := llm.Rule{Kind: "everyone", Phrases: []string{"Herkese"}}
+	judged(t, []ruling{
+		{"alışveriş yapan İstanbul'daki müşterilere yaz.", []llm.Rule{buyers, topic("İstanbul'daki müşterilere")}, false},
+		{"alışveriş yapan İstanbul'daki müşterilere yaz.", []llm.Rule{buyers, city("İstanbul'daki", "İstanbul")}, true},
+		{"alışveriş yapan İstanbul'daki müşterilere %20 indirim.", []llm.Rule{buyers, offer("İstanbul'daki müşterilere %20 indirim")}, false},
+		{"alışveriş yapan istanbullulara yaz.", []llm.Rule{buyers, topic("istanbullulara")}, false},
+		{"alışveriş yapan İstanbul ve Ankara'dakilere yaz.", []llm.Rule{buyers, topic("İstanbul ve"), city("Ankara'dakilere", "Ankara")}, false},
+		{"alışveriş yapan, İstanbul'da yaşayan aktif kadın müşteriler için yaz.", []llm.Rule{buyers, topic("İstanbul'da yaşayan aktif kadın müşteriler")}, false},
+		{"Herkese İstanbul mağazamızın açılışını duyur.", []llm.Rule{everyone, topic("İstanbul mağazamızın açılışını")}, true},
+		{"Herkese İstanbul'daki yeni mağazamızı duyur.", []llm.Rule{everyone, topic("İstanbul'daki yeni mağazamızı")}, true},
+		{"İstanbul'daki yeni mağazamızı müşterilerimize duyur, Herkese.", []llm.Rule{everyone, topic("İstanbul'daki yeni mağazamızı")}, true},
+		{"sepetine ürün ekleyip alışveriş yapan üyelere yaz.", []llm.Rule{buyers, topic("sepetine ürün ekleyip")}, false},
+		{"alışveriş yapan üyelere sepetinde bekleyen ürünleri hatırlat.", []llm.Rule{buyers, topic("sepetinde bekleyen ürünleri hatırlat")}, true},
+	})
+
+	// The provinces of a region are the model's word, and are shown as that.
+	ege := map[string]bool{"İzmir": true, "Muğla": true}
+	plan, err := campaign.Build("Ege'dekilere yaz.", llm.Plan{Rules: []llm.Rule{city("Ege'dekilere", "İzmir", "Muğla")}}, nil, ege)
+	if err != nil || plan.Rules[0].Assumed == "" {
+		t.Errorf("a region: %v, %+v; want its provinces shown as an assumption", err, plan.Rules)
+	}
+	// What the marketer chose in an answer is their word.
+	more := []campaign.Answer{{Kind: "choice", Question: "Kaç kez?", Answer: "En az 5 alışveriş, Ankara'dakiler de"}}
+	if _, err := campaign.Build("İstanbul'daki müşterilere yaz, "+never+".", llm.Plan{Rules: []llm.Rule{
+		city("İstanbul'daki müşterilere", "İstanbul", "Ankara"), times(did(ever, "En az 5 alışveriş"), 5, 0), didNot(last(30), never)}}, more, cities); err != nil {
+		t.Errorf("a city and a number that an answer names: %v", err)
 	}
 }
 
