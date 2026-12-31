@@ -351,6 +351,7 @@ const steps = computed(() => stepsOf(campaign.value, step.value))
           :campaign="campaign"
           @go="go"
           @approved="(approved) => (take(approved), go('gonderim'))"
+          @changed="take"
         />
         <SendingStep v-else :campaign="campaign" @fresh="toStart" />
       </template>
