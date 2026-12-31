@@ -536,7 +536,9 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 				theirs := words(strings.Join(r.Phrases, " ") + " " + answered)
 				kept := saysPercent(rule.Text, rule.Percent, false)
 				for _, word := range words(rule.Text) {
-					kept = kept && (strings.HasPrefix(word, "indirim") || saidBy(theirs, []string{word}))
+					// The number itself may be the model's proposal (the gate
+					// below asks about it); the words around it may not.
+					kept = kept && (strings.HasPrefix(word, "indirim") || word == strconv.Itoa(rule.Percent) || saidBy(theirs, []string{word}))
 				}
 				if !kept {
 					rule.Text = fmt.Sprintf("%%%d indirim", rule.Percent)
@@ -842,6 +844,10 @@ func Build(brief string, raw llm.Plan, answers []Answer, cities map[string]bool)
 				continue
 			}
 			for _, word := range words(said) {
+				// The weekend is the weekend however it is spelled and ended.
+				if weekend.MatchString(said) && weekend.MatchString(r.Text) {
+					break
+				}
 				if utf8.RuneCountInString(word) > 1 && !saidBy(words(r.Text), []string{word}) {
 					return Plan{}, Mismatch{
 						Why:      "İstekte sözün yanında “" + said + "” yazıyor, ama plandaki söz (“" + r.Text + "”) bu koşulu taşımıyordu.",
@@ -1079,7 +1085,9 @@ func (m Mismatch) Error() string { return m.ForModel }
 var (
 	// A condition beside a promise: up to a percentage, above or below an
 	// amount, between two hours, on weekdays.
-	besideOffer = regexp.MustCompile(`(?i)%\s?\d{1,3}\s?['’]?\p{L}{0,2} (varan|kadar)|\d+(\.\d{3})* ?(tl|lira\p{L}*|₺) (ve )?([üu]zeri|[üu]st[üu]|[üu]zerinde|[üu]st[üu]nde|alt[ıi]|alt[ıi]nda)\p{L}*|\d{1,2}\s?[-–]\s?\d{1,2}( saat\p{L}*)? aras\p{L}*|hafta i[çc]i\p{L}*`)
+	besideOffer = regexp.MustCompile(`(?i)%\s?\d{1,3}\s?['’]?\p{L}{0,2} (varan|kadar)|\d+(\.\d{3})* ?(tl|lira\p{L}*|₺) (ve )?([üu]zeri|[üu]st[üu]|[üu]zerinde|[üu]st[üu]nde|alt[ıi]|alt[ıi]nda)\p{L}*|\d{1,2}\s?[-–]\s?\d{1,2}( saat\p{L}*)? aras\p{L}*|hafta i[çc]i\p{L}*|hafta ?son\p{L}*`)
+	// The weekend, in one word or in two: "haftasonuna" is "hafta sonuna".
+	weekend = regexp.MustCompile(`(?i)hafta ?son`)
 	// A reason that says what the message will or will not say.
 	aboutText = regexp.MustCompile(`(mesaj|metin|metn)\p{L}*.*(yaz|geç|kullan|ekle|belirt)|(yaz|geç|kullan|ekle|belirt)\p{L}*.*(mesaj|metin|metn)`)
 	// Words of a brief that speak of buying, and of the cart.

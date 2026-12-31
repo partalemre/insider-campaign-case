@@ -108,7 +108,7 @@ var (
 	longAgo = folded(`[Uu]zun (?:zaman|süre)d[ıi]r|[Bb]ir süredir`)
 	// A condition beside a discount: above an amount, between two hours, on
 	// the second product.
-	offerIf = folded(`(?:\d\.|[İi]kinci) ürün\p{L}*|\d+(?:\.\d{3})* ?(?:TL|lira) (?:ve )?(?:üzeri|üstü|altı)\p{L}*(?: \p{L}+)??|(?:[Hh]afta içi )?\d{1,2}\s?[-–]\s?\d{1,2}(?: saat\p{L}*)? aras\p{L}*|[Hh]afta içi\p{L}*`)
+	offerIf = folded(`(?:\d\.|[İi]kinci) ürün\p{L}*|\d+(?:\.\d{3})* ?(?:TL|lira) (?:ve )?(?:üzeri|üstü|altı)\p{L}*(?: \p{L}+)??|(?:[Hh]afta içi )?\d{1,2}\s?[-–]\s?\d{1,2}(?: saat\p{L}*)? aras\p{L}*|[Hh]afta içi\p{L}*|[Hh]afta ?son\p{L}*(?: özel)?`)
 	// "The first N who bought most" is looked for before "bought": it is not
 	// everybody who bought.
 	topWords = folded(`[Ee]n çok (?:alışveriş yapan|sipariş veren|harcayan|alan)\p{L}*`)

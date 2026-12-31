@@ -485,6 +485,15 @@ func TestWhatTheModelAddedByItselfIsMarked(t *testing.T) {
 	}
 }
 
+// promised is the offer with the weekend of the brief, which is a condition
+// of the promise (weekend_test.go): a plan without it is refused.
+func promised(brief string, offer llm.Rule) llm.Rule {
+	if strings.HasPrefix(brief, "Haftasonuna") {
+		offer.Text, offer.Phrases = "Haftasonuna özel "+offer.Text, append(offer.Phrases, "Haftasonuna özel")
+	}
+	return offer
+}
+
 // proposer is a model that asks who and how much, and uses what it is
 // answered. It also keeps asking who, as a model may: the backend drops it.
 func proposer(asked llm.Asked) llm.Plan {
@@ -498,10 +507,10 @@ func proposer(asked llm.Asked) llm.Plan {
 			plan.Rules = append(plan.Rules, llm.Rule{Kind: "event", Event: "cart_add", Period: last(7), Phrases: []string{said}})
 		case strings.Contains(said, "%20"):
 			discount = llm.Question{}
-			plan.Rules = append(plan.Rules, llm.Rule{Kind: "offer", Text: "%20 indirim", Percent: 20, Phrases: []string{said}})
+			plan.Rules = append(plan.Rules, promised(asked.Brief, llm.Rule{Kind: "offer", Text: "%20 indirim", Percent: 20, Phrases: []string{said}}))
 		case strings.Contains(said, "on beş"):
 			discount = llm.Question{}
-			plan.Rules = append(plan.Rules, llm.Rule{Kind: "offer", Text: "%15 indirim", Percent: 15, Phrases: []string{said}})
+			plan.Rules = append(plan.Rules, promised(asked.Brief, llm.Rule{Kind: "offer", Text: "%15 indirim", Percent: 15, Phrases: []string{said}}))
 		}
 	}
 	if discount.Kind != "" {
@@ -557,7 +566,7 @@ func TestAnAnswerMakesThePlanAgainAndIsNotAskedTwice(t *testing.T) {
 		{Kind: "question", About: "discount", Question: "İndirim ne kadar olsun?", Options: []string{"%10", "%20"}, Answer: "yüzde on beş olsun"},
 	}
 	if view.Status != campaign.Chosen || len(view.Questions) != 0 || !reflect.DeepEqual(view.Answers, want) ||
-		view.Audience == nil || view.Audience.Matching != 10 || view.Rules[1].Reading != "Mesajda verilecek söz: %15 indirim" || view.Rules[1].Unconfirmed {
+		view.Audience == nil || view.Audience.Matching != 10 || view.Rules[1].Reading != "Mesajda verilecek söz: Haftasonuna özel %15 indirim" || view.Rules[1].Unconfirmed {
 		t.Fatalf("after both answers: %q, questions %q, answers %+v, rules %+v", view.Status, questions(view), view.Answers, view.Rules)
 	}
 	// What a promise is called on the screen and for the writer of the texts
@@ -675,7 +684,7 @@ func TestAnAnswerMakesThePlanAgainAndIsNotAskedTwice(t *testing.T) {
 	if err := campaign.StartWriting(ctx, pool, id, noon); err != nil {
 		t.Fatal(err)
 	}
-	if view = prepared(t, pool, writer, id); view.Status != campaign.Ready || got.Offer != "%20 indirim" || len(got.Answers) != 2 || got.Answers[1].Answer != "%20" {
+	if view = prepared(t, pool, writer, id); view.Status != campaign.Ready || got.Offer != "Haftasonuna özel %20 indirim" || len(got.Answers) != 2 || got.Answers[1].Answer != "%20" {
 		t.Errorf("the writer of the texts saw %+v; status %q", got, view.Status)
 	}
 }

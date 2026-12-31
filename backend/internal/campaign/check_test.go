@@ -120,7 +120,7 @@ func TestTheOnlyPromiseIsTheOneOfTheBrief(t *testing.T) {
 			"hafta sonuna özel %20 indirim seni bekliyor.", ""},
 		"the weekend, with other small words":  {"Herkese bu hafta sonu için %15 indirim.", []llm.Rule{offer(15, "bu hafta sonu için %15 indirim")}, "hafta sonuna özel %15 indirim seni bekliyor.", ""},
 		"the weekend of the promise, left out": {"Herkese bu hafta sonu için %15 indirim.", []llm.Rule{offer(15, "bu hafta sonu için %15 indirim")}, "sana özel %15 indirim seni bekliyor.", "discount"},
-		"the weekend, in another order":        {"Haftasonuna özel herkese %20 indirim.", []llm.Rule{offer(20, "%20 indirim")}, "%20 hafta sonu indirimi seni bekliyor.", ""},
+		"the weekend, in another order":        {"Haftasonuna özel herkese %20 indirim.", []llm.Rule{{Kind: "offer", Percent: 20, Text: "Haftasonuna özel %20 indirim", Phrases: []string{"Haftasonuna özel", "%20 indirim"}}}, "%20 hafta sonu indirimi seni bekliyor.", ""},
 		"the weekend the brief did not name":   {"Herkese %20 indirim.", []llm.Rule{offer(20, "%20 indirim")}, "hafta sonuna özel %20 indirim seni bekliyor.", "(time)"},
 		"between two hours, as a sentence":     {"Herkese hafta içi 10-12 arası %10 indirim.", []llm.Rule{offer(10, "hafta içi 10-12 arası %10 indirim")}, "hafta içi 10-12 saatleri arasında %10 indirim seni bekliyor.", ""},
 		"between two hours, without the hours": {"Herkese hafta içi 10-12 arası %10 indirim.", []llm.Rule{offer(10, "hafta içi 10-12 arası %10 indirim")}, "hafta içi %10 indirim seni bekliyor.", "discount"},
@@ -171,7 +171,12 @@ func TestWhatTheBriefDidNotSayIsFound(t *testing.T) {
 		"the warm form in a formal text":      {today + " Resmi bir dil kullan.", "sana özel %10 indirim seni bekliyor.", "(address)"},
 		"the formal form in a formal text":    {today + " Resmi bir dil kullan.", "size özel %10 indirim sizi bekliyor.", ""},
 	} {
-		plan := planned(t, test.brief, ten)
+		offered := ten
+		if test.brief == weekend {
+			// The weekend is a condition of the promise (weekend_test.go).
+			offered = llm.Rule{Kind: "offer", Percent: 10, Text: "hafta sonuna özel %10 indirim", Phrases: []string{"hafta sonuna özel %10 indirim"}}
+		}
+		plan := planned(t, test.brief, offered)
 		if got := codes(campaign.Check(plan, test.brief, db.SMS, "", hello+test.body)); got != test.want {
 			t.Errorf("%s: found %q, want %q", name, got, test.want)
 		}

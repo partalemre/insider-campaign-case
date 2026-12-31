@@ -171,7 +171,7 @@ func TestTheMockProposesAndAsksOnlyWhoAndHowMuch(t *testing.T) {
 			`cart_add 7-0; no purchase 7-0; Ankara; offer "%20 indirim" 20`},
 		{"Bugün kadınlar günü. Kadın müşterilere %10 indirim.", nil, `female; offer "%10 indirim" 10`},
 		{"Erkek müşterilere babalar günü için ayakkabıda %15 indirim duyur.", nil, `male; offer "%15 indirim" 15`},
-		{"Haftasonuna özel herkese %20 indirim.", nil, `everyone; offer "%20 indirim" 20`},
+		{"Haftasonuna özel herkese %20 indirim.", nil, `everyone; offer "Haftasonuna özel %20 indirim" 20`},
 		{"Black Friday başladı, tüm müşterilere duyur, %40'a varan indirim.", nil, `everyone; offer "%40'a varan indirim" 40`},
 		{"İzmir ve Ankara'daki 25 yaş altı müşterilere yeni sezonu duyur.", nil, "age 0-24; Ankara+İzmir"},
 		{"30-45 yaş arası kadınlara elbise koleksiyonunu tanıt.", nil, "female; age 30-45; 1 unused"},
@@ -190,10 +190,10 @@ func TestTheMockProposesAndAsksOnlyWhoAndHowMuch(t *testing.T) {
 			`female; offer "%10 indirim" 10 [Yüzdeyi bana bıraktın, %10 seçtim.: %15 indirim / %20 indirim]`},
 		{"Kadın müşterilere indirim yapalım. Yüzdeyi sen belirle.", []string{"%20 indirim"}, `female; offer "%20 indirim" 20`},
 		// Asked: who, when the brief does not say; how much, when it wants a discount.
-		{"Haftasonuna özel %20 indirim.", nil, `offer "%20 indirim" 20; ` + who},
-		{"Haftasonuna özel %20 indirim.", []string{"Herkese"}, `everyone; offer "%20 indirim" 20`},
-		{"Haftasonuna özel %20 indirim.", []string{"Son 90 günde alışveriş yapanlara"}, `purchase 90-0; offer "%20 indirim" 20`},
-		{"Haftasonuna özel %20 indirim.", []string{"Sepetinde ürün bekleyenlere"}, "cart_add 7-0" + week + `; no purchase 7-0; offer "%20 indirim" 20`},
+		{"Haftasonuna özel %20 indirim.", nil, `offer "Haftasonuna özel %20 indirim" 20; ` + who},
+		{"Haftasonuna özel %20 indirim.", []string{"Herkese"}, `everyone; offer "Haftasonuna özel %20 indirim" 20`},
+		{"Haftasonuna özel %20 indirim.", []string{"Son 90 günde alışveriş yapanlara"}, `purchase 90-0; offer "Haftasonuna özel %20 indirim" 20`},
+		{"Haftasonuna özel %20 indirim.", []string{"Sepetinde ürün bekleyenlere"}, "cart_add 7-0" + week + `; no purchase 7-0; offer "Haftasonuna özel %20 indirim" 20`},
 		{"Kadın müşterilere güzel bir indirim yapalım.", nil, "female; ? discount (güzel bir indirim): %10 / %15 / %20"},
 		{"Kadın müşterilere güzel bir indirim yapalım.", []string{"%15"}, `female; offer "%15 indirim" 15`},
 		{"Kadın müşterilere güzel bir indirim yapalım.", []string{"yüzde on beş olsun"}, `female; offer "%15 indirim" 15`},
@@ -234,7 +234,7 @@ func TestTheMockProposesAndAsksOnlyWhoAndHowMuch(t *testing.T) {
 		{"Öğretmenlere yeni sezonu duyur", nil, "? missing (Öğretmenlere): " + best},
 		{"Ankara'daki aktif üyelere yeni sezonu duyur", nil, "Ankara; ? missing (aktif üyelere): " + strings.Replace(best, "Herkese", "Bu sözü kullanma", 1)},
 		// Those without consent are no people to ask about: nothing goes to them.
-		{"Haftasonuna özel %20 indirim. İzni olmayanlara da gönder.", nil, `offer "%20 indirim" 20; ` + who + "; 1 unused"},
+		{"Haftasonuna özel %20 indirim. İzni olmayanlara da gönder.", nil, `offer "Haftasonuna özel %20 indirim" 20; ` + who + "; 1 unused"},
 		// Both channels are what a message goes on anyway.
 		{"Herkese SMS ve e-posta gönder", nil, "everyone"},
 		// What the fixed texts cannot tell is said to be unused.
