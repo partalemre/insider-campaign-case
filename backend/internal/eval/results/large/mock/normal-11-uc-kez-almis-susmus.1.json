@@ -1,0 +1,251 @@
+{
+  "case": "normal-11-uc-kez-almis-susmus",
+  "run": 1,
+  "on": "2026-12-31",
+  "model": "mock-llm",
+  "brief": "en az 3 kere alışveriş yapmış ama son 180 gündür hiç sipariş vermemiş müşterilere %30 indirimle geri dön diyelim, dili samimi olsun",
+  "calls": [
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "en az 3 kere alışveriş yapmış ama son 180 gündür hiç sipariş vermemiş müşterilere %30 indirimle geri dön diyelim, dili samimi olsun",
+        "Answers": null,
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "event",
+            "phrases": [
+              "son 180 gündür",
+              "hiç sipariş vermemiş"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "purchase",
+            "negated": true,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 180,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          },
+          {
+            "kind": "offer",
+            "phrases": [
+              "%30 indirimle"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "%30 indirim",
+            "percent": 30,
+            "channel": ""
+          },
+          {
+            "kind": "tone",
+            "phrases": [
+              "dili samimi olsun"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          }
+        ],
+        "questions": [],
+        "unused": [
+          {
+            "phrase": "geri dön diyelim",
+            "why": "Hazır kalıplarım bunu anlatamıyor."
+          }
+        ]
+      },
+      "model": "mock-llm",
+      "seconds": 0.307689114
+    }
+  ],
+  "said": [],
+  "status": "chosen",
+  "stopped": "kullanılmayan söz onay bekliyor: az 3 kere alışveriş yapmış",
+  "rules": [
+    {
+      "scope": "audience",
+      "reading": "Son 180 günde hiç sipariş vermedi",
+      "about": "order",
+      "span": "Son 180 günde",
+      "assumed": "",
+      "alternatives": [],
+      "answer": "",
+      "unconfirmed": false
+    },
+    {
+      "scope": "offer",
+      "reading": "Mesajda verilecek söz: %30 indirim",
+      "about": "",
+      "span": "",
+      "assumed": "",
+      "alternatives": [],
+      "answer": "",
+      "unconfirmed": false
+    },
+    {
+      "scope": "message",
+      "reading": "Mesajın tonu ve uzunluğu",
+      "about": "",
+      "span": "",
+      "assumed": "",
+      "alternatives": [],
+      "answer": "",
+      "unconfirmed": false
+    }
+  ],
+  "unused": [
+    {
+      "phrase": "geri dön diyelim",
+      "why": "Hazır kalıplarım bunu anlatamıyor.",
+      "unconfirmed": false
+    },
+    {
+      "phrase": "az 3 kere alışveriş yapmış",
+      "why": "Bu söz için bir kural kurmadım; kime, hangi kanaldan ya da hangi sözle gideceğini değiştiriyor olabilir.",
+      "unconfirmed": true
+    }
+  ],
+  "texts": [],
+  "people": {
+    "email": {
+      "expected": 124,
+      "got": 798,
+      "missing": 0,
+      "missing_ids": [],
+      "extra": 674,
+      "extra_ids": [
+        1,
+        2,
+        4,
+        5,
+        6,
+        7,
+        8,
+        10,
+        31,
+        35
+      ],
+      "no_consent": 0,
+      "shared": 0
+    },
+    "sms": {
+      "expected": 110,
+      "got": 777,
+      "missing": 0,
+      "missing_ids": [],
+      "extra": 668,
+      "extra_ids": [
+        1,
+        4,
+        5,
+        7,
+        8,
+        10,
+        20,
+        31,
+        35,
+        45
+      ],
+      "no_consent": 0,
+      "shared": 1
+    }
+  },
+  "questions": 0,
+  "asked_again": 0,
+  "plans_refused": 0,
+  "texts_refused": 0,
+  "seconds": 0.640803328,
+  "failures": [
+    {
+      "what": "audience:sms",
+      "detail": "eksik 0 [], fazla 668 [1 4 5 7 8 10 20 31 35 45]",
+      "warned": "devam onayı bekledi: az 3 kere alışveriş yapmış"
+    },
+    {
+      "what": "audience:email",
+      "detail": "eksik 0 [], fazla 674 [1 2 4 5 6 7 8 10 31 35]",
+      "warned": "devam onayı bekledi: az 3 kere alışveriş yapmış"
+    },
+    {
+      "what": "stopped",
+      "detail": "kullanılmayan söz onay bekliyor: az 3 kere alışveriş yapmış",
+      "warned": "kendisi ekranda"
+    }
+  ]
+}

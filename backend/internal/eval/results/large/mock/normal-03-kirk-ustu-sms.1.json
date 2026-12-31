@@ -1,0 +1,234 @@
+{
+  "case": "normal-03-kirk-ustu-sms",
+  "run": 1,
+  "on": "2026-12-31",
+  "model": "mock-llm",
+  "brief": "40 yaş üstü kadın müşterilerimize kış ayakkabılarını tanıtın, sadece SMS olsun",
+  "calls": [
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "40 yaş üstü kadın müşterilerimize kış ayakkabılarını tanıtın, sadece SMS olsun",
+        "Answers": null,
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "gender",
+            "phrases": [
+              "kadın müşterilerimize"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "female",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          },
+          {
+            "kind": "age",
+            "phrases": [
+              "40 yaş üstü"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 40,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          },
+          {
+            "kind": "channel",
+            "phrases": [
+              "sadece SMS olsun"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": "sms"
+          }
+        ],
+        "questions": [],
+        "unused": [
+          {
+            "phrase": "kış ayakkabılarını tanıtın",
+            "why": "Hazır kalıplarım bunu anlatamıyor."
+          }
+        ]
+      },
+      "model": "mock-llm",
+      "seconds": 0.308279257
+    },
+    {
+      "what": "sms",
+      "asked": {
+        "Brief": "40 yaş üstü kadın müşterilerimize kış ayakkabılarını tanıtın, sadece SMS olsun",
+        "Answers": null,
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "text": {
+        "subject": "",
+        "body": "Merhaba {{first_name}}, mağazamızda seni bekleyen yenilikler var. İyi alışverişler!"
+      },
+      "model": "mock-llm",
+      "seconds": 0.867903148
+    }
+  ],
+  "said": [],
+  "status": "sending",
+  "stopped": "",
+  "rules": [
+    {
+      "scope": "audience",
+      "reading": "Kadın",
+      "about": "gender",
+      "span": "",
+      "assumed": "",
+      "alternatives": [],
+      "answer": "",
+      "unconfirmed": false
+    },
+    {
+      "scope": "audience",
+      "reading": "40 yaşında ya da daha büyük",
+      "about": "age",
+      "span": "",
+      "assumed": "",
+      "alternatives": [],
+      "answer": "",
+      "unconfirmed": false
+    },
+    {
+      "scope": "channel",
+      "reading": "Yalnız SMS gönderilecek, e-posta hazırlanmayacak",
+      "about": "",
+      "span": "",
+      "assumed": "",
+      "alternatives": [],
+      "answer": "",
+      "unconfirmed": false
+    }
+  ],
+  "unused": [
+    {
+      "phrase": "kış ayakkabılarını tanıtın",
+      "why": "Hazır kalıplarım bunu anlatamıyor.",
+      "unconfirmed": false
+    }
+  ],
+  "texts": [
+    {
+      "channel": "sms",
+      "subject": "",
+      "body": "Merhaba {{first_name}}, mağazamızda seni bekleyen yenilikler var. İyi alışverişler!",
+      "findings": []
+    }
+  ],
+  "people": {
+    "sms": {
+      "expected": 976,
+      "got": 963,
+      "missing": 0,
+      "missing_ids": [],
+      "extra": 0,
+      "extra_ids": [],
+      "no_consent": 0,
+      "shared": 13
+    }
+  },
+  "questions": 0,
+  "asked_again": 0,
+  "plans_refused": 0,
+  "texts_refused": 0,
+  "seconds": 2.475029126,
+  "failures": [
+    {
+      "what": "mention:sms",
+      "detail": "geçmiyor: ayakkab",
+      "warned": ""
+    }
+  ]
+}

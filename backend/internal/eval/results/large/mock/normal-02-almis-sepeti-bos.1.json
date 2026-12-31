@@ -1,0 +1,306 @@
+{
+  "case": "normal-02-almis-sepeti-bos",
+  "run": 1,
+  "on": "2026-12-31",
+  "model": "mock-llm",
+  "brief": "Son 60 gün içinde alışveriş yapmış ama son 14 günde sepetine hiçbir şey eklememiş müşterilere %10 indirim tanımlayalım",
+  "calls": [
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Son 60 gün içinde alışveriş yapmış ama son 14 günde sepetine hiçbir şey eklememiş müşterilere %10 indirim tanımlayalım",
+        "Answers": null,
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "event",
+            "phrases": [
+              "Son 60 gün",
+              "alışveriş yapmış"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "purchase",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 60,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          },
+          {
+            "kind": "offer",
+            "phrases": [
+              "%10 indirim"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "%10 indirim",
+            "percent": 10,
+            "channel": ""
+          }
+        ],
+        "questions": [],
+        "unused": []
+      },
+      "model": "mock-llm",
+      "seconds": 0.306949927
+    },
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Son 60 gün içinde alışveriş yapmış ama son 14 günde sepetine hiçbir şey eklememiş müşterilere %10 indirim tanımlayalım",
+        "Answers": [
+          {
+            "Question": "içinde",
+            "Answer": "Bu söz olmadan devam et"
+          }
+        ],
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "%10 indirim",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "event",
+            "phrases": [
+              "Son 60 gün",
+              "alışveriş yapmış"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "purchase",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 60,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          },
+          {
+            "kind": "offer",
+            "phrases": [
+              "%10 indirim"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "%10 indirim",
+            "percent": 10,
+            "channel": ""
+          }
+        ],
+        "questions": [],
+        "unused": []
+      },
+      "model": "mock-llm",
+      "seconds": 0.310065174
+    }
+  ],
+  "said": [
+    {
+      "kind": "unused",
+      "question": "içinde",
+      "answer": "Bu söz olmadan devam et"
+    }
+  ],
+  "status": "chosen",
+  "stopped": "kullanılmayan söz onay bekliyor: son 14 günde sepetine hiçbir şey eklememiş müşterilere %10 indirim tanımlayalım",
+  "rules": [
+    {
+      "scope": "audience",
+      "reading": "Son 60 günde en az bir sipariş verdi",
+      "about": "order",
+      "span": "Son 60 günde",
+      "assumed": "",
+      "alternatives": [],
+      "answer": "",
+      "unconfirmed": false
+    },
+    {
+      "scope": "offer",
+      "reading": "Mesajda verilecek söz: %10 indirim",
+      "about": "",
+      "span": "",
+      "assumed": "",
+      "alternatives": [],
+      "answer": "",
+      "unconfirmed": false
+    }
+  ],
+  "unused": [
+    {
+      "phrase": "içinde",
+      "why": "Bu söz için bir kural yok; cevabınla devam ediliyor.",
+      "unconfirmed": false
+    },
+    {
+      "phrase": "son 14 günde sepetine hiçbir şey eklememiş müşterilere %10 indirim tanımlayalım",
+      "why": "Bu söz için bir kural kurmadım; kime, hangi kanaldan ya da hangi sözle gideceğini değiştiriyor olabilir.",
+      "unconfirmed": true
+    }
+  ],
+  "texts": [],
+  "people": {
+    "email": {
+      "expected": 1369,
+      "got": 1708,
+      "missing": 0,
+      "missing_ids": [],
+      "extra": 339,
+      "extra_ids": [
+        9,
+        22,
+        24,
+        37,
+        46,
+        57,
+        64,
+        65,
+        68,
+        71
+      ],
+      "no_consent": 0,
+      "shared": 0
+    },
+    "sms": {
+      "expected": 1402,
+      "got": 1714,
+      "missing": 0,
+      "missing_ids": [],
+      "extra": 332,
+      "extra_ids": [
+        9,
+        22,
+        24,
+        37,
+        46,
+        57,
+        65,
+        68,
+        71,
+        109
+      ],
+      "no_consent": 0,
+      "shared": 20
+    }
+  },
+  "questions": 0,
+  "asked_again": 0,
+  "plans_refused": 0,
+  "texts_refused": 0,
+  "seconds": 0.924378319,
+  "failures": [
+    {
+      "what": "audience:sms",
+      "detail": "eksik 0 [], fazla 332 [9 22 24 37 46 57 65 68 71 109]",
+      "warned": "devam onayı bekledi: içinde"
+    },
+    {
+      "what": "audience:email",
+      "detail": "eksik 0 [], fazla 339 [9 22 24 37 46 57 64 65 68 71]",
+      "warned": "devam onayı bekledi: içinde"
+    },
+    {
+      "what": "stopped",
+      "detail": "kullanılmayan söz onay bekliyor: son 14 günde sepetine hiçbir şey eklememiş müşterilere %10 indirim tanımlayalım",
+      "warned": "kendisi ekranda"
+    }
+  ]
+}

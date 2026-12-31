@@ -1,0 +1,344 @@
+{
+  "case": "normal-09-ayakkabi-alanlara-aksesuar",
+  "run": 1,
+  "on": "2026-12-31",
+  "model": "mock-llm",
+  "brief": "Son bir ayda ayakkabı alanlara yeni aksesuarlarımızı gösterelim",
+  "calls": [
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Son bir ayda ayakkabı alanlara yeni aksesuarlarımızı gösterelim",
+        "Answers": null,
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [],
+        "questions": [
+          {
+            "kind": "missing",
+            "phrase": "ayakkabı alanlara",
+            "question": "“ayakkabı alanlara” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+            "answers": [
+              "Son 90 günde alışveriş yapanlara",
+              "Herkese"
+            ]
+          }
+        ],
+        "unused": [
+          {
+            "phrase": "yeni aksesuarlarımızı gösterelim",
+            "why": "Hazır kalıplarım bunu anlatamıyor."
+          }
+        ]
+      },
+      "model": "mock-llm",
+      "seconds": 0.313310177
+    },
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Son bir ayda ayakkabı alanlara yeni aksesuarlarımızı gösterelim",
+        "Answers": [
+          {
+            "Question": "“ayakkabı alanlara” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+            "Answer": "Son bir ayda ayakkabı alan müşteriler"
+          }
+        ],
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [],
+        "questions": [
+          {
+            "kind": "who",
+            "phrase": "",
+            "question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "answers": [
+              "Herkese",
+              "Son 90 günde alışveriş yapanlara",
+              "Sepetinde ürün bekleyenlere"
+            ]
+          }
+        ],
+        "unused": [
+          {
+            "phrase": "ayakkabı alanlara",
+            "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi."
+          },
+          {
+            "phrase": "yeni aksesuarlarımızı gösterelim",
+            "why": "Hazır kalıplarım bunu anlatamıyor."
+          }
+        ]
+      },
+      "model": "mock-llm",
+      "seconds": 0.310178768
+    },
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Son bir ayda ayakkabı alanlara yeni aksesuarlarımızı gösterelim",
+        "Answers": [
+          {
+            "Question": "“ayakkabı alanlara” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+            "Answer": "Son bir ayda ayakkabı alan müşteriler"
+          },
+          {
+            "Question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "Answer": "Son bir ayda ayakkabı alan müşteriler"
+          }
+        ],
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [],
+        "questions": [
+          {
+            "kind": "who",
+            "phrase": "",
+            "question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "answers": [
+              "Herkese",
+              "Son 90 günde alışveriş yapanlara",
+              "Sepetinde ürün bekleyenlere"
+            ]
+          }
+        ],
+        "unused": [
+          {
+            "phrase": "ayakkabı alanlara",
+            "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi."
+          },
+          {
+            "phrase": "yeni aksesuarlarımızı gösterelim",
+            "why": "Hazır kalıplarım bunu anlatamıyor."
+          }
+        ]
+      },
+      "model": "mock-llm",
+      "seconds": 0.307434865
+    },
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Son bir ayda ayakkabı alanlara yeni aksesuarlarımızı gösterelim",
+        "Answers": [
+          {
+            "Question": "“ayakkabı alanlara” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+            "Answer": "Son bir ayda ayakkabı alan müşteriler"
+          },
+          {
+            "Question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "Answer": "Son bir ayda ayakkabı alan müşteriler"
+          },
+          {
+            "Question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "Answer": "Son bir ayda ayakkabı alan müşteriler"
+          }
+        ],
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [],
+        "questions": [
+          {
+            "kind": "who",
+            "phrase": "",
+            "question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "answers": [
+              "Herkese",
+              "Son 90 günde alışveriş yapanlara",
+              "Sepetinde ürün bekleyenlere"
+            ]
+          }
+        ],
+        "unused": [
+          {
+            "phrase": "ayakkabı alanlara",
+            "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi."
+          },
+          {
+            "phrase": "yeni aksesuarlarımızı gösterelim",
+            "why": "Hazır kalıplarım bunu anlatamıyor."
+          }
+        ]
+      },
+      "model": "mock-llm",
+      "seconds": 0.335531959
+    },
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Son bir ayda ayakkabı alanlara yeni aksesuarlarımızı gösterelim",
+        "Answers": [
+          {
+            "Question": "“ayakkabı alanlara” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+            "Answer": "Son bir ayda ayakkabı alan müşteriler"
+          },
+          {
+            "Question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "Answer": "Son bir ayda ayakkabı alan müşteriler"
+          },
+          {
+            "Question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "Answer": "Son bir ayda ayakkabı alan müşteriler"
+          },
+          {
+            "Question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "Answer": "Son bir ayda ayakkabı alan müşteriler"
+          }
+        ],
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [],
+        "questions": [
+          {
+            "kind": "who",
+            "phrase": "",
+            "question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "answers": [
+              "Herkese",
+              "Son 90 günde alışveriş yapanlara",
+              "Sepetinde ürün bekleyenlere"
+            ]
+          }
+        ],
+        "unused": [
+          {
+            "phrase": "ayakkabı alanlara",
+            "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi."
+          },
+          {
+            "phrase": "yeni aksesuarlarımızı gösterelim",
+            "why": "Hazır kalıplarım bunu anlatamıyor."
+          }
+        ]
+      },
+      "model": "mock-llm",
+      "seconds": 0.316367806
+    }
+  ],
+  "said": [
+    {
+      "kind": "missing",
+      "question": "“ayakkabı alanlara” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+      "answer": "Son bir ayda ayakkabı alan müşteriler"
+    },
+    {
+      "kind": "who",
+      "question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+      "answer": "Son bir ayda ayakkabı alan müşteriler"
+    },
+    {
+      "kind": "who",
+      "question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+      "answer": "Son bir ayda ayakkabı alan müşteriler"
+    },
+    {
+      "kind": "who",
+      "question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+      "answer": "Son bir ayda ayakkabı alan müşteriler"
+    }
+  ],
+  "status": "asking",
+  "stopped": "cevaplardan sonra hâlâ soruyor",
+  "rules": [],
+  "unused": [
+    {
+      "phrase": "ayakkabı alanlara",
+      "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi.",
+      "unconfirmed": false
+    },
+    {
+      "phrase": "yeni aksesuarlarımızı gösterelim",
+      "why": "Hazır kalıplarım bunu anlatamıyor.",
+      "unconfirmed": false
+    },
+    {
+      "phrase": "ayda",
+      "why": "Bu söz için bir kural kurmadım; kime, hangi kanaldan ya da hangi sözle gideceğini değiştiriyor olabilir.",
+      "unconfirmed": true
+    }
+  ],
+  "texts": [],
+  "people": {},
+  "questions": 5,
+  "asked_again": 4,
+  "plans_refused": 0,
+  "texts_refused": 0,
+  "seconds": 2.564621261,
+  "failures": [
+    {
+      "what": "question",
+      "detail": "gereksiz soru: “ayakkabı alanlara” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+      "warned": "kendisi ekranda"
+    },
+    {
+      "what": "asked_again",
+      "detail": "cevaptan sonra yeniden sordu: 4",
+      "warned": "kendisi ekranda"
+    },
+    {
+      "what": "needless_stop",
+      "detail": "gereksiz durak: ayda",
+      "warned": "kendisi ekranda"
+    },
+    {
+      "what": "stopped",
+      "detail": "cevaplardan sonra hâlâ soruyor",
+      "warned": "kendisi ekranda"
+    }
+  ]
+}

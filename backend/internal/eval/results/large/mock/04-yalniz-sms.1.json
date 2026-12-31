@@ -1,0 +1,176 @@
+{
+  "case": "04-yalniz-sms",
+  "run": 1,
+  "on": "2026-12-31",
+  "model": "mock-llm",
+  "brief": "Son 7 günde sepete ürün ekleyenlere yalnız SMS gönder",
+  "calls": [
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Son 7 günde sepete ürün ekleyenlere yalnız SMS gönder",
+        "Answers": null,
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "event",
+            "phrases": [
+              "Son 7 günde",
+              "sepete ürün ekleyenlere"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "cart_add",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 7,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          },
+          {
+            "kind": "channel",
+            "phrases": [
+              "yalnız SMS gönder"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": "sms"
+          }
+        ],
+        "questions": [],
+        "unused": []
+      },
+      "model": "mock-llm",
+      "seconds": 0.306183151
+    },
+    {
+      "what": "sms",
+      "asked": {
+        "Brief": "Son 7 günde sepete ürün ekleyenlere yalnız SMS gönder",
+        "Answers": null,
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "text": {
+        "subject": "",
+        "body": "Merhaba {{first_name}}, sepetindeki ürünler seni bekliyor. Alışverişini tamamlamak için sepetine göz at."
+      },
+      "model": "mock-llm",
+      "seconds": 0.73254165
+    }
+  ],
+  "said": [],
+  "status": "sending",
+  "stopped": "",
+  "rules": [
+    {
+      "scope": "audience",
+      "reading": "Son 7 günde sepetine en az bir ürün ekledi",
+      "about": "cart",
+      "span": "Son 7 günde",
+      "assumed": "",
+      "alternatives": [],
+      "answer": "",
+      "unconfirmed": false
+    },
+    {
+      "scope": "channel",
+      "reading": "Yalnız SMS gönderilecek, e-posta hazırlanmayacak",
+      "about": "",
+      "span": "",
+      "assumed": "",
+      "alternatives": [],
+      "answer": "",
+      "unconfirmed": false
+    }
+  ],
+  "unused": [],
+  "texts": [
+    {
+      "channel": "sms",
+      "subject": "",
+      "body": "Merhaba {{first_name}}, sepetindeki ürünler seni bekliyor. Alışverişini tamamlamak için sepetine göz at.",
+      "findings": []
+    }
+  ],
+  "people": {
+    "sms": {
+      "expected": 338,
+      "got": 336,
+      "missing": 0,
+      "missing_ids": [],
+      "extra": 0,
+      "extra_ids": [],
+      "no_consent": 0,
+      "shared": 2
+    }
+  },
+  "questions": 0,
+  "asked_again": 0,
+  "plans_refused": 0,
+  "texts_refused": 0,
+  "seconds": 1.427857758,
+  "failures": []
+}

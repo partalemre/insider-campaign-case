@@ -1,0 +1,334 @@
+{
+  "case": "belirsiz-02-yeni-uyeler",
+  "run": 1,
+  "on": "2026-12-31",
+  "model": "mock-llm",
+  "brief": "Yeni üyelerimize hoş geldin diyelim",
+  "calls": [
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Yeni üyelerimize hoş geldin diyelim",
+        "Answers": null,
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [],
+        "questions": [
+          {
+            "kind": "missing",
+            "phrase": "Yeni üyelerimize",
+            "question": "“Yeni üyelerimize” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+            "answers": [
+              "Son 90 günde alışveriş yapanlara",
+              "Herkese"
+            ]
+          }
+        ],
+        "unused": [
+          {
+            "phrase": "hoş geldin diyelim",
+            "why": "Hazır kalıplarım bunu anlatamıyor."
+          }
+        ]
+      },
+      "model": "mock-llm",
+      "seconds": 0.306684805
+    },
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Yeni üyelerimize hoş geldin diyelim",
+        "Answers": [
+          {
+            "Question": "“Yeni üyelerimize” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+            "Answer": "Son 30 günde üye olanlar"
+          }
+        ],
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [],
+        "questions": [
+          {
+            "kind": "who",
+            "phrase": "",
+            "question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "answers": [
+              "Herkese",
+              "Son 90 günde alışveriş yapanlara",
+              "Sepetinde ürün bekleyenlere"
+            ]
+          }
+        ],
+        "unused": [
+          {
+            "phrase": "Yeni üyelerimize",
+            "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi."
+          },
+          {
+            "phrase": "hoş geldin diyelim",
+            "why": "Hazır kalıplarım bunu anlatamıyor."
+          }
+        ]
+      },
+      "model": "mock-llm",
+      "seconds": 0.307511805
+    },
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Yeni üyelerimize hoş geldin diyelim",
+        "Answers": [
+          {
+            "Question": "“Yeni üyelerimize” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+            "Answer": "Son 30 günde üye olanlar"
+          },
+          {
+            "Question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "Answer": "Son 30 günde üye olanlar"
+          }
+        ],
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [],
+        "questions": [
+          {
+            "kind": "who",
+            "phrase": "",
+            "question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "answers": [
+              "Herkese",
+              "Son 90 günde alışveriş yapanlara",
+              "Sepetinde ürün bekleyenlere"
+            ]
+          }
+        ],
+        "unused": [
+          {
+            "phrase": "Yeni üyelerimize",
+            "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi."
+          },
+          {
+            "phrase": "hoş geldin diyelim",
+            "why": "Hazır kalıplarım bunu anlatamıyor."
+          }
+        ]
+      },
+      "model": "mock-llm",
+      "seconds": 0.312091631
+    },
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Yeni üyelerimize hoş geldin diyelim",
+        "Answers": [
+          {
+            "Question": "“Yeni üyelerimize” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+            "Answer": "Son 30 günde üye olanlar"
+          },
+          {
+            "Question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "Answer": "Son 30 günde üye olanlar"
+          },
+          {
+            "Question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "Answer": "Son 30 günde üye olanlar"
+          }
+        ],
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [],
+        "questions": [
+          {
+            "kind": "who",
+            "phrase": "",
+            "question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "answers": [
+              "Herkese",
+              "Son 90 günde alışveriş yapanlara",
+              "Sepetinde ürün bekleyenlere"
+            ]
+          }
+        ],
+        "unused": [
+          {
+            "phrase": "Yeni üyelerimize",
+            "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi."
+          },
+          {
+            "phrase": "hoş geldin diyelim",
+            "why": "Hazır kalıplarım bunu anlatamıyor."
+          }
+        ]
+      },
+      "model": "mock-llm",
+      "seconds": 0.310485679
+    },
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Yeni üyelerimize hoş geldin diyelim",
+        "Answers": [
+          {
+            "Question": "“Yeni üyelerimize” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+            "Answer": "Son 30 günde üye olanlar"
+          },
+          {
+            "Question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "Answer": "Son 30 günde üye olanlar"
+          },
+          {
+            "Question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "Answer": "Son 30 günde üye olanlar"
+          },
+          {
+            "Question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "Answer": "Son 30 günde üye olanlar"
+          }
+        ],
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [],
+        "questions": [
+          {
+            "kind": "who",
+            "phrase": "",
+            "question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "answers": [
+              "Herkese",
+              "Son 90 günde alışveriş yapanlara",
+              "Sepetinde ürün bekleyenlere"
+            ]
+          }
+        ],
+        "unused": [
+          {
+            "phrase": "Yeni üyelerimize",
+            "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi."
+          },
+          {
+            "phrase": "hoş geldin diyelim",
+            "why": "Hazır kalıplarım bunu anlatamıyor."
+          }
+        ]
+      },
+      "model": "mock-llm",
+      "seconds": 0.305907193
+    }
+  ],
+  "said": [
+    {
+      "kind": "missing",
+      "question": "“Yeni üyelerimize” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+      "answer": "Son 30 günde üye olanlar"
+    },
+    {
+      "kind": "who",
+      "question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+      "answer": "Son 30 günde üye olanlar"
+    },
+    {
+      "kind": "who",
+      "question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+      "answer": "Son 30 günde üye olanlar"
+    },
+    {
+      "kind": "who",
+      "question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+      "answer": "Son 30 günde üye olanlar"
+    }
+  ],
+  "status": "asking",
+  "stopped": "cevaplardan sonra hâlâ soruyor",
+  "rules": [],
+  "unused": [
+    {
+      "phrase": "Yeni üyelerimize",
+      "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi.",
+      "unconfirmed": false
+    },
+    {
+      "phrase": "hoş geldin diyelim",
+      "why": "Hazır kalıplarım bunu anlatamıyor.",
+      "unconfirmed": false
+    }
+  ],
+  "texts": [],
+  "people": {},
+  "questions": 5,
+  "asked_again": 4,
+  "plans_refused": 0,
+  "texts_refused": 0,
+  "seconds": 2.358608684,
+  "failures": [
+    {
+      "what": "question",
+      "detail": "gereksiz soru: “Yeni üyelerimize” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+      "warned": "kendisi ekranda"
+    },
+    {
+      "what": "asked_again",
+      "detail": "cevaptan sonra yeniden sordu: 4",
+      "warned": "kendisi ekranda"
+    },
+    {
+      "what": "stopped",
+      "detail": "cevaplardan sonra hâlâ soruyor",
+      "warned": "kendisi ekranda"
+    }
+  ]
+}

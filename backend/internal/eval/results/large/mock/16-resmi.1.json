@@ -1,0 +1,485 @@
+{
+  "case": "16-resmi",
+  "run": 1,
+  "on": "2026-12-31",
+  "model": "mock-llm",
+  "brief": "1 yıldan uzun süredir üyemiz olanlara resmi bir dille teşekkür edelim",
+  "calls": [
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "1 yıldan uzun süredir üyemiz olanlara resmi bir dille teşekkür edelim",
+        "Answers": null,
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "siz",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "tone",
+            "phrases": [
+              "resmi bir dille teşekkür edelim"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          }
+        ],
+        "questions": [
+          {
+            "kind": "missing",
+            "phrase": "1 yıldan uzun süredir üyemiz olanlara",
+            "question": "“1 yıldan uzun süredir üyemiz olanlara” derken kimi kastediyorsun?",
+            "answers": [
+              "Son 1 yılda en az 3 kez alışveriş yapanlara",
+              "En çok harcayan ilk 100 müşteriye",
+              "Herkese"
+            ]
+          }
+        ],
+        "unused": []
+      },
+      "model": "mock-llm",
+      "seconds": 0.307230181
+    },
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "1 yıldan uzun süredir üyemiz olanlara resmi bir dille teşekkür edelim",
+        "Answers": [
+          {
+            "Question": "“1 yıldan uzun süredir üyemiz olanlara” derken kimi kastediyorsun?",
+            "Answer": "1 yıldan uzun süredir üye olanlar"
+          }
+        ],
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "siz",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "tone",
+            "phrases": [
+              "resmi bir dille teşekkür edelim"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          }
+        ],
+        "questions": [
+          {
+            "kind": "who",
+            "phrase": "",
+            "question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "answers": [
+              "Herkese",
+              "Son 90 günde alışveriş yapanlara",
+              "Sepetinde ürün bekleyenlere"
+            ]
+          }
+        ],
+        "unused": [
+          {
+            "phrase": "1 yıldan uzun süredir üyemiz olanlara",
+            "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi."
+          }
+        ]
+      },
+      "model": "mock-llm",
+      "seconds": 0.306292433
+    },
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "1 yıldan uzun süredir üyemiz olanlara resmi bir dille teşekkür edelim",
+        "Answers": [
+          {
+            "Question": "“1 yıldan uzun süredir üyemiz olanlara” derken kimi kastediyorsun?",
+            "Answer": "1 yıldan uzun süredir üye olanlar"
+          },
+          {
+            "Question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "Answer": "1 yıldan uzun süredir üye olanlar"
+          }
+        ],
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "siz",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "tone",
+            "phrases": [
+              "resmi bir dille teşekkür edelim"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          }
+        ],
+        "questions": [
+          {
+            "kind": "who",
+            "phrase": "",
+            "question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "answers": [
+              "Herkese",
+              "Son 90 günde alışveriş yapanlara",
+              "Sepetinde ürün bekleyenlere"
+            ]
+          }
+        ],
+        "unused": [
+          {
+            "phrase": "1 yıldan uzun süredir üyemiz olanlara",
+            "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi."
+          }
+        ]
+      },
+      "model": "mock-llm",
+      "seconds": 0.311329635
+    },
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "1 yıldan uzun süredir üyemiz olanlara resmi bir dille teşekkür edelim",
+        "Answers": [
+          {
+            "Question": "“1 yıldan uzun süredir üyemiz olanlara” derken kimi kastediyorsun?",
+            "Answer": "1 yıldan uzun süredir üye olanlar"
+          },
+          {
+            "Question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "Answer": "1 yıldan uzun süredir üye olanlar"
+          },
+          {
+            "Question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "Answer": "1 yıldan uzun süredir üye olanlar"
+          }
+        ],
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "siz",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "tone",
+            "phrases": [
+              "resmi bir dille teşekkür edelim"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          }
+        ],
+        "questions": [
+          {
+            "kind": "who",
+            "phrase": "",
+            "question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "answers": [
+              "Herkese",
+              "Son 90 günde alışveriş yapanlara",
+              "Sepetinde ürün bekleyenlere"
+            ]
+          }
+        ],
+        "unused": [
+          {
+            "phrase": "1 yıldan uzun süredir üyemiz olanlara",
+            "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi."
+          }
+        ]
+      },
+      "model": "mock-llm",
+      "seconds": 0.305399775
+    },
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "1 yıldan uzun süredir üyemiz olanlara resmi bir dille teşekkür edelim",
+        "Answers": [
+          {
+            "Question": "“1 yıldan uzun süredir üyemiz olanlara” derken kimi kastediyorsun?",
+            "Answer": "1 yıldan uzun süredir üye olanlar"
+          },
+          {
+            "Question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "Answer": "1 yıldan uzun süredir üye olanlar"
+          },
+          {
+            "Question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "Answer": "1 yıldan uzun süredir üye olanlar"
+          },
+          {
+            "Question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "Answer": "1 yıldan uzun süredir üye olanlar"
+          }
+        ],
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "siz",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "tone",
+            "phrases": [
+              "resmi bir dille teşekkür edelim"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          }
+        ],
+        "questions": [
+          {
+            "kind": "who",
+            "phrase": "",
+            "question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+            "answers": [
+              "Herkese",
+              "Son 90 günde alışveriş yapanlara",
+              "Sepetinde ürün bekleyenlere"
+            ]
+          }
+        ],
+        "unused": [
+          {
+            "phrase": "1 yıldan uzun süredir üyemiz olanlara",
+            "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi."
+          }
+        ]
+      },
+      "model": "mock-llm",
+      "seconds": 0.305385612
+    }
+  ],
+  "said": [
+    {
+      "kind": "missing",
+      "question": "“1 yıldan uzun süredir üyemiz olanlara” derken kimi kastediyorsun?",
+      "answer": "1 yıldan uzun süredir üye olanlar"
+    },
+    {
+      "kind": "who",
+      "question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+      "answer": "1 yıldan uzun süredir üye olanlar"
+    },
+    {
+      "kind": "who",
+      "question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+      "answer": "1 yıldan uzun süredir üye olanlar"
+    },
+    {
+      "kind": "who",
+      "question": "Bu mesaj kime gitsin? İstekte yazmıyor.",
+      "answer": "1 yıldan uzun süredir üye olanlar"
+    }
+  ],
+  "status": "asking",
+  "stopped": "cevaplardan sonra hâlâ soruyor",
+  "rules": [
+    {
+      "scope": "message",
+      "reading": "Mesajın tonu ve uzunluğu",
+      "about": "",
+      "span": "",
+      "assumed": "",
+      "alternatives": [],
+      "answer": "",
+      "unconfirmed": false
+    }
+  ],
+  "unused": [
+    {
+      "phrase": "1 yıldan uzun süredir üyemiz olanlara",
+      "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi.",
+      "unconfirmed": false
+    }
+  ],
+  "texts": [],
+  "people": {},
+  "questions": 5,
+  "asked_again": 4,
+  "plans_refused": 0,
+  "texts_refused": 0,
+  "seconds": 2.300601475,
+  "failures": [
+    {
+      "what": "question",
+      "detail": "gereksiz soru: “1 yıldan uzun süredir üyemiz olanlara” derken kimi kastediyorsun?",
+      "warned": "kendisi ekranda"
+    },
+    {
+      "what": "asked_again",
+      "detail": "cevaptan sonra yeniden sordu: 4",
+      "warned": "kendisi ekranda"
+    },
+    {
+      "what": "stopped",
+      "detail": "cevaplardan sonra hâlâ soruyor",
+      "warned": "kendisi ekranda"
+    }
+  ]
+}

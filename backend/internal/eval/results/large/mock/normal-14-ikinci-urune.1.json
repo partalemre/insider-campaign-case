@@ -1,0 +1,204 @@
+{
+  "case": "normal-14-ikinci-urune",
+  "run": 1,
+  "on": "2026-12-31",
+  "model": "mock-llm",
+  "brief": "18 ile 25 yaş arasındaki erkeklere: 2 ürün alana ikinci üründe %50 indirim",
+  "calls": [
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "18 ile 25 yaş arasındaki erkeklere: 2 ürün alana ikinci üründe %50 indirim",
+        "Answers": null,
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "gender",
+            "phrases": [
+              "erkeklere"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "male",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          },
+          {
+            "kind": "offer",
+            "phrases": [
+              "%50 indirim",
+              "ikinci üründe"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "İkinci üründe %50 indirim",
+            "percent": 50,
+            "channel": ""
+          }
+        ],
+        "questions": [],
+        "unused": []
+      },
+      "model": "mock-llm",
+      "seconds": 0.32092971
+    }
+  ],
+  "said": [],
+  "status": "chosen",
+  "stopped": "kullanılmayan söz onay bekliyor: 18 ile 25 yaş arasındaki",
+  "rules": [
+    {
+      "scope": "audience",
+      "reading": "Erkek",
+      "about": "gender",
+      "span": "",
+      "assumed": "",
+      "alternatives": [],
+      "answer": "",
+      "unconfirmed": false
+    },
+    {
+      "scope": "offer",
+      "reading": "Mesajda verilecek söz: İkinci üründe %50 indirim",
+      "about": "",
+      "span": "",
+      "assumed": "",
+      "alternatives": [],
+      "answer": "",
+      "unconfirmed": false
+    }
+  ],
+  "unused": [
+    {
+      "phrase": "18 ile 25 yaş arasındaki",
+      "why": "Bu söz için bir kural kurmadım; kime, hangi kanaldan ya da hangi sözle gideceğini değiştiriyor olabilir.",
+      "unconfirmed": true
+    },
+    {
+      "phrase": "2 ürün alana",
+      "why": "Bu söz için bir kural kurmadım; kime, hangi kanaldan ya da hangi sözle gideceğini değiştiriyor olabilir.",
+      "unconfirmed": true
+    }
+  ],
+  "texts": [],
+  "people": {
+    "email": {
+      "expected": 182,
+      "got": 1629,
+      "missing": 0,
+      "missing_ids": [],
+      "extra": 1447,
+      "extra_ids": [
+        2,
+        5,
+        8,
+        10,
+        18,
+        21,
+        23,
+        24,
+        28,
+        30
+      ],
+      "no_consent": 0,
+      "shared": 0
+    },
+    "sms": {
+      "expected": 187,
+      "got": 1604,
+      "missing": 0,
+      "missing_ids": [],
+      "extra": 1418,
+      "extra_ids": [
+        5,
+        8,
+        10,
+        11,
+        20,
+        21,
+        23,
+        24,
+        30,
+        31
+      ],
+      "no_consent": 0,
+      "shared": 1
+    }
+  },
+  "questions": 0,
+  "asked_again": 0,
+  "plans_refused": 0,
+  "texts_refused": 0,
+  "seconds": 0.395160351,
+  "failures": [
+    {
+      "what": "audience:sms",
+      "detail": "eksik 0 [], fazla 1418 [5 8 10 11 20 21 23 24 30 31]",
+      "warned": "devam onayı bekledi: 18 ile 25 yaş arasındaki"
+    },
+    {
+      "what": "audience:email",
+      "detail": "eksik 0 [], fazla 1447 [2 5 8 10 18 21 23 24 28 30]",
+      "warned": "devam onayı bekledi: 18 ile 25 yaş arasındaki"
+    },
+    {
+      "what": "stopped",
+      "detail": "kullanılmayan söz onay bekliyor: 18 ile 25 yaş arasındaki",
+      "warned": "kendisi ekranda"
+    }
+  ]
+}

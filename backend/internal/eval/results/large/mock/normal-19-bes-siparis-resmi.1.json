@@ -1,0 +1,241 @@
+{
+  "case": "normal-19-bes-siparis-resmi",
+  "run": 1,
+  "on": "2026-12-31",
+  "model": "mock-llm",
+  "brief": "Son bir yılda 5 veya daha fazla kez alışveriş yapanlara yüzde 30 indirim. Resmî bir dil kullanılsın.",
+  "calls": [
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Son bir yılda 5 veya daha fazla kez alışveriş yapanlara yüzde 30 indirim. Resmî bir dil kullanılsın.",
+        "Answers": null,
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "siz",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "event",
+            "phrases": [
+              "Son bir yılda",
+              "alışveriş yapanlara"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "purchase",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 365,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          },
+          {
+            "kind": "offer",
+            "phrases": [
+              "yüzde 30"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "%30 indirim",
+            "percent": 30,
+            "channel": ""
+          },
+          {
+            "kind": "tone",
+            "phrases": [
+              "Resmî bir dil kullanılsın"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          }
+        ],
+        "questions": [],
+        "unused": []
+      },
+      "model": "mock-llm",
+      "seconds": 0.305168099
+    }
+  ],
+  "said": [],
+  "status": "chosen",
+  "stopped": "kullanılmayan söz onay bekliyor: 5 veya daha fazla kez",
+  "rules": [
+    {
+      "scope": "audience",
+      "reading": "Son 1 yılda en az bir sipariş verdi",
+      "about": "order",
+      "span": "Son 1 yılda",
+      "assumed": "",
+      "alternatives": [],
+      "answer": "",
+      "unconfirmed": false
+    },
+    {
+      "scope": "offer",
+      "reading": "Mesajda verilecek söz: %30 indirim",
+      "about": "",
+      "span": "",
+      "assumed": "",
+      "alternatives": [],
+      "answer": "",
+      "unconfirmed": false
+    },
+    {
+      "scope": "message",
+      "reading": "Mesajın tonu ve uzunluğu",
+      "about": "",
+      "span": "",
+      "assumed": "",
+      "alternatives": [],
+      "answer": "",
+      "unconfirmed": false
+    }
+  ],
+  "unused": [
+    {
+      "phrase": "5 veya daha fazla kez",
+      "why": "Bu söz için bir kural kurmadım; kime, hangi kanaldan ya da hangi sözle gideceğini değiştiriyor olabilir.",
+      "unconfirmed": true
+    }
+  ],
+  "texts": [],
+  "people": {
+    "email": {
+      "expected": 548,
+      "got": 2812,
+      "missing": 0,
+      "missing_ids": [],
+      "extra": 2264,
+      "extra_ids": [
+        9,
+        14,
+        16,
+        18,
+        19,
+        21,
+        22,
+        23,
+        24,
+        28
+      ],
+      "no_consent": 0,
+      "shared": 0
+    },
+    "sms": {
+      "expected": 548,
+      "got": 2783,
+      "missing": 0,
+      "missing_ids": [],
+      "extra": 2244,
+      "extra_ids": [
+        9,
+        11,
+        19,
+        21,
+        22,
+        23,
+        24,
+        26,
+        30,
+        32
+      ],
+      "no_consent": 0,
+      "shared": 9
+    }
+  },
+  "questions": 0,
+  "asked_again": 0,
+  "plans_refused": 0,
+  "texts_refused": 0,
+  "seconds": 0.492871287,
+  "failures": [
+    {
+      "what": "audience:sms",
+      "detail": "eksik 0 [], fazla 2244 [9 11 19 21 22 23 24 26 30 32]",
+      "warned": "devam onayı bekledi: 5 veya daha fazla kez"
+    },
+    {
+      "what": "audience:email",
+      "detail": "eksik 0 [], fazla 2264 [9 14 16 18 19 21 22 23 24 28]",
+      "warned": "devam onayı bekledi: 5 veya daha fazla kez"
+    },
+    {
+      "what": "stopped",
+      "detail": "kullanılmayan söz onay bekliyor: 5 veya daha fazla kez",
+      "warned": "kendisi ekranda"
+    }
+  ]
+}

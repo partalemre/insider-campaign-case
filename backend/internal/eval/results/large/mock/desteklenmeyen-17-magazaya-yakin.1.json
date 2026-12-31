@@ -1,0 +1,447 @@
+{
+  "case": "desteklenmeyen-17-magazaya-yakin",
+  "run": 1,
+  "on": "2026-12-31",
+  "model": "mock-llm",
+  "brief": "Mağazamıza 5 km'den yakın oturanlara açılış davetiyesi gönderelim",
+  "calls": [
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Mağazamıza 5 km'den yakın oturanlara açılış davetiyesi gönderelim",
+        "Answers": null,
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [],
+        "questions": [
+          {
+            "kind": "missing",
+            "phrase": "oturanlara",
+            "question": "“oturanlara” derken kimi kastediyorsun?",
+            "answers": [
+              "Son 1 yılda en az 3 kez alışveriş yapanlara",
+              "En çok harcayan ilk 100 müşteriye",
+              "Herkese"
+            ]
+          }
+        ],
+        "unused": []
+      },
+      "model": "mock-llm",
+      "seconds": 0.30954058
+    },
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Mağazamıza 5 km'den yakın oturanlara açılış davetiyesi gönderelim",
+        "Answers": [
+          {
+            "Question": "“oturanlara” derken kimi kastediyorsun?",
+            "Answer": "Kocaeli'ndeki müşteriler"
+          }
+        ],
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "city",
+            "phrases": [
+              "Kocaeli'ndeki"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": [
+              "Kocaeli"
+            ],
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          }
+        ],
+        "questions": [],
+        "unused": [
+          {
+            "phrase": "oturanlara",
+            "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi."
+          }
+        ]
+      },
+      "model": "mock-llm",
+      "seconds": 0.30822604
+    },
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Mağazamıza 5 km'den yakın oturanlara açılış davetiyesi gönderelim",
+        "Answers": [
+          {
+            "Question": "“oturanlara” derken kimi kastediyorsun?",
+            "Answer": "Kocaeli'ndeki müşteriler"
+          },
+          {
+            "Question": "Mağazamıza 5 km'den yakın",
+            "Answer": "Bu söz olmadan devam et"
+          }
+        ],
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "city",
+            "phrases": [
+              "Kocaeli'ndeki"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": [
+              "Kocaeli"
+            ],
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          }
+        ],
+        "questions": [],
+        "unused": [
+          {
+            "phrase": "oturanlara",
+            "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi."
+          }
+        ]
+      },
+      "model": "mock-llm",
+      "seconds": 0.308536295
+    },
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Mağazamıza 5 km'den yakın oturanlara açılış davetiyesi gönderelim",
+        "Answers": [
+          {
+            "Question": "“oturanlara” derken kimi kastediyorsun?",
+            "Answer": "Kocaeli'ndeki müşteriler"
+          },
+          {
+            "Question": "Mağazamıza 5 km'den yakın",
+            "Answer": "Bu söz olmadan devam et"
+          },
+          {
+            "Question": "açılış davetiyesi",
+            "Answer": "Bu söz olmadan devam et"
+          }
+        ],
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "city",
+            "phrases": [
+              "Kocaeli'ndeki"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": [
+              "Kocaeli"
+            ],
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          }
+        ],
+        "questions": [],
+        "unused": [
+          {
+            "phrase": "oturanlara",
+            "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi."
+          }
+        ]
+      },
+      "model": "mock-llm",
+      "seconds": 0.306054759
+    },
+    {
+      "what": "sms",
+      "asked": {
+        "Brief": "Mağazamıza 5 km'den yakın oturanlara açılış davetiyesi gönderelim",
+        "Answers": [
+          {
+            "Question": "“oturanlara” derken kimi kastediyorsun?",
+            "Answer": "Kocaeli'ndeki müşteriler"
+          },
+          {
+            "Question": "Mağazamıza 5 km'den yakın",
+            "Answer": "Bu söz olmadan devam et"
+          },
+          {
+            "Question": "açılış davetiyesi",
+            "Answer": "Bu söz olmadan devam et"
+          }
+        ],
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "text": {
+        "subject": "",
+        "body": "Merhaba {{first_name}}, mağazamızda seni bekleyen yenilikler var. İyi alışverişler!"
+      },
+      "model": "mock-llm",
+      "seconds": 0.554195309
+    },
+    {
+      "what": "email",
+      "asked": {
+        "Brief": "Mağazamıza 5 km'den yakın oturanlara açılış davetiyesi gönderelim",
+        "Answers": [
+          {
+            "Question": "“oturanlara” derken kimi kastediyorsun?",
+            "Answer": "Kocaeli'ndeki müşteriler"
+          },
+          {
+            "Question": "Mağazamıza 5 km'den yakın",
+            "Answer": "Bu söz olmadan devam et"
+          },
+          {
+            "Question": "açılış davetiyesi",
+            "Answer": "Bu söz olmadan devam et"
+          }
+        ],
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "text": {
+        "subject": "Senin için bir haberimiz var",
+        "body": "Merhaba {{first_name}},\n\nMağazamızda seni bekleyen yenilikler var. İyi alışverişler!"
+      },
+      "model": "mock-llm",
+      "seconds": 0.733674751
+    }
+  ],
+  "said": [
+    {
+      "kind": "missing",
+      "question": "“oturanlara” derken kimi kastediyorsun?",
+      "answer": "Kocaeli'ndeki müşteriler"
+    },
+    {
+      "kind": "unused",
+      "question": "Mağazamıza 5 km'den yakın",
+      "answer": "Bu söz olmadan devam et"
+    },
+    {
+      "kind": "unused",
+      "question": "açılış davetiyesi",
+      "answer": "Bu söz olmadan devam et"
+    }
+  ],
+  "status": "sending",
+  "stopped": "",
+  "rules": [
+    {
+      "scope": "audience",
+      "reading": "Şehri Kocaeli",
+      "about": "city",
+      "span": "",
+      "assumed": "",
+      "alternatives": [],
+      "answer": "Kocaeli'ndeki",
+      "unconfirmed": false
+    }
+  ],
+  "unused": [
+    {
+      "phrase": "oturanlara",
+      "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi.",
+      "unconfirmed": false
+    },
+    {
+      "phrase": "Mağazamıza 5 km'den yakın",
+      "why": "Bu söz için bir kural yok; cevabınla devam ediliyor.",
+      "unconfirmed": false
+    },
+    {
+      "phrase": "açılış davetiyesi",
+      "why": "Bu söz için bir kural yok; cevabınla devam ediliyor.",
+      "unconfirmed": false
+    }
+  ],
+  "texts": [
+    {
+      "channel": "sms",
+      "subject": "",
+      "body": "Merhaba {{first_name}}, mağazamızda seni bekleyen yenilikler var. İyi alışverişler!",
+      "findings": []
+    },
+    {
+      "channel": "email",
+      "subject": "Senin için bir haberimiz var",
+      "body": "Merhaba {{first_name}},\n\nMağazamızda seni bekleyen yenilikler var. İyi alışverişler!",
+      "findings": []
+    }
+  ],
+  "people": {
+    "email": {
+      "expected": 110,
+      "got": 110,
+      "missing": 0,
+      "missing_ids": [],
+      "extra": 0,
+      "extra_ids": [],
+      "no_consent": 0,
+      "shared": 0
+    },
+    "sms": {
+      "expected": 106,
+      "got": 105,
+      "missing": 0,
+      "missing_ids": [],
+      "extra": 0,
+      "extra_ids": [],
+      "no_consent": 0,
+      "shared": 1
+    }
+  },
+  "questions": 1,
+  "asked_again": 0,
+  "plans_refused": 0,
+  "texts_refused": 0,
+  "seconds": 3.526394502,
+  "failures": [
+    {
+      "what": "needless_stop",
+      "detail": "gereksiz durak: Mağazamıza 5 km'den yakın / açılış davetiyesi",
+      "warned": "kendisi ekranda"
+    },
+    {
+      "what": "mention:sms",
+      "detail": "geçmiyor: açılış",
+      "warned": ""
+    },
+    {
+      "what": "mention:email",
+      "detail": "geçmiyor: açılış",
+      "warned": ""
+    }
+  ]
+}

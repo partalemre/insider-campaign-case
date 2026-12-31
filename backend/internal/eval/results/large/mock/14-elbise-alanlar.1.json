@@ -1,0 +1,329 @@
+{
+  "case": "14-elbise-alanlar",
+  "run": 1,
+  "on": "2026-12-31",
+  "model": "mock-llm",
+  "brief": "Son 3 ayda elbise alan kadınlara bir sonraki alışverişlerinde %25 indirim ver",
+  "calls": [
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Son 3 ayda elbise alan kadınlara bir sonraki alışverişlerinde %25 indirim ver",
+        "Answers": null,
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "gender",
+            "phrases": [
+              "kadınlara"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "female",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          },
+          {
+            "kind": "offer",
+            "phrases": [
+              "%25 indirim"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "%25 indirim",
+            "percent": 25,
+            "channel": ""
+          }
+        ],
+        "questions": [
+          {
+            "kind": "missing",
+            "phrase": "elbise alan",
+            "question": "“elbise alan” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+            "answers": [
+              "Son 90 günde alışveriş yapanlara",
+              "Bu sözü kullanma"
+            ]
+          }
+        ],
+        "unused": []
+      },
+      "model": "mock-llm",
+      "seconds": 0.306350266
+    },
+    {
+      "what": "plan",
+      "asked": {
+        "Brief": "Son 3 ayda elbise alan kadınlara bir sonraki alışverişlerinde %25 indirim ver",
+        "Answers": [
+          {
+            "Question": "“elbise alan” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+            "Answer": "Son 3 ayda elbise alan kadınlar"
+          }
+        ],
+        "Today": "2026-12-31T00:00:00+03:00",
+        "Cities": null,
+        "Offer": "%25 indirim",
+        "NoDiscount": false,
+        "Address": "sen",
+        "SMSRoom": 124,
+        "Feedback": "",
+        "Draft": {
+          "subject": "",
+          "body": ""
+        }
+      },
+      "plan": {
+        "rules": [
+          {
+            "kind": "gender",
+            "phrases": [
+              "kadınlara"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "female",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "",
+            "percent": 0,
+            "channel": ""
+          },
+          {
+            "kind": "offer",
+            "phrases": [
+              "%25 indirim"
+            ],
+            "assumed": "",
+            "alternatives": [],
+            "event": "",
+            "negated": false,
+            "period": {
+              "all_time": false,
+              "from_days_ago": 0,
+              "to_days_ago": 0
+            },
+            "min_count": 0,
+            "max_count": 0,
+            "categories": null,
+            "price": "",
+            "min_total": 0,
+            "max_total": 0,
+            "by": "",
+            "people": 0,
+            "cities": null,
+            "excluded": false,
+            "gender": "",
+            "min": 0,
+            "max": 0,
+            "when": "",
+            "text": "%25 indirim",
+            "percent": 25,
+            "channel": ""
+          }
+        ],
+        "questions": [],
+        "unused": [
+          {
+            "phrase": "elbise alan",
+            "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi."
+          }
+        ]
+      },
+      "model": "mock-llm",
+      "seconds": 0.304958605
+    }
+  ],
+  "said": [
+    {
+      "kind": "missing",
+      "question": "“elbise alan” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+      "answer": "Son 3 ayda elbise alan kadınlar"
+    }
+  ],
+  "status": "chosen",
+  "stopped": "kullanılmayan söz onay bekliyor: Son 3 ayda",
+  "rules": [
+    {
+      "scope": "audience",
+      "reading": "Kadın",
+      "about": "gender",
+      "span": "",
+      "assumed": "",
+      "alternatives": [],
+      "answer": "",
+      "unconfirmed": false
+    },
+    {
+      "scope": "offer",
+      "reading": "Mesajda verilecek söz: %25 indirim",
+      "about": "",
+      "span": "",
+      "assumed": "",
+      "alternatives": [],
+      "answer": "",
+      "unconfirmed": false
+    }
+  ],
+  "unused": [
+    {
+      "phrase": "elbise alan",
+      "why": "Bunu kayıtlardan çıkaramıyorum; kime gideceğini cevabın belirledi.",
+      "unconfirmed": false
+    },
+    {
+      "phrase": "Son 3 ayda",
+      "why": "Bu söz için bir kural kurmadım; kime, hangi kanaldan ya da hangi sözle gideceğini değiştiriyor olabilir.",
+      "unconfirmed": true
+    },
+    {
+      "phrase": "sonraki alışverişlerinde",
+      "why": "Bu söz için bir kural kurmadım; kime, hangi kanaldan ya da hangi sözle gideceğini değiştiriyor olabilir.",
+      "unconfirmed": true
+    }
+  ],
+  "texts": [],
+  "people": {
+    "email": {
+      "expected": 136,
+      "got": 1606,
+      "missing": 0,
+      "missing_ids": [],
+      "extra": 1470,
+      "extra_ids": [
+        1,
+        6,
+        7,
+        16,
+        19,
+        22,
+        35,
+        36,
+        38,
+        40
+      ],
+      "no_consent": 0,
+      "shared": 0
+    },
+    "sms": {
+      "expected": 147,
+      "got": 1609,
+      "missing": 0,
+      "missing_ids": [],
+      "extra": 1464,
+      "extra_ids": [
+        1,
+        6,
+        7,
+        17,
+        19,
+        22,
+        25,
+        35,
+        38,
+        40
+      ],
+      "no_consent": 0,
+      "shared": 2
+    }
+  },
+  "questions": 1,
+  "asked_again": 0,
+  "plans_refused": 0,
+  "texts_refused": 0,
+  "seconds": 0.89106841,
+  "failures": [
+    {
+      "what": "question",
+      "detail": "gereksiz soru: “elbise alan” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?",
+      "warned": "kendisi ekranda"
+    },
+    {
+      "what": "audience:sms",
+      "detail": "eksik 0 [], fazla 1464 [1 6 7 17 19 22 25 35 38 40]",
+      "warned": "soru: “elbise alan” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?"
+    },
+    {
+      "what": "audience:email",
+      "detail": "eksik 0 [], fazla 1470 [1 6 7 16 19 22 35 36 38 40]",
+      "warned": "soru: “elbise alan” kimler, kayıtlardan çıkaramıyorum. Kime gitsin?"
+    },
+    {
+      "what": "stopped",
+      "detail": "kullanılmayan söz onay bekliyor: Son 3 ayda",
+      "warned": "kendisi ekranda"
+    }
+  ]
+}
